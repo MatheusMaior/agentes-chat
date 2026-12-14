@@ -218,6 +218,61 @@ describe("Quem pensa: the one picker", () => {
     expect(effort().hasAttribute("disabled") || effort().getAttribute("data-disabled") !== null).toBe(true);
   });
 
+  test("an API endpoint agent reopens with its saved model and effort; changing effort alone keeps them", async () => {
+    const state = seedState();
+    const api = createFakeApi(state);
+    const endpointId = "cred_endpoint";
+    const endpointModel = `custom:${endpointId}:fast-model`;
+    state.credentials.push({
+      id: endpointId,
+      provider: "custom",
+      label: "Custom Endpoint",
+      keyHint: "1234",
+      createdAt: "2026-01-01T00:00:00Z",
+      revokedAt: null,
+      endpoint: {
+        style: "openai",
+        baseURL: "https://example.com/v1",
+        models: [{ id: "fast-model", label: "Fast Model", check: "ok" }],
+      },
+    });
+    state.extraModels = [
+      {
+        id: endpointModel,
+        label: "Fast Model",
+        provider: "custom",
+        inputUsdPerMTok: 0,
+        outputUsdPerMTok: 0,
+        endpoint: { credentialId: endpointId, name: "Custom Endpoint" },
+      },
+    ];
+    api.agents.brain = async (_org, id) =>
+      fakeAgentBrain(id, {
+        brain: "model",
+        account: null,
+        model: null,
+        apiModel: endpointModel,
+        keyId: endpointId,
+        effort: "medium",
+        canEdit: true,
+      });
+    await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}`, { api });
+    await settle(8);
+    const d = await brainDialog();
+    expect(within(d).getByRole("combobox", { name: "Conta" }).textContent).toContain("Custom Endpoint");
+    expect(within(d).getByRole("combobox", { name: "Modelo" }).textContent).toContain("Fast Model");
+    const effort = within(d).getByRole("combobox", { name: "Esforço" });
+    expect(effort.textContent).toContain("Médio");
+    expect(effort.hasAttribute("disabled") || effort.getAttribute("data-disabled") !== null).toBe(false);
+    const high = (await options(effort)).find((o) => o.textContent === "Alto");
+    await click(high as Element);
+    await settle(6);
+    expect(state.calls.filter((c) => c.method === "agents.update")).toHaveLength(0);
+    expect(state.calls.filter((c) => c.method === "agents.setBrain").map((c) => c.args[2])).toEqual([
+      { brain: "model", effort: "high" },
+    ]);
+  });
+
   test("Codex on a Windows computer without MXC: what its own sandbox holds there, behind Conta's ⓘ", async () => {
     const gpt = account("acct_gpt", "ChatGPT do trabalho", { kind: "codex", plan: "plus", provider: "openai" });
     const open = async (sandbox?: "partial") => {

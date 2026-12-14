@@ -1417,4 +1417,28 @@ describe("the key an agent on the API thinks with (the picker's Conta)", () => {
       .where(eq(schema.providerCredentials.id, fx.credential.id));
     expect(await keyId()).toBeNull();
   });
+
+  test("returns the stored API model on the API brain (and null on a plan) while keeping model/effectiveModel null", async () => {
+    const { fx, deps } = await world();
+    const agent = (patch: Partial<typeof schema.agents.$inferInsert>) =>
+      fx.db.update(schema.agents).set(patch).where(eq(schema.agents.id, fx.agent.id));
+    const customModel = `custom:${fx.credential.id}:deepseek-v4.1-flash`;
+    await agent({ brain: "model", model: customModel, brainEffort: "medium" });
+    const onApi = await getAgentBrain(deps, fx.owner.id, fx.org.id, fx.agent.id);
+    expect(onApi.model).toBeNull();
+    expect(onApi.effectiveModel).toBeNull();
+    expect(onApi.apiModel).toBe(customModel);
+    expect(onApi.effort).toBe("medium");
+    // PUT .../brain keeps apiModel on the returned view too.
+    const afterEffort = await setAgentBrain(deps, fx.owner.id, fx.org.id, fx.agent.id, {
+      brain: "model",
+      effort: "high",
+    });
+    expect(afterEffort.apiModel).toBe(customModel);
+    expect(afterEffort.effort).toBe("high");
+    // On a plan, apiModel is null.
+    await agent({ brain: "claude_code" });
+    const onPlan = await getAgentBrain(deps, fx.owner.id, fx.org.id, fx.agent.id);
+    expect(onPlan.apiModel).toBeNull();
+  });
 });
