@@ -1,4 +1,4 @@
-import { keys, useAuthConfig, useWorkspaceLimits } from "@agenteschat/client";
+import { keys, useAuthConfig, useMachines, useWorkspaceLimits } from "@agenteschat/client";
 import { planLine } from "@agenteschat/client/lib/billing";
 import { errorCode, errorText } from "@agenteschat/client/lib/errors";
 import { formatBytes } from "@agenteschat/client/lib/files";
@@ -8,16 +8,21 @@ import {
   membersFullWho,
   membersRoomWay,
   STORAGE_NEAR,
+  STORAGE_PARTS,
   storageLevel,
+  storageUse,
 } from "@agenteschat/client/lib/limits";
+import { computerStorage } from "@agenteschat/client/lib/machines";
 import { can } from "@agenteschat/client/lib/permissions";
-import { type ButtonProps, Meter, SettingNote, SettingRow } from "@agenteschat/ui";
+import { type ButtonProps, Meter, SettingNote, SettingRow, UsageSwatch } from "@agenteschat/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
+import type { CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { BillingLinkButton, useOpenBilling } from "@/components/BillingLinkButton";
 import { useOrg } from "@/components/org-context";
 import { SupportChatButton, useSupportChat } from "@/components/SupportChat";
+import { managedOf } from "@/components/WorkspaceComputer";
 import { usePaidPlan } from "@/lib/paid-return";
 import { usePlanOffer } from "@/lib/plan-offer";
 import { useToast } from "@/lib/toast";
@@ -119,32 +124,71 @@ export function useUploadFailed() {
 }
 
 /**
- * Settings › Storage: the files against the storage limit, near it from 80% and full at it, or that the
+ * The plan's storage as one number (`storageUse`): Drive's files and the workspace's Cloud computer, with the computer
+ * as long as its runner said what its disk holds, and the computer's disk measured for the bar.
+ */
+function useStorageUse() {
+  const { org } = useOrg();
+  const limits = useWorkspaceLimits(org.id).data;
+  const computer = computerStorage(managedOf(useMachines(org.id).data)?.disk ?? null);
+  return { limits, computer, use: storageUse(limits, computer?.usedGb ?? null) };
+}
+
+/**
+ * Settings › Storage: the plan's storage as one bar, the files and the workspace computer as its two parts with a
+ * legend, near the limit from 80% and full at it by the files' own count (uploads are what pause), or that the
  * workspace's own bucket counts against no limit. Nothing without a limit.
  */
 export function StorageMeter() {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
-  const limits = useWorkspaceLimits(org.id).data;
+  const { limits, computer, use } = useStorageUse();
   const billing = useBillingAccess();
-  if (!limits || limits.storage.limitBytes === null) return null;
-  if (limits.storage.ownStorage) return <SettingNote icon="check">{t("billing.ownBucket")}</SettingNote>;
-  const storage = storageLevel(limits);
-  if (!storage) return null;
-  const used = formatBytes(i18n.language, storage.usedBytes);
-  const limit = formatBytes(i18n.language, storage.limitBytes);
-  const tight = storage.level !== "ok";
+  if (!limits || !use) return null;
+  const own = limits.storage.ownStorage;
+  if (own && !computer) return <SettingNote icon="check">{t("billing.ownBucket")}</SettingNote>;
+  const files = storageLevel(limits);
+  const size = (n: number) => formatBytes(i18n.language, n);
+  const used = size(use.usedBytes);
+  const limit = size(use.limitBytes);
+  const tight = files !== null && files.level !== "ok";
+  const bytes = { files: use.filesBytes, computer: use.computerBytes };
+  const parts = STORAGE_PARTS.filter((p) => (p.key === "files" ? !own : computer !== null)).map((p) => ({
+    ...p,
+    bytes: bytes[p.key],
+  }));
   return (
     <div className="stack-4" style={{ gap: 8 }}>
       <Meter
-        value={storage.usedBytes}
-        max={storage.limitBytes}
-        label={t("billing.files")}
-        marks={[STORAGE_NEAR * 100]}
+        value={use.usedBytes}
+        max={Math.max(use.limitBytes, use.usedBytes)}
+        label={t("billing.storage")}
+        marks={computer ? undefined : [STORAGE_NEAR * 100]}
+        segments={
+          computer ? parts.map((p) => ({ key: p.key, value: p.bytes, deep: p.light, light: p.dark })) : undefined
+        }
       />
+      {computer && (
+        <div className="plan-legend storage-legend">
+          {parts.map((p) => (
+            <span
+              key={p.key}
+              className="plan-legend__item"
+              style={{ "--seg-deep": p.light, "--seg-light": p.dark } as CSSProperties}
+            >
+              <UsageSwatch />
+              {t(`storage.split.${p.key}`)} <b>{size(p.bytes)}</b>
+            </span>
+          ))}
+          <span className="plan-legend__item storage-legend__free">
+            <UsageSwatch />
+            {t("storage.computer.part.free")} <b>{size(use.freeBytes)}</b>
+          </span>
+        </div>
+      )}
       <SettingRow
         title={
-          storage.level === "full"
+          files?.level === "full"
             ? t("limits.storage.full", { limit })
             : t(tight ? "limits.storage.near" : "limits.storage.meter", { used, limit })
         }
@@ -156,20 +200,21 @@ export function StorageMeter() {
           </BillingLinkButton>
         )}
       </SettingRow>
+      {own && <SettingNote icon="check">{t("billing.ownBucket")}</SettingNote>}
     </div>
   );
 }
 
 /**
  * Plano e cobrança: first the plan this tab came back from buying, by its name and period as the paid moment says it
- * (none known: no row), then people and files against the plan's limits, in plain numbers. People count against the
+ * (none known: no row), then people and storage (`useStorageUse`) against the plan's limits, in plain numbers. People count against the
  * plan's top when the billing service says one, with the seats paid for under it. X's month, once the workspace used
  * it, as a share alone: this server shows no price.
  */
 export function BillingMeters() {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
-  const limits = useWorkspaceLimits(org.id).data;
+  const { limits, computer, use } = useStorageUse();
   const bought = usePaidPlan(org.id, org.standing);
   const named = usePlanOffer(i18n.language, { key: bought?.plan, enabled: Boolean(bought?.plan) });
   if (!limits) return null;
@@ -186,14 +231,15 @@ export function BillingMeters() {
         members.limit !== null && people !== members.limit ? t("billing.seatsPaid", { count: members.limit }) : null,
     },
     {
-      key: "files",
-      used: storage.usedBytes,
-      limit: storage.ownStorage ? null : storage.limitBytes,
-      value: storage.ownStorage
-        ? t("billing.ownBucket")
-        : storage.limitBytes === null
-          ? t("billing.noLimit")
-          : t("billing.usedOf", { used: bytes(storage.usedBytes), limit: bytes(storage.limitBytes) }),
+      key: "storage",
+      used: use?.usedBytes ?? storage.usedBytes,
+      limit: storage.ownStorage && !computer ? null : storage.limitBytes,
+      value:
+        storage.ownStorage && !computer
+          ? t("billing.ownBucket")
+          : use === null
+            ? t("billing.noLimit")
+            : t("billing.usedOf", { used: bytes(use.usedBytes), limit: bytes(use.limitBytes) }),
       note: null,
     },
     ...(connectors && connectors.limitUsd !== null && connectors.limitUsd > 0 && connectors.usedUsd > 0

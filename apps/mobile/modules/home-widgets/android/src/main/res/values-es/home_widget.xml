@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="home_widget_name">Widget del panel</string>
+  <string name="home_widget_choose">Elige un widget</string>
+  <string name="home_widget_description">Consulta los últimos datos de un panel.</string>
+  <string name="home_widget_empty">Abre un widget en agentes y añádelo a la pantalla de inicio.</string>
+</resources>

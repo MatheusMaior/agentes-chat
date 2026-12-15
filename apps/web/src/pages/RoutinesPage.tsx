@@ -30,12 +30,14 @@ import {
 } from "@agenteschat/client";
 import { approvalTitle, ownActionName, routineVaultKey, splitOwnActions } from "@agenteschat/client/lib/approval-words";
 import { createsRoutinesFor, managesAgent } from "@agenteschat/client/lib/audience";
+import { scheduledRoutines, shortDay } from "@agenteschat/client/lib/calendar";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { FIELD_LIMITS } from "@agenteschat/client/lib/field-limits";
 import { formatBytes } from "@agenteschat/client/lib/files";
 import {
   capitalize,
   clockHour,
+  dateOnly,
   formatShortDate,
   formatTime,
   formatTokensShort,
@@ -122,11 +124,11 @@ import {
   InlineName,
   Input,
   LimitLine,
+  List,
   Locked,
   limitShown,
   MoreMenu,
   overLimit,
-  PageHeader,
   RecurrencePicker,
   type RecurrenceRule,
   type RunBar,
@@ -165,6 +167,7 @@ import {
   MILLIONSEND_EMAIL,
   useEmailEventConnections,
 } from "@/components/ConnectorTrigger";
+import { CalendarHeader } from "@/components/calendar/CalendarHeader";
 import { MenuEntries } from "@/components/DesktopMenus";
 import { DetailsLink } from "@/components/details-link";
 import { EditInPlace, useFocusAtEnd, useSavedFlash, useSent } from "@/components/EditInPlace";
@@ -184,10 +187,13 @@ import { useDirectory } from "@/hooks/useDirectory";
 import { useEdited } from "@/hooks/useEdited";
 import { useRightHandLook } from "@/hooks/useRightHandLook";
 import { useTextLimit } from "@/hooks/useTextLimit";
+import { routineDayRange } from "@/lib/calendar-range";
+import type { CalendarLocation } from "@/lib/calendar-search";
 import { copyText, type MenuEntry } from "@/lib/context-menu";
 import { entityMenu } from "@/lib/entity-menu";
 import { lookOf } from "@/lib/look";
 import { useOpenParam } from "@/lib/open-param";
+import { usePageTitle } from "@/lib/page-title";
 import { defaultRule, fromApiRule, recurrenceLabels, ruleSentence, toApiRule, upcomingLabels } from "@/lib/recurrence";
 import { useToast } from "@/lib/toast";
 import "./issues.css";
@@ -310,9 +316,11 @@ export function useWhen() {
 }
 
 /** Rotinas: scheduled and event-driven agent tasks. */
-export function RoutinesPage() {
-  const { t } = useTranslation();
+export function RoutinesPage({ day, zone, scheduled }: CalendarLocation & { scheduled?: boolean }) {
+  const { t, i18n } = useTranslation();
+  const navigate = useNavigate();
   const { org } = useOrg();
+  usePageTitle([t("routines.title")]);
   const dir = useDirectory(org.id);
   const routines = useRoutines(org.id);
   const now = useNow();
@@ -323,6 +331,20 @@ export function RoutinesPage() {
   const [status, setStatus] = useState<"all" | "active" | "paused" | "event">("all");
   const [q, setQ] = useState("");
   const list = routines.data ?? [];
+  const selectedDay = scheduled && day ? day : null;
+  const [from, to] = selectedDay ? routineDayRange(selectedDay, zone ?? browserTimezone() ?? "UTC") : ["", ""];
+  const range = useCalendar(org.id, from, to, Boolean(selectedDay));
+  const loadingDay = selectedDay && (range.isLoading || range.isPlaceholderData);
+  const dayFailed = selectedDay && range.isError && !range.data;
+  const clearDay = () => {
+    if (selectedDay)
+      void navigate({ to: "/org/$orgId/routines", params: { orgId: org.id }, search: { day, zone }, replace: true });
+  };
+  // Use the same slots as the agenda. A routine's next execution alone can't tell us which days it runs on.
+  const onDay = useMemo(() => {
+    if (!selectedDay) return null;
+    return scheduledRoutines(list, range.data?.routines ?? [], now);
+  }, [selectedDay, list, range.data, now]);
   // After the directory: who may create hangs on the agents they own.
   const noRoutines = routines.isSuccess && list.length === 0 && !dir.loading;
   const look = useRightHandLook();
@@ -337,7 +359,8 @@ export function RoutinesPage() {
   const matches = (r: Routine) =>
     (agents.length === 0 || agents.includes(`agent:${r.agentId}`)) &&
     (!query || `${r.name} ${r.prompt ?? ""} ${when(r)}`.toLowerCase().includes(query));
-  const shown = list.filter(matches);
+  const scheduledRows = onDay?.filter(({ routine }) => matches(routine));
+  const shown = selectedDay ? [] : list.filter(matches);
   const current = shown.filter((r) => !isDoneOnce(r));
   const done = shown.filter(isDoneOnce);
   const counts = {
@@ -364,7 +387,13 @@ export function RoutinesPage() {
     setOpenTab("runs");
     setOpenId(id);
   };
-  const filtered = agents.length > 0 || query.length > 0 || status !== "all";
+  const filtered = agents.length > 0 || query.length > 0 || status !== "all" || Boolean(selectedDay);
+  const clear = () => {
+    setAgents([]);
+    setQ("");
+    setStatus("all");
+    clearDay();
+  };
   // "N" opens "New routine" (not while typing), for who may make one.
   useEffect(() => {
     if (!mayCreate) return;
@@ -400,10 +429,10 @@ export function RoutinesPage() {
   return (
     <div className="page routines">
       <div className="routines__main">
-        <PageHeader
-          title={t("routines.title")}
-          meta={t("routines.subtitle")}
-          actions={
+        <CalendarHeader
+          mode="routines"
+          spot={{ day, zone }}
+          action={
             // The empty state takes over this button: one way in, in the middle of the page.
             mayCreate &&
             !noRoutines && (
@@ -436,14 +465,18 @@ export function RoutinesPage() {
             {t(mayCreate ? "routines.empty" : "routines.emptyViewer")}
           </EmptyState>
         )}
-        {list.length > 0 && (
+        {list.length > 0 && loadingDay && <LoadingList count={3} />}
+        {list.length > 0 && dayFailed && <ErrorState error={range.error} onRetry={() => void range.refetch()} />}
+        {list.length > 0 && !loadingDay && !dayFailed && (
           <>
-            <RoutineHorizon
-              routines={list}
-              now={now}
-              picked={agents}
-              onPick={(id) => setAgents(agents.length === 1 && agents[0] === `agent:${id}` ? [] : [`agent:${id}`])}
-            />
+            {!selectedDay && (
+              <RoutineHorizon
+                routines={list}
+                now={now}
+                picked={agents}
+                onPick={(id) => setAgents(agents.length === 1 && agents[0] === `agent:${id}` ? [] : [`agent:${id}`])}
+              />
+            )}
             <Toolbar
               search={
                 <SearchField
@@ -456,24 +489,31 @@ export function RoutinesPage() {
                 />
               }
             >
-              <Segmented
-                label={t("routines.statusLabel")}
-                value={status}
-                onValueChange={setStatus}
-                options={(["all", "active", "paused", "event"] as const).map((v) => ({
-                  value: v,
-                  label: t(`routines.status.${v}`),
-                  count: counts[v],
-                }))}
-              />
+              {selectedDay ? (
+                <Button
+                  size="sm"
+                  icon="close"
+                  onClick={clearDay}
+                  aria-label={t("common.removeName", { name: shortDay(i18n.language, dateOnly(selectedDay)) })}
+                >
+                  {shortDay(i18n.language, dateOnly(selectedDay))}
+                </Button>
+              ) : (
+                <Segmented
+                  label={t("routines.statusLabel")}
+                  value={status}
+                  onValueChange={setStatus}
+                  options={(["all", "active", "paused", "event"] as const).map((v) => ({
+                    value: v,
+                    label: t(`routines.status.${v}`),
+                    count: counts[v],
+                  }))}
+                />
+              )}
               <FilterBar
                 label={t("routines.filters")}
                 clearText={copy.clearAll}
-                onClear={() => {
-                  setAgents([]);
-                  setQ("");
-                  setStatus("all");
-                }}
+                onClear={clear}
                 filters={[
                   {
                     key: "agents",
@@ -496,23 +536,37 @@ export function RoutinesPage() {
               />
             </Toolbar>
             <div className="ac-groups">
-              {group(status === "paused" ? t("routines.groupPaused") : t("routines.groupLive"), live)}
+              {scheduledRows && scheduledRows.length > 0 && (
+                <section aria-label={t("calendar.dayRoutines")}>
+                  <GroupHeading title={t("calendar.dayRoutines")} count={scheduledRows.length} />
+                  <List>
+                    {scheduledRows.map(({ routine, at }) => {
+                      const name = dir.authorName({ type: "agent", id: routine.agentId });
+                      return (
+                        <Button
+                          key={routine.id}
+                          className="ac-list__row routine-forecast"
+                          variant="bare"
+                          aria-haspopup="dialog"
+                          onClick={() => toggleOpen(routine.id)}
+                        >
+                          <time className="tabular" dateTime={at}>
+                            {formatTime(i18n.language, at, zone)}
+                          </time>
+                          <AgentAvatar agentId={routine.agentId} name={name} size="sm" />
+                          <span className="routine-forecast__name">{routineTitle(routine)}</span>
+                          <span className="routine-forecast__agent small muted">{name}</span>
+                          <Icon name="chevronRight" size={16} tone="muted" />
+                        </Button>
+                      );
+                    })}
+                  </List>
+                </section>
+              )}
+              {group(t("routines.groupLive"), live)}
               {group(t("routines.groupPaused"), paused)}
-              {live.length === 0 && paused.length === 0 && filtered && (
-                <EmptyState
-                  size="panel"
-                  actions={
-                    <Button
-                      onClick={() => {
-                        setAgents([]);
-                        setQ("");
-                        setStatus("all");
-                      }}
-                    >
-                      {copy.clearAll}
-                    </Button>
-                  }
-                >
+              {!scheduledRows?.length && live.length === 0 && paused.length === 0 && filtered && (
+                <EmptyState size="panel" actions={<Button onClick={clear}>{copy.clearAll}</Button>}>
                   {t("routines.noResults")}
                 </EmptyState>
               )}
@@ -2655,7 +2709,7 @@ const isUtc = (z: string) => z === "UTC" || z === "Etc/UTC";
  * "Onde entrega": the target). A part starts from the routine and saves only what
  * changed in it; a routine still read in UTC (made before time zones) starts in my zone, with a hint to keep UTC.
  */
-function RoutineDialog({
+export function RoutineDialog({
   open,
   onClose,
   routine,

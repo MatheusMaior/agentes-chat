@@ -1,6 +1,5 @@
 import { useChannelsPick } from "@agenteschat/client";
 import { groupFaceOf } from "@agenteschat/client/lib/group-conversations";
-import { markTerms } from "@agenteschat/client/lib/search-filters";
 import * as Clipboard from "expo-clipboard";
 import { type NativeStackNavigationOptions, Stack, useIsFocused } from "expo-router";
 import { memo, type ReactNode, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -36,7 +35,6 @@ import {
   useTheme,
 } from "@/ui";
 import { BAR_SUBTITLE, BAR_TITLE } from "@/ui/cover";
-import { withAlpha } from "@/ui/palette";
 import { usePane, usePaneHeader, useReadableSide } from "@/ui/pane";
 import { usePaneBack } from "@/ui/pane-back";
 import { useToastAnchor } from "@/ui/Toast";
@@ -130,8 +128,6 @@ export interface ActionItem {
    */
   avatar?: boolean;
   label: string;
-  /** Search words lit in the label, as the web's results mark them. */
-  marks?: readonly string[];
   hint?: string;
   /** The label and the hint each on one line, cut with an ellipsis (a pick list of names and roles). */
   oneLine?: boolean;
@@ -252,18 +248,7 @@ const ActionRow = memo(function ActionRow({ item: it }: { item: ActionItem; lead
               }
             : {})}
         >
-          {it.marks
-            ? markTerms(it.label, it.marks).map((part, k) =>
-                part.mark ? (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: segments of one fixed text
-                  <Text key={k} variant="body" style={{ backgroundColor: withAlpha(c.info, 0.22) }}>
-                    {part.text}
-                  </Text>
-                ) : (
-                  part.text
-                ),
-              )
-            : it.label}
+          {it.label}
         </Text>
         {it.hint ? (
           <Text variant={ACTION_HINT.variant} tone={ACTION_HINT.tone} {...(it.oneLine ? { numberOfLines: 1 } : {})}>
@@ -809,9 +794,9 @@ const styles = StyleSheet.create({
 /**
  * A raised, neutral surface (the cards inside messages): raised background, its edge's line, the e1 shadow (e2 for
  * what asks for you: an approval) and lit top edge. The line keeps a white card's edge on the white page, where the
- * shadow alone left it to faint gray (a 1dp outline on Android, as its containers'). Under someone else's words in a
- * conversation of bubbles, the bubble's own fill and no shadow (`BubblePartContext`): the card is a bubble of that
- * message.
+ * shadow alone left it to faint gray (a 1dp outline on Android, as its containers'). Under a message's words in a
+ * conversation of bubbles, the bubbles' own gray with no hairline and no shadow (`BubblePartContext`): the card is a
+ * bubble of that message (ADR 0259, addendum of 2026-12-14).
  */
 export function useSurface(elevation: "e1" | "e2" = "e1") {
   const { colors, shadows } = useTheme();
@@ -819,14 +804,14 @@ export function useSurface(elevation: "e1" | "e2" = "e1") {
   return useMemo(
     () =>
       part
-        ? { backgroundColor: part.fill, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line2, ...part.edge }
+        ? { backgroundColor: part.fill, ...part.edge }
         : {
             backgroundColor: colors.raised,
             borderWidth: Platform.OS === "android" ? 1 : StyleSheet.hairlineWidth,
             borderColor: colors.line,
             boxShadow: `${shadows[elevation]}, ${shadows.top}`,
           },
-    [part, colors.raised, colors.line, colors.line2, shadows, elevation],
+    [part, colors.raised, colors.line, shadows, elevation],
   );
 }
 

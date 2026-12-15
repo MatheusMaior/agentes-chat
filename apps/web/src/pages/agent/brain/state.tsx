@@ -501,7 +501,7 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
 
   // ── how it thinks ──
   const speedOn = viewSpeedFits(view);
-  const savedContext = isContextLimit(view.contextTokens) ? view.contextTokens : null;
+  const savedContext = view.contextTokens ?? null;
   // The context limits worth offering with the model chosen: under its window ("Automático": any of its line).
   const contextOptions = contextChoices(
     kind === "model"
@@ -511,10 +511,12 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
       : isAuto(view.effectiveModel)
         ? undefined
         : plan
-          ? { modelId: planModelOf(plan, view.effectiveModel).id }
+          ? planModelOf(plan, view.effectiveModel)
           : option?.models.find((m) => m.value === (view.effectiveModel ?? option?.defaultModel)),
+    savedContext,
   );
-  const shownContext = savedContext !== null && contextOptions.includes(savedContext) ? savedContext : null;
+  // "Usar em outros agentes" accepts today's presets. An older stored cap belongs to this agent alone.
+  const shownContext = isContextLimit(savedContext) && contextOptions.includes(savedContext) ? savedContext : null;
   const moreLine = advancedContents(t, { kind, autoModel: isAuto(modelNow), speed: speedOn });
   // The computers this brain runs on: a choice of its own only where there are several.
   const runsOn = kind === "model" ? [] : machines.filter((m) => m.options.some((o) => o.kind === kind && o.available));

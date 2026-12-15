@@ -348,6 +348,7 @@ interface Chunk {
       content?: string | null;
       tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string } }[];
       reasoning_details?: Raw[];
+      reasoning_content?: string;
     };
   }[];
 }
@@ -361,6 +362,7 @@ type Message =
       content: string | null;
       tool_calls?: { id: string; type: "function"; function: { name: string; arguments: string } }[];
       reasoning_details?: unknown[];
+      reasoning_content?: string;
     };
 
 const isClaude = (model: string) => /^~?anthropic\//.test(model);
@@ -382,7 +384,15 @@ export function reasoningFor(
   return best ? { effort: best } : undefined;
 }
 
-function toMessages(request: ModelRequest, claude: boolean): Message[] {
+interface CompatibleEndpoint {
+  id: string;
+  baseURL: string;
+  /** The full credential-qualified id, before the adapter stripped it for the wire. */
+  modelId?: string;
+  info?: ModelInfo;
+}
+
+function toMessages(request: ModelRequest, claude: boolean, scope: string, replay: boolean): Message[] {
   const blocks = typeof request.system === "string" ? [{ text: request.system, cache: true }] : request.system;
   const system = blocks
     .filter((b) => b.text.length > 0)
@@ -408,14 +418,17 @@ function toMessages(request: ModelRequest, claude: boolean): Message[] {
           : [],
       );
       // Its own reasoning goes back unchanged, as OpenRouter asks; another provider's can't be replayed here.
-      const details = parts.flatMap((b) =>
-        b.type === "opaque" && b.provider === "openrouter" && Array.isArray(b.data.details) ? b.data.details : [],
-      );
+      const opaque = parts.flatMap((b) => (b.type === "opaque" && b.provider === scope ? [b.data] : []));
+      const details = opaque.flatMap((d) => (Array.isArray(d.details) ? d.details : []));
+      const reasoning = replay
+        ? opaque.find((d) => typeof d.reasoning_content === "string")?.reasoning_content
+        : undefined;
       out.push({
         role: "assistant",
         content: text || (calls.length > 0 ? null : ""),
         ...(calls.length > 0 ? { tool_calls: calls } : {}),
         ...(details.length > 0 ? { reasoning_details: details } : {}),
+        ...(typeof reasoning === "string" ? { reasoning_content: reasoning } : {}),
       });
       continue;
     }
@@ -475,16 +488,18 @@ function effortRefusal(error: unknown): { wanted: string; supported: string[] } 
 /** What each endpoint said it takes, per `${baseURL}|${model}`: learned once, so the refusal costs one turn, not every. */
 const effortSupport = new Map<string, readonly string[]>();
 
-function toBody(request: ModelRequest, compatible: boolean) {
+function toBody(request: ModelRequest, compatible: CompatibleEndpoint | undefined, scope: string, replay: boolean) {
   const caching = !compatible && isClaude(request.model) && request.promptCache !== false;
   const reasoning = compatible ? undefined : reasoningFor(request.effort, modelInfo(request.model));
   // A workspace endpoint (#432): Chat Completions' own `reasoning_effort`, which OpenAI, vLLM, LiteLLM and most gateways
   // take. `none` is left out, since not every model can turn thinking off, and so is a request with no effort.
   const reasoningEffort =
-    compatible && request.effort && request.effort !== "none" ? effortWithin(request.effort) : undefined;
+    compatible && request.effort && request.effort !== "none"
+      ? effortWithin(request.effort, compatible.info)
+      : undefined;
   return {
     model: request.model,
-    messages: toMessages(request, caching),
+    messages: toMessages(request, caching, scope, replay),
     max_tokens: request.maxTokens,
     stream: true as const,
     ...(request.tools && request.tools.length > 0
@@ -604,7 +619,7 @@ export function createOpenRouterProvider(
      * Another server's Chat Completions (a workspace's own endpoint, ADR 0146): sent to `baseURL` with no
      * OpenRouter attribution, routing, reasoning or cache markers, usage asked for, and its reported cost ignored.
      */
-    compatible?: { id: string; baseURL: string };
+    compatible?: CompatibleEndpoint;
   } = {},
 ): ModelProvider {
   const compatible = options.compatible;
@@ -625,6 +640,9 @@ export function createOpenRouterProvider(
       let text = "";
       const calls: { id: string; name: string; args: string }[] = [];
       const details: Raw[] = [];
+      const scope = compatible?.modelId ?? compatible?.id ?? "openrouter";
+      const replay = Boolean(compatible?.modelId && compatible.info?.reasoningContent && request.tools?.length);
+      let reasoning: string | undefined;
       try {
         const client = new OpenAI({
           apiKey,
@@ -634,8 +652,10 @@ export function createOpenRouterProvider(
           fetch: options.fetch,
         });
         // An effort the endpoint refused before goes out already mapped, so only the first turn pays for learning it.
-        const body = toBody(request, compatible !== undefined) as unknown as Record<string, unknown>;
-        const supportKey = compatible ? `${compatible.baseURL}|${request.model}` : undefined;
+        const body = toBody(request, compatible, scope, replay) as unknown as Record<string, unknown>;
+        const supportKey = compatible
+          ? `${compatible.baseURL}|${compatible.modelId ?? request.model}|${compatible.info?.efforts?.join(",") ?? ""}`
+          : undefined;
         const support = supportKey ? effortSupport.get(supportKey) : undefined;
         const asked = typeof body.reasoning_effort === "string" ? body.reasoning_effort : undefined;
         if (support && asked) {
@@ -666,6 +686,10 @@ export function createOpenRouterProvider(
           if (!choice) continue;
           if (choice.finish_reason) finish = choice.finish_reason;
           const delta = choice.delta;
+          if (replay && typeof delta?.reasoning_content === "string") {
+            reasoning = (reasoning ?? "") + delta.reasoning_content;
+            partial.outputChars += delta.reasoning_content.length;
+          }
           if (typeof delta?.content === "string" && delta.content) {
             text += delta.content;
             partial.outputChars += delta.content.length;
@@ -697,7 +721,10 @@ export function createOpenRouterProvider(
         }
         if (!finish) throw new ProviderError("could not read the model's reply: the stream ended early", true);
         const content: ContentBlock[] = [
-          ...(details.length > 0 ? [{ type: "opaque" as const, provider: "openrouter", data: { details } }] : []),
+          ...(details.length > 0 ? [{ type: "opaque" as const, provider: scope, data: { details } }] : []),
+          ...(reasoning !== undefined && calls.length
+            ? [{ type: "opaque" as const, provider: scope, data: { reasoning_content: reasoning } }]
+            : []),
           ...(text ? [{ type: "text" as const, text }] : []),
           ...calls.flatMap((c, i) => {
             if (!c) return [];

@@ -23,6 +23,7 @@ import Animated, { FadeIn } from "react-native-reanimated";
 import { useOrg } from "@/providers/org";
 import {
   Button,
+  FacePile,
   GroupedHeader,
   GroupedList,
   GroupedRow,
@@ -208,16 +209,11 @@ export const AgentReceiptLine = memo(function AgentReceiptLine({
         style={({ pressed }) => [styles.row, pressed && styles.pressed]}
       >
         {line.faces.length > 0 ? (
-          <View style={styles.faces}>
+          <FacePile size={16} ground={c.bg} more={line.more}>
             {line.faces.map((id) => (
               <AgentFace key={id} agentId={id} size={16} live={false} framed={false} />
             ))}
-            {line.more > 0 ? (
-              <Text variant="caption" tone="faint">
-                +{line.more}
-              </Text>
-            ) : null}
-          </View>
+          </FacePile>
         ) : null}
         <Mark mark={line.mark} color={c.muted} />
         {line.words ? (
@@ -279,6 +275,7 @@ export const EveryoneLine = memo(function EveryoneLine({
   mine: boolean;
 }) {
   const { t } = useRowEnv();
+  const c = useColors();
   const dir = useRowDirectory();
   const inset = useQuietInset();
   const name = (id: string) => dir.agentById.get(id)?.name ?? t("channel.unknownAgent");
@@ -288,11 +285,11 @@ export const EveryoneLine = memo(function EveryoneLine({
     <View style={[styles.line, mine ? styles.end : [styles.start, { paddingLeft: inset }]]}>
       <InfoHint name={t("common.about", { label: t("receipts.everyone.who") })} text={line.hint} variant="caption">
         <View style={styles.row}>
-          <View style={styles.faces}>
+          <FacePile size={16} ground={c.bg}>
             {line.faces.slice(0, FACES).map((id) => (
               <AgentFace key={id} agentId={id} size={16} live={false} framed={false} />
             ))}
-          </View>
+          </FacePile>
           <Text variant="caption" tone="muted" style={styles.words}>
             {line.text}
           </Text>
@@ -535,7 +532,6 @@ const styles = StyleSheet.create({
   end: { alignSelf: "flex-end", paddingRight: 16, paddingLeft: 64 },
   start: { alignSelf: "flex-start", paddingRight: 16 },
   row: { flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1 },
-  faces: { flexDirection: "row", alignItems: "center", gap: 2 },
   words: { flexShrink: 1 },
   // A face (16) and a mark (12, the caption's size) at most: the time's line under my turn and a name line's end
   // hold it.

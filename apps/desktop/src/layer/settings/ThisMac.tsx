@@ -29,7 +29,7 @@ import {
   SettingRow,
   Switch,
 } from "@agenteschat/ui";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useHost, useStore } from "../../app";
 import { androidStepsUrl, deviceServer, isSignedOut, siteApi, thisComputer } from "../../control/devices";
@@ -37,6 +37,7 @@ import { serverPlace } from "../../control/local-server";
 import { type PairTarget, pairWithSession, targetKey } from "../../control/pair";
 import { homeServer, serverName } from "../../control/server";
 import { type Home, orgName } from "../../control/store";
+import { visibleInterval } from "../../control/visible-interval";
 import { agentOf, useLocalServer, usePending, useWifiIphones } from "../../hooks";
 import type { Host } from "../../host/types";
 import { AgentFace, OrgTile } from "../../ui/bits";
@@ -90,14 +91,13 @@ function useDevices(homes: readonly Home[]) {
   }, [host, key]);
   useEffect(() => {
     void load();
-    const timer = setInterval(() => {
-      if (!document.hidden) void load();
-    }, POLL_MS);
-    return () => clearInterval(timer);
+    return visibleInterval(load, POLL_MS);
   }, [load]);
-  // The runner saw a phone come, go or change state: its server heard it at the same moment.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `phones` is the trigger itself
+  // The runner saw a phone come, go or change state: its server heard it at the same moment (skip initial mount duplicate).
+  const prevPhones = useRef(phones);
   useEffect(() => {
+    if (prevPhones.current === phones) return;
+    prevPhones.current = phones;
     const timer = setTimeout(() => void load(), 800);
     return () => clearTimeout(timer);
   }, [phones, load]);

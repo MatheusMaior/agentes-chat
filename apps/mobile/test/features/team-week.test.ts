@@ -11,6 +11,7 @@ import {
   teamWeekGroups,
   teamWeekGroupTitle,
   teamWeekRowText,
+  teamWeekSectionKey,
 } from "@agenteschat/client/lib/team-week";
 import { resources } from "@agenteschat/i18n";
 import i18next, { type TFunction } from "i18next";
@@ -45,8 +46,11 @@ test("suggestions sit under their agent's face, a line each with no button; the 
   expect(card).not.toContain('size="sm"');
   // What opens a place leads the section, then the rest by agent, in the order each agent first shows.
   expect(card).toContain('const places = card.rows.filter((row) => opensPlace(row) && row.kind !== "kpi");');
-  // The numbers the reader named lead the card, above its counts.
-  expect(card.indexOf("{kpis.map((row, i) => {")).toBeLessThan(card.indexOf("teamWeekShowsCounts(card) ? ("));
+  // The numbers the reader named lead the card, above its rows; no card draws counts of work done (any card's, old
+  // ones holding them too).
+  expect(card.indexOf("{kpis.map((row, i) => {")).toBeLessThan(card.indexOf("{places.map((row, i) => {"));
+  expect(card).not.toContain("teamWeek.stat.");
+  expect(card).not.toContain("teamWeek.worked");
   expect(card).toContain("const groups = teamWeekGroups(card.rows);");
   // One face per group with its title beside it; under it each row's words leave out the agent's name.
   expect(card).toContain("<AgentFace agentId={group.agentId} size={FACE} live={false} />");
@@ -58,8 +62,6 @@ test("suggestions sit under their agent's face, a line each with no button; the 
   expect(card).toContain("{lead ? <LineIcon name={kindIcon(row)}");
   // A hairline between groups, as between the rows that open a place; none inside a group.
   expect(card).toContain("places.length + i > 0 && [styles.divided, { borderTopColor: c.line2 }]");
-  // Three numbers share one line. With the workspace's money they are four, two by two.
-  expect(card).toContain("stats.budgetNanoUsd > 0 ? styles.statOfFour : styles.statOfThree");
   expect(card).toContain("onPress={openRightHandSettings}");
   // Approvals open the phone's own approval screen, as the approvals card does.
   expect(card).toContain("router.push(`/approval/");
@@ -284,7 +286,6 @@ test("the day's card: what waits opens Atividade, what is stuck its conversation
   // Still open only while the inbox says so, and the head counts suggestions alone.
   expect(card).toContain("waiting: waiting.data?.items.map((i) => i.id),");
   expect(card).toContain('t("teamWeek.suggestions", { count: suggested.length })');
-  expect(card).toContain('t(card.period === "day" ? "teamWeek.needsYou" : "teamWeek.improve")');
   const meta = {
     actionCard: {
       kind: "team_week",
@@ -303,6 +304,9 @@ test("the day's card: what waits opens Atividade, what is stuck its conversation
   };
   const parsed = teamWeekCardOf(meta);
   expect(parsed?.rows.map((r) => r.kind)).toEqual(["waiting", "stuck"]);
+  if (!parsed) throw new Error("Expected a daily summary");
+  expect(teamWeekSectionKey(parsed)).toBe("teamWeek.needsYou");
+  expect(teamWeekSectionKey({ ...parsed, rows: parsed.rows.slice(0, 1) })).toBeNull();
   const names = {
     agent: () => "Ada",
     handle: () => null,

@@ -56,6 +56,7 @@ import { ProseDiff } from "@/components/ProseDiff";
 import { PendingDiff } from "@/components/Skills";
 import { useDirectory } from "@/hooks/useDirectory";
 import { Markdown } from "@/lib/markdown";
+import { usePageTitle } from "@/lib/page-title";
 import { useToast } from "@/lib/toast";
 import { SkillFaces, SkillMark, skillLine, skillTitle } from "./common";
 import { SkillProposalCard, SkillSaveBar, type SkillText, SkillTextEditor } from "./SkillEditor";
@@ -143,6 +144,7 @@ export function SkillPage({ id }: { id: string }) {
   const [askError, setAskError] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const s = skill.data;
+  usePageTitle([s?.name, t("skills.title")]);
   const dirty = Boolean(s && draft && (draft.description !== s.description || draft.body !== s.body));
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;

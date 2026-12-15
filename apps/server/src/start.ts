@@ -427,13 +427,14 @@ async function boot(
     });
   }
   const base = { config, db: database.db, edition, version: release };
+  const endpointFetch = allowsPrivateEndpoints(config) ? fetch : publicHttpsFetch();
   const { adapters, modelProviders, overridden } = await resolveAdapters(
     modules,
     base,
     defaults,
     // A workspace's own model endpoint (ADR 0146): on agentes.chat Cloud every call connects only to public addresses.
     createModelProviders({
-      endpointFetch: allowsPrivateEndpoints(config) ? undefined : publicHttpsFetch(),
+      endpointFetch,
       version: release,
       progressNotes: config.MODEL_PROGRESS_NOTES,
     }),
@@ -482,7 +483,7 @@ async function boot(
   // OpenRouter's public model list (ADR 0087): read only while a workspace has an OpenRouter key.
   enableOpenRouterModels(fetch);
   // Each workspace key's own model list (openai, anthropic, gemini, deepseek, moonshot), read at most hourly per key.
-  enableModelListing({ keyWrappers: () => [adapters.keyWrapper], fetch });
+  enableModelListing({ keyWrappers: () => [adapters.keyWrapper], fetch, endpointFetch });
   applyBootSwitches(config);
   enableAccountContacts(config.PUBLIC_URL, adapters.email);
   // Product analytics: queued only with a collector to send it to.
@@ -663,19 +664,17 @@ async function boot(
     ...(config.OUTBOX_MAX_PER_WORKSPACE && { maxPerWorkspace: config.OUTBOX_MAX_PER_WORKSPACE }),
     ...(worker && { skipKinds: APP_JOB_KINDS }),
     // The built-in database is one process's, on one computer: its slots stay where they start.
-    // Worked out again at each tune from the memory held then: memory the process kept (a leak) leaves runs less.
+    // Worked out once, from what the process holds at boot; `tune`'s memory room tracks what it holds later.
     ...(database.client && {
-      limits: (now: { rssBytes: number; running: number }) =>
-        laneLimits(
-          slots,
-          { memoryBytes, dbConnections: config.DATABASE_POOL_MAX, ...now },
-          config.OUTBOX_MAX_IN_FLIGHT_CEILING,
-        ),
+      limits: laneLimits(
+        slots,
+        { memoryBytes, rssBytes: process.memoryUsage().rss, dbConnections: config.DATABASE_POOL_MAX },
+        config.OUTBOX_MAX_IN_FLIGHT_CEILING,
+      ),
       memoryBytes,
     }),
   };
-  const upTo = outbox.limits?.({ rssBytes: process.memoryUsage().rss, running: 0 }) ?? "fixed";
-  log.info("job slots", { start: slots, upTo, memoryBytes, role: config.SERVER_ROLE });
+  log.info("job slots", { start: slots, upTo: outbox.limits ?? "fixed", memoryBytes, role: config.SERVER_ROLE });
   // The fonts live files use (ADR 0220): served, measured with and embedded; without them, system fonts.
   setFontsDir(config.FONTS_DIR ? resolve(config.FONTS_DIR) : null);
   if (config.FONTS_DIR && !hasFontFiles()) log.warn("fonts", { dir: config.FONTS_DIR, found: false });

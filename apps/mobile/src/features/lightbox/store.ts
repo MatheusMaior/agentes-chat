@@ -59,8 +59,6 @@ export interface Lightbox {
   host: number;
   items: LightboxItem[];
   index: number;
-  /** As the person pages: the place that opened it brings that one into view (a deck turns to it). */
-  onIndexChange?: ((index: number) => void) | undefined;
 }
 
 const tiles = new Map<string, Tile>();
@@ -150,12 +148,12 @@ export function useLightboxHost(): number {
  * Opens `items` with `index` in sight, in the lightbox in front. One already open in sight takes no other (it closes
  * first); one that stepped aside for a screen pushed from it gives way to the new one. False when none is mounted.
  */
-export function openLightbox(items: LightboxItem[], index: number, onIndexChange?: (index: number) => void): boolean {
+export function openLightbox(items: LightboxItem[], index: number): boolean {
   const host = hosts[hosts.length - 1];
   if (host === undefined || items.length === 0) return false;
   if (open && !aside) return true;
   aside = false;
-  open = { id: ++ids, host, items, index: Math.min(Math.max(index, 0), items.length - 1), onIndexChange };
+  open = { id: ++ids, host, items, index: Math.min(Math.max(index, 0), items.length - 1) };
   say();
   return true;
 }

@@ -18,7 +18,7 @@ import { Platform, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { markChatOpening, PERF_BENCH } from "@/lib/perf-bench";
 import { useOrg } from "@/providers/org";
-import type { HeaderAction, HeaderMenuItem } from "@/ui";
+import { type HeaderAction, type HeaderMenuItem, PressScale, TOUCH } from "@/ui";
 import { router } from "@/ui/navigation";
 import { usePane } from "@/ui/pane";
 import { useCallEntry } from "../../calls/entry";
@@ -26,8 +26,10 @@ import { threadTitle } from "../../chats/logic";
 import { sessionBranch, sessionCodeHref, sessionStateKey } from "../../coding/logic";
 import { useSessionMenu } from "../../coding/menu";
 import { DmQueueButton, QueueButton, useAgentsQueue, useOpenQueue } from "../../queue/QueueSheet";
+import { GroupFace } from "../../shared/GroupFace";
 import { type Directory, useOrgId } from "../../shared/hooks";
 import { previewOf } from "../../shared/logic";
+import { useMoreMembers } from "../../shared/MoreMembers";
 import { PushedHeader } from "../../shared/parts";
 import { AgentTasksButton, useDmAgentTasks } from "../../task-manager/AgentTasksButton";
 import { agentTasksHref } from "../../task-manager/logic";
@@ -36,30 +38,20 @@ import { DmComputerWords, dmComputerAction, openDmComputer } from "../DmComputer
 import { useGroupConversation } from "../GroupCover";
 import { useRowMeId } from "../row-data";
 import { optionMenuItem, useChannelOptionRows, useThreadOptionRows } from "../sheets";
-import { MemberButton, MemberFace, MembersRow } from "./HeaderWho";
+import { MemberButton } from "./HeaderWho";
 import { useLatest } from "./hooks";
 import { ChannelName, ChannelPill, ChannelWho, DmName, DmPill, DmWho, ThreadPill, who } from "./pills";
 import type { ChatData } from "./useChatData";
 import type { ChatRows } from "./useChatRows";
 import type { ConversationActions, ConversationOptionsOf } from "./useConversationActions";
 import type { FollowEnd } from "./useFollowEnd";
-import {
-  FRONT_TILE,
-  MEMBER_TILE,
-  memberLayers,
-  membersRow,
-  membersWidth,
-  nameTopOf,
-  openingMembers,
-} from "./who-logic";
+import { ANDROID_TILE, channelPortrait, nameTopOf } from "./who-logic";
 
 const IOS = Platform.OS === "ios";
 
 /** No work handed to the header's pill (a channel's, a thread's, a person's DM): the same lists each time. */
 const NO_RUNS: LiveRun[] = [];
 const NO_LINE: LiveConsult[] = [];
-/** Android's members before "⋮" stand still (their aura is iOS's, over the name). */
-const NO_WORKING: ReadonlySet<string> = new Set();
 /** Android: room between the members and "⋮". */
 const MEMBERS_END = 8;
 
@@ -337,11 +329,15 @@ export function ChatHeader({
   const aura = layout.aura;
   // How many are in it, in words ("10 members"), as the channel's settings say it.
   const me = useRowMeId();
-  const opening = useMemo(
-    () => (channel && !isThread && !roster.data ? openingMembers(channel, me) : undefined),
-    [channel, isThread, roster.data, me],
+  const face = useMemo(
+    () => (pillKind === "channel" && channel ? channelPortrait(channel, roster.data, me) : null),
+    [channel, pillKind, roster.data, me],
   );
-  const total = roster.data?.length ?? opening?.count;
+  const total =
+    roster.data?.length ??
+    (face && channel?.agentCount !== undefined && channel.personCount !== undefined ? face.count + 1 : undefined);
+  const more = useMoreMembers(channelId, channel?.name ?? "", face, openMembers);
+  const pressFace = useLatest(more?.open ?? openMembers);
   const hereLine = total !== undefined ? t("channel.memberCount", { count: total }) : undefined;
   // A personal workspace's group conversation (ADR 0159), from a server that lists its agents: its agents as its face
   // and who is in it under its name ("Você, Ana, Teo e Rita"), as the web's header.
@@ -351,10 +347,9 @@ export function ChatHeader({
     [groupTalk],
   );
   const groupLine = groupTalk?.who;
-  // Android's own bar: a channel's members before "⋮" (`MembersRow`, a tap opens them), its title kept clear of them.
-  const barMembers = !IOS && menuBar && pillKind === "channel" && !group && roster.data?.length ? roster.data : null;
-  const shownMembers = barMembers ? membersRow(barMembers) : null;
-  const membersRoom = shownMembers ? membersWidth(shownMembers.length, MEMBER_TILE.android) + MEMBERS_END : 0;
+  // Keep the title clear of the single picture before Android's menu.
+  const barMembers = !IOS && menuBar && !group ? face : null;
+  const membersRoom = barMembers ? TOUCH + MEMBERS_END : 0;
   // Reading far up, a DM's pill closes to the face (the screen is the messages); a new reply opens it again.
   const quietBelow = unseen.messages === 0;
   const pillInView = focused || peeking;
@@ -403,7 +398,7 @@ export function ChatHeader({
           locked={channel.visibility === "private"}
           subtitle={groupLine ?? hereLine}
           group={group}
-          roster={roster.data}
+          face={face}
           onPress={pressMembers}
           extraActions={menuBar ? 0 : channelExtra}
           leadRoom={leadRoom + membersRoom}
@@ -442,7 +437,7 @@ export function ChatHeader({
       hereLine,
       group,
       groupLine,
-      roster.data,
+      face,
       pressMembers,
       channelExtra,
       menuBar,
@@ -453,23 +448,11 @@ export function ChatHeader({
     ],
   );
   const working = whoBar && pillKind === "channel" ? runs : NO_RUNS;
-  // The glass sits between the two side faces on the screen and the centre face on the system bar.
-  // Keep the same room while the roster loads. Each portrait is mounted in exactly one layer.
-  const layered = whoBar && pillKind === "channel" && !group && !peeking;
-  const portraits = roster.data ?? opening?.faces;
-  const layers = useMemo(() => (layered ? memberLayers(portraits ?? []) : null), [layered, portraits]);
-  const behind = layers?.back ?? roster.data;
-  const front = layers?.front;
-  const count = layers?.back.length ?? 0;
-  const active = front?.type === "agent" && working.some((run) => run.agentId === front.id);
+  // The whole picture sits behind the name. UIKit owns only the touch target above it.
+  const layered = whoBar && pillKind === "channel" && !peeking;
   const memberButton = useMemo(
-    () =>
-      layered ? (
-        <MemberButton count={count} onPress={pressMembers} onHold={onHoldPill}>
-          {front ? <MemberFace key={front.id} member={front} tile={FRONT_TILE} working={active} /> : null}
-        </MemberButton>
-      ) : null,
-    [layered, count, pressMembers, onHoldPill, front, active],
+    () => (layered ? <MemberButton onPress={pressFace} onHold={onHoldPill} label={more?.label} /> : null),
+    [layered, pressFace, onHoldPill, more?.label],
   );
   const whoPill = useMemo(
     () =>
@@ -487,13 +470,7 @@ export function ChatHeader({
           onPress={pressOptions}
         />
       ) : pillKind === "channel" && channel ? (
-        <ChannelWho
-          roster={behind}
-          group={group}
-          runs={working}
-          label={t("mobile.chat.headerMembers", { who: who(title, subtitle ?? "") })}
-          onPress={pressMembers}
-        />
+        <ChannelWho face={face} runs={working} />
       ) : null,
     [
       whoBar,
@@ -508,13 +485,8 @@ export function ChatHeader({
       aura,
       pressOptions,
       channel,
-      behind,
-      group,
+      face,
       working,
-      t,
-      title,
-      subtitle,
-      pressMembers,
     ],
   );
   // An agent's DM also opens its tasks (ADR 0128), pushed like a thread (a button while it has some in a pane; a row of
@@ -549,7 +521,7 @@ export function ChatHeader({
       <ChannelName
         portraits={layered ? whoPill : null}
         title={channel.name}
-        subtitle={groupLine ?? hereLine}
+        subtitle={hereLine ?? groupLine}
         locked={channel.visibility === "private"}
         group={Boolean(group)}
         top={nameTop}
@@ -560,16 +532,17 @@ export function ChatHeader({
       />
     ) : null;
   const membersLead = barMembers ? (
-    // The portraits and title open the same list and have the same spoken name. Keep the title,
-    // which also offers the long press, as the single TalkBack stop once it is on the bar.
-    <View style={styles.barMembers} importantForAccessibility={pill ? "no-hide-descendants" : "auto"}>
-      <MembersRow
-        roster={barMembers}
-        working={NO_WORKING}
-        tile={MEMBER_TILE.android}
-        label={t("mobile.chat.headerMembers", { who: who(title, subtitle ?? "") })}
-        onPress={pressMembers}
-      />
+    <View style={styles.barMembers} importantForAccessibility={pill && !more ? "no-hide-descendants" : "auto"}>
+      <PressScale
+        onPress={pressFace}
+        accessibilityRole="button"
+        accessibilityLabel={more?.label ?? t("mobile.chat.headerMembers", { who: who(title, subtitle ?? "") })}
+        ripple={{ borderless: true }}
+        style={styles.memberTarget}
+        contentStyle={styles.center}
+      >
+        <GroupFace {...barMembers} size={ANDROID_TILE} />
+      </PressScale>
     </View>
   ) : undefined;
   // Outside a pane what has no room on the bar leads "…"'s menu, each saying under its name only what stays until
@@ -776,4 +749,6 @@ const styles = StyleSheet.create({
   barLead: { flexDirection: "row", alignItems: "center" },
   // Android: a channel's members, `MEMBERS_END` before "⋮".
   barMembers: { paddingRight: MEMBERS_END },
+  memberTarget: { width: TOUCH, height: TOUCH },
+  center: { alignItems: "center", justifyContent: "center" },
 });

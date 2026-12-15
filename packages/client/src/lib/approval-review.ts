@@ -208,15 +208,22 @@ export function approvalChange(
 }
 
 /** The one warning a request carries, when it has one worth saying: production, leaving the company, no way back. */
-export type ApprovalWarning = "production" | "leaves" | "noUndo" | "revert" | "unsent";
+export type ApprovalWarning = "production" | "leaves" | "noUndo" | "revert" | "unsent" | "computer";
+
+/**
+ * The app's tools that run code on the computer the agent works on: its own, or a person's paired one (the approval
+ * doesn't say which, so its words never claim whose).
+ */
+const ON_COMPUTER = new Set(["run_code", "run_skill_script"]);
 
 /**
  * Its warning line (ADR 0273): what approving does that can't be taken back or reaches outside, from what the request
- * says (`approvalTraits`), never guessed. A merge says it can be reverted; a request with nothing to warn of says
- * nothing. `tone`: "warn" for what can't be taken back or goes to production.
+ * says (`approvalTraits`), never guessed. A merge says it can be reverted, code says it can change files on the
+ * computer it runs on; a request with nothing to warn of says nothing. `tone`: "warn" for what can't be taken back or
+ * goes to production.
  */
 export function approvalWarning(
-  a: Pick<Approval, "tool" | "scope" | "params">,
+  a: Pick<Approval, "tool" | "scope" | "params" | "connector">,
 ): { warning: ApprovalWarning; tone: "warn" | "quiet" } | null {
   const traits = approvalTraits(a);
   const action = approvalAction(a);
@@ -225,5 +232,24 @@ export function approvalWarning(
   if (traits.includes("irreversible")) return { warning: "noUndo", tone: "warn" };
   if (action === "merge") return { warning: "revert", tone: "quiet" };
   if (traits.includes("unsent")) return { warning: "unsent", tone: "quiet" };
+  if (!a.connector && ON_COMPUTER.has(a.tool)) return { warning: "computer", tone: "quiet" };
   return null;
 }
+
+/**
+ * The command a `run_code` request runs, for its details to show as one block of code under its language, and the
+ * values that block already says (left out of the rows: the timeout too, which only the technical details keep).
+ */
+export function approvalCommand(
+  a: Pick<Approval, "tool" | "params"> & Partial<Pick<Approval, "connector">>,
+): { code: string; language: string; keys: string[] } | null {
+  if (a.connector || a.tool !== "run_code") return null;
+  const code = typeof a.params?.code === "string" ? a.params.code.trim() : "";
+  if (!code) return null;
+  const language = typeof a.params?.language === "string" ? a.params.language : "";
+  return { code, language, keys: ["code", "language", "timeout_seconds"] };
+}
+
+/** Values a request's details already say in words above its rows: the agent's why, when it gave one. */
+export const approvalSaidKeys = (a: Pick<Approval, "why" | "params">): string[] =>
+  a.why && typeof a.params?.why === "string" ? ["why"] : [];

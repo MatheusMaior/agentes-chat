@@ -1,11 +1,12 @@
 import type { DesktopRelease } from "@agenteschat/client";
-import { type Platform, platformOf } from "@agenteschat/client/lib/machines";
+import { platformOf } from "@agenteschat/client/lib/machines";
 import { Button, Icon } from "@agenteschat/ui";
 import { type CSSProperties, useLayoutEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { type DesktopDownload, DownloadButtons, useBuildName, useDesktopDownloads } from "@/components/devices/parts";
 import { CommandBlock } from "@/components/machine-bits";
 import { SCENE_H, SCENE_W, Scene, type SceneId } from "./scenes";
+import type { InstallSystem } from "./system";
 import "./install.css";
 
 /*
@@ -14,14 +15,6 @@ import "./install.css";
  * show under every download (`DownloadWithGuide`: frames that move on by themselves) and on the public `/download`
  * page (`InstallSteps`: every step with its drawing).
  */
-
-/** The systems as the `/download` page's address names them (`?system=`). */
-export type InstallSystem = Platform;
-export const INSTALL_SYSTEMS: InstallSystem[] = ["mac", "windows", "linux"];
-
-export function systemOfParam(value: unknown): InstallSystem | undefined {
-  return INSTALL_SYSTEMS.find((s) => s === value);
-}
 
 /** A system and, on Windows and Linux, whether its ARM64 build (a Mac has one build for both chips). */
 export interface InstallBuild {

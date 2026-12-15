@@ -6,7 +6,7 @@ setupDom();
 import { previewBody } from "@agenteschat/client/lib/message-body";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { createI18n } from "@/i18n";
-import { ADA_ID, createFakeApi, ENG_ID, type FakeState, NOW, ORG_ID, seedState } from "./fake-api";
+import { ADA_ID, createFakeApi, ENG_ID, type FakeState, NOW, ORG_ID, seedState, withChatPrefs } from "./fake-api";
 import { notification } from "./fakes/notifications";
 import { onScreen, renderApp, screen, settle } from "./render";
 
@@ -362,8 +362,9 @@ describe("where a message's words would show", () => {
 
 describe("a message with many files", () => {
   /** A message of `files` (name, type) from João, and the details its tiles asked for. */
-  const withFiles = async (files: [string, string][]) => {
+  const withFiles = async (files: [string, string][], caption?: string) => {
     const state = seedState();
+    if (caption) withChatPrefs(state, { channelStyle: "bubbles" });
     const api = createFakeApi(state);
     const ids = [];
     for (const [name, type] of files)
@@ -373,10 +374,16 @@ describe("a message with many files", () => {
       channelId: ENG_ID,
       threadId: null,
       author: { type: "person" as const, id: "u-joao" },
-      body: "",
+      body: caption ?? "",
       mentionedAgentIds: [],
       agentRunId: null,
-      meta: { artifacts: ids.map((id) => ({ id, version: 1 })) },
+      meta: {
+        artifacts: ids.map((id, i) => ({
+          id,
+          version: 1,
+          ...(caption ? { name: files[i]?.[0], contentType: files[i]?.[1], size: 1 } : {}),
+        })),
+      },
       createdAt: minutesAgo(1),
     });
     const asked = new Set<string>();
@@ -390,6 +397,113 @@ describe("a message with many files", () => {
     return { ids, asked };
   };
   const tiles = () => row("m-files").querySelectorAll(".artifact-cards > *").length;
+
+  test("the overflow lists every attachment and opens the gallery at the chosen photo", async () => {
+    const caption = "O lago ao amanhecer";
+    const { ids, asked } = await withFiles(
+      Array.from({ length: 7 }, (_, i) => [`vista-${i + 1}.png`, "image/png"]),
+      caption,
+    );
+    const message = row("m-files");
+    expect(tiles()).toBe(4);
+    expect([...asked].sort()).toEqual(ids.slice(0, 4).sort());
+    const count = within(message).getByText("+3");
+    expect(
+      count.compareDocumentPosition(within(message).getByText(caption)) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    const tile = count.closest(".artifact-tile");
+    if (!tile) throw new Error("The album is missing its fourth photo");
+    await click(within(tile as HTMLElement).getByRole("button", { name: /Abrir.*7 arquivos/ }));
+    await settle(4);
+    const list = screen().getByRole("dialog", { name: /7 arquivos/ });
+    await click(within(list).getByRole("button", { name: /vista-4/ }));
+    await settle(6);
+    const viewer = screen().getByRole("dialog", { name: /vista-4/ });
+    expect(within(viewer).getByText("4 de 7")).toBeTruthy();
+    await click(within(viewer).getByRole("button", { name: "Próxima imagem" }));
+    await settle(6);
+    const next = screen().getByRole("dialog", { name: /vista-5/ });
+    expect(within(next).getByText("5 de 7")).toBeTruthy();
+    expect(tiles()).toBe(4);
+  });
+
+  test("photos and videos share the same viewer and skip a PDF between them", async () => {
+    const undo = onScreen(".artifact-tile__video");
+    try {
+      await withFiles(
+        [
+          ["sol.png", "image/png"],
+          ["brief.pdf", "application/pdf"],
+          ["lua.mp4", "video/mp4"],
+        ],
+        "Fotos e material de apoio",
+      );
+      const message = row("m-files");
+      const video = message.querySelector("video");
+      if (!video) throw new Error("Missing the album video");
+      expect(video.autoplay).toBe(false);
+      expect(video.preload).toBe("metadata");
+      expect(video.muted).toBe(true);
+      Object.defineProperty(video, "duration", { value: 77 });
+      await act(async () => fireEvent.loadedMetadata(video));
+      expect(within(message).getByText("1:17")).toBeTruthy();
+      const pdf = within(message).getByRole("button", { name: /Abrir brief.pdf/ });
+      expect(video.compareDocumentPosition(pdf) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      await click(within(message).getByRole("button", { name: /Abrir lua.mp4/ }));
+      await settle(6);
+      const viewer = screen().getByRole("dialog", { name: /lua.mp4/ });
+      expect(within(viewer).getByText("2 de 2")).toBeTruthy();
+      await click(within(viewer).getByRole("button", { name: "Imagem anterior" }));
+      await settle(6);
+      expect(screen().getByRole("dialog", { name: /sol.png/ })).toBeTruthy();
+    } finally {
+      undo();
+    }
+  });
+
+  test("a mixed album lists hidden documents in send order and opens the selected file", async () => {
+    await withFiles(
+      [
+        ["sol.png", "image/png"],
+        ["brief.pdf", "application/pdf"],
+        ["lua.mp4", "video/mp4"],
+        ["mapa.txt", "text/plain"],
+        ["agenda.txt", "text/plain"],
+      ],
+      "Capa",
+    );
+    const message = row("m-files");
+    expect(within(message).queryByText("agenda.txt")).toBeNull();
+    await click(within(message).getByRole("button", { name: /\+ 1 arquivo/ }));
+    await settle(4);
+    const list = screen().getByRole("dialog", { name: /5 arquivos/ });
+    const names = within(list)
+      .getAllByRole("button")
+      .map((button) => button.textContent)
+      .filter(Boolean);
+    expect(names.map((name) => name?.split(".")[0])).toEqual(["sol", "brief", "lua", "mapa", "agenda"]);
+    await click(within(list).getByRole("button", { name: /agenda.txt/ }));
+    await settle(6);
+    expect(screen().getByRole("dialog", { name: /agenda.txt/ })).toBeTruthy();
+  });
+
+  test("a file in a batch keeps its place and its action after the text", async () => {
+    const caption = "Fotos e material de apoio";
+    await withFiles(
+      [
+        ["sol.png", "image/png"],
+        ["lua.png", "image/png"],
+        ["brief.pdf", "application/pdf"],
+      ],
+      caption,
+    );
+    const message = row("m-files");
+    expect(tiles()).toBe(3);
+    const file = within(message).getByText("brief.pdf");
+    expect(
+      within(message).getByText(caption).compareDocumentPosition(file) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
 
   test("past six: five tiles and a '+ N arquivos' tile, which opens the viewer on the sixth, to page through all", async () => {
     const { ids } = await withFiles(Array.from({ length: 9 }, (_, i) => [`notas-${i + 1}.txt`, "text/plain"]));

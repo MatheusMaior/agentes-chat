@@ -696,21 +696,21 @@ describe("a message written on the outside chat app", () => {
     ];
     return state;
   };
-  const marks = () => [...document.querySelectorAll<HTMLElement>(".msg-via")];
+  const marks = () => [...document.querySelectorAll<HTMLElement>(".ac-msg__via")];
 
-  test("a glyph before the time says via the app, forwarded ones say so, the name falling back to the id", async () => {
+  test("its glyph and words before the time say via the app, forwarded ones say so, the name falling back to the id", async () => {
     await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(seeded("bubbles")) });
     await settle(8);
     const tags = marks();
-    expect(tags.map((tag) => tag.getAttribute("aria-label"))).toEqual([
+    expect(tags.map((tag) => tag.querySelector(".ac-msg__via-label")?.textContent)).toEqual([
       "via Example Chat",
       "encaminhada via Example Chat",
       "via Otherchat",
     ]);
-    expect(tags[0]?.getAttribute("title")).toBe("Enviada por Walter pelo Example Chat");
-    expect(tags[1]?.getAttribute("title")).toBe(
-      "Walter encaminhou isto do Example Chat. As palavras são de outra pessoa.",
-    );
+    const tip = (tag: HTMLElement | undefined) =>
+      document.getElementById(tag?.getAttribute("aria-describedby") ?? "")?.textContent;
+    expect(tip(tags[0])).toBe("Enviada por Walter pelo Example Chat");
+    expect(tip(tags[1])).toBe("Walter encaminhou isto do Example Chat. As palavras são de outra pessoa.");
   });
 
   test("my own rows show it in every look, grouped ones too, never only to screen readers", async () => {

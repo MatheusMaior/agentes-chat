@@ -4,6 +4,12 @@
     "NSCameraUsageDescription": "Aby robić zdjęcia do rozmów, skanować kody QR i pokazywać Cię na kamerze podczas połączeń.",
     "NSPhotoLibraryAddUsageDescription": "Aby zapisywać zdjęcia z rozmów w aplikacji Zdjęcia.",
     "NSMicrophoneUsageDescription": "Aby nagrywać wiadomości głosowe i mówić podczas połączeń.",
-    "NSLocationWhenInUseUsageDescription": "Aby udostępnić lokalizację agentowi, tylko gdy dotkniesz Udostępnij w jego prośbie."
+    "NSLocationWhenInUseUsageDescription": "Aby udostępnić lokalizację agentowi, tylko gdy dotkniesz Udostępnij w jego prośbie.",
+    "Localizable.strings": {
+      "Dashboard widget": "Widżet pulpitu",
+      "Choose a widget": "Wybierz widżet",
+      "See the latest data from a dashboard.": "Zobacz najnowsze dane z pulpitu.",
+      "Open a widget in agentes and add it to your Home Screen.": "Otwórz widżet w agentes i dodaj go do ekranu początkowego."
+    }
   }
 }

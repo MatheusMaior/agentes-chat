@@ -584,6 +584,7 @@ html:not([data-pointer]) .nwc-asked:focus-visible {
   max-width: 100%;
 }
 .nwc-pk .ac-select__trigger {
+  --field-relief: none;
   gap: 4px;
   width: auto;
   height: 26px;

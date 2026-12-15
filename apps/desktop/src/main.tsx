@@ -1,6 +1,6 @@
 import { ErrorBoundary } from "@agenteschat/client/lib/error-boundary";
-import { installTitleTips, switchTheme } from "@agenteschat/ui";
-import { StrictMode } from "react";
+import { installTitleTips, switchTheme, watchSight } from "@agenteschat/ui";
+import { type ReactNode, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import "./styles.css";
@@ -8,26 +8,34 @@ import { AppProvider } from "./app";
 import { toolWords } from "./control/activity";
 import { raisePick } from "./control/notify";
 import { DesktopStore, orgName } from "./control/store";
-import { fakeHostAt } from "./dev/address";
-import { DevFrame } from "./dev/DevFrame";
 import { readPref } from "./hooks";
+import type { FakeHost } from "./host/fake";
 import { createTauriHost, inTauri } from "./host/tauri";
-import type { Host } from "./host/types";
-import { LOCALE_PREF, loadDesktopI18n, pickLocale, switchDesktopLocale, systemLocale } from "./i18n";
+import { LOCALE_PREF, loadDesktopI18n, pickLocale, switchDesktopLocale, systemLocale } from "./i18n/runtime";
 import { KitText } from "./ui/kit-words";
 import { ToastProvider } from "./ui/Toast";
 import { baseName } from "./ui/time";
-import { WindowError, WindowView } from "./WindowView";
+import { preloadWindow, WindowError, WindowView } from "./WindowView";
 
 const params = new URLSearchParams(window.location.search);
-const fakeHost = inTauri() ? null : fakeHostAt(params);
-const host: Host = fakeHost ?? createTauriHost();
+let fakeHost: FakeHost | undefined;
+let preview: ReactNode;
+if (import.meta.env.DEV && !inTauri()) {
+  const [{ fakeHostAt }, { DevFrame }] = await Promise.all([import("./dev/address"), import("./dev/DevFrame")]);
+  fakeHost = fakeHostAt(params);
+  preview = <DevFrame host={fakeHost} />;
+}
+const host = fakeHost ?? createTauriHost();
+
+// Read this window's code alongside its translations, without pulling in the other windows.
+const windowReady = preloadWindow(host.window);
+watchSight();
 
 // The browser's own language, or `?lang=` while designing.
-const i18n = await loadDesktopI18n(
-  fakeHost && params.get("lang") ? pickLocale([params.get("lang")]) : systemLocale(),
-  host.platform,
-);
+const [i18n, ready] = await Promise.all([
+  loadDesktopI18n(fakeHost && params.get("lang") ? pickLocale([params.get("lang")]) : systemLocale(), host.platform),
+  windowReady,
+]);
 document.documentElement.lang = i18n.language;
 // A language picked in settings reaches every open screen.
 window.addEventListener("storage", (e) => {
@@ -75,7 +83,7 @@ if (root) {
             <ToastProvider>
               {/* A window that breaks shows why and a way to try again, never an empty window. */}
               <ErrorBoundary fallback={() => <WindowError />}>
-                {fakeHost ? <DevFrame host={fakeHost} /> : <WindowView name={host.window} />}
+                {preview ?? <WindowView name={host.window} ready={ready} />}
               </ErrorBoundary>
             </ToastProvider>
           </AppProvider>

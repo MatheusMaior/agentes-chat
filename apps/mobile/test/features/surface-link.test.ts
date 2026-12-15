@@ -279,17 +279,20 @@ describe("the mark on messages", () => {
     expect(surfaceTagText(t, null, "Ana", data)).toBeNull();
   });
 
-  test("only a person's message carries it: a glyph before the time on my own rows, a whole tag on others'", () => {
+  test("only a person's message carries it: a quiet line beside the time in every look, own and others'", () => {
     const src = readFileSync(join(import.meta.dir, "../../src/features/chat/MessageRow.tsx"), "utf8");
     expect(src).toMatch(/m\.author\.type === "person"\s*\?\s*surfaceTagText/);
-    // My own rows never draw the name line, so the mark rides in both of their time lines, ahead of the time.
+    // My own rows: before the time in the plain looks; under the bubble in bubbles, where the time waits on the pull.
     const own = src.slice(src.indexOf("if (onRight) {"), src.indexOf("const who = (inBubble: boolean)"));
-    expect(own.match(/\{surfaceTag \? <SurfaceMark tag=\{surfaceTag\}/g)?.length).toBe(2);
-    expect(own.indexOf("<SurfaceMark")).toBeLessThan(own.indexOf("when.time(m.createdAt)"));
-    expect(src).toMatch(/accessibilityLabel=\{tag\.label\} accessibilityHint=\{tag\.hint\}/);
-    // Others' rows: the tag counts as one, so a bubble with no names still shows its line, and wraps a long name.
-    expect(src).toMatch(/<Tag\s+icon="chat"\s+lead=\{<MarkIcon uri=\{iconUri\(serverUrl\(\), surfaceTag\.mark\)\}/);
-    expect(src).toMatch(/const tagged = Boolean\([^)]*surfaceTag/);
+    expect(own.indexOf("<ViaLine via={viaFoot} dot />")).toBeLessThan(own.lastIndexOf("when.time(m.createdAt)"));
+    expect(own).toContain("{bubbled && viaFoot ? (");
+    // Others' rows: before the clock on the name line, under the bubble in bubbles.
+    const who = src.slice(src.indexOf("const who = (inBubble: boolean)"), src.indexOf("const pinLine ="));
+    expect(who.indexOf("<ViaLine via={viaText}")).toBeLessThan(who.indexOf("clock(false)"));
+    expect(src).toContain("{bubbled && viaFoot ? <ViaLine via={viaFoot} /> : null}");
+    // The whole sentence: read aloud, and said on a tap.
+    expect(src).toMatch(/accessibilityLabel=\{via\.label\}\s+accessibilityHint=\{via\.hint\}/);
+    expect(src).toContain("onPress={() => toast({ title: via.hint })}");
   });
 });
 

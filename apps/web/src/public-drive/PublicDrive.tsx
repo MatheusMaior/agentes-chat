@@ -1,7 +1,6 @@
 import type { OfficePreview } from "@agenteschat/client";
-import { formatBytes } from "@agenteschat/client/lib/files";
 import { isolatedPage } from "@agenteschat/client/lib/isolated-page";
-import { Button, EmptyState, Icon, type IconName, Logo, SkeletonList } from "@agenteschat/ui";
+import { Button, EmptyState, Icon, Logo, SkeletonList } from "@agenteschat/ui";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import "./public-drive.css";
@@ -15,8 +14,6 @@ interface Entry {
   key: string;
   title: string;
   name: string | null;
-  path: string[];
-  size: number;
   media: string | null;
   preview: boolean;
 }
@@ -50,11 +47,6 @@ function usePublicData<T>(url: string | null) {
   return result;
 }
 
-function glyph(entry: Entry): IconName {
-  if (entry.media?.startsWith("image")) return "image";
-  if (entry.media?.startsWith("video")) return "video";
-  return /\.(xlsx?|csv|tsv|ods)$/i.test(entry.name ?? "") ? "spreadsheet" : "file";
-}
 function Loading() {
   const { t } = useTranslation();
   return <SkeletonList label={t("common.loading")} count={4} />;
@@ -128,7 +120,7 @@ function FileView({ entry, url }: { entry: Entry; url: string }) {
   }
 }
 
-/** A read-only, anonymous tree. Its navigation never puts file names or workspace paths into the address bar. */
+/** The anonymous viewer opens only the single saved file named by the link. */
 export function PublicDrive({ code }: { code: string }) {
   const api = `/api/public-drive/${code}`;
   const data = usePublicData<Listing>(code ? api : null);
@@ -137,8 +129,6 @@ export function PublicDrive({ code }: { code: string }) {
 
 export function PublicDriveListing({ api, data }: { api: string; data: Listing | null | undefined }) {
   const { t, i18n } = useTranslation();
-  const [path, setPath] = useState<string[]>([]);
-  const [chosen, choose] = useState<Entry | null>(null);
   const [expired, setExpired] = useState(false);
   useEffect(() => {
     if (!data?.expiresAt) return;
@@ -146,7 +136,14 @@ export function PublicDriveListing({ api, data }: { api: string; data: Listing |
     const timer = setTimeout(() => setExpired(true), Math.min(remaining, 7 * 86_400_000));
     return () => clearTimeout(timer);
   }, [data]);
-  if (data === null || expired)
+  if (data === undefined)
+    return (
+      <main className="public-drive">
+        <Loading />
+      </main>
+    );
+  const opened = data?.files[0];
+  if (data?.single !== true || data.files.length !== 1 || !opened || expired)
     return (
       <main className="public-drive public-drive--center">
         <Logo />
@@ -155,33 +152,13 @@ export function PublicDriveListing({ api, data }: { api: string; data: Listing |
         </EmptyState>
       </main>
     );
-  if (!data)
-    return (
-      <main className="public-drive">
-        <Loading />
-      </main>
-    );
-  const opened = data.single ? data.files[0] : chosen;
-  const match = data.files.filter((f) => path.every((part, i) => part === f.path[i]));
-  const folders = [...new Set(match.flatMap((f) => f.path.slice(path.length, path.length + 1)))];
-  const files = match.filter((f) => f.path.length === path.length);
-  const title = opened?.title ?? path.at(-1) ?? t("publicLink.shared");
-  const url = `${api}/${opened?.key}`;
+  const url = `${api}/${opened.key}`;
   return (
     <main className="public-drive">
       <header className="public-drive__header">
         <Logo className="public-drive__brand" size={24} />
-        {!data.single && (opened || path.length > 0) && (
-          <Button
-            icon="chevronLeft"
-            size="sm"
-            iconOnly
-            aria-label={t("drive.up")}
-            onClick={() => (opened ? choose(null) : setPath(path.slice(0, -1)))}
-          />
-        )}
         <div className="public-drive__label">
-          <h1 title={title}>{title}</h1>
+          <h1>{opened.title}</h1>
           <span>
             {data.expiresAt
               ? t("publicLink.expiry", {
@@ -193,44 +170,16 @@ export function PublicDriveListing({ api, data }: { api: string; data: Listing |
               : t("publicLink.never")}
           </span>
         </div>
-        {opened && (
-          <Button variant="primary" asChild>
-            <a href={`${url}/content`} download={opened.name ?? opened.title}>
-              <Icon name="download" />
-              {t("artifacts.download")}
-            </a>
-          </Button>
-        )}
+        <Button variant="primary" asChild>
+          <a href={`${url}/content`} download={opened.name ?? opened.title}>
+            <Icon name="download" />
+            {t("artifacts.download")}
+          </a>
+        </Button>
       </header>
-      {opened ? (
-        <Suspense fallback={<Loading />}>
-          <FileView key={opened.key} entry={opened} url={url} />
-        </Suspense>
-      ) : (
-        <div className="public-drive__scroll">
-          <div className="public-drive__list">
-            {folders.map((folder) => (
-              <Button
-                key={folder}
-                variant="bare"
-                className="public-drive__item"
-                onClick={() => setPath([...path, folder])}
-              >
-                <Icon name="drive" size={20} />
-                <strong>{folder}</strong>
-                <Icon name="chevronRight" size={16} />
-              </Button>
-            ))}
-            {files.map((file) => (
-              <Button key={file.key} variant="bare" className="public-drive__item" onClick={() => choose(file)}>
-                <Icon name={glyph(file)} size={20} />
-                <strong>{file.title}</strong>
-                <span>{formatBytes(i18n.language, file.size)}</span>
-              </Button>
-            ))}
-          </div>
-        </div>
-      )}
+      <Suspense fallback={<Loading />}>
+        <FileView key={opened.key} entry={opened} url={url} />
+      </Suspense>
     </main>
   );
 }

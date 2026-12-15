@@ -23,6 +23,7 @@ import {
 } from "../control/notch";
 import { homeServer } from "../control/server";
 import { type Home, pairedHomes } from "../control/store";
+import { visibleInterval } from "../control/visible-interval";
 import { agentOf, usePending } from "../hooks";
 import type { NotchInfo } from "../host/types";
 import { AgentFace, BrandFace, Count } from "../ui/bits";
@@ -61,8 +62,11 @@ export function Notch() {
   const panel = useRef<HTMLDivElement>(null);
   const peekTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // The notch can come and go (the lid closed on an external display): ask again now and then.
+  // A closed lid can hide this window. While there is work, keep looking for the display even then.
+  // With nothing to show, the next job can ask for the display when it starts.
+  const needsDisplay = state.kind !== "idle" || done !== null || mode === "open";
   useEffect(() => {
+    if (!needsDisplay) return;
     let live = true;
     const ask = () =>
       host
@@ -75,7 +79,7 @@ export function Notch() {
       live = false;
       clearInterval(timer);
     };
-  }, [host]);
+  }, [host, needsDisplay]);
 
   const peek = (ms: number) => {
     if (peekTimer.current) clearTimeout(peekTimer.current);
@@ -124,8 +128,7 @@ export function Notch() {
   // The clock on the wing ticks while it shows.
   useEffect(() => {
     if (!visible) return;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
+    return visibleInterval(() => setNow(Date.now()), 1000);
   }, [visible]);
 
   // Closed by a click anywhere else (the window loses focus) or Escape.
@@ -149,9 +152,12 @@ export function Notch() {
   useLayoutEffect(() => {
     const el = panel.current;
     if (!el || typeof ResizeObserver === "undefined") return;
-    const fit = () => setPanelHeight(Math.ceil(el.getBoundingClientRect().height));
+    const fit = (entries?: ResizeObserverEntry[]) => {
+      const h = entries?.[0]?.borderBoxSize?.[0]?.blockSize ?? el.offsetHeight;
+      setPanelHeight(Math.ceil(h));
+    };
     fit();
-    const ro = new ResizeObserver(fit);
+    const ro = new ResizeObserver((entries) => fit(entries));
     ro.observe(el);
     return () => ro.disconnect();
   }, [mode, dropping]);

@@ -3,6 +3,7 @@ import type { TFunction } from "i18next";
 import type { AiStatus } from "../api/types";
 import { activityVerb, toolActivity } from "../lib/activity";
 import { capitalize } from "../lib/format";
+import { can } from "../lib/permissions";
 import { modelLimitWords, usageWhen } from "../lib/plan-usage";
 import { waitFix } from "../lib/usage-pause";
 import type {
@@ -10,6 +11,7 @@ import type {
   DashboardEditPolicy,
   DashboardKind,
   DashboardLayoutInput,
+  DashboardList,
   DashboardSummary,
   HomeTile,
   Widget,
@@ -37,6 +39,35 @@ export const frozenBoard = <B extends Pick<DashboardSummary, "canEdit" | "canMan
   board: B,
   org: { deletion?: unknown } | null | undefined,
 ): B => (org?.deletion ? { ...board, canEdit: false, canManage: false } : board);
+
+/** The board's owner can share or pin it. Only administrators can change everyone's starting board. */
+export function canSetDefaultDashboard(
+  org: { permissions?: readonly string[]; deletion?: unknown },
+  board: Pick<DashboardSummary, "kind" | "audience">,
+) {
+  return board.kind === "board" && board.audience === "workspace" && !org.deletion && can(org, "administrator");
+}
+
+/** The two Home pickers share the current choice and the same options. Following a default keeps following it
+ * when an admin changes it. Choosing that board by name instead keeps it as a personal choice. */
+export function homeDashboardPicker(t: TFunction, list: DashboardList) {
+  const team = list.dashboards.find((b) => b.id === list.defaultDashboardId && b.audience === "workspace");
+  const current = list.dashboards.find((b) => b.id === list.homeDashboardId);
+  const home = t("dashboards.home");
+  return {
+    title: current?.title ?? home,
+    value: team && list.followsDefault ? "default" : (current?.id ?? "home"),
+    options: [
+      ...(team ? [{ value: "default", label: t("dashboards.workspaceDefault"), description: team.title }] : []),
+      { value: "home", label: home, description: t("dashboards.groups.mine") },
+      ...list.dashboards.map((board) => ({
+        value: board.id,
+        label: board.title,
+        description: t(board.audience === "private" ? "dashboards.groups.mine" : `dashboards.groups.${board.audience}`),
+      })),
+    ],
+  };
+}
 
 const byOrder = (a: DashboardSummary, b: DashboardSummary) =>
   Number(b.pinned) - Number(a.pinned) || a.position - b.position || a.title.localeCompare(b.title);

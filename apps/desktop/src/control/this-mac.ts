@@ -262,13 +262,14 @@ export function whenPaired(
 ) {
   const off = store.onEvent((id, event) => {
     if (id !== homeId || (event.kind !== "pair.done" && event.kind !== "pair.failed")) return;
+    clearTimeout(timer);
     off();
     if (event.kind !== "pair.done") return;
     if (chosen) void firstTools(store, homeId, chosen);
     onDone?.(event.org.name);
   });
   // A code nobody confirms expires; stop listening well after.
-  setTimeout(off, 30 * 60_000);
+  const timer = setTimeout(off, 30 * 60_000);
 }
 
 /**

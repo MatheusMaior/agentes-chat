@@ -488,9 +488,14 @@ function Faces({ ids, titles }: { ids: string[]; titles?: string[] }) {
   return (
     <AvatarStack className="pu-faces">
       {ids.slice(0, 3).map((id, i) => (
-        <span key={id} title={titles?.[i] ?? agentName(t, dir, id)}>
-          <AgentAvatar agentId={id} name={agentName(t, dir, id)} size="xs" labelled />
-        </span>
+        <AgentAvatar
+          key={id}
+          agentId={id}
+          name={agentName(t, dir, id)}
+          title={titles?.[i] ?? agentName(t, dir, id)}
+          size="xs"
+          labelled
+        />
       ))}
     </AvatarStack>
   );

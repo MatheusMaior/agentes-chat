@@ -51,6 +51,8 @@ export const STORED = {
   homeSectorsCollapsed: "home-sectors-collapsed",
   /** Which of Conversas' parts show and in what order (JSON `HomeLayout`, Você › Personalizar Conversas); none: all. */
   homeLayout: "home-layout",
+  /** The phone's Home Screen choices by place, person and workspace. No card data (ADR 0307). */
+  homeWidgets: "home-widgets",
   /** The Threads list's sections the person collapsed (JSON list). */
   threadsCollapsed: "threads-collapsed",
   /** Agentes' groups the person collapsed, in every workspace (JSON list of group ids). */
@@ -63,6 +65,10 @@ export const STORED = {
   joinAsked: "join-asked",
   /** The app's sounds on this phone: "tactile" (default), "sky", "pixel" or "off" (lib/sounds.ts). */
   sounds: "sounds",
+  /** How loud they play: "quiet", "normal" (default) or "loud" (lib/sounds.ts). */
+  soundVolume: "sound-volume",
+  /** The kinds of sound turned off on this phone, comma-separated ("ringing,mic"). */
+  soundsOff: "sounds-off",
   /** Offline-computer notices the person closed, by outage (JSON list; features/outages). */
   outagesDismissed: "outages-dismissed",
   /** The last conversation opened in each workspace (JSON by workspace id): "Onde você parou" (ADR 0108). */

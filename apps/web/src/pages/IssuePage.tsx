@@ -94,6 +94,7 @@ import {
 } from "@/lib/issues";
 import { Markdown } from "@/lib/markdown";
 import { useOpenParam } from "@/lib/open-param";
+import { usePageTitle } from "@/lib/page-title";
 import { useToast } from "@/lib/toast";
 import { useIssueRealtime } from "@/realtime/context";
 import { AssigneeFaces, AssigneesField } from "./IssueAssignees";
@@ -114,6 +115,8 @@ export function IssuePage({ number }: { number: number }) {
   const status = (issue.error as { status?: number } | null)?.status;
   const gone = status === 404 || status === 403;
   const i = gone ? undefined : issue.data;
+  // "#131 Corrigir o login · Tarefas · Acme", as its menus name it.
+  usePageTitle([i && `#${i.number} ${i.title}`, t("issues.title")]);
   const navigate = useNavigate();
   return (
     <IssueDeleteProvider onDeleted={() => void navigate({ to: "/org/$orgId/issues", params: { orgId: org.id } })}>

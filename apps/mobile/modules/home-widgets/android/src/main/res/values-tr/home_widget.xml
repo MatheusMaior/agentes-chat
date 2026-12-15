@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="home_widget_name">Pano araç takımı</string>
+  <string name="home_widget_choose">Bir araç takımı seç</string>
+  <string name="home_widget_description">Panodaki en güncel verileri gör.</string>
+  <string name="home_widget_empty">agentes’te bir araç takımı açıp ana ekranına ekle.</string>
+</resources>

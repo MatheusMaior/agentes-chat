@@ -372,6 +372,9 @@
     "headerAgent": "{{who}}. Profil öffnen",
     "headerChannel": "{{who}}. Optionen",
     "headerMembers": "{{who}}. Sehen, wer hier ist",
+    "inPortrait": "Im Gruppenbild",
+    "otherParticipants": "Weitere Mitglieder ({{count}})",
+    "seeParticipants": "Alle Mitglieder anzeigen ({{count}})",
     "switchHint": "Gedrückt halten, um die Unterhaltung zu wechseln",
     "switchTitle": "Unterhaltung wechseln",
     "switchSearch": "Unterhaltungen durchsuchen",
@@ -2766,7 +2769,16 @@
       "routine": "Seine Routine",
       "title": "Titel",
       "titlePlaceholder": "Ein kurzer Name für das Widget",
-      "titleSaved": "Titel gespeichert"
+      "titleSaved": "Titel gespeichert",
+      "screenAdd": "Zum Startbildschirm hinzufügen",
+      "screenTitle": "Widget auf dem Startbildschirm",
+      "screenPrivacy": "Dieses Widget erscheint in der Widget-Galerie deines Geräts. Wer deinen Startbildschirm sieht, kann die Daten lesen.",
+      "screenAllow": "Dieses Widget zulassen",
+      "screenStop": "Daten nicht mehr anzeigen",
+      "screenIos": "Halte eine freie Stelle auf dem Home-Bildschirm gedrückt. Tippe auf „Bearbeiten“ und dann auf „Widget hinzufügen“ oder auf +. Suche nach agentes und füge das Widget hinzu.",
+      "screenChoose": "Um den Inhalt zu wählen, halte das Widget gedrückt und tippe auf „Widget bearbeiten“.",
+      "screenLatest": "Dieses iPhone zeigt das zuletzt zugelassene Widget an.",
+      "screenAndroid": "Halte eine freie Stelle auf dem Startbildschirm gedrückt. Tippe auf „Widgets“, suche nach agentes und wähle dein Widget."
     },
     "example": {
       "stats1": "Besucher",
@@ -3344,7 +3356,6 @@
     "ringing": "Ruft dich an",
     "ringingIn": "Ein Anruf in {{place}}",
     "decline": "Ablehnen",
-    "reply": "Nachricht",
     "answer": "Annehmen",
     "endedTitle": "Anruf beendet",
     "endedIdle": "Der Anruf endete nach einer stillen Weile.",
@@ -3376,7 +3387,10 @@
       "tabRecap": "Zusammenfassung",
       "tabTranscript": "Transkript",
       "noTranscript": "Dieser Anruf hat kein Transkript",
-      "missing": "Öffne die Zusammenfassung über ihre Nachricht im Chat"
+      "missing": "Öffne die Zusammenfassung über ihre Nachricht im Chat",
+      "writing": "Zusammenfassung wird geschrieben",
+      "failed": "Die Zusammenfassung konnte nicht geschrieben werden",
+      "readTranscript": "Transkript lesen"
     },
     "voice": {
       "title": "Stimme und Anrufe",

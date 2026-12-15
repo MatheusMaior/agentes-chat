@@ -23,7 +23,8 @@ export type DitherKind =
   | "workspace"
   | "forming"
   | "card"
-  | "ask";
+  | "ask"
+  | "ripples";
 
 const PRELUDE = `
 uniform float2 size;
@@ -120,7 +121,7 @@ half4 main(float2 pos) {
 `;
 
 /** Kinds drawn with `MAIN_OVERLAY`. */
-const OVERLAID: ReadonlySet<DitherKind> = new Set(["workspace"]);
+const OVERLAID: ReadonlySet<DitherKind> = new Set(["workspace", "ripples"]);
 
 const FIELDS: Record<DitherKind, string> = {
   // The workspace's sky (@agenteschat/ui sky/workspace): `phoneField`, then `cloudAt` (hour 0, the Cloud) or
@@ -216,6 +217,36 @@ float field(float u, float v, float x, float y) {
 uniform float reach;
 float field(float u, float v, float x, float y) {
   return 1.0 - v / max(0.05, reach) + 0.05 * sin(u * 6.2832 + 0.8);
+}
+`,
+  // An agent's call tile (@agenteschat/ui sky/ripples `ripplesField` and `ripplesMotes`, line by line): `mode` 0 quiet,
+  // 1 listening, 2 speaking (rings as strong as `level`), 3 thinking (three motes in tone 7). Tones 0..`top` are the field's.
+  ripples: `
+uniform float top;
+uniform float mode;
+uniform float level;
+float field(float u, float v, float x, float y) {
+  float d = length(float2((u - 0.5) * size.x / size.y, v - 0.47));
+  float f = 0.3 + 0.35 * max(0.0, 1.0 - d * 1.6) + 0.04 * sin(u * 3.0 + t * 0.4);
+  float amp = abs(mode - 2.0) < 0.5 ? 0.25 + level * 0.9 : (abs(mode - 1.0) < 0.5 ? 0.35 : 0.0);
+  if (amp <= 0.0) return f;
+  float period = abs(mode - 2.0) < 0.5 ? 0.9 : 4.0;
+  for (int k = 0; k < 3; k++) {
+    float r = fract(t / period + float(k) / 3.0);
+    float e = (d - r * 0.95) / 0.035;
+    f += amp * (1.0 - r) * exp(-(e * e));
+  }
+  return f;
+}
+float overlay(float x, float y, float w, float h) {
+  if (mode < 2.5) return 0.0;
+  for (int k = 0; k < 3; k++) {
+    float a = (t + 0.6) * 1.4 + float(k) * 2.0943951;
+    float mx = floor(w / 2.0 + cos(a) * h * 0.42 + 0.5);
+    float my = floor(h * 0.47 + sin(a) * h * 0.3 + 0.5);
+    if (x >= mx && x < mx + 2.0 && y >= my && y < my + 2.0) return 2.0;
+  }
+  return 0.0;
 }
 `,
   // A request card's top (the web's `CardSky`, the same field): its agent's color from the top, deeper to the right,

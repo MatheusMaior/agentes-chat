@@ -258,12 +258,15 @@ export function StorageSection() {
 
 /**
  * The workspace's own Cloud computer's disk: what takes it by kind, as a bar with its legend (each kind's name and
- * amount, then what is free), and near full the way out: an agent clears caches and temporary files.
+ * amount, then what is free), and near full the way out: an agent clears caches and temporary files. Under a storage
+ * limit the storage bar above is the one bar, the computer one of its parts: here only what takes that part, by kind,
+ * with no bar or colors of its own (they'd clash with the storage bar's) and no size or free space.
  */
 function ComputerStorageCard() {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
   const storage = computerStorage(managedOf(useMachines(org.id).data)?.disk ?? null);
+  const counted = useWorkspaceLimits(org.id).data?.storage.limitBytes != null;
   const lodi = rightHandOf(useDirectory(org.id).agents);
   if (!storage) return null;
   const size = (gb: number) => formatBytes(i18n.language, gb * 2 ** 30);
@@ -272,14 +275,20 @@ function ComputerStorageCard() {
       <CardHeader
         id="storage-computer"
         title={t("storage.computer.title")}
-        subtitle={t("storage.computer.used", { used: size(storage.usedGb), size: size(storage.sizeGb) })}
+        subtitle={
+          counted
+            ? t("storage.computer.inUse", { used: size(storage.usedGb) })
+            : t("storage.computer.used", { used: size(storage.usedGb), size: size(storage.sizeGb) })
+        }
       />
-      <Meter
-        value={storage.usedGb}
-        max={storage.sizeGb}
-        label={t("storage.computer.bar")}
-        segments={storage.parts.map((p) => ({ key: p.key, value: p.gb, deep: p.light, light: p.dark }))}
-      />
+      {!counted && (
+        <Meter
+          value={storage.usedGb}
+          max={storage.sizeGb}
+          label={t("storage.computer.bar")}
+          segments={storage.parts.map((p) => ({ key: p.key, value: p.gb, deep: p.light, light: p.dark }))}
+        />
+      )}
       {storage.parts.length > 0 ? (
         <div className="plan-legend storage-legend">
           {storage.parts.map((p) => (
@@ -288,14 +297,16 @@ function ComputerStorageCard() {
               className="plan-legend__item"
               style={{ "--seg-deep": p.light, "--seg-light": p.dark } as CSSProperties}
             >
-              <UsageSwatch />
+              {!counted && <UsageSwatch />}
               {t(`storage.computer.part.${p.key}`)} <b>{size(p.gb)}</b>
             </span>
           ))}
-          <span className="plan-legend__item storage-legend__free">
-            <UsageSwatch />
-            {t("storage.computer.part.free")} <b>{size(storage.freeGb)}</b>
-          </span>
+          {!counted && (
+            <span className="plan-legend__item storage-legend__free">
+              <UsageSwatch />
+              {t("storage.computer.part.free")} <b>{size(storage.freeGb)}</b>
+            </span>
+          )}
         </div>
       ) : (
         <p className="small muted">{t("storage.computer.measuring")}</p>

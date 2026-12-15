@@ -72,6 +72,9 @@ test("sent with the list open (the send button): the box empties and the list cl
   expect(box.value).toBe("");
   expect(box.getAttribute("aria-expanded")).toBe("false");
   expect(screen.queryByRole("listbox")).toBeNull();
+  // Pasting exactly the same text in the next message is a new mention, even at the same caret.
+  await type("oi @hel");
+  expect(screen.getByRole("listbox", { name: "Pessoas e agentes" })).toBeTruthy();
 });
 
 test("the # list too: Enter on a name typed in full picks it first", async () => {

@@ -45,7 +45,12 @@ export function DashboardsScreen() {
       key={board.id}
       board={board}
       title={board.title}
-      sub={board.id === onHome ? t("dashboards.onHome") : undefined}
+      sub={[
+        board.id === onHome && t("dashboards.onHome"),
+        board.id === list.data?.defaultDashboardId && t("dashboards.workspaceDefault"),
+      ]
+        .filter(Boolean)
+        .join(" · ")}
       onPress={() => router.push(boardHref(board.id))}
     />
   );

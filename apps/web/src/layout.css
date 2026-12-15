@@ -140,6 +140,11 @@ p {
   gap: var(--form-gap) var(--space-3);
 }
 
+/* Keep the page in place when the sidebar floats over its rail. The title bar spans the same rail. */
+:root {
+  --sidebar-rail-width: 68px;
+  --sidebar-tool-width: 64px;
+}
 /* Workspace shell */
 .shell {
   position: relative;
@@ -239,6 +244,7 @@ p {
   flex-direction: column;
   border-bottom: 1px solid var(--line);
   background: var(--surface-raised);
+  --stack-ring: var(--surface-raised);
 }
 /* The notices on top of the work area (`MorphRoom`): their room glides, never shrinks. */
 .shell__notices {
@@ -287,7 +293,6 @@ p {
 }
 .outage__crew {
   display: inline-flex;
-  gap: 2px;
 }
 .outage__acts {
   flex: none;
@@ -501,10 +506,13 @@ p {
    panels, the wiki's and the calendar's) shows its thumb only while the pointer is on it or the keyboard moves through
    it. The scrollbar is still drawn, clear, so nothing moves when it shows. Through the token: Chrome repaints a
    scrollbar when its element's style changes, never for a `:hover` that only its pseudo-elements read. A list of
-   columns, not every box: a rule on every box would restyle a long chat's whole subtree on each hover. */
+   columns, not every box: a rule on every box would restyle a long chat's whole subtree on each hover.
+   In a chat only the messages scroll. Changing an inherited token on the whole page whenever the composer
+   gains focus restyled the entire history on every switch. */
 :is(
   .sidebar__scroll,
-  .shell__main,
+  .shell__main:not(.shell__main--chat),
+  .channel__messages,
   .shell__main .page-split > *,
   .issues-col > .issues-col__cards,
   .side-col__scroll,
@@ -1522,12 +1530,12 @@ html:not([data-pointer]) .member-row--add:focus-visible {
 }
 
 /* ── Artifacts: chat card, viewer, Drive ─────────────────────────────────── */
-/* Cards take the full row; file tiles (images, files) sit side by side and wrap. */
+/* Attachment sizing, media and album layouts load with ArtifactCard (components/artifacts/attachment-tiles.css). */
 /* ── Attachments on a message: tiles of one size, side by side ─────────────
    Each a cover on top (what it holds, drawn small: a document's start, a table's first rows, a change's files, a
    diagram, a page) and its name with its kind and size under it. One surface: a hairline and the cut corner, nothing
    raised inside. A picture is only its cover, its name and size in its tip. Alone on its message a tile is wider; a
-   picture alone shows whole. */
+   tall photo is cropped to a portrait preview. */
 .artifact-cards {
   display: flex;
   flex-wrap: wrap;
@@ -1550,83 +1558,6 @@ html:not([data-pointer]) .member-row--add:focus-visible {
   border-radius: var(--msg-card-r);
   border-start-start-radius: var(--msg-card-cut);
   box-shadow: var(--msg-card-edge);
-}
-.artifact-tile {
-  /* Three to a row in a message's 640px. */
-  --tile-w: 206px;
-  --tile-cover: 140px;
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  width: var(--tile-w);
-  overflow: hidden;
-  /* A tile, three to a row: the cards' corners, face and edge at its own width. */
-  background: var(--msg-card-face);
-  border-radius: var(--msg-card-r);
-  border-start-start-radius: var(--msg-card-cut);
-  box-shadow: var(--msg-card-edge);
-  transition: box-shadow 0.2s var(--out);
-}
-.artifact-tile:hover {
-  box-shadow:
-    0 0 0 1px var(--line2),
-    var(--e2);
-}
-html:not([data-pointer]) .artifact-tile:has(.artifact-tile__open:focus-visible) {
-  box-shadow: var(--focus-ring);
-}
-/* Lengths, never `min(100%, …)`: a percentage counts as no cap while my own row sizes to what it holds. */
-.artifact-cards > .artifact-tile:only-child {
-  --tile-w: 320px;
-  --tile-cover: 180px;
-}
-/* "+ N files" after the first tiles, a tile of their size: it opens the viewer on the rest. */
-.artifact-tile--more {
-  align-self: stretch;
-  min-height: var(--tile-cover);
-  align-items: center;
-  justify-content: center;
-  padding: var(--space-3);
-  border: 0;
-  background: var(--plate);
-  box-shadow: inset 0 0 0 1px var(--line2);
-  font: inherit;
-  font-size: 14px;
-  font-weight: 650;
-  color: var(--ink);
-  cursor: pointer;
-}
-.artifact-tile--more:hover {
-  background: color-mix(in srgb, var(--ink) 8%, var(--plate));
-  box-shadow: inset 0 0 0 1px var(--line2);
-}
-html:not([data-pointer]) .artifact-tile--more:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-}
-/* Before its details arrive: the same cover and name (`LoadingTile`), so it has its final size already. */
-.artifact-tile--loading {
-  background: var(--sunken);
-  box-shadow: none;
-}
-/* The whole tile opens the viewer; its corner actions sit above this button. */
-.artifact-tile__open {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  padding: 0;
-  border: 0;
-  border-radius: inherit;
-  background: none;
-  cursor: pointer;
-}
-html:not([data-pointer]) .artifact-tile__open:focus-visible {
-  outline: none;
-}
-/* Under the pointer a file's tile takes the rows' plate over its cover and name, as well as its lift: the lift alone
-   is a dark shadow, which a dark page hides. A picture keeps only its zoom cursor. */
-.artifact-tile:not([data-media]) .artifact-tile__open:hover {
-  background: var(--plate-soft);
 }
 .artifact-tile__cover {
   position: relative;
@@ -1664,7 +1595,7 @@ html:not([data-pointer]) .artifact-tile__open:focus-visible {
   color: var(--faint);
   overflow-wrap: anywhere;
 }
-/* Download and More over the cover's corner on hover (always shown on touch). */
+/* Download and More over the cover's corner on hover. A touch screen keeps them on file cards. */
 .artifact-tile__acts {
   position: absolute;
   top: 8px;
@@ -1841,35 +1772,6 @@ html:not([data-pointer]) .artifact-tile__open:focus-visible {
   width: 28px;
   height: 28px;
 }
-/* A page: drawn at 1000px wide and scaled to the tile. */
-.artifact-tile__page {
-  position: relative;
-  height: 100%;
-  overflow: hidden;
-  background: #fff;
-}
-.artifact-tile__page-frame {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 1000px;
-  height: 900px;
-  border: 0;
-  transform: scale(var(--page-scale, 0.25));
-  transform-origin: top left;
-  background: #fff;
-}
-.artifact-tile__cover .artifact-diagram--compact {
-  height: 100%;
-  max-height: none;
-  box-sizing: border-box;
-  padding: 8px 12px;
-  align-items: center;
-}
-.artifact-tile__cover .artifact-diagram--compact img {
-  max-width: 100%;
-  max-height: calc(var(--tile-cover) - 16px);
-}
 /* A PDF's first page (`PdfCover`): the type's cover until it is drawn, then on a tile the page's top across it, on
    its own white. */
 .pdf-cover {
@@ -1897,60 +1799,6 @@ html:not([data-pointer]) .artifact-tile__open:focus-visible {
     transition: opacity 200ms var(--out);
   }
 }
-/* A picture fills its cover. */
-.artifact-tile__picture {
-  display: block;
-  height: 100%;
-  background: var(--sunken);
-}
-.artifact-tile__picture img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.artifact-tile[data-media] {
-  box-shadow: 0 0 0 1px var(--line);
-}
-.artifact-tile[data-media] .artifact-tile__open {
-  cursor: zoom-in;
-}
-.artifact-tile[data-media] .artifact-tile__cover {
-  border-bottom: 0;
-}
-/* The tip (a picture's or a video's name and size) hangs from the whole tile: over a picture it is the open button's
-   box, around a video its player. */
-.artifact-tile__tip {
-  display: block;
-}
-.artifact-tile[data-media] > .artifact-tile__tip {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  border-radius: inherit;
-}
-/* A picture alone on its message: whole inside the lone tile's box. Its own proportions are known only once it
-   decodes, and a tile that took them then would move every row under it. */
-.artifact-cards > .artifact-tile[data-media]:only-child .artifact-tile__picture img {
-  object-fit: contain;
-}
-/* A picture alone whose size the server read (`data-ratio`, before its details load too): its own proportions, up to
-   400px wide and 440px high, from the first paint. Lengths only, as above. */
-.artifact-cards > .artifact-tile[data-ratio]:only-child {
-  --tile-w: min(400px, calc(440px * var(--ratio)));
-}
-.artifact-cards > .artifact-tile[data-ratio]:only-child .artifact-tile__cover {
-  height: auto;
-  aspect-ratio: var(--ratio);
-}
-/* A picture fetched after its tile showed (one just made or sent) comes into focus; one read again from the cache is
-   simply there. */
-@keyframes picture-in {
-  from {
-    opacity: 0;
-    filter: blur(16px);
-  }
-}
 /* Where a picture an agent is making will show (`ImageMaking`): a lone picture's box, the agent's sky forming in it
    (`ImageSky`, its canvas filling the box), and the words over it at the bottom left. */
 .artifact-cards > .image-making {
@@ -1966,11 +1814,6 @@ html:not([data-pointer]) .artifact-tile__open:focus-visible {
   border-start-start-radius: var(--msg-card-cut);
   background: var(--bg);
   box-shadow: var(--msg-card-edge);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .artifact-tile__picture img[data-fresh] {
-    animation: picture-in 0.7s var(--out) both;
-  }
 }
 .image-making__label {
   position: absolute;
@@ -2003,48 +1846,6 @@ html:not([data-pointer]) .artifact-tile__open:focus-visible {
   height: var(--tile-cover);
   aspect-ratio: auto;
   object-fit: cover;
-}
-/* On a phone: pictures and videos two to a row; a file the whole row, since its name wraps whole and half a row would
-   take it a word a line (a table's cover keeps two columns, the rest wouldn't read); alone, the whole width up to its
-   size. */
-@media (max-width: 640px) {
-  /* My row fits its contents. Give a group of percentage-sized tiles a width before any picture decodes,
-     capped by the space the message actually has. A lone tile keeps its own dimensions. */
-  .artifact-cards:has(> .artifact-tile:not(:only-child)) {
-    width: var(--msg-card-w);
-    max-width: 100%;
-  }
-  .artifact-tile {
-    --tile-w: calc(50% - 5px);
-    --tile-cover: 120px;
-  }
-  .artifact-tile:not([data-media]) {
-    --tile-w: 100%;
-  }
-  .artifact-tile[data-kind="video"] {
-    --tile-w: calc(50% - 5px);
-  }
-  .artifact-tile--more {
-    min-height: var(--control-h-md);
-  }
-  .artifact-tile__table :is(th, td):nth-child(n + 3) {
-    display: none;
-  }
-}
-/* Two to a row on a phone under 390px, a tile is too narrow for a document's words at their size: they'd wrap one or
-   two a line. The same cover, drawn smaller (as `.chat-look__mini` draws a conversation). */
-.artifact-tile__cover:has(> :is(.artifact-tile__doc, .artifact-tile__text)) {
-  container: tile-cover / inline-size;
-}
-@container tile-cover (max-width: 150px) {
-  :is(.artifact-tile__doc, .artifact-tile__text) {
-    zoom: 0.75;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .artifact-tile {
-    transition: none;
-  }
 }
 /* A diagram taller than the box scrolls inside it, at its own proportions (not stretched to the box's height). */
 .artifact-diagram {
@@ -3532,12 +3333,6 @@ html:not([data-pointer]) .table-card__more:focus-visible {
     padding-left: 16px;
     padding-right: 16px;
   }
-}
-.actor-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
 }
 .issue-label {
   margin-left: 0;
@@ -5926,7 +5721,7 @@ html:not([data-pointer]) .tr-subj__h:focus-visible {
  */
 @media (prefers-reduced-motion: no-preference) {
   .shell__main:not(.thread-panel__chat, [data-continues]) {
-    will-change: transform;
+    contain: layout;
   }
 }
 /* "Carregando mensagens anteriores…": floats over the top, takes no space (no jump). */
@@ -6009,8 +5804,11 @@ html:not([data-pointer]) .tr-subj__h:focus-visible {
  * it was laid out once (`data-sized`, set by the list's ResizeObserver): skipped from then on, it keeps the height it
  * remembers. Such a browser draws a skipped row only once it reaches the screen: one never drawn would come in at the
  * 56px placeholder and grow as it crosses the list's top edge, pushing what the person reads down by hundreds of pixels
- * on every long message scrolled into view from above.
+ * on every long message scrolled into view from above. On a short history (the latest page and up to one more),
+ * keep the rows drawn. In WebKit, skipping and restoring them as the viewport moves costs more than scrolling the
+ * measured page. Long histories still skip distant rows.
  */
+.channel__messages[data-manual-anchor="page"] .ac-msg,
 .channel__messages[data-manual-anchor] .ac-msg:not([data-sized]) {
   content-visibility: visible;
 }
@@ -6041,7 +5839,7 @@ html:not([data-pointer]) .tr-subj__h:focus-visible {
 .channel__messages .ac-msg:is(:hover, :focus-within, .ac-msg--streaming),
 .channel__messages .ac-msg:has(.ac-msg__actions[data-open="true"], [aria-expanded="true"]),
 .channel__messages > .dm-intro,
-.channel__messages > .ac-msg:nth-last-of-type(-n + 3) {
+.channel__messages > [data-newest] {
   content-visibility: visible;
   overflow-anchor: auto;
 }
@@ -6154,112 +5952,45 @@ html:not([data-pointer]) .tr-subj__h:focus-visible {
 
 /* Composer area: the floating card sits on the page with breathing room. */
 
-/* "Lembrete" next to the agent's name on a reminder message; "Rotina «X»" on what a routine found. Its words on the
-   baseline of the words around it (the name's, Ver relatório after it), its glyph or face in their line's middle. */
+/*
+ * What a message is, beside its author's name (a routine it answers, a reminder, an app, who asked it, a fast reply):
+ * quiet, as a done reply's work there (`.ac-tools__via`, ADR 0273, addendum of 2026-12-14, second round), faint and
+ * regular, its words on the name's baseline, its glyph or face in their line's middle. What opens something (a
+ * routine, its report) inks under the pointer; what follows it on the line (`--then`) comes after a dot.
+ */
 .msg-reminder {
   display: inline-flex;
   align-items: baseline;
-  gap: 4px;
+  gap: var(--space-1);
   margin-left: 6px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 400;
+  color: var(--faint);
 }
 .msg-reminder > :is(.ac-icon, .ac-brand, .ac-avatar) {
   align-self: center;
 }
 .msg-reminder--link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
   text-decoration: none;
+  cursor: pointer;
 }
 .msg-reminder--link:hover {
   color: var(--ink);
 }
-
-/* A routine's or a reminder's message opens with its head (`MessageHead`), as on the phone: the tile as tall as the
-   name's line and beside it alone, the kind under the name, and a hairline 12 over the words. The name and the kind
-   are one line each. In the words' own column, whatever the look: a bubble's, under its name. */
-.msg-head {
-  position: relative;
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  margin-bottom: 12px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--line);
-  white-space: normal;
-  overflow-wrap: normal;
-}
-.msg-head .msg-head__tile {
-  border-radius: 30%;
-}
-.msg-head__words {
-  flex: 1;
-  min-width: 0;
-  display: grid;
-}
-.msg-head__open {
-  display: grid;
-  min-width: 0;
-  color: inherit;
-  text-decoration: none;
-}
-/* The whole head opens the routine: the link's box stretched over it, the hairline's room left out. */
-.msg-head__open::after {
-  content: "";
-  position: absolute;
-  inset: 0 0 13px;
-  border-radius: 6px;
-}
-html:not([data-pointer]) .msg-head__open:focus-visible {
-  outline: none;
-}
-html:not([data-pointer]) .msg-head__open:focus-visible::after {
-  box-shadow: var(--focus-ring);
-}
-.msg-head__name {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-size: 15px;
-  line-height: 20px;
-  font-weight: 600;
-  color: var(--ink);
-}
-/* Keep the report button's focus ring inside the clip, even when its label fills the line. */
-.msg-head__kind {
-  margin: calc(-1 * var(--ring-room));
-  padding: var(--ring-room);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-size: 13px;
-  line-height: 18px;
-  color: var(--faint);
-}
-/* Over the stretched link: "See the report" unfolds the report, as the tag's did. */
-.msg-head__report {
-  position: relative;
-  z-index: 1;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  font: inherit;
-  font-weight: 600;
-  color: var(--muted);
-  cursor: pointer;
-}
-.msg-head__report:hover {
-  color: var(--ink);
-}
-html:not([data-pointer]) .msg-head__report:focus-visible {
+html:not([data-pointer]) .msg-reminder--link:focus-visible {
   outline: none;
   border-radius: 2px;
   box-shadow: var(--focus-ring);
 }
-/* An unfolded report under the head stands 8 over the words: its own box holds the gap, the report sets none. */
-.msg-head__unfolded {
-  margin-bottom: 8px;
-  white-space: normal;
+.msg-reminder--then {
+  margin-left: var(--space-1);
+}
+.msg-reminder--then::before {
+  content: "·";
 }
 
 .sandbox-warning {
@@ -6821,6 +6552,7 @@ html:not([data-pointer]) .avatar-builder__swatch:focus-visible {
   box-sizing: border-box;
   padding: 14px 16px;
   border: 1px solid var(--field-line);
+  box-shadow: var(--field-relief);
   border-radius: var(--radius-lg);
   background: var(--field-bg);
   color: var(--ink);
@@ -6836,7 +6568,7 @@ html:not([data-pointer]) .avatar-builder__swatch:focus-visible {
 .wiki-editor__text:focus {
   outline: none;
   background: var(--raised);
-  box-shadow: var(--e2), var(--field-ring);
+  box-shadow: var(--field-focus-lift), var(--field-ring);
 }
 .wiki-editor__preview {
   min-height: 420px;
@@ -7547,9 +7279,9 @@ html:not([data-pointer]) .run-continue:focus-visible {
 
 /* ── Calendário: pages/calendar.css ── */
 .sidebar[data-rail="true"] {
-  flex: 0 0 68px;
-  width: 68px;
-  min-width: 68px;
+  flex: 0 0 var(--sidebar-rail-width);
+  width: var(--sidebar-rail-width);
+  min-width: var(--sidebar-rail-width);
   align-items: center;
   gap: 14px;
   padding: 14px 10px;
@@ -7566,8 +7298,8 @@ html:not([data-pointer]) .run-continue:focus-visible {
   z-index: var(--z-floating);
   box-shadow: var(--e3);
 }
-.shell:has(> .sidebar[data-float="true"]) {
-  padding-left: 68px;
+.sidebar[data-float="true"] ~ .shell__work {
+  margin-left: var(--sidebar-rail-width);
 }
 .sidebar[data-rail="true"] .sidebar__org-text,
 .sidebar[data-rail="true"] .sidebar__org-button > .ac-icon,
@@ -9882,7 +9614,7 @@ html:not([data-pointer]) .newag__addrow:focus-visible {
 }
 .newag__money-field .ac-input-affix:focus-within {
   background: var(--raised);
-  box-shadow: var(--e2), var(--field-ring);
+  box-shadow: var(--field-focus-lift), var(--field-ring);
 }
 .newag__money-field .ac-input-affix__prefix {
   padding-inline-end: var(--space-1);
@@ -11726,6 +11458,25 @@ html:not([data-pointer]) .agp-subnav__item:focus-visible {
   list-style: none;
   color: var(--ink2);
 }
+/* Archiving an agent: what depends on it, a group a row, then what stays. */
+.agp-archive {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.agp-archive__count {
+  font-weight: 400;
+  color: var(--muted);
+}
+.agp-archive__outcome {
+  font-size: var(--text-sm);
+  line-height: 20px;
+  color: var(--muted);
+}
+.agp-archive__kept {
+  margin: 0;
+  color: var(--ink2);
+}
 /* The save bar and its list of changes */
 .agp-savebar {
   position: sticky;
@@ -11863,9 +11614,6 @@ html:not([data-pointer]) .agp-changes__jump:focus-visible {
 .msg-react__agents > .ac-avatar {
   width: 16px;
   height: 16px;
-}
-.msg-react__agents > * + * {
-  margin-left: -4px;
 }
 
 /* After my 👎 on an agent's reply: a private "redo or explain?" under it */
@@ -12037,9 +11785,7 @@ html:not([data-pointer]) .agp-inplace:focus-visible .agp-inplace__pen {
   padding: 4px 8px;
   border-radius: 10px;
   background: var(--field-bg);
-  box-shadow:
-    inset 0 0 0 1px var(--field-line),
-    var(--field-ring);
+  box-shadow: var(--field-inset), var(--field-ring);
 }
 .agp-inplace__field input {
   min-width: 4ch;
@@ -12138,9 +11884,7 @@ html:not([data-pointer]) button.agp-roletag:focus-visible .agp-roletag__pen {
   height: 28px;
   padding-block: 0;
   background: var(--field-bg);
-  box-shadow:
-    inset 0 0 0 1px var(--field-line),
-    var(--field-ring);
+  box-shadow: var(--field-inset), var(--field-ring);
   cursor: text;
 }
 .agp-roletag--edit input {
@@ -12329,8 +12073,6 @@ html[data-menu-overlay] .shell {
 }
 .sidebar__menu-crew {
   display: inline-flex;
-  align-items: center;
-  gap: 4px;
   margin-left: var(--space-2);
 }
 
@@ -12769,8 +12511,18 @@ html:not([data-pointer]) .channel-perms__target:focus-visible {
   opacity: 1;
   pointer-events: auto;
 }
+/* Keep the focus selector separate on deeper descendants. In WebKit a nested :focus-within
+   there can invalidate the whole workspace every time the composer gets focus. */
 .sidebar:not([data-rail="true"])
-  .sidebar__row[data-acts]:is(:hover, :focus-within, :has([data-state="open"]))
+  .sidebar__row[data-acts]:hover
+  > .sidebar__item
+  > :is(.sidebar__item-meta, .sidebar__unread),
+.sidebar:not([data-rail="true"])
+  .sidebar__row[data-acts]:focus-within
+  > .sidebar__item
+  > :is(.sidebar__item-meta, .sidebar__unread),
+.sidebar:not([data-rail="true"])
+  .sidebar__row[data-acts]:has([data-state="open"])
   > .sidebar__item
   > :is(.sidebar__item-meta, .sidebar__unread) {
   visibility: hidden;
@@ -14283,159 +14035,6 @@ html:not([data-pointer]) .rh-set__face-edit:focus-visible {
   }
 }
 
-.work-card__badge {
-  flex: none;
-  padding: 2px 6px;
-  border-radius: 6px;
-  background: var(--plate);
-  color: var(--ink2);
-  font-size: 11.5px;
-  line-height: 16px;
-  font-weight: 600;
-}
-.work-card[data-tone="waiting"] {
-  --tone: var(--warn);
-}
-.work-card[data-tone="done"] {
-  --tone: var(--ok);
-}
-.work-card[data-tone="failed"] {
-  --tone: var(--danger);
-}
-.work-card:is([data-tone="working"], [data-tone="waiting"], [data-tone="done"], [data-tone="failed"])
-  .work-card__badge {
-  background: color-mix(in srgb, var(--tone) 13%, transparent);
-  color: color-mix(in srgb, var(--tone) 86%, var(--ink));
-}
-[data-theme="dark"]
-  .work-card:is([data-tone="working"], [data-tone="waiting"], [data-tone="done"], [data-tone="failed"])
-  .work-card__badge {
-  background: color-mix(in srgb, var(--tone) 26%, transparent);
-  color: color-mix(in srgb, var(--tone), white 55%);
-}
-/* The agent's own long work under its "Vou cuidar disso" (ADR 0121), as the phone draws it: the conversation's card
-   (the hairline and the cut corner, as the reply's tools), the agent's face with "Em segundo plano" rising to its top
-   (a face line, `.ac-captop`) and the stop square ending that line (`.ac-captail`), its state as a badge with its
-   facts and ways in under it; what it asks or its last update under a hairline, and when it says more. Its slot is the
-   body's width: a card in a slot under 420px (a phone's width, a narrow thread) keeps the face beside its title alone
-   and takes the state under them, across the card (a MediaRow), never a face owning a column beside squeezed words. */
-.work-slot {
-  container: work-card / inline-size;
-}
-.work-card {
-  --tone: var(--work-tone, var(--agent));
-  padding: 12px;
-  font-size: 13px;
-  line-height: 20px;
-  color: var(--muted);
-}
-.work-card__row {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  grid-template-areas:
-    "face title end"
-    "face state end";
-  align-items: start;
-  column-gap: 10px;
-}
-/* Its face leads the face line itself; in a narrow card it is a MediaRow's face box, the title on its middle. */
-.work-card__face {
-  display: contents;
-}
-.work-card__face > .ac-avatar {
-  grid-area: face;
-}
-.work-card__title {
-  grid-area: title;
-  /* Its top is `.ac-captop`'s: the rise to the face's top. */
-  margin-inline: 0;
-  margin-block-end: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-size: 15px;
-  line-height: 20px;
-  font-weight: 600;
-  color: var(--ink);
-}
-/* Each part stays whole: a narrow card takes the ways in to a line of their own, never a part cut off. */
-.work-card__state {
-  grid-area: state;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 6px;
-  min-width: 0;
-  margin: 0;
-  white-space: nowrap;
-}
-.work-card__facts {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-/* The ways in are links, apart from the facts by a word's room rather than a dot, which would open a wrapped line; the
-   room is on the part before them, so a wrapped line starts flush. */
-.work-card__ways {
-  display: inline-flex;
-  gap: var(--space-3);
-}
-.work-card__state > :has(+ .work-card__ways) {
-  margin-inline-end: 6px;
-}
-.work-card .ac-workline__action {
-  color: var(--ink2);
-}
-/* The title's line box, so the stop square sits on that line and rises with it. */
-.work-card__end {
-  grid-area: end;
-  font-size: 15px;
-  line-height: 20px;
-}
-@container work-card (max-width: 419px) {
-  .work-card__row {
-    grid-template-areas:
-      "face title end"
-      "state state state";
-    align-items: center;
-    row-gap: 10px;
-  }
-  .work-card__face {
-    grid-area: face;
-    display: flex;
-  }
-  .work-card__row > .ac-captop {
-    margin-block-start: 0;
-  }
-  .work-card__row > .work-card__end {
-    align-self: center;
-  }
-}
-.work-card__detail {
-  display: grid;
-  gap: 4px;
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
-}
-.work-card__update,
-.work-card__question {
-  margin: 0;
-  font-size: 14px;
-  line-height: 20px;
-  color: var(--ink2);
-  overflow-wrap: anywhere;
-}
-/* What it asks: two lines at most, all of it on hover; Abrir thread has it whole. */
-.work-card__question {
-  display: -webkit-box;
-  overflow: hidden;
-  color: var(--ink);
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-}
-
 /*
  * The app store (`AppStore`, a dialog) and Settings › Apps: the suggestions as features on their brand's pixel sky, then
  * services as lines on hairlines (no card in a card), each with its one button. A state is plain text in its color.
@@ -15218,7 +14817,7 @@ html:not([data-pointer]) .store-back:focus-visible {
   flex-direction: column;
   align-items: center;
   gap: var(--space-1);
-  width: 64px;
+  width: var(--sidebar-tool-width);
   padding: var(--space-4) 0;
   border-right: 1px solid var(--line);
   overflow-y: auto;
@@ -15267,6 +14866,9 @@ html:not([data-pointer]) .store-back:focus-visible {
   transition:
     background-color 0.15s,
     color 0.15s;
+  /* Where its count and its dot are centred (`.sidebar__tile-count`): a pixel past its icon's top right corner. */
+  --tile-mark-x: calc(50% + var(--control-icon-md) / 2 + 1px);
+  --tile-mark-y: calc(50% - var(--control-icon-md) / 2 - 0.5px);
 }
 .sidebar__tile > .ac-icon {
   width: var(--control-icon-md);
@@ -15285,17 +14887,39 @@ html:not([data-pointer]) .sidebar__tile:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
 }
-/* A tile's count, on one anchor for every tile, past its top right corner: solid ink for what is only unread (the
-   icon must not show through), red for what is for me, cut from the tile by the column's ring. Its top sits half a
-   pixel off the grid on purpose: figures land on whole device pixels, and from a whole-pixel top the cap-height
-   centring (4.5px down a 16px pill) rounds them a device pixel low; measured centred at 2x for 1 to 99+. */
+/* A tile's count sits on its icon's corner, one spot on every tile: on the tile's corner, the tile having no plate at
+   rest, it floated off the icon it counts. Its first figure is centred on that spot and a longer count grows away
+   from the icon, which stays in sight. Solid ink for what is only unread (the icon must not show through), red for
+   what is for me. Its top sits half a pixel off the grid on purpose: figures land on whole device pixels, and from a
+   whole-pixel top the cap-height centring (4.5px down a 16px pill) rounds them a device pixel low; measured centred at
+   2x for 1 to 99+. */
 .sidebar__tile[data-mark] {
   color: var(--ink);
 }
+/* The icon is cut 2px around its count or its dot, over that spot (in the icon's own box), with no ring on the mark:
+   one in the column's colour showed as a halo inside a hovered or chosen tile's plate, one in the plate's made the
+   plate bulge round a count wider than the tile. Only the count's first figure reaches the icon (a longer count
+   grows away from it), so one circle cuts it whatever its length. */
+.sidebar__tile[data-mark] > .sidebar__tile-icon {
+  --tile-cut: 10px;
+  -webkit-mask-image: radial-gradient(
+    circle at calc(100% + 1px) -0.5px,
+    transparent calc(var(--tile-cut) - 0.25px),
+    #000 calc(var(--tile-cut) + 0.25px)
+  );
+  mask-image: radial-gradient(
+    circle at calc(100% + 1px) -0.5px,
+    transparent calc(var(--tile-cut) - 0.25px),
+    #000 calc(var(--tile-cut) + 0.25px)
+  );
+}
+.sidebar__tile[data-mark="dot"] > .sidebar__tile-icon {
+  --tile-cut: 6px;
+}
 .sidebar__tile > .sidebar__tile-count {
   position: absolute;
-  top: -1.5px;
-  right: -4px;
+  top: calc(var(--tile-mark-y) - 8px);
+  left: calc(var(--tile-mark-x) - 8px);
   min-width: 16px;
   height: 16px;
   padding: 0 4px;
@@ -15306,22 +14930,20 @@ html:not([data-pointer]) .sidebar__tile:focus-visible {
   font-size: 10.5px;
   font-weight: 700;
   font-variant-numeric: normal;
-  box-shadow: 0 0 0 2px var(--side);
 }
 .sidebar__tile > .sidebar__tile-count--quiet {
   background: var(--ink);
   color: var(--side);
 }
-/* Only unread, nothing for me (Threads): a dot on the count's corner, no number. */
+/* Only unread, nothing for me (Threads): a dot in the count's place, centred where its first figure is, no number. */
 .sidebar__tile > .sidebar__tile-dot {
   position: absolute;
-  top: 2px;
-  right: 2px;
+  top: calc(var(--tile-mark-y) - 4px);
+  left: calc(var(--tile-mark-x) - 4px);
   width: 8px;
   height: 8px;
   border-radius: var(--radius-full);
   background: var(--ink);
-  box-shadow: 0 0 0 2px var(--side);
 }
 /* The tools keep their order by dragging and Alt+Shift+↑/↓ (ToolList): no grip on a tile, the tile is what moves. */
 .sidebar__col .sidebar__tool-grip {
@@ -15339,9 +14961,9 @@ html:not([data-pointer]) .sidebar__tile:focus-visible {
 }
 /* Collapsed (or a tablet at rest): the column alone. */
 .sidebar[data-layout="column"][data-rail="true"] {
-  flex: 0 0 64px;
-  width: 64px;
-  min-width: 64px;
+  flex: 0 0 var(--sidebar-tool-width);
+  width: var(--sidebar-tool-width);
+  min-width: var(--sidebar-tool-width);
   padding: 0;
   gap: 0;
 }
@@ -15406,8 +15028,8 @@ html:not([data-pointer]) .sidebar__tile:focus-visible {
 .sidebar[data-layout="column"][data-rail="true"] .sidebar__col {
   border-right: 0;
 }
-.shell:has(> .sidebar[data-layout="column"][data-float="true"]) {
-  padding-left: 64px;
+.sidebar[data-layout="column"][data-float="true"] ~ .shell__work {
+  margin-left: var(--sidebar-tool-width);
 }
 /* "Convite enviado" after an invited address: the tag is a word and stays whole, the address gives way and ends in an
    ellipsis (the row's title has it whole). */
@@ -15459,10 +15081,9 @@ html:not([data-pointer]) .sidebar__tile:focus-visible {
   > .sidebar__item:is(.sidebar__item--line, .sidebar__item--lines) {
   padding-right: 8px;
 }
-.sidebar:not([data-rail="true"])
-  .sidebar__row[data-acts]:is(:hover, :focus-within, :has([data-state="open"]))
-  > .sidebar__item
-  .sidebar__unread {
+.sidebar:not([data-rail="true"]) .sidebar__row[data-acts]:hover > .sidebar__item .sidebar__unread,
+.sidebar:not([data-rail="true"]) .sidebar__row[data-acts]:focus-within > .sidebar__item .sidebar__unread,
+.sidebar:not([data-rail="true"]) .sidebar__row[data-acts]:has([data-state="open"]) > .sidebar__item .sidebar__unread {
   visibility: hidden;
 }
 /*
@@ -15474,7 +15095,10 @@ html:not([data-pointer]) .sidebar__tile:focus-visible {
   .sidebar__time {
     visibility: hidden;
   }
-  :is(.sidebar__item:is(:hover, :focus-visible), .sidebar__row:is(:hover, :focus-within)) .sidebar__time {
+  .sidebar__item:hover .sidebar__time,
+  .sidebar__item:focus-visible .sidebar__time,
+  .sidebar__row:hover .sidebar__time,
+  .sidebar__row:focus-within .sidebar__time {
     visibility: visible;
   }
 }
@@ -15483,8 +15107,10 @@ html:not([data-pointer]) .sidebar__tile:focus-visible {
 .sidebar:not([data-rail="true"]) .sidebar__row:has(> .sidebar__item--lines) > .sidebar__row-acts {
   top: calc(100% - 16px);
 }
+.sidebar:not([data-rail="true"]) .sidebar__row[data-acts]:hover > .sidebar__item--lines .sidebar__lines-sub,
+.sidebar:not([data-rail="true"]) .sidebar__row[data-acts]:focus-within > .sidebar__item--lines .sidebar__lines-sub,
 .sidebar:not([data-rail="true"])
-  .sidebar__row[data-acts]:is(:hover, :focus-within, :has([data-state="open"]))
+  .sidebar__row[data-acts]:has([data-state="open"])
   > .sidebar__item--lines
   .sidebar__lines-sub {
   padding-right: calc(var(--acts-room, 32px) - 8px);

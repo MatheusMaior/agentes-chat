@@ -7,11 +7,13 @@ import { useTranslation } from "react-i18next";
 import { useAuth } from "@/auth/context";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { AuthShell } from "@/components/AuthLayout";
+import { usePageTitle } from "@/lib/page-title";
 import { PasswordHelp } from "@/pages/AuthPage";
 
 /** "Esqueci a senha"'s link: a new password, in the sign-in screen's calm style. No token = the link expired. */
 export function ResetPasswordPage({ token }: { token?: string }) {
   const { t } = useTranslation();
+  usePageTitle([t("shell.newPassword")]);
   const auth = useAuth();
   const [password, setPassword] = useState("");
   const [show, setShow] = useState(false);

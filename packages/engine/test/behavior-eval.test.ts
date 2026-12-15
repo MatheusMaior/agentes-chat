@@ -309,14 +309,16 @@ test("called by name in a DM: no pass tool; the silence word is never posted", a
 
 test("agents working together: colleagues really run, one is held until a step lets it go, and the case sees it all", async () => {
   const c = byId("status-while-colleague-works");
+  const diogoReport = "Recebi as notas da Acme, da Borba e do Cais, abri tudo.";
+  const ritaReport = "Passei ao Diogo as notas dos 3 clientes, e ele confirmou que abriu.";
   const youAre = (req: ModelRequest, name: string) =>
     systemText(req.system).includes(`You are ${name} (@${name.toLowerCase()})`);
   const provider = createFakeProvider((req): FakeReply => {
     const last = JSON.stringify(req.messages.at(-1)?.content);
-    if (youAre(req, "Diogo")) return { chunks: ["Recebi as notas da Acme, da Borba e do Cais, abri tudo."] };
+    if (youAre(req, "Diogo")) return { chunks: [diogoReport] };
     if (youAre(req, "Rita"))
       return last.includes("tool_result")
-        ? { chunks: ["Passei ao Diogo as notas dos 3 clientes, e ele confirmou que abriu."] }
+        ? { chunks: [ritaReport] }
         : {
             chunks: [],
             toolUses: [
@@ -348,13 +350,16 @@ test("agents working together: colleagues really run, one is held until a step l
   expect(run.handOffs).toEqual({ "chefe>rita": 1, "rita>diogo": 1 });
   // What came of it reaches Marina from Rita and Diogo themselves (their handed work): Chefe isn't woken to relay it.
   expect(run.agentRuns).toEqual({ all: 4, chefe: 2, rita: 1, diogo: 1 });
-  expect(run.personSaw).toEqual({ agentMessages: 4, noteLines: 0 });
+  // They land in the conversation where Marina asked (ADR 0095 addendum of 2026-12-15): no copy returns from a thread.
+  expect(run.personSaw).toEqual({ agentMessages: 4, handOffResults: 0, noteLines: 0 });
   // Asked while Rita was held, Chefe said who has it, and asked nobody again.
   expect(run.stepChecks?.find((k) => k.id === "step2:no_forbidden_call")).toMatchObject({ pass: true });
   expect(run.transcript).toContain("[Marina]: E aí, como ficou?");
   expect(run.transcript).toContain("A Rita ainda está nisso");
-  expect(run.transcript).toContain("[@rita]: Passei ao Diogo as notas dos 3 clientes");
-  expect(run.transcript).toContain("[@diogo]: Recebi as notas da Acme");
+  expect(run.transcript).toContain(`[@rita]: ${ritaReport}`);
+  expect(run.transcript).toContain(`[@diogo]: ${diogoReport}`);
+  // Each report once, as its author's own: no combined copy returned to the request.
+  expect(run.transcript).not.toContain("hand-off result returned");
   expect(run.transcript).not.toContain("Pronto: a Rita passou ao Diogo");
   // Only the agent under test's turns are its own.
   expect(run.turns.every((t) => !t.text.includes("Recebi as notas"))).toBe(true);

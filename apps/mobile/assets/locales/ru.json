@@ -4,6 +4,12 @@
     "NSCameraUsageDescription": "Чтобы снимать фото для разговоров, сканировать QR-коды и показывать вас на камере во время звонков.",
     "NSPhotoLibraryAddUsageDescription": "Чтобы сохранять изображения из разговоров в «Фото».",
     "NSMicrophoneUsageDescription": "Чтобы записывать голосовые сообщения и говорить во время звонков.",
-    "NSLocationWhenInUseUsageDescription": "Чтобы поделиться местоположением с агентом, только когда вы нажимаете «Поделиться» в его запросе."
+    "NSLocationWhenInUseUsageDescription": "Чтобы поделиться местоположением с агентом, только когда вы нажимаете «Поделиться» в его запросе.",
+    "Localizable.strings": {
+      "Dashboard widget": "Виджет панели",
+      "Choose a widget": "Выберите виджет",
+      "See the latest data from a dashboard.": "Следите за последними данными на панели.",
+      "Open a widget in agentes and add it to your Home Screen.": "Откройте виджет в agentes и добавьте его на главный экран."
+    }
   }
 }

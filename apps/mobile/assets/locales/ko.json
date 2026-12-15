@@ -4,6 +4,12 @@
     "NSCameraUsageDescription": "대화에 쓸 사진을 찍고, QR 코드를 스캔하고, 통화에서 카메라로 나를 보여 주는 데 사용합니다.",
     "NSPhotoLibraryAddUsageDescription": "대화의 사진을 사진 앱에 저장하는 데 사용합니다.",
     "NSMicrophoneUsageDescription": "음성 메시지를 녹음하고 통화에서 말하는 데 사용합니다.",
-    "NSLocationWhenInUseUsageDescription": "에이전트의 요청에서 공유를 탭할 때만 위치를 그 에이전트와 공유하는 데 사용합니다."
+    "NSLocationWhenInUseUsageDescription": "에이전트의 요청에서 공유를 탭할 때만 위치를 그 에이전트와 공유하는 데 사용합니다.",
+    "Localizable.strings": {
+      "Dashboard widget": "대시보드 위젯",
+      "Choose a widget": "위젯 선택",
+      "See the latest data from a dashboard.": "대시보드의 최신 데이터를 확인하세요.",
+      "Open a widget in agentes and add it to your Home Screen.": "agentes에서 위젯을 열고 홈 화면에 추가하세요."
+    }
   }
 }

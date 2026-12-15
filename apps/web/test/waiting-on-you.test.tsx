@@ -117,15 +117,17 @@ describe("Esperando você", () => {
     expect(document.querySelector("section.ib-read .rq__lead")?.textContent).toBe(LONG);
   });
 
-  test("in the conversation: a quiet line above the composer counts what waits on me there out of the loaded messages, and Ver goes to the oldest", async () => {
+  test("in the conversation: a quiet line above the composer says who asks what, out of the loaded messages, and Ver goes to the oldest", async () => {
     const state = seedState({ notifications: inbox() });
     await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
     await settle(8);
     const bar = document.querySelector(".channel__composer .ac-typing") as HTMLElement;
     expect(bar.getAttribute("data-ask")).toBe("true");
     const text = bar.querySelector(".ac-typing__text") as HTMLElement;
-    // The count alone: one line can't hold a question whole, and Ver shows it.
-    expect(text.textContent).toBe("2 esperando você aqui");
+    // Who asks the oldest and for what, as for a card out of view (ADR 0172 addendum of 2026-12-15); the rest counted.
+    expect(text.querySelector("b")?.textContent).toBe("Ada");
+    expect(text.textContent).toBe(`Ada espera uma resposta · ${LONG}`);
+    expect(bar.querySelector(".ac-typing__more")?.textContent).toBe("+1");
     expect(within(bar).getByRole("button", { name: "Ver" })).toBeTruthy();
     expect(state.calls.some((c) => c.method === "notifications.waiting")).toBe(true);
   });

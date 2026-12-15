@@ -50,11 +50,11 @@ export function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
 
-/** How far a picture may zoom in: `pixelWidth` is its own width in pixels (unknown until it loads). */
-export function maxZoom(pixelWidth: number | undefined, screenWidth: number): number {
+/** Use the picture's fitted width at 1×. Tall screenshots fill only a fraction of the screen. */
+export function maxZoom(pixelWidth: number | undefined, fittedWidth: number): number {
   "worklet";
-  if (!pixelWidth || screenWidth <= 0) return DOUBLE_TAP_ZOOM;
-  return clamp((pixelWidth / screenWidth) * PIXELS_ZOOM, DOUBLE_TAP_ZOOM, ZOOM_CAP);
+  if (!pixelWidth || fittedWidth <= 0) return DOUBLE_TAP_ZOOM;
+  return clamp((pixelWidth / fittedWidth) * PIXELS_ZOOM, DOUBLE_TAP_ZOOM, ZOOM_CAP);
 }
 
 /** The picture whole on the screen at 1×: as wide as the screen or as tall, its own shape kept. */

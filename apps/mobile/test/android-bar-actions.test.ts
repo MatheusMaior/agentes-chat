@@ -176,19 +176,18 @@ describe("a sheet's action row on Android is Material 3's list item", () => {
     expect(parts).toContain("const ACTION_GLYPH = 24;");
   });
 
-  test("its callers mark a lead as an avatar where it is one (the search's faces and tiles); a 20-point face stays with the icons", () => {
-    // Every lead of a search's results and of its filters' suggestions is a face or a tile of 30 points or more.
-    expect(src("features/search/SearchFilters.tsx")).toContain("export const RESULT_LEAD = 32;");
-    for (const file of ["features/search/SearchResults.tsx", "features/search/SearchFilters.tsx"]) {
-      const leads = src(file)
-        .split("leading: ")
-        .slice(1)
-        .map((rest) => rest.slice(0, rest.indexOf("label:")));
-      expect({ file, leads: leads.length > 0 }).toEqual({ file, leads: true });
-      for (const lead of leads) {
-        const sized = /size=\{(RESULT_LEAD|30)\}/.test(lead);
-        expect({ file, sized, avatar: lead.includes("avatar: true,") }).toEqual({ file, sized: true, avatar: true });
-      }
+  test("filter suggestions use the avatar column, a 20-point face stays with the icons", () => {
+    // The picker uses ActionList. Search results use ListRow, which always has the avatar column.
+    const filters = src("features/search/SearchFilters.tsx");
+    expect(filters).toContain("export const RESULT_LEAD = 32;");
+    const leads = filters
+      .split("leading: ")
+      .slice(1)
+      .map((rest) => rest.slice(0, rest.indexOf("label:")));
+    expect(leads.length).toBeGreaterThan(0);
+    for (const lead of leads) {
+      expect(lead).toContain("size={RESULT_LEAD}");
+      expect(lead).toContain("avatar: true,");
     }
     // A conversation's sheets: an agent's 20-point face among icon rows, in their 24 column.
     const sheets = src("features/chat/sheets.tsx");
@@ -234,19 +233,15 @@ describe("the conversation's and a computer's title on Android is Material 3's a
     expect(title).not.toContain("haptics.light");
   });
 
-  test("a group's face keeps its \"+N\" and empty tiles on the bar: a tonal step off the bars' tone", () => {
-    // Those tiles take the sunken tone, the bars' own in light, so they vanished on the opaque bar: a group's pill
-    // hands its face the tonal step there (iOS keeps the sunken tone on its glass).
+  test("a group's empty tile stands off the bar and the count has its own opaque ground over the faces", () => {
     const pills = src("features/chat/screen/pills.tsx");
     const channel = body(pills, "export const ChannelPill = memo(", "\n});\n");
-    expect(channel).toContain('const tile = Platform.OS === "android" ? c.tonal : undefined;');
-    expect(channel).toContain("<GroupFace agentIds={group.agentIds} count={group.count} size={32} tile={tile} />");
-    expect(channel).toContain("[c.muted, group, tile, locked],");
+    expect(channel).toContain("<GroupFace agentIds={group.agentIds} count={group.count} size={32} />");
     const face = src("features/shared/GroupFace.tsx");
-    // Wherever it stands on Android (the bar, a sheet, a list), the tiles take the tonal step; iOS keeps the sunken tone.
-    expect(face).toContain('const fill = tile ?? (Platform.OS === "android" ? c.tonal : c.sunken);');
-    expect(face.match(/backgroundColor: fill/g)).toHaveLength(2);
-    expect(face).not.toContain("backgroundColor: c.sunken");
+    expect(face).toContain('backgroundColor: Platform.OS === "android" ? c.tonal : c.sunken');
+    const badge = body(face, "{badge ? (", "</Text>");
+    expect(badge).toContain("backgroundColor: c.bg");
+    expect(badge).toContain("StyleSheet.absoluteFill, { backgroundColor: c.tonal");
   });
 });
 

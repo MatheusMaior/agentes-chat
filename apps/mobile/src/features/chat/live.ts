@@ -26,6 +26,7 @@ import {
   cacheReceipts,
   cacheResolved,
   cacheTeamCard,
+  callRecapUpdateOf,
   catchUpChannel,
   consultSeeds,
   consultsIn,
@@ -304,6 +305,9 @@ function refreshMessageLists(qc: QueryClient, orgId: string, channelId: string, 
 function applyToCache(qc: QueryClient, orgId: string, channelId: string, event: ChannelEvent, meId: string | null) {
   // Who is in one of the conversation's live files changed: its cards ask again (ADR 0196 §5).
   if (applyLiveEvent(qc, orgId, event)) return;
+  // A call's recap card was written, gave up, or its items became tasks: the card in place.
+  const recap = callRecapUpdateOf(event);
+  if (recap) cacheMessageMeta(qc, orgId, recap.channelId, recap.messageId, () => ({ callRecap: recap.recap }));
   switch (event.type) {
     // A question to another agent went out, came back or waits on a person: the reply that asked redraws it, and its
     // thread's link says how the work stands.

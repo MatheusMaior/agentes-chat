@@ -21,8 +21,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use crate::main_window::LABEL;
 
-/// How often the window is looked at: how long a loader uncovered without a click may still stand still.
+/// How often the window is looked at while visible: how long a loader uncovered without a click may still stand still.
 const LOOK_EVERY: Duration = Duration::from_millis(500);
+/// While hidden or minimized, check much less often so the app doesn't burn idle CPU in the tray.
+const HIDDEN_LOOK_EVERY: Duration = Duration::from_millis(1500);
 /// The windows above ours looked through at most (their order can change on the way).
 const MOST_ABOVE: usize = 500;
 
@@ -36,23 +38,31 @@ pub fn page_loaded() {
 /// Follows the window `hwnd` for as long as it lives.
 pub fn follow(app: &AppHandle, hwnd: isize) {
     let app = app.clone();
-    std::thread::spawn(move || loop {
-        std::thread::sleep(LOOK_EVERY);
-        let window = HWND(hwnd as *mut _);
-        // SAFETY: every call only reads a window by its handle, and a handle no longer valid fails.
-        let seen = unsafe {
-            if !IsWindow(Some(window)).as_bool() {
-                return;
+    std::thread::spawn(move || {
+        let mut sleep_for = LOOK_EVERY;
+        loop {
+            std::thread::sleep(sleep_for);
+            let window = HWND(hwnd as *mut _);
+            // SAFETY: every call only reads a window by its handle, and a handle no longer valid fails.
+            let (seen, hidden_or_iconic) = unsafe {
+                if !IsWindow(Some(window)).as_bool() {
+                    return;
+                }
+                if !IsWindowVisible(window).as_bool() || IsIconic(window).as_bool() {
+                    (false, true)
+                } else {
+                    (can_be_seen(window), false)
+                }
+            };
+            sleep_for = if hidden_or_iconic { HIDDEN_LOOK_EVERY } else { LOOK_EVERY };
+            // Not held through the script: a page that loads meanwhile (`page_loaded`, on the main thread) is told again.
+            if TOLD.lock().unwrap_or_else(|e| e.into_inner()).replace(seen) == Some(seen) {
+                continue;
             }
-            can_be_seen(window)
-        };
-        // Not held through the script: a page that loads meanwhile (`page_loaded`, on the main thread) is told again.
-        if TOLD.lock().unwrap_or_else(|e| e.into_inner()).replace(seen) == Some(seen) {
-            continue;
-        }
-        let script = format!("window.__agentesSeen?.({seen})");
-        if !app.get_webview(LABEL).is_some_and(|page| page.eval(script).is_ok()) {
-            page_loaded();
+            let script = format!("window.__agentesSeen?.({seen})");
+            if !app.get_webview(LABEL).is_some_and(|page| page.eval(script).is_ok()) {
+                page_loaded();
+            }
         }
     });
 }
@@ -81,19 +91,24 @@ unsafe fn can_be_seen(window: HWND) -> bool {
 }
 
 /// Shown, not minimized and on this virtual desktop (a window of another one is cloaked).
+/// Checks cheap Win32 visibility/iconic flags BEFORE invoking DWM IPC.
 unsafe fn on_screen(window: HWND) -> bool {
+    if !IsWindowVisible(window).as_bool() || IsIconic(window).as_bool() {
+        return false;
+    }
     let mut cloaked = 0u32;
     let _ = DwmGetWindowAttribute(window, DWMWA_CLOAKED, (&mut cloaked as *mut u32).cast(), size_of::<u32>() as u32);
-    IsWindowVisible(window).as_bool() && !IsIconic(window).as_bool() && cloaked == 0
+    cloaked == 0
 }
 
 /// Nothing shows through it: not an overlay (layered, click-through or drawn with transparency), not cut to a shape.
 unsafe fn solid(window: HWND) -> bool {
     let see_through = WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0 | WS_EX_NOREDIRECTIONBITMAP.0;
+    if GetWindowLongW(window, GWL_EXSTYLE) as u32 & see_through != 0 {
+        return false;
+    }
     let mut shape = RECT::default();
-    on_screen(window)
-        && GetWindowLongW(window, GWL_EXSTYLE) as u32 & see_through == 0
-        && GetWindowRgnBox(window, &mut shape).0 == 0
+    on_screen(window) && GetWindowRgnBox(window, &mut shape).0 == 0
 }
 
 /// What the window draws, without its shadow's margins.

@@ -34,6 +34,7 @@ import {
 } from "@agenteschat/client/lib/connected";
 import {
   checkedLevel,
+  connectChosen,
   levelChoices,
   levelOfUse,
   MCP_MARK,
@@ -85,7 +86,7 @@ import {
 } from "@agenteschat/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
-import { Fragment, type ReactNode, useEffect, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { FoldedBody } from "@/chat/FoldedBody";
@@ -384,16 +385,11 @@ function RefreshTools({ server }: { server: CustomServer }) {
 const PICK_SEARCH_FROM = 7;
 
 /**
- * "Quem usa": every agent with the whole connection (what connecting gave) or the ones picked. "Todos os agentes" gives
- * each the connection's top level at once; "Agentes específicos" opens a list with a check per agent (a search once it is
- * long), each check saved at once, and lists the ones picked under it. Which is chosen comes from who has what now: an
- * agent without it, or with only part of it, makes it "Agentes específicos" (`whoMode`). Where the connection has more
- * than one level, an agent that has it says its level at the end of its row, and the level opens a menu ("Ler", "Ler e
- * escrever"; "Personalizado" only as what it is now, picked tool by tool on its own page). A personal connection goes
- * on for the agents its person may change, a team one for the agents the person manages (ADR 0085 addendum of
- * 2026-11-17): the server refuses the rest.
+ * Who may get a connection from this person, each one's level now and what a change saves, at once: "Quem usa", its
+ * "Escolher agentes" and connecting's last step share it. A personal connection goes on for the agents its person may
+ * change, a team one for the agents the person manages (ADR 0085 addendum of 2026-11-17): the server refuses the rest.
  */
-function WhoPage({ item }: { item: ConnectedItem }) {
+function useWho(item: ConnectedItem) {
   const { t, i18n } = useTranslation();
   const { org, me } = useOrg();
   const myRoleIds = useMyRoleIds();
@@ -409,14 +405,11 @@ function WhoPage({ item }: { item: ConnectedItem }) {
   // What was picked while it saves, so the check or the level moves at once.
   const [picked, setPicked] = useState<Record<string, LevelState>>({});
   const [busy, setBusy] = useState(false);
-  // "Agentes específicos" chosen while every agent still has it: the list opens, and nothing changes until a check does.
-  const [choosing, setChoosing] = useState(false);
-  const [pickOpen, setPickOpen] = useState(false);
   const level = (agentId: string) => picked[agentId] ?? levelIn(access.byAgent.get(agentId), resourceId);
   const tree = list.map((a) => access.byAgent.get(a.id)).find((x) => x !== undefined);
-  const levels = (tree && resourcesOf(tree).find((r) => r.id === resourceId)?.levels) ?? ["none", "read", "write"];
+  const resource = tree && resourcesOf(tree).find((r) => r.id === resourceId);
+  const levels = resource?.levels ?? ["none", "read", "write"];
   const choices = levelChoices(levels);
-  const loaded = agents.isSuccess && !access.loading;
   const save = async (wanted: { id: string; to: Level }[]) => {
     const changes = wanted.filter((c) => c.to !== level(c.id));
     if (changes.length === 0) return;
@@ -444,18 +437,6 @@ function WhoPage({ item }: { item: ConnectedItem }) {
         .map((id) => ({ id, to: on ? checkedLevel(levels, level(id)) : "none" }))
         .filter((c): c is { id: string; to: Level } => c.to !== "custom"),
     );
-  if (!loaded)
-    return (
-      <DialogBody className="conn-page">
-        <LoadingList count={3} />
-      </DialogBody>
-    );
-  if (list.length === 0)
-    return (
-      <DialogBody className="conn-page">
-        <p className="muted">{t("connectors.usedByNone")}</p>
-      </DialogBody>
-    );
   // The level at the end of an agent's row, where there is one to pick.
   const tail = (a: Agent) =>
     choices.length > 0 && level(a.id) !== "none" ? (
@@ -472,6 +453,53 @@ function WhoPage({ item }: { item: ConnectedItem }) {
     const l = level(a.id);
     return choices.length === 0 && (l === "read" || l === "custom") ? t(`connectorUse.partly.${l}`) : a.role || null;
   };
+  const loaded = agents.isSuccess && !access.loading;
+  // An agent's access doesn't list the connection yet (no tools read from it): no check would say what it gives.
+  const known = resource !== undefined;
+  const all = agents.data ?? [];
+  return {
+    list,
+    all,
+    loaded,
+    fetching: access.fetching,
+    known,
+    level,
+    levels,
+    busy,
+    save,
+    check,
+    tail,
+    line,
+  };
+}
+
+/**
+ * "Quem usa": every agent with the whole connection (what connecting gave) or the ones picked. "Todos os agentes" gives
+ * each the connection's top level at once; "Agentes específicos" opens a list with a check per agent (a search once it is
+ * long), each check saved at once, and lists the ones picked under it. Which is chosen comes from who has what now: an
+ * agent without it, or with only part of it, makes it "Agentes específicos" (`whoMode`). Where the connection has more
+ * than one level, an agent that has it says its level at the end of its row, and the level opens a menu ("Ler", "Ler e
+ * escrever"; "Personalizado" only as what it is now, picked tool by tool on its own page).
+ */
+function WhoPage({ item }: { item: ConnectedItem }) {
+  const { t } = useTranslation();
+  const who = useWho(item);
+  const { list, level, levels, busy, save, check, tail, line } = who;
+  // "Agentes específicos" chosen while every agent still has it: the list opens, and nothing changes until a check does.
+  const [choosing, setChoosing] = useState(false);
+  const [pickOpen, setPickOpen] = useState(false);
+  if (!who.loaded)
+    return (
+      <DialogBody className="conn-page">
+        <LoadingList count={3} />
+      </DialogBody>
+    );
+  if (list.length === 0)
+    return (
+      <DialogBody className="conn-page">
+        <p className="muted">{t("connectors.usedByNone")}</p>
+      </DialogBody>
+    );
   // One agent to change: its check alone, with nothing to choose between.
   if (list.length === 1)
     return (
@@ -568,12 +596,7 @@ function WhoPage({ item }: { item: ConnectedItem }) {
       <AgentsPickDialog
         open={pickOpen}
         subtitle={itemName(t, item)}
-        agents={list}
-        checked={(id) => level(id) !== "none"}
-        line={line}
-        tail={tail}
-        busy={busy}
-        onToggle={check}
+        who={who}
         onClose={() => {
           setPickOpen(false);
           // Nobody changed: every agent still has all of it, so it is "Todos os agentes" again.
@@ -690,109 +713,165 @@ function AgentCheck({
 }
 
 /**
- * "Escolher agentes": a check per agent over the connection's dialog, a search once the list is long, each check saved
- * at once; "Selecionar todos" over the list turns every agent shown (the search's, while one is typed) on or off at
- * once; "Pronto" closes it.
+ * A check per agent the person may give the connection to, a search once the list is long, each check saved at once,
+ * and a "Selecionar todos" row over them that turns every agent shown (the search's, while one is typed) on or off at
+ * once. "Escolher agentes" and connecting's last step show it.
  */
+function WhoChecks({ who }: { who: ReturnType<typeof useWho> }) {
+  const { t } = useTranslation();
+  const [query, setQuery] = useState("");
+  const q = query.trim().toLocaleLowerCase();
+  const { list, level, busy } = who;
+  const shown = q ? list.filter((a) => `${a.name} ${a.role}`.toLocaleLowerCase().includes(q)) : list;
+  const on = shown.filter((a) => level(a.id) !== "none").length;
+  return (
+    <DialogSearchList
+      search={list.length >= PICK_SEARCH_FROM}
+      query={query}
+      onQueryChange={setQuery}
+      searchLabel={t("agentPicker.search")}
+      searchPlaceholder={t("agentPicker.search")}
+      listLabel={t("agentPicker.list")}
+      isEmpty={shown.length === 0}
+      emptyText={t("agentPicker.empty", { q: query.trim() })}
+    >
+      <div className="conn-who">
+        {shown.length > 1 ? (
+          <div className="scope-row conn-who__row conn-who__row--check">
+            <span className="conn-who__check">
+              <Checkbox
+                id="conn-who-all"
+                checked={on === shown.length ? true : on > 0 ? "indeterminate" : false}
+                disabled={busy}
+                onCheckedChange={(all) =>
+                  who.check(
+                    shown.map((a) => a.id),
+                    all,
+                  )
+                }
+              />
+            </span>
+            {/* Its words as far from its check as each agent's face is from theirs. */}
+            <label htmlFor="conn-who-all" className="conn-who__pick conn-who__all">
+              {t("connectorUse.who.all")}
+            </label>
+          </div>
+        ) : null}
+        {shown.map((a) => (
+          <AgentCheck
+            key={a.id}
+            agent={a}
+            line={who.line(a)}
+            checked={level(a.id) !== "none"}
+            busy={busy}
+            onChange={(checked) => who.check([a.id], checked)}
+            tail={who.tail(a)}
+          />
+        ))}
+      </div>
+    </DialogSearchList>
+  );
+}
+
+/** "Escolher agentes", over the connection's dialog: its checks (`WhoChecks`); "Pronto" closes it. */
 function AgentsPickDialog({
   open,
   subtitle,
-  agents,
-  checked,
-  line,
-  tail,
-  busy,
-  onToggle,
+  who,
   onClose,
 }: {
   open: boolean;
   subtitle: string;
-  agents: Agent[];
-  checked: (agentId: string) => boolean;
-  line: (agent: Agent) => string | null;
-  /** After a checked agent's name: its level, to pick. */
-  tail: (agent: Agent) => ReactNode;
-  busy: boolean;
-  onToggle: (agentIds: readonly string[], on: boolean) => void;
+  who: ReturnType<typeof useWho>;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const [query, setQuery] = useState("");
-  const q = query.trim().toLocaleLowerCase();
-  const shown = q ? agents.filter((a) => `${a.name} ${a.role}`.toLocaleLowerCase().includes(q)) : agents;
-  const count = agents.filter((a) => checked(a.id)).length;
-  const shownOn = shown.filter((a) => checked(a.id)).length;
+  const count = who.list.filter((a) => who.level(a.id) !== "none").length;
   return (
     <Dialog
       open={open}
-      onOpenChange={(o) => {
-        if (o) return;
-        setQuery("");
-        onClose();
-      }}
+      onOpenChange={(o) => !o && onClose()}
       title={t("connectorUse.who.pick")}
       subtitle={subtitle}
       closeLabel={t("common.close")}
       className="conn-pick"
     >
-      <DialogSearchList
-        search={agents.length >= PICK_SEARCH_FROM}
-        query={query}
-        onQueryChange={setQuery}
-        searchLabel={t("agentPicker.search")}
-        searchPlaceholder={t("agentPicker.search")}
-        listLabel={t("agentPicker.list")}
-        isEmpty={shown.length === 0}
-        emptyText={t("agentPicker.empty", { q: query.trim() })}
-      >
-        <div className="conn-who">
-          {shown.length > 1 && (
-            <div className="scope-row conn-who__row conn-who__row--check">
-              <span className="conn-who__check">
-                <Checkbox
-                  id="conn-who-all"
-                  checked={shownOn === 0 ? false : shownOn === shown.length ? true : "indeterminate"}
-                  disabled={busy}
-                  onCheckedChange={(on) =>
-                    onToggle(
-                      shown.map((a) => a.id),
-                      on,
-                    )
-                  }
-                />
-              </span>
-              <label
-                htmlFor="conn-who-all"
-                className="conn-who__pick ac-mediarow ac-mediarow--row ac-mediarow--control"
-              >
-                <span className="ac-mediarow__head conn-who__agent">
-                  <b>{t("connectorUse.who.all")}</b>
-                </span>
-              </label>
-            </div>
-          )}
-          {shown.map((a) => (
-            <AgentCheck
-              key={a.id}
-              agent={a}
-              line={line(a)}
-              checked={checked(a.id)}
-              busy={busy}
-              onChange={(on) => onToggle([a.id], on)}
-              tail={tail(a)}
-            />
-          ))}
-        </div>
-      </DialogSearchList>
+      <WhoChecks who={who} />
       <DialogFooter bar note={t("connectorUse.who.picked", { count })}>
-        <Button
-          variant="primary"
-          onClick={() => {
-            setQuery("");
-            onClose();
-          }}
-        >
+        <Button variant="primary" onClick={onClose}>
           {t("connectorUse.who.done")}
+        </Button>
+      </DialogFooter>
+    </Dialog>
+  );
+}
+
+/** Whether connecting ends on who uses it: a team connection the person may give agents (a personal one asks nothing). */
+export function asksWho(item: ConnectedItem, me: string, admin: boolean) {
+  return !item.ownerUserId && connectionActs(item, me, admin).giveToAgents;
+}
+
+/**
+ * Connecting's last step, under the service's art: who uses it, as "Escolher agentes" shows it. Connecting gave it to
+ * every agent, so each starts checked; a change saves at once. It opens at once, loading while the agents' access is read.
+ * "Pronto", the × or Esc end it with the agents that have it (`connectChosen`: `null` when every agent still has it); it
+ * ends with `null` by itself when there is nobody to choose, or the agents' access doesn't list it yet.
+ */
+export function ConnectedWho({
+  item,
+  onDone,
+}: {
+  item: ConnectedItem;
+  onDone: (chosen: { agents: Agent[]; total: number } | null) => void;
+}) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const qc = useQueryClient();
+  const who = useWho(item);
+  // The agents' access, read again: trees cached from before connecting don't list the new connection. Only the first
+  // read is waited for: each check reads them again too, and the list stays up meanwhile.
+  const [fresh, setFresh] = useState(false);
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    void qc.invalidateQueries({ queryKey: keys.access(org.id) }).finally(() => setFresh(true));
+  }, [qc, org.id]);
+  if (!ready && fresh && who.loaded && !who.fetching) setReady(true);
+  const none = ready && (who.list.length === 0 || !who.known);
+  const finish = useRef(onDone);
+  finish.current = onDone;
+  useEffect(() => {
+    if (none) finish.current(null);
+  }, [none]);
+  if (none) return null;
+  const count = who.list.filter((a) => who.level(a.id) !== "none").length;
+  // Left before it loaded, nothing changed: every agent has it.
+  const end = () =>
+    !who.busy && onDone(ready ? connectChosen(who.all, who.list, (id) => who.level(id) !== "none") : null);
+  const name = itemName(t, item);
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && end()}
+      title={
+        <FlowTitle tile={<ConnectorIcon def={item.def} image={item.image} label={name} size="lg" />}>
+          {t("connectFlow.done.title", { name })}
+        </FlowTitle>
+      }
+      subtitle={t("connectors.who")}
+      closeLabel={t("common.close")}
+      className="store-dialog conn-pick conn-connected"
+      cover={<BrandArt look={connectionLook(item)} template="pattern" surface="--surface-raised" />}
+    >
+      {ready ? (
+        <WhoChecks who={who} />
+      ) : (
+        <DialogBody>
+          <LoadingList count={3} />
+        </DialogBody>
+      )}
+      <DialogFooter bar note={ready ? t("connectorUse.who.picked", { count }) : undefined}>
+        <Button variant="primary" disabled={who.busy} onClick={end}>
+          {t("connectFlow.done.ok")}
         </Button>
       </DialogFooter>
     </Dialog>

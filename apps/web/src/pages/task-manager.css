@@ -227,7 +227,7 @@ html:not([data-pointer]) .tm-row:has(.tm-hit:focus-visible) {
   transition: opacity 0.12s;
 }
 @media (hover: hover) {
-  .tm-row:not(.tm-row--agent, :hover, [data-selected], :focus-within) .tm-cell--act:not(:has([data-state="open"])) {
+  .tm-row:not(.tm-row--agent, :hover, [data-selected], :focus-within) > .tm-cell--act:not(:has([data-state="open"])) {
     opacity: 0;
     pointer-events: none;
   }

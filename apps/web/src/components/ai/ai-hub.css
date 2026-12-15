@@ -1,13 +1,12 @@
 /* "Contas de IA" (AiHub.tsx): one quiet line per account; its detail; the order of use. */
 
-/* A line: the name, then its plan and owner as words after it. A long name wraps whole (its end is what tells two
-   accounts apart), and the plan and owner go under it whole when they don't fit beside it. */
+/* Let the plan and owner follow the last word of a wrapped name. A flex item would take the entire
+   width for both lines, leaving the plan alone on a third. */
 .plan-rows.aa-list .plan-row__head > .plan-acct__name {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  column-gap: var(--space-2);
   min-width: 0;
+}
+.plan-rows.aa-list .plan-acct__name > :not(:last-child) {
+  margin-inline-end: var(--space-2);
 }
 .plan-rows.aa-list .plan-row__title {
   min-width: 0;
@@ -28,7 +27,8 @@
 }
 /* After the name and its plan: the faces of the agents that think with the account, their names on hover. */
 .plan-acct__name > .aa-agents {
-  align-self: center;
+  display: inline-flex;
+  vertical-align: middle;
 }
 
 /* What the detail says before its sections: a signed-out account's way back in first, then who it is. */
@@ -106,6 +106,9 @@
   }
   .plan-rows.aa-list .plan-row__head > .plan-acct__name {
     display: contents;
+  }
+  .plan-rows.aa-list .plan-acct__name > :not(:last-child) {
+    margin-inline-end: 0;
   }
   /* The name runs on over the use's column (the use is a line lower), clear of the chevron: its 16px and the gap. */
   .plan-rows.aa-list .plan-row__title {

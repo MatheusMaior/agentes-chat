@@ -7,10 +7,10 @@
  * (cover.css). A press on a button never moves the focus, as on Windows' own, and asks the app (`window_button`).
  */
 
-import { iconShapes } from "@agenteschat/ui/icons/data";
+import { windowMarks } from "@agenteschat/ui/icons/window";
 import { invoke } from "@tauri-apps/api/core";
 
-type Mark = "windowMinimize" | "windowMaximize" | "windowRestore" | "windowClose";
+type Mark = keyof typeof windowMarks;
 type Button = "minimize" | "maximize" | "close";
 
 export interface WindowButtonWords {
@@ -28,7 +28,7 @@ function mark(name: Mark) {
   const svg = document.createElementNS(SVG, "svg");
   for (const [key, value] of Object.entries({ viewBox: "0 0 20 20", "aria-hidden": "true", focusable: "false" }))
     svg.setAttribute(key, value);
-  for (const [tag, attrs] of iconShapes[name]) {
+  for (const [tag, attrs] of windowMarks[name]) {
     const shape = document.createElementNS(SVG, tag);
     for (const [key, value] of Object.entries(attrs)) shape.setAttribute(key, value);
     svg.append(shape);

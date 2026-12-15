@@ -20,23 +20,30 @@ const SEARCH_FROM = 8;
  * it": the people of the workspace and then its agents, each with its face and a quieter line (a person's @, an
  * agent's role), a check on each one picked. A tap adds one or takes one off and is written back at once; the bar's
  * "OK" (or back) goes back with them: on Android back alone, its arrow (Material 3 has no word that only goes back).
- * The person writing the event is always in it and isn't listed.
+ * The organizer is always in the event, even when someone else edits it.
  */
 export function PeoplePickScreen() {
   const { t } = useTranslation();
   const dir = useDirectory();
   const meId = useMeId();
   const pick = usePeoplePick();
+  const organizer = pick?.organizer;
+  const personId = organizer ? (organizer.type === "person" ? organizer.id : null) : meId;
+  const agentId = organizer?.type === "agent" ? organizer.id : null;
   const [query, setQuery] = useState("");
   // Opened with no form under it (its address on its own): nothing to pick for.
   useEffect(() => {
     if (!pick) goBack("/calendar");
   }, [pick]);
   const people = useMemo(
-    () => [...dir.memberById.values()].filter((m) => m.userId !== meId).sort((a, b) => a.name.localeCompare(b.name)),
-    [dir.memberById, meId],
+    () =>
+      [...dir.memberById.values()].filter((m) => m.userId !== personId).sort((a, b) => a.name.localeCompare(b.name)),
+    [dir.memberById, personId],
   );
-  const agents = useMemo(() => [...dir.agents].sort((a, b) => a.name.localeCompare(b.name)), [dir.agents]);
+  const agents = useMemo(
+    () => dir.agents.filter((a) => a.id !== agentId).sort((a, b) => a.name.localeCompare(b.name)),
+    [dir.agents, agentId],
+  );
   const q = query.trim();
   const shownPeople = q ? people.filter((p) => matchesWords(`${p.name} @${p.handle}`, q)) : people;
   const shownAgents = q ? agents.filter((a) => matchesWords(`${a.name} ${a.role ?? ""}`, q)) : agents;

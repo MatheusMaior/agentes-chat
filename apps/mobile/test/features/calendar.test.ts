@@ -145,6 +145,8 @@ describe("the week strip", () => {
   test("a link's day reads back to its local midnight, anything else to nothing", () => {
     expect(dayOfYmd("2026-11-27")).toEqual(FRIDAY);
     expect(dayOfYmd("27/11/2026")).toBeNull();
+    expect(dayOfYmd("2026-02-30")).toBeNull();
+    expect(dayOfYmd("2026-13-01")).toBeNull();
     expect(dayOfYmd(undefined)).toBeNull();
   });
 });
@@ -193,14 +195,12 @@ describe("the chosen day", () => {
 describe("the calendar at a large text size, and its handle under a finger", () => {
   const src = (file: string) => readFileSync(join(import.meta.dir, "../../src/features/calendar", file), "utf8");
 
-  test("a day's number stays in its circle and its week's row, centred on Android too", () => {
-    for (const file of ["MonthGrid.tsx", "WeekStrip.tsx"]) {
-      const grid = src(file);
-      expect(grid).toMatch(/<Text\s+variant="body"\s+maxFontSizeMultiplier=\{CHROME_MAX_SCALE\}/);
-      expect(grid).toContain(
-        'digits: { fontVariant: ["tabular-nums"], includeFontPadding: false, textAlignVertical: "center" },',
-      );
-    }
+  test("the shared week and month cell caps the number's size and centres it on Android", () => {
+    const grid = src("MonthGrid.tsx");
+    expect(grid).toMatch(/<Text\s+variant="body"\s+maxFontSizeMultiplier=\{CHROME_MAX_SCALE\}/);
+    expect(grid).toContain(
+      'digits: { fontVariant: ["tabular-nums"], includeFontPadding: false, textAlignVertical: "center" },',
+    );
   });
 
   test("the time column grows with its words, which stop at the chrome's cap: never cut, the now line's time on one line", () => {

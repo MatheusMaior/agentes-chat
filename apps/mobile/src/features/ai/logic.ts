@@ -442,6 +442,11 @@ export function setupWords(
   return [thinksNow(t, view), ...parts, autonomy].filter(Boolean).join(" · ");
 }
 
+/** Advanced always offers the switch. During setup, a person on their own only sees it if already enabled. */
+export function showPlanReplies({ solo, on, advanced = false }: { solo: boolean; on: boolean; advanced?: boolean }) {
+  return advanced || !solo || on;
+}
+
 /**
  * What "Voltar ao padrão" saves (`advancedDefaults`). On a key a chosen effort goes back to none (`auto`, the
  * provider's default), "Automático" too; on a computer "Automático" keeps picking its own.

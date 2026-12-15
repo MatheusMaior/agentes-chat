@@ -338,12 +338,22 @@ describe("agents working together (ADR 0095)", () => {
   });
 
   test('what the person sees: at most so many agent messages, and no "Nota de" lines', () => {
-    const seen = (agentMessages: number, noteLines: number) => ({ personSaw: { agentMessages, noteLines } });
+    const seen = (agentMessages: number, noteLines: number) => ({
+      personSaw: { agentMessages, noteLines, handOffResults: 0 },
+    });
     expect(one(check({ personSees: { maxAgentMessages: 2, noteLines: 0 } }, seen(2, 0)), "person_sees")?.pass).toBe(
       true,
     );
     expect(one(check({ personSees: { maxAgentMessages: 2 } }, seen(3, 0)), "person_sees")?.pass).toBe(false);
     expect(one(check({ personSees: { noteLines: 0 } }, seen(1, 1)), "person_sees")?.pass).toBe(false);
+  });
+
+  test("the original request must get exactly one final hand-off result", () => {
+    const seen = (handOffResults: number) => ({ personSaw: { agentMessages: 4, noteLines: 0, handOffResults } });
+    const expected = { personSees: { maxAgentMessages: 4, handOffResults: 1 } };
+    expect(one(check(expected, seen(1)), "person_sees")?.pass).toBe(true);
+    expect(one(check(expected, seen(0)), "person_sees")?.pass).toBe(false);
+    expect(one(check(expected, seen(2)), "person_sees")?.pass).toBe(false);
   });
 
   test("agent runs: at most so many in all, or for one agent", () => {

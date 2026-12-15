@@ -184,7 +184,7 @@ export async function loadI18n(lng: LocaleCode): Promise<I18n> {
 }
 
 /** The product's name in the tabs' titles, where a registered host shows its own (ADR 0194). */
-const PRODUCT_NAME = "agentes.chat";
+export const PRODUCT_NAME = "agentes.chat";
 let tabBrand: string | null = null;
 let retitle = () => {};
 const branded = (title: string) => {

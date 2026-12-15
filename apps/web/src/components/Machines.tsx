@@ -177,9 +177,7 @@ function MachineRow({
       <span className="ac-mediarow__end">
         <span className="machine-row__agents">
           {m.agents.length > 0 ? (
-            <span
-              className="row"
-              style={{ gap: 4 }}
+            <AvatarStack
               title={t("machines.usedBy", {
                 names: joinNames(
                   m.agents.map((a) => a.name),
@@ -190,7 +188,7 @@ function MachineRow({
               {m.agents.slice(0, 4).map((a) => (
                 <AgentAvatar key={a.id} agentId={a.id} size="sm" name={a.name} />
               ))}
-            </span>
+            </AvatarStack>
           ) : (
             <span className="small muted">{t("machines.noAgents")}</span>
           )}

@@ -1,18 +1,16 @@
-import { cx, Icon } from "@agenteschat/ui";
+import { groupPortrait } from "@agenteschat/client/lib/group-conversations";
+import { accessoryTop, cx, Icon } from "@agenteschat/ui";
+import { groupCell } from "@agenteschat/ui/agent/group";
+import { avatarSkyTones } from "@agenteschat/ui/sky/avatar";
 import type { CSSProperties } from "react";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
+import { lookOf } from "@/lib/look";
+import { useTheme } from "@/lib/theme";
 import "./group-conversation.css";
 
-/** The most faces a group's face shows: four, or three and how many else. */
-const FACES = 4;
-
-/**
- * A personal workspace's group conversation as one face (ADR 0159, amendment of 2026-11-26): its agents' own tiles in
- * the box of one face, two on a diagonal, three as two over one, four as two by two, more as three and "+N". With no
- * agent, an empty tile with the people mark. `size` is the box's side; the sidebar's comes from its tokens instead.
- */
+/** A personal workspace's group (ADR 0159): two agents share one portrait, three or more fill a mosaic. */
 export function GroupFace({
   agentIds,
   count = agentIds.length,
@@ -28,9 +26,8 @@ export function GroupFace({
 }) {
   const { org } = useOrg();
   const dir = useDirectory(org.id);
-  const total = Math.max(count, agentIds.length);
-  const shown = agentIds.slice(0, total > FACES ? FACES - 1 : FACES);
-  const more = total - shown.length;
+  const dark = useTheme().resolved === "dark";
+  const { shown, badge } = groupPortrait(agentIds, [], count);
   const style = size ? ({ "--group-face": `${size}px` } as CSSProperties) : undefined;
   if (shown.length === 0) {
     return (
@@ -39,14 +36,43 @@ export function GroupFace({
       </span>
     );
   }
+  const pair = shown.length === 2;
+  const cells = shown.map(({ id }, i) => {
+    const agent = dir.agentById.get(id);
+    const look = lookOf(agent);
+    const [topTone, bottomTone] = avatarSkyTones(look?.color, dark);
+    const { left, top, width, height } = groupCell(shown.length, i, 100);
+    // An unframed agent's hat paints above its box. Reserve that space inside each mosaic cell.
+    const reach = accessoryTop(look?.accessory);
+    const body = pair ? 96 : height > width ? 82 : Math.min(76, 88 / (1 + reach));
+    return {
+      id,
+      name: agent?.name ?? "",
+      topTone,
+      bottomTone,
+      cell: {
+        left: `${left}%`,
+        top: `${top}%`,
+        width: `${width}%`,
+        height: `${height}%`,
+        background: pair ? undefined : `linear-gradient(${topTone}, ${bottomTone})`,
+      },
+      body: { width: `${body}%`, top: `${(reach * body * width) / height / (pair ? 4 : 2)}%` },
+    };
+  });
+  const sky = pair ? `linear-gradient(115deg, ${cells[0]?.topTone}, ${cells[1]?.bottomTone})` : undefined;
   return (
-    <span className={cx("group-face", className)} data-count={Math.min(total, FACES)} style={style} aria-hidden="true">
-      {shown.map((id) => (
-        <span key={id} className="group-face__cell">
-          <AgentAvatar agentId={id} name={dir.agentById.get(id)?.name ?? ""} size="sm" />
-        </span>
-      ))}
-      {more > 0 && <span className="group-face__more">+{more}</span>}
+    <span className={cx("group-face", className)} data-count={shown.length} style={style} aria-hidden="true">
+      <span className="group-face__picture" style={{ background: sky }}>
+        {cells.map(({ id, name, cell, body }) => (
+          <span key={id} className="group-face__cell" style={cell}>
+            <span className="group-face__body" style={body}>
+              <AgentAvatar agentId={id} name={name} size="fill" framed={false} />
+            </span>
+          </span>
+        ))}
+      </span>
+      {badge && <span className="group-face__more">{badge}</span>}
     </span>
   );
 }

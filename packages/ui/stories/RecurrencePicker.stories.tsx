@@ -189,3 +189,12 @@ export const LongSummary: Story = {
     ],
   },
 };
+
+export const Event: Story = {
+  name: "Custom event repetition",
+  args: {
+    event: true,
+    value: { ...base, freq: "weekly", interval: 2, byWeekday: ["MO", "WE"], count: 8 },
+    summary: "Every 2 weeks on Monday and Wednesday, 8 times",
+  },
+};

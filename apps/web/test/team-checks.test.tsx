@@ -77,6 +77,12 @@ describe("what the agent didn't repeat, under its reply (ADR 0064)", () => {
     expect(within(row).queryByRole("link")).toBeNull();
   });
 
+  test("the agent only found its own earlier action: nothing shown to people", async () => {
+    await open([check({ agentId: ADA_ID, agentName: "Ada" })]);
+    expect(within(article()).queryByRole("group", { name: "O que o agente não repetiu" })).toBeNull();
+    expect(article().textContent).not.toContain("Não repeti");
+  });
+
   test("nothing held: no group", async () => {
     await open([]);
     expect(within(article()).queryByRole("group", { name: "O que o agente não repetiu" })).toBeNull();

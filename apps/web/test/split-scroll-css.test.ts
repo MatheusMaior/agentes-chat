@@ -9,7 +9,7 @@ test("a list beside what it opens: each column scrolls on its own, and under hal
   const wide = atRule(css, WIDE);
   // The work area holding a split scrolls only up and down, and only when its columns run past the split; the height
   // reaches the split; each column scrolls.
-  const main = declarations(wide, ".shell__main:has(.page-split)");
+  const main = declarations(wide, ".shell__main[data-has-split]");
   expect(main).toContainEqual(["overflow", "hidden auto"]);
   expect(main).toContainEqual(["container-type", "size"]);
   expect(declarations(wide, ".shell__main .page-split")).toContainEqual(["min-height", "0"]);
@@ -23,7 +23,7 @@ test("a list beside what it opens: each column scrolls on its own, and under hal
   expect(column.filter(([p]) => p === "overscroll-behavior" || p === "overscroll-behavior-y")).toEqual([]);
   expect(declarations(wide, ".shell__main .page-split>*>*")).toContainEqual(["flex-shrink", "0"]);
   // A short window (small or zoomed in) keeps the page's scroll: under the header the columns would have no room.
-  expect(declarations(atRule(css, "@media (min-width: 941px)"), ".shell__main:has(.page-split)")).toEqual([]);
+  expect(declarations(atRule(css, "@media (min-width: 941px)"), ".shell__main[data-has-split]")).toEqual([]);
   // Below that width the pages stack their columns, so the page scrolls as one again.
   const narrow = atRule(css, NARROW);
   expect(declarations(narrow, ".settings")).toContainEqual(["flex-direction", "column"]);

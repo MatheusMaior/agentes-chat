@@ -195,12 +195,12 @@ export async function teamStatus(
   );
   const done = tasks.filter((t) => t.status === "done" && now.getTime() - moved(t) < LATELY_MS);
 
-  const counts = (key: "done" | "failed") =>
+  const failed = () =>
     ended
-      .filter((r) => Number(r[key]) > 0)
+      .filter((r) => Number(r.failed) > 0)
       .map((r) => {
         const seenHere = reads.has(r.channel_id);
-        return `- @${handle.get(r.agent_id)}: ${r[key]}${seenHere ? where(r.channel_id) : " somewhere this person can't see"}`;
+        return `- @${handle.get(r.agent_id)}: ${r.failed}${seenHere ? where(r.channel_id) : " somewhere this person can't see"}`;
       });
   const waiting = approvals.filter((a) => a.canDecide);
   const asked = await forThem(questions.map((q) => q.runId));
@@ -218,18 +218,17 @@ export async function teamStatus(
 
   const section = (title: string, lines: string[]) => (lines.length ? `${title}\n${lines.join("\n")}` : "");
   return [
-    "Tell it in one message with three short parts, in the person's language: done, in progress, needs you. Each line starts with the agent's name and links to the work. Leave out what has nothing.",
+    "Tell it in one short message, in the person's language: first what needs them, then what is stuck or failed (why only when the lines below say it: never guess one), then what changed that matters (a finished task by its title and what it gave). Never counts of runs or tasks done: they ask nothing of the person. Each line starts with the agent's name and links to the work. Leave out what has nothing.",
     section("Working now:", working),
     quiet.length ? `Quiet: ${quiet.join(", ")}.` : "",
     section(
       "Departments:",
       [...departments].map(([name, handles]) => `- ${name}: ${handles.join(", ")}`),
     ),
-    section(`Open tasks (${open.length}):`, open.slice(0, TASKS_LISTED).map(task)),
+    section("Open tasks:", open.slice(0, TASKS_LISTED).map(task)),
     section("Stuck for hours:", stuck.slice(0, TASKS_LISTED).map(task)),
     section("Tasks done today:", done.slice(0, TASKS_LISTED).map(task)),
-    section("Runs finished today:", counts("done")),
-    section("Runs that failed today:", counts("failed")),
+    section("Runs that failed today:", failed()),
     section("Waiting for this person:", needs),
     visible.length > seen.length ? `(${visible.length - seen.length} more agents not listed.)` : "",
     hidden > 0 ? `(${hidden} more agent${hidden > 1 ? "s" : ""} this person can't see.)` : "",

@@ -455,6 +455,29 @@ describe("floating layers", () => {
     }
   });
 
+  test("only a menu meant beside its trigger watches the phone breakpoint", () => {
+    const was = window.matchMedia;
+    let watching = 0;
+    try {
+      window.matchMedia = (() => ({
+        matches: true,
+        addEventListener: () => watching++,
+        removeEventListener: () => watching--,
+      })) as unknown as typeof window.matchMedia;
+      type Side = "top" | "bottom" | "left";
+      const menu = renderHook<Side, Side>((side) => useSideWithRoom(side), { initialProps: "bottom" });
+      expect(watching).toBe(0);
+      menu.rerender("left");
+      expect(watching).toBe(1);
+      expect(menu.result.current).toBe("bottom");
+      menu.rerender("top");
+      expect(watching).toBe(0);
+      expect(menu.result.current).toBe("top");
+    } finally {
+      window.matchMedia = was;
+    }
+  });
+
   test("a menu or a card meant beside its trigger opens under it on a phone, where no side has its room", () => {
     const was = window.matchMedia;
     const sides = ["left", "right", "top", "bottom"] as const;

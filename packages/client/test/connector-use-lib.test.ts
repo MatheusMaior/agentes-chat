@@ -3,6 +3,7 @@ import type { ConnectorDef, ToolDecision } from "../src/api/types";
 import {
   checkedLevel,
   connectChoices,
+  connectChosen,
   levelChoices,
   levelOfUse,
   NAMES_SAID,
@@ -177,5 +178,15 @@ describe("who uses it: every agent at the top level, or the ones picked", () => 
   test("a level to pick only where there are two", () => {
     expect(levelChoices(["none", "read", "write"])).toEqual(["read", "write"]);
     expect(levelChoices(["none", "read"])).toEqual([]);
+  });
+});
+
+describe("connectChosen", () => {
+  const all = [{ id: "a" }, { id: "b" }, { id: "c" }];
+  const mine = all.slice(0, 2);
+  test("an agent the person can't change keeps what connecting gave it; nobody unchecked says nothing", () => {
+    expect(connectChosen(all, mine, () => true)).toBeNull();
+    expect(connectChosen(all, mine, (id) => id === "a")).toEqual({ agents: [{ id: "a" }, { id: "c" }], total: 3 });
+    expect(connectChosen(all, mine, () => false)).toEqual({ agents: [{ id: "c" }], total: 3 });
   });
 });

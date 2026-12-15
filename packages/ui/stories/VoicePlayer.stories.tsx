@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, within } from "storybook/test";
 import { VoicePlayer, type VoicePlayerLabels } from "../src/components/VoicePlayer";
 
 const labels: VoicePlayerLabels = {
@@ -8,8 +8,6 @@ const labels: VoicePlayerLabels = {
   seek: "Position",
   speed: (s) => `Speed ${s}`,
   expired: "No longer available",
-  showText: "Show text",
-  hideText: "Hide text",
   cantPlay: "The audio could not be played.",
   retry: "Try again",
 };
@@ -34,16 +32,12 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {};
+/** What it says, whole under the wave: nothing to open. */
 export const WithWords: Story = {
   name: "With words",
   args: { words: "Hi Walter, the plan is ready. I will send it over before lunch." },
-};
-export const WordsOpen: Story = {
-  name: "Words open",
-  args: { words: "Hi Walter, the plan is ready. I will send it over before lunch.", onSpeed: fn() },
   play: async ({ canvasElement }) => {
-    await userEvent.click(within(canvasElement).getByRole("button", { name: "Show text" }));
-    await expect(await within(canvasElement).findByRole("button", { name: "Hide text" })).toBeVisible();
+    await expect(within(canvasElement).getByText(/the plan is ready/)).toBeVisible();
   },
 };
 export const FasterSpeed: Story = { name: "Speed 1.5x", args: { speed: 1.5 } };

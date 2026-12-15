@@ -164,7 +164,7 @@ export const words: EmailWords = {
       `${used} van ${size} in gebruik op ${computer} (${org}). Is hij vol, dan kunnen agents niets meer opslaan.`,
     fills:
       "Wat hem meestal vult: bestanden en projecten van agents, caches van pakketbeheerders, browsers en buildtools, node_modules-mappen en container-images. Vraag een agent caches en tijdelijke bestanden te legen en te verwijderen wat niemand meer gebruikt.",
-    bigger: (gb) => `Een ander abonnement heeft een schijf van ${gb}.`,
+    bigger: (gb) => `Een ander abonnement heeft ${gb} opslag.`,
     button: "Bekijk wat ruimte inneemt",
     why: (org) => `Je krijgt deze e-mail omdat je eigenaar of admin bent van ${org}.`,
   },

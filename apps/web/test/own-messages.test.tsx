@@ -31,9 +31,9 @@ async function open(messages: Message[]) {
   await settle(10);
 }
 
-/** The kit's rules, by selector: their bodies joined. */
-const rules = async () => {
-  const css = (await Bun.file(`${ROOT}packages/ui/src/styles/components.css`).text()).replace(/\/\*[\s\S]*?\*\//g, "");
+/** Collect each selector's declarations, including rules nested in a cascade layer. */
+const rules = async (file = "packages/ui/src/styles/components.css") => {
+  const css = (await Bun.file(`${ROOT}${file}`).text()).replace(/\/\*[\s\S]*?\*\//g, "");
   const out = new Map<string, string>();
   for (const [, list = "", body = ""] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g))
     for (const raw of list.split(",")) {
@@ -332,8 +332,8 @@ describe("the bar hugs my message, a GIF or a picture too", () => {
     expect(gif).toContain("width: var(--gif-w, 300px);");
     expect(gif).toContain("max-width: 100%;");
     expect(gif).not.toContain("min(100%");
-    const app = (await Bun.file(`${ROOT}apps/web/src/layout.css`).text()).replace(/\/\*[\s\S]*?\*\//g, "");
-    const block = (selector: string) => app.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
+    const app = await rules("apps/web/src/components/artifacts/attachment-tiles.css");
+    const block = (selector: string) => app.get(selector) ?? "";
     expect(block(".artifact-tile")).toContain("--tile-w: 206px;");
     expect(block(".artifact-cards > .artifact-tile:only-child")).toContain("--tile-w: 320px;");
     for (const sel of [".artifact-tile", ".artifact-cards > .artifact-tile:only-child"])

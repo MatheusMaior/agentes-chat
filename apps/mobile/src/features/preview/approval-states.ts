@@ -17,8 +17,7 @@ import type {
 export const PREVIEW_CHANNEL = "preview-channel";
 export const PREVIEW_AGENT = "preview-agent";
 /**
- * An agent with a longer name, whose request waits on someone else: the card's top line with the most to hold (the
- * name, who decides, the time), and no buttons under it.
+ * An agent with a longer name whose request waits on several other people. No buttons under it.
  */
 export const PREVIEW_AGENT_LONG = "preview-agent-long";
 export const PREVIEW_ME = "preview-me";
@@ -187,7 +186,7 @@ export const APPROVAL_STATES: readonly ApprovalState[] = [
     }),
   },
   {
-    // What the rest of the channel sees: the agent's name, who decides and the time on the top line, no buttons.
+    // Several approvers, a long agent name and a long title must each have room on a narrow phone.
     name: "8-waiting-someone-else",
     approval: request(8, {
       ...asked(
@@ -198,7 +197,7 @@ export const APPROVAL_STATES: readonly ApprovalState[] = [
       why: "O pedido 4471 chegou com uma semana de atraso, e o cliente pediu de volta o frete e o brinde.",
       canDecide: false,
       ownerUserId: PREVIEW_OTHER,
-      approvers: { label: "Rui", requestedByUserId: null, requesterDecides: false },
+      approvers: { label: "Rui, João e Marina", requestedByUserId: null, requesterDecides: false },
       createdAt: today(9, 50),
     }),
   },

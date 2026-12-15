@@ -7,37 +7,54 @@
  * Until the new screens land, each route shows today's: the first run, the settings' tabs, and the pairing, Prepare,
  * link and iPhone screens in a sheet's card.
  */
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { holdSkies } from "@agenteschat/ui";
+import { lazy, type ReactNode, startTransition, useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { useHost } from "../app";
+import { readAppInfo } from "../hooks";
 import type { LayerMode, LayerRoute, LayerState } from "../host/types";
-import { FirstRun } from "./first-run/FirstRun";
 import { isSheet, routeKey } from "./routes";
-import { Settings } from "./settings/Settings";
-import { IphoneSheet } from "./sheets/IphoneSheet";
-import { PairLinkSheet } from "./sheets/PairLinkSheet";
-import { PermissionAskSheet } from "./sheets/PermissionAskSheet";
-import { PrepareSheet } from "./sheets/PrepareSheet";
-import { ReadySheet } from "./sheets/ReadySheet";
 import { SheetFrame } from "./sheets/SheetFrame";
 import { LayerWindowButtons, useWindowBar } from "./window-bar";
 import "./layer.css";
 
-/** How long after a route renders the layer says it painted it (a frame). */
-const PAINTED_AFTER_MS = 16;
+const FirstRun = lazy(() => import("./first-run/FirstRun").then((m) => ({ default: m.FirstRun })));
+const Settings = lazy(() => import("./settings/Settings").then((m) => ({ default: m.Settings })));
+const IphoneSheet = lazy(() => import("./sheets/IphoneSheet").then((m) => ({ default: m.IphoneSheet })));
+const PairLinkSheet = lazy(() => import("./sheets/PairLinkSheet").then((m) => ({ default: m.PairLinkSheet })));
+const PermissionAskSheet = lazy(() =>
+  import("./sheets/PermissionAskSheet").then((m) => ({ default: m.PermissionAskSheet })),
+);
+const PrepareSheet = lazy(() => import("./sheets/PrepareSheet").then((m) => ({ default: m.PrepareSheet })));
+const ReadySheet = lazy(() => import("./sheets/ReadySheet").then((m) => ({ default: m.ReadySheet })));
 
 export function AppLayer() {
   const host = useHost();
+  // WebKitGTK in software mode repaints the entire first-run window for each frame of the sky.
+  useEffect(() => {
+    if (host.platform !== "linux") return;
+    void readAppInfo(host)
+      .then((info) => holdSkies(info.renderer === "cpu"))
+      .catch(() => {});
+  }, [host]);
   const [state, setState] = useState<LayerState | null>(null);
   useEffect(() => {
     let live = true;
-    // Never back to an older state: an answer to `layerState` may come after a newer event.
+    // A site/full-screen change can share the route's sequence. Its event wins over a late initial read.
+    let newestEvent = -1;
     const take = (next: LayerState) => {
-      if (live) setState((prev) => (prev && prev.seq > next.seq ? prev : next));
+      if (!live || next.seq < newestEvent) return;
+      newestEvent = next.seq;
+      const show = () => setState((prev) => (prev && prev.seq > next.seq ? prev : next));
+      // Keep the current route while the next screen loads under WindowView's Suspense boundary. Hide immediately.
+      if (next.route) startTransition(show);
+      else show();
     };
     const off = host.onLayer(take);
     host
       .layerState()
-      .then(take)
+      .then((state) => {
+        if (state.seq > newestEvent) take(state);
+      })
       .catch(() => {});
     return () => {
       live = false;
@@ -51,20 +68,12 @@ export function AppLayer() {
   const mac = host.platform === "mac";
   // The window's top bar is the layer's (a Mac's, Windows' without the system's title bar): `--window-top` keeps it.
   const bar = useWindowBar();
-  useEffect(() => {
+  useLayoutEffect(() => {
     document.body.dataset.mode = mode;
     document.body.toggleAttribute("data-mac", mac);
     document.body.toggleAttribute("data-bar", bar);
     document.documentElement.toggleAttribute("data-fullscreen", fullScreen);
   }, [mode, fullScreen, mac, bar]);
-
-  // Painted: the app shows the layer now (Rust waits a moment for this, then shows it anyway).
-  const seq = state?.seq;
-  useEffect(() => {
-    if (seq === undefined) return;
-    const timer = setTimeout(() => void host.layerPainted(seq).catch(() => {}), PAINTED_AFTER_MS);
-    return () => clearTimeout(timer);
-  }, [host, seq]);
 
   const hide = useCallback(() => void host.hideLayer().catch(() => {}), [host]);
 
@@ -89,7 +98,7 @@ export function AppLayer() {
   }, [screen, hide]);
 
   if (!route || !state) return <div className="dk-layer" data-mode="hidden" />;
-  const shown = <RouteScreen key={routeKey(route)} route={route} seq={state.seq} onClose={hide} />;
+  const shown = <RouteScreen key={routeKey(route)} route={route} seq={state.seq} site={state.site} onClose={hide} />;
   return (
     <>
       {/* This computer's settings: the kit's dialog, its own scrim over the site (or over the app's background without
@@ -124,7 +133,30 @@ function LayerFrame({ bar, children }: { bar: boolean; children: ReactNode }) {
 }
 
 /** Today's screen for a route. */
-function RouteScreen({ route, seq, onClose }: { route: LayerRoute; seq: number; onClose: () => void }) {
+function RouteScreen({
+  route,
+  seq,
+  site,
+  onClose,
+}: {
+  route: LayerRoute;
+  seq: number;
+  site: LayerState["site"];
+  onClose: () => void;
+}) {
+  const host = useHost();
+  // The route and its portals must have committed before Rust reveals the layer. The web view is still
+  // hidden so animation frames may be suspended until that very reveal. Cancel superseded commits.
+  useEffect(() => {
+    let live = true;
+    queueMicrotask(() => {
+      if (live) void host.layerPainted(seq).catch(() => {});
+    });
+    return () => {
+      live = false;
+    };
+  }, [host, seq]);
+
   switch (route.screen) {
     case "firstRun":
       return <FirstRun mode={route.mode} shownAt={seq} />;
@@ -132,7 +164,7 @@ function RouteScreen({ route, seq, onClose }: { route: LayerRoute; seq: number; 
     case "link":
       return <FirstRun shownAt={seq} linkOnly />;
     case "settings":
-      return <Settings section={route.section} focus={route.focus} shownAt={seq} />;
+      return <Settings section={route.section} focus={route.focus} shownAt={seq} initialSite={site} />;
     case "pairOffer":
       return <ReadySheet target={route.target} onClose={onClose} />;
     case "prepare":

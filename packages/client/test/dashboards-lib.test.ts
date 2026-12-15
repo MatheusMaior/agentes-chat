@@ -6,6 +6,7 @@ import {
   applyDashboardEvent,
   boardItems,
   busyWidgets,
+  canSetDefaultDashboard,
   createHttpApi,
   type Dashboard,
   type DashboardEditPolicy,
@@ -16,6 +17,7 @@ import {
   editorsSummary,
   editorsText,
   fitEditRoles,
+  homeDashboardPicker,
   keys,
   layoutOf,
   moveItem,
@@ -109,6 +111,51 @@ describe("dashboard groups", () => {
     expect(groups.workspace.map((d) => d.id)).toEqual(["b", "e", "a"]);
     expect(groups.roles.map((d) => d.id)).toEqual(["c"]);
     expect(groups.mine.map((d) => d.id)).toEqual(["d"]);
+  });
+});
+
+describe("choosing a dashboard on Home", () => {
+  const workspace = summary({ id: "team", title: "Sales" });
+  const mine = summary({ id: "mine", title: "My goals", audience: "private" });
+  const t = ((key: string) => key) as never;
+  const list = {
+    home: null,
+    dashboards: [workspace, mine],
+    defaultDashboardId: workspace.id,
+    homeDashboardId: workspace.id,
+  };
+
+  test("following the default and choosing the same dashboard by name are distinct choices", () => {
+    const following = homeDashboardPicker(t, { ...list, followsDefault: true });
+    expect(following.title).toBe("Sales");
+    expect(following.value).toBe("default");
+    expect(following.options.map((o) => o.value)).toEqual(["default", "home", "team", "mine"]);
+    expect(following.options[0]?.description).toBe("Sales");
+    expect(following.options.at(-1)?.description).toBe("dashboards.groups.mine");
+    expect(homeDashboardPicker(t, { ...list, followsDefault: false }).value).toBe("team");
+    expect(homeDashboardPicker(t, { ...list, homeDashboardId: null, followsDefault: false }).value).toBe("home");
+  });
+
+  test("an older server or an inaccessible default gives no default choice", () => {
+    for (const input of [
+      { home: null, dashboards: [mine], homeDashboardId: null },
+      { ...list, dashboards: [mine], followsDefault: true },
+      { ...list, defaultDashboardId: mine.id, homeDashboardId: null, followsDefault: true },
+    ]) {
+      const picker = homeDashboardPicker(t, input);
+      expect(picker.value).toBe("home");
+      expect(picker.options.some((o) => o.value === "default")).toBe(false);
+    }
+  });
+
+  test("only an admin can set a workspace board as default, and only in an active workspace", () => {
+    const admin = { permissions: ["administrator"] };
+    expect(canSetDefaultDashboard(admin, workspace)).toBe(true);
+    expect(canSetDefaultDashboard({ permissions: ["configure"] }, workspace)).toBe(false);
+    expect(canSetDefaultDashboard({ ...admin, deletion: {} }, workspace)).toBe(false);
+    expect(canSetDefaultDashboard(admin, mine)).toBe(false);
+    expect(canSetDefaultDashboard(admin, summary({ audience: "roles" }))).toBe(false);
+    expect(canSetDefaultDashboard(admin, summary({ kind: "home" }))).toBe(false);
   });
 });
 
@@ -384,6 +431,8 @@ describe("dashboards API", () => {
     await api.dashboards.askWidgetChange("o1", "w1", "split by channel");
     await api.dashboards.removeWidget("o1", "w1");
     expect(await api.dashboards.pinnableBlocks("o1", 5)).toEqual([]);
+    await api.dashboards.setDefault("o1", "d1");
+    await api.dashboards.setHome("o1", "default");
     expect(calls.map((c) => `${c.method} ${c.url.replace(org, "")}`)).toEqual([
       "GET /dashboards",
       "GET /dashboards/home",
@@ -395,9 +444,13 @@ describe("dashboards API", () => {
       "POST /widgets/w1/change",
       "DELETE /widgets/w1",
       "GET /widget-pinnable?limit=5",
+      "PUT /dashboards/default",
+      "PUT /dashboards/home-choice",
     ]);
     expect(calls[4]?.body).toBe('{"decision":"publish"}');
     expect(calls[7]?.body).toBe('{"text":"split by channel"}');
+    expect(calls.at(-2)?.body).toBe('{"defaultDashboardId":"d1"}');
+    expect(calls.at(-1)?.body).toBe('{"homeDashboardId":"default"}');
   });
 
   test("Test and Create widget (ADR 0135 §16)", async () => {

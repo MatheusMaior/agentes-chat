@@ -1,4 +1,4 @@
-import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
@@ -39,6 +39,25 @@ Object.defineProperty(HTMLElement.prototype, "clientHeight", {
   get(this: HTMLElement) {
     return 0;
   },
+});
+
+// Deliver the first layout of a visible message, as the browser does before painting it.
+let originalObserver: typeof ResizeObserver;
+beforeAll(() => {
+  originalObserver = globalThis.ResizeObserver;
+  globalThis.ResizeObserver = class extends originalObserver {
+    constructor(private readonly report: ResizeObserverCallback) {
+      super(report);
+    }
+    override observe(target: Element) {
+      if (target.classList.contains("msg-clip")) {
+        queueMicrotask(() => this.report([{ target } as ResizeObserverEntry], this));
+      }
+    }
+  };
+});
+afterAll(() => {
+  globalThis.ResizeObserver = originalObserver;
 });
 
 afterEach(() => cleanup());

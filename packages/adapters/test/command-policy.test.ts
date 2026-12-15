@@ -6,6 +6,7 @@ import {
   approvalMessage,
   approvalNeeded,
   approvalOf,
+  badActorCode,
   badActorRefusal,
   commandKind,
   commandWords,
@@ -28,6 +29,7 @@ import {
   normalizedCommand,
   outboundCallProblem,
   PLAN_MESSAGE,
+  PLUGIN_SECRET_MESSAGE,
   PUSH_ASK_RULES,
   policyRefusal,
   type RepoFacts,
@@ -1578,7 +1580,7 @@ describe("plugins (ADR 0280)", () => {
         expect([file, readOnlyCall("Bash", { command: `ls ${file}` }, agentScope)]).toEqual([file, false]);
         expect([file, localVerdict("Bash", { command: `sqlite3 ${file} .dump` }, agentScope, "work")]).toEqual([
           file,
-          { behavior: "deny", message: expect.stringContaining(SECRET_MESSAGE), code: "secret" },
+          { behavior: "deny", message: PLUGIN_SECRET_MESSAGE, code: "secret" },
         ]);
       }
       expect(secretRead("Grep", { pattern: "token", path: `~/${dir}` }, agentScope)).toBe(true);
@@ -1682,6 +1684,39 @@ describe("plugins (ADR 0280)", () => {
       expect([command, named(command)]).toEqual([command, null]);
       expect([command, onDenyList(command)]).toEqual([command, false]);
     }
+  });
+
+  test("looking inside a plugin's folder is refused with where its program is, which still runs", () => {
+    // What an agent tried when told to use its Google Play plugin, before it was on its PATH.
+    for (const command of [
+      "ls -la ~/.agentes-plugins ~/.gplay 2>&1 | head -40",
+      "ls ~/.agentes-plugins/*/",
+      'for p in ~/.agentes-plugins/gplay/bin/gplay; do [ -x "$p" ] && "$p" --help; done',
+      "cat ~/.local/state/wacli/session.db",
+    ]) {
+      expect([command, localVerdict("Bash", { command }, agentScope, "work")]).toEqual([
+        command,
+        { behavior: "deny", message: PLUGIN_SECRET_MESSAGE, code: "secret" },
+      ]);
+      const reason = badActorCode(command, "bash");
+      expect([command, reason]).toEqual([command, "it touches secrets"]);
+      expect(badActorRefusal(reason ?? "", command)).toMatchObject({ code: "secret" });
+      expect(badActorRefusal(reason ?? "", command).message).toContain(PLUGIN_SECRET_MESSAGE);
+    }
+    expect(PLUGIN_SECRET_MESSAGE).toContain("~/.local/share/agentes-plugins/run");
+    // Any other secret keeps its own words; a name that only contains a plugin's folder's isn't one.
+    expect(localVerdict("Bash", { command: "cat ~/.ssh/id_ed25519" }, agentScope, "work")).toMatchObject({
+      message: SECRET_MESSAGE,
+    });
+    expect(badActorRefusal("it touches secrets", "cat notes/my.gplay.txt ~/.ssh/id_rsa").message).toContain(
+      SECRET_MESSAGE,
+    );
+    // Where the programs are stays open to look at and to run.
+    for (const command of [
+      "ls ~/.local/share/agentes-plugins/run ~/.local/share/agentes-plugins/bin",
+      "gplay apps list",
+    ])
+      expect([command, badActorCode(command, "bash")]).toEqual([command, null]);
   });
 
   test("xurl's tokens are never printed: refused like any secret, never asked", () => {

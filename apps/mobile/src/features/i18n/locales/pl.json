@@ -400,6 +400,9 @@
     "headerAgent": "{{who}}. Otwórz profil",
     "headerChannel": "{{who}}. Opcje",
     "headerMembers": "{{who}}. Zobacz, kto tu jest",
+    "inPortrait": "Na zdjęciu grupy",
+    "otherParticipants": "Pozostali uczestnicy ({{count}})",
+    "seeParticipants": "Zobacz wszystkich uczestników ({{count}})",
     "switchHint": "Przytrzymaj, aby przełączyć rozmowę",
     "switchTitle": "Przełącz rozmowę",
     "switchSearch": "Szukaj rozmów",
@@ -3000,7 +3003,16 @@
       "routine": "Jego rutyna",
       "title": "Tytuł",
       "titlePlaceholder": "Krótka nazwa widżetu",
-      "titleSaved": "Zapisano tytuł"
+      "titleSaved": "Zapisano tytuł",
+      "screenAdd": "Dodaj do ekranu początkowego",
+      "screenTitle": "Widżet na ekranie początkowym",
+      "screenPrivacy": "Ten widżet pojawi się w galerii widżetów telefonu. Każdy, kto widzi ekran początkowy, może odczytać jego dane.",
+      "screenAllow": "Zezwól na ten widżet",
+      "screenStop": "Ukryj dane",
+      "screenIos": "Przytrzymaj puste miejsce na ekranie początkowym. Stuknij Edytuj, a następnie Dodaj widżet, lub stuknij +. Wyszukaj agentes i dodaj widżet.",
+      "screenChoose": "Aby wybrać zawartość, przytrzymaj widżet i stuknij Edytuj widżet.",
+      "screenLatest": "Ten iPhone wyświetla ostatni zatwierdzony widżet.",
+      "screenAndroid": "Przytrzymaj puste miejsce na ekranie głównym. Wybierz Widżety, wyszukaj agentes i wybierz widżet."
     },
     "example": {
       "stats1": "Odwiedzający",
@@ -3612,7 +3624,6 @@
     "ringing": "Dzwoni do ciebie",
     "ringingIn": "Rozmowa w {{place}}",
     "decline": "Odrzuć",
-    "reply": "Wiadomość",
     "answer": "Odbierz",
     "endedTitle": "Rozmowa zakończona",
     "endedIdle": "Rozmowa zakończyła się po dłuższej ciszy.",
@@ -3650,7 +3661,10 @@
       "tabRecap": "Podsumowanie",
       "tabTranscript": "Transkrypcja",
       "noTranscript": "Ta rozmowa nie ma transkrypcji",
-      "missing": "Otwórz podsumowanie z jego wiadomości na czacie"
+      "missing": "Otwórz podsumowanie z jego wiadomości na czacie",
+      "writing": "Piszę podsumowanie",
+      "failed": "Nie udało się napisać podsumowania",
+      "readTranscript": "Przeczytaj transkrypcję"
     },
     "voice": {
       "title": "Głos i rozmowy",

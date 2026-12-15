@@ -154,26 +154,48 @@ function PresentAgentAvatar(props: AgentAvatarProps & { agentId: string }) {
   );
 }
 
-function LiveAgentAvatar({
+type LiveAvatarProps = Omit<AgentAvatarProps, "presence"> & { agentId: string; presence: AgentFace | null };
+
+function LiveAgentAvatar(props: LiveAvatarProps) {
+  // Explicit state (e.g. historical timeline messages with `state="idle"`) skips the `useStreams` subscription completely.
+  if (props.state !== undefined) return <StaticAgentAvatar {...props} resolvedState={props.state} />;
+  return <StreamingAgentAvatar {...props} />;
+}
+
+function StreamingAgentAvatar({ agentId, channelId, running, asleep, ...rest }: LiveAvatarProps) {
+  const live = useStreams((s) => agentStateIn(s, agentId, channelId));
+  const idle = running ? "thinking" : asleep ? "sleeping" : "idle";
+  return (
+    <StaticAgentAvatar
+      agentId={agentId}
+      channelId={channelId}
+      running={running}
+      asleep={asleep}
+      resolvedState={live === "idle" ? idle : live}
+      {...rest}
+    />
+  );
+}
+
+function StaticAgentAvatar({
   agentId,
   agent,
   appearance,
-  channelId,
-  state,
-  running,
+  channelId: _channelId,
+  state: _state,
+  running: _running,
   presence,
-  asleep,
+  asleep: _asleep,
+  resolvedState,
   ...rest
-}: Omit<AgentAvatarProps, "presence"> & { agentId: string; presence: AgentFace | null }) {
-  const live = useStreams((s) => (state ? "idle" : agentStateIn(s, agentId, channelId)));
+}: LiveAvatarProps & { resolvedState: NonNullable<AgentAvatarProps["state"]> }) {
   const { org } = useOrg();
   const dir = useDirectory(org.id);
   const known = dir.anyAgent(agentId);
-  const idle = running ? "thinking" : asleep ? "sleeping" : "idle";
   return (
     <Avatar
       kind="agent"
-      state={state ?? (live === "idle" ? idle : live)}
+      state={resolvedState}
       appearance={appearance ?? lookOf(known ?? agent)}
       initials={dir.agentInitials(agentId)}
       presence={presence}

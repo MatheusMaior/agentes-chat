@@ -1,3 +1,4 @@
+import { expandedToolResult } from "./context/tools";
 import { cutText } from "./format";
 import type { Judge, JudgeQuestion } from "./judge";
 import { canonicalJson } from "./tools/json-schema";
@@ -91,7 +92,13 @@ export function noteStep(
 ): { state: StuckState; sign: StuckSign | null } {
   const before = state?.steps ?? [];
   const seen = new Set(before.flatMap((s) => s.outcomes));
-  const outcomes = calls.map((c) => print(canonicalJson([c.name, c.input ?? null, normalized(c.content)])));
+  // Reopening the same read under a new tool-call id is still the same evidence. The envelope already names
+  // the original tool and arguments. Compare it exactly so a changed amount or a different page counts as new.
+  const outcomes = calls.map((c) =>
+    !c.isError && expandedToolResult(c.name, c.content)
+      ? print(c.content)
+      : print(canonicalJson([c.name, c.input ?? null, normalized(c.content)])),
+  );
   const failed = calls.filter((c) => c.isError).map((c) => normalized(c.content));
   const step: StepPrint = {
     turn,

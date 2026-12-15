@@ -60,7 +60,7 @@ test("the build keeps the layer: the kit's card and the base sheets inside it, a
   expect(at(".ac-card")).toBeLessThan(at(".page-title"));
   expect(inside(".roles-list")).toBeUndefined();
   // The app's rules that outrank a page's own (the split pages' layout) stand outside the layer, as page sheets do.
-  expect(inside(".shell__main:has(.page-split)")).toBeUndefined();
+  expect(inside(".shell__main[data-has-split]")).toBeUndefined();
 });
 
 test("what applies at every width keeps a layer's rules and drops its media blocks", () => {

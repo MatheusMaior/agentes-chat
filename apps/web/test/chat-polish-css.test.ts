@@ -96,9 +96,9 @@ test("a toast given no tone is a done confirmation, green like the phone's, neve
 });
 
 test("a file's tile shows it opens: the pointer, and under it the rows' plate over the tile, not only a dark lift", async () => {
-  const layout = topLevel(await read("apps/web/src/layout.css"));
-  expect(last(layout, ".artifact-tile__open", "cursor")).toBe("pointer");
-  expect(last(layout, ".artifact-tile:not([data-media]) .artifact-tile__open:hover", "background")).toBe(
+  const tiles = topLevel(await read("apps/web/src/components/artifacts/attachment-tiles.css"));
+  expect(last(tiles, ".artifact-tile__open", "cursor")).toBe("pointer");
+  expect(last(tiles, ".artifact-tile:not([data-media]) .artifact-tile__open:hover", "background")).toBe(
     "var(--plate-soft)",
   );
 });

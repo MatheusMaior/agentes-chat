@@ -4,11 +4,12 @@ import { pickStore } from "../agents/pick-store";
 
 /**
  * An event's participants, picked on their own pushed screen (`/calendar/people`, ADR 0135: screens, never a list
- * opened in the form): who is picked now (the person writing it is always in, and never listed) and how each tap goes
+ * opened in the form): who is picked now (the organizer stays in, and is never listed) and how each tap goes
  * back to the form. The form opens it before pushing and closes it when it goes away.
  */
 export interface PeoplePick {
   value: readonly Actor[];
+  organizer?: Actor;
   apply: (next: Actor[]) => void;
 }
 

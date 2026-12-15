@@ -18,23 +18,17 @@ test("a wiki folder's name stops short of the button beside its count", async ()
   expect(await builtCss("src/pages/wiki.css")).toContain(".wiki-folder-row .wiki-row__t{margin-right:30px}");
 });
 
-test("an agent's answer choices grow with their text and wrap: the island, the conversation's card, notifications", () => {
-  for (const choice of [".ni__choice", ".rq__choice"]) {
-    const own = declarations(css, choice);
-    // A fixed height let a two-line choice spill over the next one.
-    expect([choice, own.filter(([p, v]) => p === "height" && v !== "auto")]).toEqual([choice, []]);
-    expect([choice, last(choice, "min-height") !== undefined]).toEqual([choice, true]);
-    expect([choice, last(choice, "white-space") ?? "normal"]).toEqual([choice, "normal"]);
-    expect([choice, last(choice, "text-align"), last(choice, "overflow-wrap"), last(choice, "max-width")]).toEqual([
-      choice,
-      "left",
-      "anywhere",
-      "100%",
-    ]);
-  }
-  // Buttons on the ruler's small corner, as the conversation's card and notifications have them: never a pill that
-  // reads as broken once it wraps.
-  expect(last(".ni__choice", "border-radius")).toBe("var(--control-r-sm)");
+test("an agent's answer choices grow with their text and wrap in the conversation and notifications", () => {
+  const choice = ".rq__choice";
+  const own = declarations(css, choice);
+  expect(own.filter(([p, v]) => p === "height" && v !== "auto")).toEqual([]);
+  expect(last(choice, "min-height")).toBeDefined();
+  expect(last(choice, "white-space") ?? "normal").toBe("normal");
+  expect([last(choice, "text-align"), last(choice, "overflow-wrap"), last(choice, "max-width")]).toEqual([
+    "left",
+    "anywhere",
+    "100%",
+  ]);
 });
 
 test("the island's open list keeps a max height and scrolls inside", () => {

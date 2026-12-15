@@ -57,6 +57,10 @@ test("how conversations look: only what the person chose, each person's own, mer
   expect((await put(owner, { fullMessages: "true" })).status).toBe(400);
   expect((await put(owner, { fullMessages: true })).status).toBe(200);
   expect((await prefsOf(owner))?.fullMessages).toBe(true);
+  // Requests kept in their messages: only a boolean, kept as chosen.
+  expect((await put(owner, { dockRequests: "no" })).status).toBe(400);
+  expect((await put(owner, { dockRequests: false })).status).toBe(200);
+  expect((await prefsOf(owner))?.dockRequests).toBe(false);
   expect((await prefsOf(owner))?.textSize).toBe("xl");
   expect(await prefsOf(member)).toEqual({});
   expect((await put(owner, { fullMessages: false })).status).toBe(200);

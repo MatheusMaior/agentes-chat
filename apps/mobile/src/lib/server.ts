@@ -2,6 +2,7 @@ import { isPortMove, type ServerCheck } from "@agenteschat/client/lib/server";
 import { randomUUID } from "expo-crypto";
 import { useSyncExternalStore } from "react";
 import { API_URL, APP_VARIANT, STORAGE_PREFIX } from "@/config";
+import { homeWidgets } from "@/features/home-widgets/store";
 import {
   accountsFrom,
   claimedPrefixes,
@@ -71,7 +72,10 @@ let came: string | null = null;
  * its session waits under its own prefix.
  */
 export async function setServer(next: string) {
-  if (next !== place) came = place;
+  if (next !== place) {
+    came = place;
+    homeWidgets?.activate(null);
+  }
   place = next;
   await writeValue(SERVER, savedServer(next, API_URL));
   for (const listener of listeners) listener();
@@ -129,7 +133,10 @@ function saveSignedIn(next: string[]) {
 export const markSignedIn = (target: string) => saveSignedIn(withServer(signedIn, target));
 
 /** Signed out of `target`: off the list. */
-export const markSignedOut = (target: string) => saveSignedIn(withoutServer(signedIn, target));
+export function markSignedOut(target: string) {
+  homeWidgets?.signOut(target);
+  saveSignedIn(withoutServer(signedIn, target));
+}
 
 /**
  * The saved server answers at another port of its name now (`checkServer` followed its `server.moved`): every place on

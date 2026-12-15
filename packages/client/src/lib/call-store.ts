@@ -73,8 +73,8 @@ export const CALL_IDLE_SNAPSHOT: CallSnapshot = {
   ended: null,
 };
 
-/** Captions kept on screen: the newest few lines. */
-export const CAPTIONS_KEPT = 3;
+/** Captions kept: the call's recent lines, scrolled back in their box; older ones are in the recap's transcript. */
+export const CAPTIONS_KEPT = 50;
 
 export interface CallStore {
   get(): CallSnapshot;

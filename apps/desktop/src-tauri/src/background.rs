@@ -7,6 +7,7 @@
 
 use std::path::Path;
 #[cfg(target_os = "macos")]
+use std::sync::atomic::AtomicU8;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 use tauri::{AppHandle, Manager};
@@ -22,6 +23,13 @@ pub const APP_WINDOWS: &[&str] = &[main_window::LABEL];
 static ICON_WANTED: AtomicBool = AtomicBool::new(false);
 #[cfg(target_os = "macos")]
 static ICON_OFF: AtomicBool = AtomicBool::new(false);
+/// Cached activation policy (0 unset, 1 Regular, 2 Accessory) and tray visibility (0 unset, 1 hidden, 2 shown).
+#[cfg(target_os = "macos")]
+static LAST_POLICY: AtomicU8 = AtomicU8::new(0);
+#[cfg(target_os = "macos")]
+static LAST_TRAY_VIS: AtomicU8 = AtomicU8::new(0);
+/// Avoid re-hitting the filesystem on subsequent closes once we already checked the first-close notice marker.
+static NOTICE_CHECKED: AtomicBool = AtomicBool::new(false);
 
 /// The marker in the app's config folder: the first close's notice was shown.
 const NOTICE_FILE: &str = "closed-notice";
@@ -80,10 +88,17 @@ fn any_shown(app: &AppHandle, gone: Option<&str>) -> bool {
 #[cfg(target_os = "macos")]
 fn apply(app: &AppHandle, window_shown: bool) {
     let off = ICON_OFF.load(Relaxed);
-    let policy =
-        if in_dock(window_shown, off) { tauri::ActivationPolicy::Regular } else { tauri::ActivationPolicy::Accessory };
-    let _ = app.set_activation_policy(policy);
-    crate::tray::set_mac_visible(app, icon_shown(ICON_WANTED.load(Relaxed), off, window_shown));
+    let dock = in_dock(window_shown, off);
+    let policy_tag = if dock { 1 } else { 2 };
+    if LAST_POLICY.swap(policy_tag, Relaxed) != policy_tag {
+        let policy = if dock { tauri::ActivationPolicy::Regular } else { tauri::ActivationPolicy::Accessory };
+        let _ = app.set_activation_policy(policy);
+    }
+    let show_icon = icon_shown(ICON_WANTED.load(Relaxed), off, window_shown);
+    let vis_tag = if show_icon { 2 } else { 1 };
+    if LAST_TRAY_VIS.swap(vis_tag, Relaxed) != vis_tag {
+        crate::tray::set_mac_visible(app, show_icon);
+    }
 }
 
 /// The main window was closed (its button, ⌘W, Alt+F4) and is hidden now.
@@ -121,22 +136,29 @@ fn tray_watched() -> bool {
 
 /// The first close ever: a notification says where the app went, in the app's language (the popover's labels).
 fn notice_once(app: &AppHandle) {
+    if NOTICE_CHECKED.load(Relaxed) {
+        return;
+    }
     // The person turned the menu bar icon off: the Dock stays, nothing changed to say.
     #[cfg(target_os = "macos")]
     if ICON_OFF.load(Relaxed) {
         return;
     }
     let body_key = if cfg!(target_os = "macos") { "backgroundBodyMac" } else { "backgroundBodyTray" };
-    let labels = crate::menus::labels(app);
-    let (Some(title), Some(body)) = (labels.get("backgroundTitle"), labels.get(body_key)) else {
+    let (Some(title), Some(body)) = (crate::menus::label(app, "backgroundTitle"), crate::menus::label(app, body_key))
+    else {
         return;
     };
     let Ok(dir) = app.path().app_config_dir() else {
         return;
     };
-    if first_time(&dir) {
-        let _ = app.notification().builder().title(title).body(body).show();
-    }
+    NOTICE_CHECKED.store(true, Relaxed);
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if first_time(&dir) {
+            let _ = app.notification().builder().title(title).body(body).show();
+        }
+    });
 }
 
 /// True once per folder: it leaves the marker as it says so.

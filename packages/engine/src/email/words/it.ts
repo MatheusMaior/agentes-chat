@@ -156,7 +156,7 @@ export const words: EmailWords = {
       `${used} su ${size} in uso su ${computer} (${org}). Quando è pieno, gli agenti non possono salvare più nulla.`,
     fills:
       "Di solito lo riempiono: file e progetti degli agenti, cache di gestori di pacchetti, browser e strumenti di build, cartelle node_modules e immagini di container. Chiedi a un agente di svuotare cache e file temporanei e cancellare ciò che nessuno usa più.",
-    bigger: (gb) => `Un altro piano include un disco da ${gb}.`,
+    bigger: (gb) => `Un altro piano include ${gb} di archiviazione.`,
     button: "Vedi cosa occupa spazio",
     why: (org) => `Ricevi questa email perché sei proprietario o admin di ${org}.`,
   },

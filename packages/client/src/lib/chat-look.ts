@@ -48,6 +48,8 @@ export interface ChatPrefs {
   agentList?: ChatAgentList;
   /** Show every message in full, without folding it behind See more. */
   fullMessages?: boolean;
+  /** Requests waiting for me sit over the composer, a line in their message (off unless `true`: the cards stay in the messages). */
+  dockRequests?: boolean;
   /** "Always send": a report an agent offers about the app goes with its reply, without asking me. */
   feedbackAuto?: boolean;
   /** The background behind every conversation (`./wallpaper.ts`); absent: none. */
@@ -76,18 +78,20 @@ export const listStyleOf = (prefs: ChatPrefs | undefined): ChatListStyle => pref
 export const DEFAULT_AGENT_LIST: ChatAgentList = "dms";
 export const agentListOf = (prefs: ChatPrefs | undefined): ChatAgentList => prefs?.agentList ?? DEFAULT_AGENT_LIST;
 export const openAtOf = (prefs: ChatPrefs | undefined): ChatOpenAt => prefs?.openAt ?? DEFAULT_OPEN_AT;
+/** Owner's decision: requests stay in their messages unless the person puts them over the composer (Aparência). */
+export const dockRequestsOf = (prefs: ChatPrefs | undefined): boolean => prefs?.dockRequests === true;
 
 /**
  * A conversation's vertical rhythm, the web's (`--msg-part-gap`, `--msg-turn-gap`, `--msg-card-gap`, `--msg-block`) and
  * the phone's: `part` between what stacks inside one group (a message's parts, the next row of the same turn), `turn`
  * between groups, measured from what shows to what shows. `card` is a card under a message, in its row or in one of its
- * own, the same in every look. `block` is a row's plate past its content, and takes no room. Two blocks fit in a part,
+ * own. In bubbles this is one more part of the turn. `block` is a row's plate past its content, and takes no room. Two blocks fit in a part,
  * so two tinted rows of a turn meet and never overlap.
  */
 export const CHAT_RHYTHM: Record<ChatStyle, { part: number; turn: number; card: number; block: number }> = {
   left: { part: 8, turn: 20, card: 8, block: 4 },
   comfortable: { part: 8, turn: 20, card: 8, block: 4 },
-  bubbles: { part: 4, turn: 16, card: 8, block: 1 },
+  bubbles: { part: 4, turn: 16, card: 4, block: 1 },
   compact: { part: 4, turn: 8, card: 8, block: 1 },
 };
 

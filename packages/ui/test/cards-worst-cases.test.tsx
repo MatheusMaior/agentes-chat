@@ -32,7 +32,8 @@ test("an event pill is a centred line with no frame: 32 tall, 7 over and under i
   const rule = (selector: string) => css.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
   expect(rule(".ac-eventpill")).toContain("align-items: center;");
   expect(rule(".ac-eventpill__main")).toContain("padding-block: 7px;");
-  expect(rule(".ac-eventpill__frame")).toContain("line-height: 18px");
+  expect(rule(".ac-eventpill__frame")).toContain("line-height: var(--pill-line)");
+  expect(Number(rule(".ac-eventpill").match(/--pill-line: (\d+)px;/)?.[1])).toBe(18);
   expect(rule(".ac-eventpill__frame")).toContain("min-height: var(--control-h-sm)");
   // No frame and no hairlines: not around the line, not between its actions.
   expect(rule(".ac-eventpill__frame")).not.toContain("box-shadow");

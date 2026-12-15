@@ -262,9 +262,7 @@ function SectorCard({
             <span className="team-who">
               <AvatarStack>
                 {reach.people.slice(0, 5).map((id) => (
-                  <span key={id} title={look.personName(id)}>
-                    <PersonAvatar id={id} name={look.personName(id)} size="xs" />
-                  </span>
+                  <PersonAvatar key={id} id={id} name={look.personName(id)} title={look.personName(id)} size="xs" />
                 ))}
               </AvatarStack>
               {reach.people.map((id) => look.personName(id)).join(", ")}

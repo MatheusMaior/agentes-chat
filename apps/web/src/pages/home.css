@@ -22,6 +22,15 @@
   display: flex;
   flex-direction: column;
 }
+.home-board-picker {
+  max-width: min(32ch, 100%);
+}
+@media (max-width: 760px) {
+  .home-board-picker {
+    flex: 1 1 100%;
+    max-width: 100%;
+  }
+}
 /* "Continuar de onde parou", the mural and the sections under it: one stack of cards under the greeting, the page's one
    title, as far apart as the mural's (the board's 12px gap). */
 .home-cards {

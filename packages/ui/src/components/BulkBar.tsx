@@ -56,6 +56,21 @@ export interface BulkBarProps {
   children: ReactNode;
 }
 
+// The toolbar lives in a portal. Signal it only on mount and unmount so an unrelated message arriving
+// needn't invalidate the whole document through :root:has(). Two bars can overlap during a page change.
+const bars = new WeakMap<Document, number>();
+function reserveRoom(bar: HTMLDivElement | null) {
+  if (!bar) return;
+  const doc = bar.ownerDocument;
+  bars.set(doc, (bars.get(doc) ?? 0) + 1);
+  doc.documentElement.toggleAttribute("data-bulkbar", true);
+  return () => {
+    const left = (bars.get(doc) ?? 1) - 1;
+    bars.set(doc, left);
+    if (!left) doc.documentElement.removeAttribute("data-bulkbar");
+  };
+}
+
 /**
  * The one bar of a multi-select: the count, select all (with its in-between state), the actions and Clear, floating at
  * the foot of its work area, no separators. While it shows, a list with `.ac-bulkbar-room` gets room under its last row
@@ -63,7 +78,7 @@ export interface BulkBarProps {
  */
 export function BulkBar({ label, count, selectAll, clear, container, className, children }: BulkBarProps) {
   const bar = (
-    <div className={cx("ac-bulkbar", className)} role="toolbar" aria-label={label}>
+    <div ref={reserveRoom} className={cx("ac-bulkbar", className)} role="toolbar" aria-label={label}>
       {selectAll && (
         <Checkbox
           className="ac-bulkbar__all"

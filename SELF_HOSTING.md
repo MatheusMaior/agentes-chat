@@ -20,8 +20,10 @@ API on (below), a browser that opens the app at a hostname that is neither of th
 through that API sees only an "address isn't set up yet" page, so a proxy in front must pass the
 browser's `Host` through unchanged.
 
-**Public Drive links.** Visitors need the link and network access to the server. For a workspace on a
-private network or behind a sign-in proxy, you can set `DRIVE_PUBLIC_URL=https://files.example.com`.
+**Public Drive links.** Each link opens one saved version of a file. Upgrading revokes any existing
+links to folders or the entire Drive. Visitors need the link and network access to the server. For a
+workspace on a private network or behind a sign-in proxy, you can set
+`DRIVE_PUBLIC_URL=https://files.example.com`.
 Point that hostname at the same server. Forward only GET and HEAD for `/api/public-drive/`, `/s/` and
 `/assets/` without a sign-in prompt, preserving range requests. Keep link paths out of proxy logs and
 caches. The hostname needs no entry in `EXTRA_TRUSTED_ORIGINS`. Setting the URL alone does not make

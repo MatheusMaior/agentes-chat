@@ -5,6 +5,7 @@ import {
   type AgentDraft,
   type AgentProposalCard,
   type AiStatus,
+  type AppNotification,
   type AudienceMode,
   type CalendarProposal,
   type CardDelegate,
@@ -91,6 +92,17 @@ export function stretchCardOf(meta: Record<string, unknown> | null | undefined):
     continuedByUserId: typeof raw.continuedByUserId === "string" ? raw.continuedByUserId : null,
     continuedAt: typeof raw.continuedAt === "string" ? raw.continuedAt : null,
   };
+}
+
+/**
+ * The pause card an inbox row still open tells of (the server's `stretch_paused:` rows), so Continuar is one tap there
+ * too: its message id, else null.
+ */
+export function stretchPauseMessageOf(n: Pick<AppNotification, "kind" | "doneAt" | "latest" | "source">) {
+  const code = n.latest.meta?.bodyCode;
+  return n.kind === "agent_reply" && !n.doneAt && typeof code === "string" && code.startsWith("stretch_paused")
+    ? (n.source.messageId ?? null)
+    : null;
 }
 
 /**

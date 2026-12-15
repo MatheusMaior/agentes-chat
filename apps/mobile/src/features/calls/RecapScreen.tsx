@@ -1,15 +1,15 @@
+import { recapStateOf } from "@agenteschat/client/lib/call-card";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ScrollView, StyleSheet, View } from "react-native";
-import { EmptyState, GroupedHeader, Segmented, SkeletonList, Text } from "@/ui";
+import { EmptyState, GroupedHeader, Segmented, SkeletonList, Text, useTheme } from "@/ui";
 import { SCREEN_X, SPACE } from "@/ui/rhythm";
-import { Face } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
 import { useDirectory } from "../shared/hooks";
 import { PushedHeader } from "../shared/parts";
 import { callClock, callMinutes, identityOf, transcriptParagraphs } from "./logic";
 import { useTranscript } from "./queries";
-import { ownerName, recapOpened } from "./RecapCard";
+import { ActionItemRow, RecapFaces, recapOpened } from "./RecapCard";
 
 type Tab = "recap" | "transcript";
 
@@ -19,9 +19,11 @@ type Tab = "recap" | "transcript";
  */
 export function RecapScreen({ callId }: { callId: string }) {
   const { t, i18n } = useTranslation();
+  const { colors } = useTheme();
   const dir = useDirectory();
   const card = recapOpened(callId);
-  const [tab, setTab] = useState<Tab>("recap");
+  // A recap that couldn't be written opens on what was said.
+  const [tab, setTab] = useState<Tab>(card && recapStateOf(card) === "failed" ? "transcript" : "recap");
   const transcript = useTranscript(callId, tab === "transcript");
   if (!card)
     return (
@@ -44,11 +46,7 @@ export function RecapScreen({ callId }: { callId: string }) {
             .filter(Boolean)
             .join(" · ")}
         </Text>
-        <View style={styles.faces}>
-          {card.participants.map((p) => (
-            <Face key={`${p.kind}:${p.id}`} who={{ type: p.kind, id: p.id }} size={28} live={false} />
-          ))}
-        </View>
+        <RecapFaces card={card} ground={colors.bg} size={28} max={card.participants.length} />
         <Segmented
           items={[
             { key: "recap", label: t("mobile.phoneCall.recap.tabRecap") },
@@ -64,25 +62,7 @@ export function RecapScreen({ callId }: { callId: string }) {
               <View style={styles.block}>
                 <GroupedHeader>{t("mobile.phoneCall.recap.actionItems")}</GroupedHeader>
                 {card.actionItems.map((item) => (
-                  <View key={item.id} style={styles.item}>
-                    {item.owner ? (
-                      <Face who={{ type: item.owner.kind, id: item.owner.id }} size={24} live={false} />
-                    ) : null}
-                    <View style={styles.itemWords}>
-                      <Text variant="body">{item.text}</Text>
-                      <Text variant="footnote" tone="muted">
-                        {[
-                          ownerName(t, dir.nameOf, card, item),
-                          item.due ? t("mobile.phoneCall.recap.due", { date: item.due }) : null,
-                          item.taskNumber !== null
-                            ? t("mobile.phoneCall.recap.task", { number: item.taskNumber })
-                            : null,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </Text>
-                    </View>
-                  </View>
+                  <ActionItemRow key={item.id} card={card} item={item} big />
                 ))}
               </View>
             ) : null}
@@ -140,10 +120,7 @@ export function RecapScreen({ callId }: { callId: string }) {
 
 const styles = StyleSheet.create({
   page: { paddingHorizontal: SCREEN_X, paddingVertical: SPACE[4], gap: SPACE[4] },
-  faces: { flexDirection: "row", flexWrap: "wrap", gap: SPACE[1] },
   block: { gap: SPACE[3] },
-  item: { flexDirection: "row", gap: SPACE[3], alignItems: "flex-start" },
-  itemWords: { flex: 1, minWidth: 0, gap: SPACE[1] },
   section: { gap: SPACE[1] },
   paragraph: { gap: SPACE[1] },
 });

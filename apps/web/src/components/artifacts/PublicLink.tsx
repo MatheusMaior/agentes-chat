@@ -1,6 +1,6 @@
 import { type DriveLinkTarget, useDriveLink } from "@agenteschat/client";
 import { errorText, knownErrorText } from "@agenteschat/client/lib/errors";
-import { Button, Dialog, DialogBody, Icon, Input, Locked, Skeleton, SkeletonGroup, Switch } from "@agenteschat/ui";
+import { Button, Icon, Input, Locked, Skeleton, SkeletonGroup, Switch } from "@agenteschat/ui";
 import { useId, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
@@ -9,7 +9,7 @@ import { useSaid, useToast } from "@/lib/toast";
 import "./public-link.css";
 
 /** Publishing is a separate action. Saving the workspace access list never publishes anything. */
-export function PublicLink({ target }: { target: DriveLinkTarget }) {
+export function PublicLink({ artifactId }: DriveLinkTarget) {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
   const toast = useToast();
@@ -19,7 +19,7 @@ export function PublicLink({ target }: { target: DriveLinkTarget }) {
   const address = useRef<HTMLInputElement>(null);
   const { inspection, pending, publicUrl, neverExpires, setNeverExpires, publish, renew, revoke } = useDriveLink(
     org.id,
-    target,
+    { artifactId },
     {
       onSuccess: (event) => say(event),
       onError: (e) => toast.show(errorText(t, e, i18n.language), "error"),
@@ -39,10 +39,7 @@ export function PublicLink({ target }: { target: DriveLinkTarget }) {
       },
     );
   return (
-    <section
-      className={target.artifactId ? "public-link public-link--file" : "public-link"}
-      aria-label={t("publicLink.title")}
-    >
+    <section className="public-link" aria-label={t("publicLink.title")}>
       <span className="ac-visually-hidden" role="status">
         {said && t(`publicLink.${said.text}`)}
       </span>
@@ -52,7 +49,7 @@ export function PublicLink({ target }: { target: DriveLinkTarget }) {
             <Icon name="globe" size={20} />
             {t("publicLink.title")}
           </strong>
-          {!inspection.isError && data && (link || data.count > 0) && (
+          {!inspection.isError && data && (
             <label htmlFor={switchId}>
               {t("publicLink.never")}
               <Switch
@@ -64,7 +61,7 @@ export function PublicLink({ target }: { target: DriveLinkTarget }) {
             </label>
           )}
         </div>
-        <p>{t(target.artifactId ? "publicLink.file" : "publicLink.files")}</p>
+        <p>{t("publicLink.file")}</p>
         {inspection.isError ? (
           <div role="alert">
             {knownErrorText(t, inspection.error, i18n.language) ?? t("publicLink.failed")}{" "}
@@ -123,39 +120,12 @@ export function PublicLink({ target }: { target: DriveLinkTarget }) {
           </>
         ) : (
           <div className="public-link__actions">
-            {!target.artifactId && (
-              <strong>{data.count ? t("publicLink.countLabel", { total: data.count }) : t("publicLink.empty")}</strong>
-            )}
-            {data.count > 0 && (
-              <Button size="sm" onClick={publish} disabled={inspection.isFetching} loading={pending === "publish"}>
-                {t(neverExpires ? "publicLink.create" : "publicLink.createDay")}
-              </Button>
-            )}
+            <Button size="sm" onClick={publish} disabled={inspection.isFetching} loading={pending === "publish"}>
+              {t(neverExpires ? "publicLink.create" : "publicLink.createDay")}
+            </Button>
           </div>
         )}
       </Locked>
     </section>
-  );
-}
-
-export function ShareDriveDialog({
-  folder,
-  onClose,
-}: {
-  folder: { id: string; name: string } | null;
-  onClose: () => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <Dialog
-      open
-      title={t("share.title", { name: folder?.name ?? t("drive.title") })}
-      onOpenChange={(open) => !open && onClose()}
-      closeLabel={t("common.close")}
-    >
-      <DialogBody>
-        <PublicLink target={folder ? { folderId: folder.id } : {}} />
-      </DialogBody>
-    </Dialog>
   );
 }

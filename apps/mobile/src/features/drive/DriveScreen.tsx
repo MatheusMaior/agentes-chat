@@ -22,7 +22,6 @@ import {
   useReducedMotion,
 } from "@/ui";
 import { SearchSlot } from "@/ui/searchSlot";
-import { ShareDriveSheet } from "../files/PublicLink";
 import { noteCardsScrolled } from "../files/pdf-preview";
 import { LIVE_ICON, LIVE_KINDS_MADE, LIVE_SF } from "../live-files/routes";
 import { useCreateLive } from "../live-files/shared/useCreateLive";
@@ -31,7 +30,7 @@ import { FirstUse, LoadFailed, NoResults } from "../shared/FirstUse";
 import { useOrgId, usePullRefresh, useWhen } from "../shared/hooks";
 import { PushedLargeTitle } from "../shared/PushedLargeTitle";
 import { useLatest } from "../shared/parts";
-import { SheetHostProvider, useSheet } from "../shared/SheetHost";
+import { SheetHostProvider } from "../shared/SheetHost";
 import { useTabHeader } from "../shared/tabHeader";
 import { tabCreateAction } from "../tabs/logic";
 import { DriveCard, driveRef, UploadingCard, useDriveGrid } from "./DriveCard";
@@ -151,18 +150,6 @@ function DriveBody({ highlightId = null, folderId = null }: { highlightId?: stri
       : t(`mobile.drive.section.${s.label.kind}`);
   const { org } = useOrg();
   const mayUpload = can(org, "upload_files");
-  const sheet = useSheet();
-  const share: HeaderAction[] =
-    can(org, "administrator") && (!folderId || here)
-      ? [
-          {
-            label: t("share.button"),
-            icon: "share",
-            sf: "square.and.arrow.up",
-            onPress: () => sheet.open(<ShareDriveSheet folder={here} onClose={sheet.close} />),
-          },
-        ]
-      : [];
   // One long press for every card, reading the menu as of this render: a new one each render would draw every card
   // again (they are memoized) at each letter typed in the search.
   const fileMenu = useLatest((x: Artifact, open: () => void) => arrange.fileMenu(x, open, mayUpload));
@@ -332,7 +319,7 @@ function DriveBody({ highlightId = null, folderId = null }: { highlightId?: stri
       <PushedLargeTitle
         title={here?.name ?? t("mobile.drive.title")}
         keyboard
-        actions={add ? [...share, add] : share}
+        actions={add ? [add] : []}
         refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
         onScrollEnd={noteCardsScrolled}
       >
@@ -343,7 +330,7 @@ function DriveBody({ highlightId = null, folderId = null }: { highlightId?: stri
     <LargeTitleScreen
       title={t("mobile.drive.title")}
       left={header.left}
-      actions={add ? [...share, add] : [...share, ...header.actions]}
+      actions={add ? [add] : header.actions}
       pull={pull}
       onScrollEnd={noteCardsScrolled}
     >

@@ -85,6 +85,8 @@ import type {
   ApprovalsLevel,
   AppsList,
   ArchivedChannel,
+  ArchiveHandover,
+  ArchiveImpact,
   Artifact,
   ArtifactDetail,
   ArtifactFilters,
@@ -1133,7 +1135,11 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
             json: { audience },
           })
         ).mailboxes,
-      archive: (orgId, agentId) => request<void>(`${org(orgId)}/agents/${enc(agentId)}`, { method: "DELETE" }),
+      archive: (orgId, agentId, choices) =>
+        choices
+          ? request<ArchiveHandover>(`${org(orgId)}/agents/${enc(agentId)}/archive`, { json: choices })
+          : request<void>(`${org(orgId)}/agents/${enc(agentId)}`, { method: "DELETE" }).then(() => null),
+      archiveImpact: (orgId, agentId) => request<ArchiveImpact>(`${org(orgId)}/agents/${enc(agentId)}/archive-impact`),
       unarchive: (orgId, agentId) => request<void>(`${org(orgId)}/agents/${enc(agentId)}/unarchive`, { json: {} }),
       purge: (orgId, agentId) =>
         request<void>(`${org(orgId)}/agents/${enc(agentId)}`, { method: "DELETE", query: { purge: "true" } }),

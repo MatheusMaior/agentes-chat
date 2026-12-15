@@ -18,6 +18,7 @@ import {
 import { joinNames } from "@agenteschat/client/lib/format";
 import { can } from "@agenteschat/client/lib/permissions";
 import {
+  AvatarStack,
   BulkBar,
   Button,
   Checkbox,
@@ -41,7 +42,6 @@ import { type MouseEvent, useDeferredValue, useEffect, useMemo, useRef, useState
 import { useTranslation } from "react-i18next";
 import { ActorAvatar } from "@/components/AgentAvatar";
 import { useArtifactDownload, useDeleteArtifact } from "@/components/artifacts/ArtifactActions";
-import { ShareDriveDialog } from "@/components/artifacts/PublicLink";
 import { useFileShare } from "@/components/artifacts/ShareDialog";
 import { UploadButton, useDriveUpload, useFilePicker } from "@/components/artifacts/Upload";
 import { artifactLink, useArtifactViewer, useAuthorName } from "@/components/artifacts/viewer-context";
@@ -67,6 +67,7 @@ import { useFileDrop } from "@/hooks/useFileDrop";
 import { useRightHandLook } from "@/hooks/useRightHandLook";
 import { copyText, type MenuEntry } from "@/lib/context-menu";
 import { entityMenu } from "@/lib/entity-menu";
+import { usePageTitle } from "@/lib/page-title";
 import { publicOrigin } from "@/lib/public-origin";
 import { STORAGE_KEYS, storage } from "@/lib/storage";
 import { useToast } from "@/lib/toast";
@@ -110,7 +111,6 @@ export function DrivePage({
   const toast = useToast();
   const downloads = useArtifactDownload();
   const share = useFileShare();
-  const [sharingDrive, setSharingDrive] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const phone = useMatchMedia(COMPACT_QUERY);
   const qc = useQueryClient();
@@ -184,6 +184,8 @@ export function DrivePage({
     if (folder && arrange.loaded && trail.length === 0) onFolder(null);
   }, [folder, arrange.loaded, trail.length, onFolder]);
   const here = trail.at(-1) ?? null;
+  // The folder shown before the Drive, "Contratos · Drive · Acme"; the trash by its own name.
+  usePageTitle(trashOpen ? [t("artifacts.trashTitle")] : [here?.name, t("drive.title")]);
   const needle = search.toLocaleLowerCase();
   const subfolders = filtered
     ? needle && kinds.length === 0 && channelIds.length === 0 && authors.length === 0 && who === "all"
@@ -488,11 +490,11 @@ export function DrivePage({
         count={s.items.length}
         aside={
           group === "channel" && (
-            <span className="drive-group__stack" aria-hidden="true">
+            <AvatarStack className="drive-group__stack" aria-hidden="true">
               {[...people.values()].slice(0, STACK_MAX).map((p) => (
                 <ActorAvatar key={`${p.type}:${p.id}`} size="xs" actor={p} name={authorName(p)} />
               ))}
-            </span>
+            </AvatarStack>
           )
         }
       />
@@ -562,13 +564,7 @@ export function DrivePage({
                     />
                   </>
                 )}
-                {/* Sharing the Drive and its trash: what nobody needs at a glance. */}
                 <MoreMenu plain>
-                  {can(org, "administrator") && (!folder || here) && (
-                    <MenuItem icon="globe" onSelect={() => setSharingDrive(true)}>
-                      {t("share.button")}
-                    </MenuItem>
-                  )}
                   <MenuItem
                     icon="trash"
                     onSelect={() => {
@@ -589,9 +585,6 @@ export function DrivePage({
         {trashOpen && <DriveTrash />}
         {remover.dialog}
         {share.dialog}
-        {sharingDrive && (!folder || here) && (
-          <ShareDriveDialog folder={here ?? null} onClose={() => setSharingDrive(false)} />
-        )}
         {arrange.dialogs}
 
         {!trashOpen && (

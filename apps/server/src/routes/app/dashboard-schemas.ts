@@ -218,6 +218,8 @@ export const DashboardList = z
       .string()
       .nullable()
       .openapi({ description: "The board Início shows instead of the caller's own home; null = their own." }),
+    defaultDashboardId: z.uuid().nullable(),
+    followsDefault: z.boolean().openapi({ description: "Home follows the workspace's choice, if any." }),
   })
   .openapi("DashboardList");
 
@@ -229,6 +231,20 @@ export const HomeChoice = z
       .openapi({ description: "A board the caller sees, shown on their Início; null = their own home board." }),
   })
   .openapi("HomeChoice");
+
+export const HomeChoiceBody = z.object({
+  homeDashboardId: z.union([z.uuid(), z.null(), z.literal("default")]).openapi({
+    description: "A visible board, null for My Home, or 'default' to follow the workspace.",
+  }),
+});
+
+export const DashboardDefault = z
+  .object({
+    defaultDashboardId: z.uuid().nullable().openapi({
+      description: "A board already shared with the whole workspace, or null to remove the default.",
+    }),
+  })
+  .openapi("DashboardDefault");
 
 export const Widget = z
   .object({

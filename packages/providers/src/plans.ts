@@ -1,4 +1,5 @@
 import { AUTO_MODEL } from "./catalog";
+import { type ModelLimits, readModelLimits } from "./model-limits";
 /**
  * Coding plans that think through Claude Code on a computer with the key their
  * owner pastes ("key accounts", ADR 0059). Pure data, read by the runner (where
@@ -38,7 +39,7 @@ export type PlanModelTag = "cheap" | "fast" | "smart";
  */
 export type PlanModelNeed = "globalRegion" | "paidTraining" | "freeTraining";
 
-export interface PlanModel {
+export interface PlanModel extends Omit<ModelLimits, "reasoningContent"> {
   /** What Claude Code sends (`--model`, or `ANTHROPIC_DEFAULT_SONNET_MODEL` for its alias); `[1m]`: a 1M-token window. */
   id: string;
   label: string;
@@ -355,8 +356,10 @@ export function readPlanModels(plan: CodingPlan, body: unknown): PlanModel[] {
     const needs = known?.needs ?? (maker === "deepseek" ? "globalRegion" : trains);
     const textOnly = known ? known.images === false : maker === "deepseek";
     const name = typeof raw.name === "string" ? raw.name.trim() : "";
+    const { reasoningContent: _chatOnly, ...limits } = readModelLimits(raw);
     listed.set(id, {
       id,
+      ...limits,
       label: name && !/\p{C}/u.test(name) ? name.slice(0, 80) : id,
       maker,
       ...(known?.alias ? { alias: known.alias } : {}),

@@ -37,7 +37,7 @@ export function CodeInput({
   onSubmit,
   submitOnComplete = false,
 }: CodeInputProps) {
-  const { colors } = useTheme();
+  const { colors, fieldEdges } = useTheme();
   const input = useRef<TextInputInstance | null>(null);
   const [focused, setFocused] = useState(false);
   const digits = value.replace(/\D/g, "").slice(0, length);
@@ -67,6 +67,7 @@ export function CodeInput({
                   borderColor: edge,
                   borderWidth: next || error ? 1.5 : StyleSheet.hairlineWidth,
                 },
+                !next && !error && fieldEdges?.border,
               ]}
             >
               <RNText

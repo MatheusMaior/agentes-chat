@@ -183,7 +183,7 @@ export const en = {
       `${used} of ${size} in use on ${computer} in ${org}. Once it fills, agents can't save anything.`,
     fills:
       "What usually fills it: agents' files and projects, caches from package managers, browsers and build tools, node_modules folders and container images. Ask an agent to clear caches and temporary files and remove what nobody uses anymore.",
-    bigger: (gb: string) => `Another plan comes with a ${gb} disk.`,
+    bigger: (gb: string) => `Another plan comes with ${gb} of storage.`,
     button: "See what takes the space",
     why: (org: string) => `You got this email because you're an owner or admin of ${org}.`,
   },

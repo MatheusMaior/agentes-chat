@@ -156,6 +156,34 @@ Server side (not in this folder): Better Auth's Expo plugin trusts `agenteschat:
 `APPLE_CLIENT_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`, and the native iOS button sends an ID
 token whose audience is the bundle id `chat.agentes.app` (the server's Apple provider must accept it).
 
+## Home Screen widgets
+
+Open a widget on My Home or a shared dashboard, tap **Add to Home Screen**, then **Allow this widget**. Anyone
+looking at the phone's Home Screen can read its data. Read access to the dashboard is enough.
+
+- **Android** asks the launcher to place the widget. Confirm the request, or open **Widgets** on the Home Screen,
+  find **agentes** and choose a card. You can resize the widget and add more than one.
+- **iPhone** users add **agentes** from the widget gallery. On iOS 17 and later, touch and hold a placement and
+  choose **Edit Widget** to pick its card. On iOS 16, all placements show the most recently allowed widget.
+
+On Android, the widgets follow the system theme even when the app is closed. These emulator screenshots use
+the sample dashboard from the phone's picture build.
+
+<img src="../../docs/images/home-widgets-android-light.png" width="240" alt="Revenue and orders on a light Android Home Screen"> <img src="../../docs/images/home-widgets-android-dark.png" width="240" alt="The same widgets with light labels and a dark surface">
+
+Tap a widget to open its full view. In the app, **Home Screen widget → Stop showing data** withdraws that
+choice from the gallery and clears its data. Remove the placement on the Home Screen itself. Removing a
+placement alone leaves the card available in the gallery.
+
+The time on the card belongs to the last reading. The app follows dashboard updates, checks again when opened
+and asks for background time while this workspace has enabled widgets. The OS may defer background work. These
+reads never run an agent or change a refresh schedule. Switching workspaces or accounts hides the previous
+workspace's cards. A configured placement that loses its card stays empty.
+
+Use a native build to test placement. The iOS app and its existing WidgetKit extension must share their app
+group. Use a physical iPhone for background refresh. [ADR 0307](../../docs/adr/0307-home-screen-widgets.md)
+describes the data and access checks.
+
 ## How it fits together
 
 - `app/_layout.tsx`: providers + the session gate (signed out → `app/(auth)`, signed in with an organization →

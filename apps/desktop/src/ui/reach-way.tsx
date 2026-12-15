@@ -7,6 +7,7 @@
  * the person's own (a tunnel on this computer that leads here): its field, where the tunnel points (with Copy), and
  * what is wrong with it, inline. The app never carries Tailscale itself.
  */
+
 import { Button, Field, Icon, Input, PixelSpinner, Radio, RadioGroup } from "@agenteschat/ui";
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -20,6 +21,7 @@ import {
   tunnelTarget,
 } from "../control/local-server";
 import type { Platform } from "../control/platform";
+import { visibleInterval } from "../control/visible-interval";
 import { CommandCopy } from "./bits";
 import { TAILSCALE_MARK } from "./tailscale-mark";
 import "./reach-way.css";
@@ -189,10 +191,10 @@ function TailscalePart({
         })
         .catch(() => {});
     if (!latest.current) read();
-    const timer = setInterval(read, TAILSCALE_POLL_MS);
+    const stop = visibleInterval(read, TAILSCALE_POLL_MS);
     return () => {
       live = false;
-      clearInterval(timer);
+      stop();
     };
   }, [host, on]);
 

@@ -34,6 +34,7 @@ import {
   useStageName,
 } from "@/lib/issues";
 import { useToast } from "@/lib/toast";
+import { fitSplit } from "@/lib/work-area";
 import type { DragEntry, IssueDrag } from "./issue-drag";
 
 /** The issue lists in the cache (every search): a move shows in all of them at once. */
@@ -287,7 +288,7 @@ export function Board({
       {/* As Trello's: the board fills the window under the page's head (under a tall one, a window's height the page
           scrolls down to), its scrollbar along the window's bottom, each column scrolling on its own (`.page-split`,
           over-pages.css); a press on its empty space and a drag slides it. */}
-      <div className="issues-boardframe page-split">
+      <div ref={fitSplit} className="issues-boardframe page-split">
         <div ref={wrap} className="issues-boardwrap" data-scroll-restoration-id="issues-board">
           <div className={cx("issues-board", grouped && "is-grouped")}>
             {stages ? (

@@ -14,7 +14,7 @@ import { MENU_BAR_PREF, menuBarShown } from "../../control/dock";
 import { NOTCH_PREF } from "../../control/notch";
 import { SITE_NOTIFY_PREF } from "../../control/notify";
 import { useLocalServer, usePending, usePref } from "../../hooks";
-import { detectedLocale, LOCALE_PREF, locales, switchDesktopLocale } from "../../i18n";
+import { detectedLocale, LOCALE_PREF, locales, switchDesktopLocale } from "../../i18n/runtime";
 import { hintFor } from "../../ui/settings";
 import { useToast } from "../../ui/Toast";
 import { Advanced } from "./Advanced";

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { AGENT_GRADIENTS, mixHex } from "@agenteschat/ui/agent/engine";
 import { FORMING_LOOP_S, formingField } from "@agenteschat/ui/sky/forming";
+import { ripplesField } from "@agenteschat/ui/sky/ripples";
 import { phoneField } from "@agenteschat/ui/sky/workspace";
 import {
   BAYER,
@@ -68,6 +69,16 @@ describe("the shader picks the same tone as the web", () => {
   });
   test("fuse", () => {
     for (const rem of [0, 0.3, 0.7, 1]) compare(fuseField(rem), 300, 6, 2, 7, [0, 0.5, 2]);
+  });
+  test("a call tile's voice ripples, in each mode", () => {
+    for (const mode of ["quiet", "listening", "speaking", "thinking"] as const)
+      compare((u, v, t) => ripplesField(u, v, t, mode, 0.4, 180 / 180), 180, 180, 3, 7, [0, 0.45, 3.1]);
+  });
+  test("the ripples shader draws its field and its motes", () => {
+    const src = shaderSource("ripples");
+    expect(src).toContain("uniform float level;");
+    expect(src).toContain("float overlay(");
+    expect(src).toContain("(t + 0.6) * 1.4");
   });
   test("workspace sky", () => {
     expect(compare((u, v, t) => phoneField(u, v, t), 390, 200, 4, 4, [0, 2.1, 9.4])).toBeGreaterThan(1000);

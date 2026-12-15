@@ -128,12 +128,20 @@
     color: inherit;
     border-color: rgba(255, 255, 255, 0.14);
   }
-  /* The kit's dark field: its edge 3:1 on the card, its placeholder the faint gray (`--field-line`, `--faint`). */
+  /* The cover loads without the kit. Match the field's rim and the light along its top. */
   .dk-report__input {
-    border-color: rgba(255, 255, 255, 0.38);
+    border-color: rgba(255, 255, 255, 0.07);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.035),
+      0 1px 2px rgba(0, 0, 0, 0.32);
   }
   .dk-report__input::placeholder {
     color: #999993;
+  }
+}
+@media (prefers-color-scheme: dark) and (prefers-contrast: more) {
+  .dk-report__input {
+    border-color: #7a7a74;
   }
 }
 /* This Mac's settings: the panel over the whole dialog, on a scrim in its corners (Activity.tsx puts it in the dialog
@@ -165,6 +173,7 @@
 .dk-report-scrim .dk-report__input {
   background: var(--field-bg);
   border-color: var(--field-line);
+  box-shadow: var(--field-relief);
 }
 .dk-report-scrim .dk-report__input:focus-visible {
   outline-color: var(--focus-color);

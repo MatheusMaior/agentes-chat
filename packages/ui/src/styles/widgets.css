@@ -63,6 +63,22 @@
   }
 }
 
+/* Folded tiles take just a header at the top. The grid packs the other cards on its usual tracks.
+   Organize restores all tiles to their saved places. */
+.wgrid:has(> .wb-cell[data-folded]) {
+  grid-template-rows: auto;
+}
+.wgrid:has(> .wb-cell[data-folded] ~ .wb-cell[data-folded]) {
+  grid-template-rows: auto auto;
+}
+.wgrid > .wb-cell[data-folded][data-w] {
+  grid-column: 1 / -1;
+  grid-row: 1;
+}
+.wgrid > .wb-cell[data-folded] ~ .wb-cell[data-folded] {
+  grid-row: 2;
+}
+
 /*
  * ── The widget ─────────────────────────────────────────────────────────
  * The app's raised card (white, its fine edge and short shadow, as every card in the app), and every card on Home
@@ -141,7 +157,8 @@ html:not([data-pointer]) button.wg__title:focus-visible {
   white-space: nowrap;
 }
 /* Its menu open, focus and the pointer are in the menu, off the card: the buttons stay, so the time stays away too. */
-.wg:is(:hover, :focus-within) .wg__time,
+.wg:hover .wg__time,
+.wg:focus-within .wg__time,
 .wg:has(.wg__acts [data-state="open"]) .wg__time {
   visibility: hidden;
 }
@@ -847,8 +864,9 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
   color: var(--ink2);
 }
 
-/* Being built on a card (its words are in the agent's balloon): the agent's dither wave, taller. */
-.wk-build:not(:has(p)) .wk-build__dither {
+/* On a card the wave stands alone. Checking its siblings keeps a paragraph added anywhere else
+   (including every chat message) out of WebKit's style invalidation for this rule. */
+.wk-build > .wk-build__dither:only-child {
   height: 104px;
 }
 
@@ -1357,44 +1375,47 @@ html:not([data-pointer]) :is(.wg__size, .wg__grip):focus-visible {
   box-shadow: var(--focus-ring);
 }
 
-/* A board's fixed tile (Home's "Waiting on you", "Working now"): rows from edge to edge, its title, its rows and its
-   empty line on the widgets' 20px inset (the app's rows take it from `--wg-inset`). As tall as what it holds: empty,
-   one line. */
+/* Both the heading and its action stay reachable after folding. They wrap independently. */
 .wg--fixed {
-  --wg-inset: 20px;
+  --wg-inset: calc(var(--space-4) + var(--space-1));
   min-height: 0;
 }
 .wg--fixed .wg__head {
-  padding-right: var(--wg-inset);
-  padding-left: var(--wg-inset);
+  padding-inline: var(--wg-inset);
+  flex-wrap: wrap;
 }
-.wg--fixed .wg__body {
-  padding: 4px 0 8px;
+.wg--fixed[data-folded] .wg__head {
+  padding-block: var(--space-2);
 }
 .wg--fixed .wg__title {
   display: flex;
-  align-items: baseline;
-  gap: 6px;
-}
-/* Nothing here: one quiet line, its mark 24 high, 10 from the words, on the words' middle. */
-.wg__empty {
-  display: flex;
+  flex: 1 1 auto;
   align-items: center;
-  gap: 10px;
-  margin: 0;
-  padding: 4px var(--wg-inset, 20px) 8px;
-  font-size: 14px;
-  line-height: 20px;
-  color: var(--muted);
+  gap: var(--space-2);
+  white-space: normal;
+  overflow: visible;
 }
-.wg__empty-mark {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 24px;
-  height: 24px;
+.wg__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-h-sm);
+  overflow-wrap: anywhere;
+}
+.wg__toggle:hover {
+  color: var(--ink);
+}
+html:not([data-pointer]) .wg__toggle:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
   border-radius: var(--radius-sm);
-  background: var(--plate);
+}
+.wg--fixed .wg__body {
+  padding: var(--space-1) 0 var(--space-2);
+}
+.wg--fixed .wg__body > .ac-empty--panel {
+  min-height: 100%;
+  --empty-surface: var(--wg-bg);
 }
 /* Faces stacked on a widget card are cut out of its own face, not the page's. */
 .wg {

@@ -6,7 +6,19 @@ import { useTranslation } from "react-i18next";
 import { Platform, StyleSheet, View } from "react-native";
 import { TAB_BADGE } from "@/lib/nav";
 import { hydrateSavedChat } from "@/lib/snapshot";
-import { Count, haptics, LIST_AVATAR, LIST_PREVIEW, LineIcon, ListRow, Tag, Text } from "@/ui";
+import {
+  Count,
+  haptics,
+  LIST_AVATAR,
+  LIST_PREVIEW,
+  LineIcon,
+  ListRow,
+  PressScale,
+  SCREEN_X,
+  Tag,
+  Text,
+  TOUCH,
+} from "@/ui";
 import { InSectionSheet } from "@/ui/inSectionSheet";
 import { router } from "@/ui/navigation";
 import { withAlpha } from "@/ui/palette";
@@ -16,8 +28,9 @@ import { chatHref } from "../links/logic";
 import { AgentFace, Face } from "../shared/Face";
 import { GroupFace } from "../shared/GroupFace";
 import { useColors, useOrgId } from "../shared/hooks";
+import { useMoreMembers } from "../shared/MoreMembers";
 import { ChannelTile, PickMark } from "../shared/parts";
-import { StatusWord } from "../shared/StatusBadge";
+import { StatusWord } from "../shared/StatusWord";
 import type { ConversationRow } from "./logic";
 import type { AgentRowState } from "./now";
 import { chatPress, openChatRow, startChatPush } from "./push";
@@ -129,6 +142,7 @@ export const ConversationItem = memo(function ConversationItem({
     );
   // A thread on a GIF or a sticker has no words of its own to title it (ADR 0091).
   const name = r.kind === "channel" ? r.name : r.kind === "dm" ? r.with.name : r.title || t("mobile.chat.thread");
+  const more = useMoreMembers(r.channelId, name, !onPick && r.kind === "channel" ? (r.face ?? null) : null);
   const l = facts.line;
   const line =
     l.kind === "state" && l.status ? (
@@ -158,6 +172,13 @@ export const ConversationItem = memo(function ConversationItem({
     ) : l.kind === "away" ? (
       <View style={styles.work}>
         <LineIcon name="clock" size={15} color={c.muted} variant="small" text={LIST_PREVIEW} />
+        <Text variant="small" tone="muted" numberOfLines={1} style={[LIST_PREVIEW, styles.shrink]}>
+          {l.text}
+        </Text>
+      </View>
+    ) : l.kind === "call" ? (
+      <View style={styles.work}>
+        <LineIcon name="call" size={15} color={c.ok} variant="small" text={LIST_PREVIEW} />
         <Text variant="small" tone="muted" numberOfLines={1} style={[LIST_PREVIEW, styles.shrink]}>
           {l.text}
         </Text>
@@ -197,7 +218,7 @@ export const ConversationItem = memo(function ConversationItem({
     .filter(Boolean)
     .join(", ");
 
-  return (
+  const row = (
     <OpensConversation
       row={r}
       label={a11y}
@@ -259,6 +280,21 @@ export const ConversationItem = memo(function ConversationItem({
         />
       )}
     </OpensConversation>
+  );
+  if (!more) return row;
+  // The native iOS preview owns its trigger, including long presses. Give the count a sibling touch target
+  // and a separate screen-reader action so inspecting it never opens or marks the conversation as read.
+  return (
+    <View>
+      {row}
+      <PressScale
+        accessibilityRole="button"
+        accessibilityLabel={more.label}
+        onPress={more.open}
+        style={styles.moreTarget}
+        ripple={{ borderless: true }}
+      />
+    </View>
   );
 });
 
@@ -447,6 +483,13 @@ function RowTrigger({
 }
 
 const styles = StyleSheet.create({
+  moreTarget: {
+    position: "absolute",
+    start: SCREEN_X + (AVATAR - TOUCH) / 2,
+    top: AVATAR / 2,
+    width: TOUCH,
+    height: TOUCH,
+  },
   shrink: { flexShrink: 1 },
   work: { flexDirection: "row", alignItems: "center", gap: 8, minWidth: 0 },
   em: { fontWeight: "500" },

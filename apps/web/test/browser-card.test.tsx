@@ -122,10 +122,11 @@ describe("a help request opens the agent's browser in its card", () => {
     expect(request).toBeTruthy();
     expect(request.getAttribute("role")).toBe("group");
     expect(request.getAttribute("data-ask-kind")).toBe("browser");
-    expect(request.textContent).toContain("Precisa de você no navegador");
+    // Its first line is what it asks, with no kind's mark (ADR 0273, addendum of 2026-12-14, second round).
+    expect(request.querySelector(".rq__top .rq__mark")).toBeNull();
+    expect(request.querySelector(".rq__top-words")?.textContent).toBe("Entrar no painel com a conta de teste");
     // Waiting for me needs no words on the card (its buttons say it).
-    expect(request.textContent).not.toContain("esperando você");
-    expect(request.textContent).toContain("Entrar no painel com a conta de teste");
+    expect(request.textContent?.toLowerCase()).not.toContain("esperando você");
     const openHere = within(request).getByRole("button", { name: "Abrir aqui" });
     expect(openHere.getAttribute("title")).toBe("Abre neste card, sem sair do chat.");
 

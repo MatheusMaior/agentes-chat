@@ -1018,6 +1018,11 @@ export async function routeMessage(
         userName: users.name,
         agentHandle: agents.handle,
         authorAgentId: messages.authorAgentId,
+        // Progress and system receipts can tell us who the person was talking to. They cannot establish
+        // that an answer reached them, even when the router scores the question as already answered.
+        canBeAnswer: sql<boolean>`(${messages.authorAgentId} is not null and ${messages.body} <> ''
+          and not (${messages.meta} ?| array['notice', 'bodyCode', 'sayNow', 'longWork', 'stepLimit',
+            'brainInterrupted', 'confidential']))`,
         // An app's as the router names its author (above).
         authorUserId: sql<string | null>`case when ${messages.authorType} = 'app'
           then 'app:' || (${messages.meta} -> 'app' ->> 'id') else ${messages.authorUserId} end`,
@@ -1055,8 +1060,9 @@ export async function routeMessage(
         isNull(messages.deletedAt),
         // A notice only its agent reads (ADR 0095) is no line anyone said: it never decides who was talking.
         sql`not ${agentOnlyNoticeSql(sql`${messages.meta}`)}`,
-        // A top-level message: the channel as people see it, replies under earlier messages included.
-        message.threadId ? eq(messages.threadId, message.threadId) : undefined,
+        // Only people speaking in this conversation can take a follow-up or have answered it already.
+        // A quote from another thread travels with the new message itself (quotedLine).
+        message.threadId ? eq(messages.threadId, message.threadId) : isNull(messages.threadId),
         ne(messages.id, message.id),
         // Only what came before this message.
         lte(messages.createdAt, message.createdAt),
@@ -1098,7 +1104,6 @@ export async function routeMessage(
   // router decides on itself (`routable`): decided with it, as one message (their own jobs stopped as `continued`).
   const run: typeof history = [];
   for (const m of history) {
-    if (m.threadId !== message.threadId) continue;
     if (!m.authorUserId || m.authorUserId !== message.authorUserId || !m.routable) break;
     if ((run[0] ?? message).createdAt.getTime() - m.createdAt.getTime() > quietMs) break;
     run.unshift(m);
@@ -1128,7 +1133,6 @@ export async function routeMessage(
   let address = byAgent ? [] : namesOf(message);
   for (const m of byAgent ? [] : history) {
     if (address.length > 0) break;
-    if (m.threadId !== message.threadId) continue;
     if (m.authorUserId !== message.authorUserId || message.createdAt.getTime() - m.createdAt.getTime() > windowMs)
       break;
     address = namesOf(m);
@@ -1193,7 +1197,7 @@ export async function routeMessage(
   // An agent's question to this person (its latest message in this conversation mentions them, or answers their own
   // request, and asks something), recent, with nobody else speaking since: what they write next answers it, so it goes
   // to that agent like a reply, whatever the scores. A short "pode sim" reads like an ok and would reach nobody.
-  const conversation = [...history.filter((m) => m.threadId === message.threadId), ...(root ? [root] : [])];
+  const conversation = root ? [...history, root] : history;
   const lastOther = byAgent ? undefined : conversation.find((m) => m.authorUserId !== message.authorUserId);
   const askedAgentId =
     lastOther?.authorAgentId &&
@@ -1239,7 +1243,6 @@ export async function routeMessage(
     let next: (typeof history)[number] | undefined;
     for (const m of [...before, ...(root ? [root] : [])]) {
       if (message.createdAt.getTime() - m.createdAt.getTime() > ROUTER_SLICE.maxAgeMs) break;
-      if (m !== root && m.threadId !== message.threadId) continue;
       const after = next;
       next = m;
       if (m.authorAgentId) {
@@ -1301,7 +1304,7 @@ export async function routeMessage(
   const said = [...sliced(null, runLines, ROUTER_MESSAGE_CHARS - ownLine.body.length - runLines.length), ownLine];
 
   // R5 (ADR 0074, "A message for the agents always gets one"): what shows that people talk among themselves.
-  const lastBefore = before.find((m) => m.threadId === message.threadId);
+  const lastBefore = before[0];
   const quotedAuthor = (message.meta.replyTo as ReplyRef | undefined)?.author;
   const otherPerson = (userId: string | null | undefined) => !!userId && userId !== message.authorUserId;
   const peopleTalking =
@@ -1347,10 +1350,8 @@ export async function routeMessage(
   // asked them something: an "ok" there is an answer, not thanks. A quote or a thread reply to an agent never gets
   // here: the reply rule already gives that agent a run, which may pass.
   const thankedAgent = () => {
-    const here = [
-      ...recent.filter((m) => m.threadId === message.threadId),
-      ...(root && message.createdAt.getTime() - root.createdAt.getTime() <= windowMs ? [root] : []),
-    ];
+    const here =
+      root && message.createdAt.getTime() - root.createdAt.getTime() <= windowMs ? [...recent, root] : recent;
     const theirs = here.findIndex((m) => m.authorUserId === message.authorUserId);
     if (theirs < 1) return null;
     const since = here.slice(0, theirs);
@@ -1358,9 +1359,7 @@ export async function routeMessage(
     const agentId = mentioned.length === 1 ? mentioned[0] : here[theirs - 1]?.authorAgentId;
     if (!agentId || !candidateIds.has(agentId) || !since.every((m) => m.authorAgentId)) return null;
     if (!since.some((m) => m.authorAgentId === agentId)) return null;
-    const said = [...history, ...(root ? [root] : [])].find(
-      (m) => m.authorAgentId === agentId && (m === root || m.threadId === message.threadId),
-    );
+    const said = conversation.find((m) => m.authorAgentId === agentId);
     return hasQuestionMark(said?.body.trim().split("\n").at(-1) ?? "") ? null : agentId;
   };
   // A social message nobody answers (a greeting, goodnight, thanks, an ok) gets one agent's reaction, the emoji the
@@ -1487,9 +1486,10 @@ export async function routeMessage(
     // With no step set up at all, only in the message's own conversation: the agent that just spoke there only when
     // it wasn't answering another person (R3 trusts the author's own talk), and a thread's last agent only in a
     // thread of their own. A step that failed instead takes the default pick below.
-    const here = recent.filter((m) => m.threadId === message.threadId);
     const spokeHere =
-      continues && here[0]?.authorAgentId && candidateIds.has(here[0].authorAgentId) ? here[0].authorAgentId : null;
+      continues && recent[0]?.authorAgentId && candidateIds.has(recent[0].authorAgentId)
+        ? recent[0].authorAgentId
+        : null;
     const threadAgent = message.threadId
       ? (conversation.find((m) => m.authorAgentId && candidateIds.has(m.authorAgentId))?.authorAgentId ?? null)
       : null;
@@ -1503,7 +1503,7 @@ export async function routeMessage(
           ? (talkingWith ?? threadAgent)
           : (repliedAgentId ??
             lastTalkedTo ??
-            (otherPerson(here.find((m) => m.authorUserId)?.authorUserId) ? null : spokeHere) ??
+            (otherPerson(recent.find((m) => m.authorUserId)?.authorUserId) ? null : spokeHere) ??
             (otherPerson(root?.authorUserId) ? null : threadAgent))
         : null;
     const rule: { rule: Extract<DecidedBy, { step: "rule" }>["rule"]; agentId: string } | null = repliedAgentId
@@ -1609,7 +1609,7 @@ export async function routeMessage(
     sole !== undefined &&
     !namesPerson &&
     !peopleTalking &&
-    recent.some((m) => m.authorAgentId === sole.agentId && m.threadId === message.threadId) &&
+    recent.some((m) => m.authorAgentId === sole.agentId) &&
     isShortFollowUp(saidText);
   const selectedByPolicy = options.forSomeoneElse
     ? spokenTo
@@ -1677,7 +1677,11 @@ export async function routeMessage(
     !followUp &&
     !namedAll &&
     !(talkingTo !== null && picked.includes(talkingTo)) &&
-    (decided.alreadyAnswered ?? 0) >= ALREADY_ANSWERED_THRESHOLD;
+    (decided.alreadyAnswered ?? 0) >= ALREADY_ANSWERED_THRESHOLD &&
+    conversation.some(
+      (m) =>
+        m.canBeAnswer && (m === root || message.createdAt.getTime() - m.createdAt.getTime() <= ROUTER_SLICE.maxAgeMs),
+    );
   const pick = followUp && talkingTo ? [talkingTo] : duplicate ? [] : picked;
   // A rule never answers for the step: an ok, a thanks or an "I'll wait" (the step's `social`, else `isAck`) gets the
   // agent's reaction, not a run, and a follow-up the step needs no agent for (`NO_AGENT_NEED`) gets nobody. Not when

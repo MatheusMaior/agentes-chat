@@ -37,10 +37,8 @@ describe("a form whose action is on its way", () => {
     expect(photo).toContain("if (!busy) void choose(");
   });
 
-  test("the island's reply locks with its send; a mission's join answer takes its row away at once, with no lock", async () => {
+  test("a mission's join answer takes its row away at once, with no lock", async () => {
     const read = (path: string) => Bun.file(new URL(path, import.meta.url).pathname).text();
-    const island = await read("../src/components/NoticeIsland.tsx");
-    expect(island).toMatch(/<Locked when=\{reply\.isPending\}>\s*<input/);
     const mission = await read("../src/components/missions/MissionDialogs.tsx");
     expect(mission).not.toMatch(/<Locked when=\{decide\.isPending\}>/);
     expect(mission).toMatch(/decide\.mutateAsync\(/);
@@ -118,7 +116,7 @@ describe("a form whose action is on its way", () => {
     await settle(4);
     const card = document.querySelector(".ib-read .rq") as HTMLElement;
     // Each request's own decision is in its details.
-    for (const open of within(card).getAllByRole("button", { name: "Detalhes do pedido" })) {
+    for (const open of within(card).getAllByRole("button", { name: "Ver detalhes" })) {
       await act(async () => fireEvent.click(open));
       await settle(2);
     }

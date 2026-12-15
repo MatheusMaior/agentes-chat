@@ -4,6 +4,12 @@
     "NSCameraUsageDescription": "Sohbetleriniz için fotoğraf çekmek, QR kodlarını taramak ve aramalarda sizi kamerada göstermek için.",
     "NSPhotoLibraryAddUsageDescription": "Sohbetlerinizdeki resimleri Fotoğraflar'a kaydetmek için.",
     "NSMicrophoneUsageDescription": "Sesli mesaj kaydetmek ve aramalarda konuşmak için.",
-    "NSLocationWhenInUseUsageDescription": "Konumunuzu bir ajanla paylaşmak için, yalnızca isteğinde Paylaş'a dokunduğunuzda."
+    "NSLocationWhenInUseUsageDescription": "Konumunuzu bir ajanla paylaşmak için, yalnızca isteğinde Paylaş'a dokunduğunuzda.",
+    "Localizable.strings": {
+      "Dashboard widget": "Pano araç takımı",
+      "Choose a widget": "Bir araç takımı seç",
+      "See the latest data from a dashboard.": "Panodaki en güncel verileri gör.",
+      "Open a widget in agentes and add it to your Home Screen.": "agentes’te bir araç takımı açıp ana ekranına ekle."
+    }
   }
 }

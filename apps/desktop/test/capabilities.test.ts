@@ -99,7 +99,7 @@ const SCREENS: Record<string, string> = {
 };
 /** The main window's own web views: the site (main.json, remote only) and the cover (its own bundle, tested below). */
 const NOT_SCREENS = ["main", "main-cover"];
-const ROUTER = "WindowView.tsx#WindowView";
+const ROUTER = "WindowView.tsx#windows";
 
 /** The windows' bundle, without the in-browser fake (`bun run dev`), the bridge itself, the strings and the cover. */
 const FILES = [...new Glob("**/*.{ts,tsx}").scanSync(SRC)].filter(
@@ -164,6 +164,10 @@ const linked = (unit: Unit) => [
     unit.imports.get(word) ?? "",
   ]),
   ...[...unit.text.matchAll(/\.\s*(\w+)/g)].flatMap(([, name = ""]) => members.get(name) ?? []),
+  // Follow lazy screens too, e.g. import("./sheets/IphoneSheet").then((m) => ({ default: m.IphoneSheet })).
+  ...[...unit.text.matchAll(/import\("([.][^"]+)"\)\.then\(\(\w+\) => \(\{ default: \w+\.(\w+)/g)].map(
+    ([, spec = "", name]) => `${resolve(unit.file, spec)}#${name}`,
+  ),
   // A class's name runs its constructor.
   `${unit.file}#${unit.name}.constructor`,
 ];

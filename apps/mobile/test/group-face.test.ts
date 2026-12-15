@@ -1,44 +1,57 @@
 import { expect, test } from "bun:test";
-import { groupCells } from "../src/features/shared/group-face";
+import { groupCell } from "@agenteschat/ui/agent/group";
+import { moreBadge, portraitBox, portraitMembers } from "../src/features/shared/group-face";
 
-test("one fills the box and a pair meets at the rounded corners, with equally sized faces", () => {
-  expect(groupCells(1, 40)).toEqual({ cell: 40, at: [{ left: 0, top: 0 }], badge: null });
-  expect(groupCells(2, 40)).toEqual({
-    cell: 22,
-    at: [
-      { left: 0, top: 0 },
-      { left: 18, top: 18 },
-    ],
-    badge: null,
-  });
-});
-
-test("the group's extra members get their own corner, clear of both portraits at every size", () => {
-  expect(groupCells(2, 40, 2)).toEqual({
-    cell: 21,
-    at: [
-      { left: 0, top: 0 },
-      { left: 19, top: 19 },
-    ],
-    badge: { label: "+2", font: 10, width: 18, height: 16, top: 1 },
-  });
-  for (const size of [18, 24, 28, 32, 36, 40, 44, 48, 88]) {
-    for (const more of [1, 2, 9, 10, 99, 100, 10000]) {
-      const { at, cell, badge } = groupCells(2, size, more);
-      if (!badge || !at[0] || !at[1]) throw new Error("missing face or count");
-      expect(at[0].left + cell).toBeLessThan(size - badge.width);
-      expect(badge.top + badge.height).toBeLessThan(at[1].top);
-      expect(at[1].top + cell).toBe(size);
-      expect(at[1].left + cell).toBe(size);
-      expect(badge.label).toBe(more > 99 ? "99+" : `+${more}`);
-      expect(badge.font).toBeLessThanOrEqual(badge.height);
+test("the count straddles the bottom edge, centred below the two lower faces", () => {
+  for (const side of [24, 28, 32, 36, 40, 44, 48, 88]) {
+    for (const label of ["+1", "+9", "+10", "+99", "99+"]) {
+      const badge = moreBadge(side, label, false);
+      expect(badge.left + badge.width / 2).toBe(side / 2);
+      expect(badge.width).toBeLessThanOrEqual(side);
+      expect(badge.top).toBeGreaterThanOrEqual(side * 0.75 - badge.lift);
+      expect(badge.top).toBeLessThan(side - badge.lift);
+      expect(badge.top + badge.height).toBeGreaterThan(side);
+      expect(badge.top + badge.height).toBeLessThanOrEqual(side + 8);
+      expect(badge.font).toBeLessThan(badge.height);
     }
   }
 });
 
-test("a partial roster still leaves the visible member clear of the count", () => {
-  const { at, cell, badge } = groupCells(1, 40, 6);
-  expect(at).toHaveLength(1);
-  expect(badge?.label).toBe("+6");
-  expect(cell + (badge?.width ?? 0)).toBeLessThan(40);
+test("on the iPhone the count stays in reach above the name and clear of the top right face", () => {
+  for (const label of ["+1", "+10", "99+"]) {
+    const badge = moreBadge(40, label, true);
+    expect(badge.lift).toBe(0);
+    expect(badge.left).toBeGreaterThan(30);
+    expect(badge.left + badge.width).toBeLessThanOrEqual(64);
+    expect(badge.top + badge.height).toBeLessThan(20);
+  }
+});
+
+test("agents in all four places are centred and a pair is drawn larger, with room for hats", () => {
+  for (const accessory of [undefined, "headphones", "antenna", "crown"]) {
+    const pair = portraitBox(20, 20, true, accessory);
+    const square = portraitBox(20, 20, false, accessory);
+    const column = portraitBox(20, 40, false, accessory);
+    expect(pair.size).toBeGreaterThan(square.size);
+    expect(column.size).toBeGreaterThan(square.size);
+    expect(square.top + square.size / 2).toBe(10);
+    expect(column.top + column.size / 2).toBe(20);
+    for (const i of [0, 1]) {
+      const cell = groupCell(2, i, 40);
+      expect(cell.top + pair.top).toBeGreaterThanOrEqual(0);
+      expect(cell.top + pair.top + pair.size).toBeLessThanOrEqual(40);
+    }
+  }
+});
+
+test("the count opens only the other participants, even with a mixed, reordered roster or a departure", () => {
+  const me = { type: "person", id: "me" };
+  const person = { type: "person", id: "same" };
+  const agent = { type: "agent", id: "same" };
+  const other = { type: "agent", id: "other" };
+  expect(portraitMembers([person, me, other, agent], me.id, [agent, other])).toEqual({
+    pictured: [agent, other],
+    others: [person],
+  });
+  expect(portraitMembers([person, me, other], me.id, [agent, other])).toEqual({ pictured: [other], others: [person] });
 });

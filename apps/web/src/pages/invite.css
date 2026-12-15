@@ -57,7 +57,6 @@
 }
 .invite__faces {
   display: inline-flex;
-  gap: 4px;
 }
 
 /* A link's steps: the bars on the column's edge, as the host and its bubble under it are. */

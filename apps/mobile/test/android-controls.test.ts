@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { fieldEdges, filterSurface, searchBarSurface } from "../src/ui/field-surface";
 import { FILTER_CHIP, revealFilter } from "../src/ui/filter-layout";
+import { appColors } from "../src/ui/palette";
 import { controlRadius } from "../src/ui/radius";
 import { countStyle, weights } from "../src/ui/type-scale";
 
@@ -55,6 +57,20 @@ describe("the kit's controls on Android are Material 3's", () => {
     expect(revealFilter({ x: 120, width: 80 }, 0, 0, 16)).toBeNull();
   });
 
+  test.each(["light", "dark"] as const)("only a resting %s filter has an edge", (scheme) => {
+    const colors = appColors(scheme, "android");
+    const edges = fieldEdges(scheme);
+    expect(filterSurface(colors, edges, "android", true)).toEqual({
+      borderColor: "transparent",
+      backgroundColor: colors.tonal,
+    });
+    expect(filterSurface(colors, edges, "android", false)).toEqual(
+      scheme === "light"
+        ? { borderColor: colors.separator, backgroundColor: "transparent" }
+        : { backgroundColor: colors.raised, ...edges?.border },
+    );
+  });
+
   test("a filter has a 48 target inside the row and a check while selected", () => {
     const filters = src("ui/Filters.tsx");
     // The scroll view holds the whole target (a touch never reaches past it) and gives it back in its margins.
@@ -62,8 +78,6 @@ describe("the kit's controls on Android are Material 3's", () => {
     expect(filters).toContain("contentContainerStyle={{ gap: 8, paddingHorizontal: SCREEN_X, paddingVertical: SLOP }}");
     const chip = body(filters, "if (ANDROID) {", "\n        const color");
     expect(chip).toContain('{on ? <Icon name="check" size={CHIP.check} color={colors.ink} /> : null}');
-    expect(chip).toContain('borderColor: on ? "transparent" : colors.separator,');
-    expect(chip).toContain('backgroundColor: on ? colors.tonal : "transparent",');
     expect(chip).toContain("android_ripple={rippleOf(colors.ripple)}");
     expect(chip).not.toContain("haptics");
   });
@@ -101,10 +115,13 @@ describe("the kit's controls on Android are Material 3's", () => {
       "export const SEARCH_BAR = { height: 56, side: 16, gap: 16, icon: 24, slop: 12, ripple: 20 } as const;",
     );
     const android = body(field, "if (ANDROID) {", "\n  return (\n    <View");
-    // Container-high is one step off whatever is under it: a page, the grouped gray, a sheet (the bars' tone was the
-    // grouped gray's and the sheets' own, and the bar vanished there).
-    expect(android).toContain("backgroundColor: raised ? colors.raised : colors.tonal");
-    expect(android).not.toContain("colors.chrome");
+    for (const scheme of ["light", "dark"] as const) {
+      const colors = appColors(scheme, "android");
+      const edges = fieldEdges(scheme);
+      expect(searchBarSurface(colors, edges, "bar")).toEqual({ backgroundColor: colors.tonal, ...edges?.shadow });
+      expect(searchBarSurface(colors, edges, "raised")).toEqual({ backgroundColor: colors.raised, ...edges?.shadow });
+      expect(searchBarSurface(colors, edges, "expanded")).toEqual({ backgroundColor: colors.tonal });
+    }
     expect(android).toContain(
       '<BarButton icon="back" label={t("mobile.common.cancel")} color={colors.ink} onPress={cancel} />',
     );
@@ -124,7 +141,6 @@ describe("the kit's controls on Android are Material 3's", () => {
     expect(bar).toContain("<Stack.Screen options={NO_BAR} />");
     expect(bar).toContain("onCancel={model.cancel}");
     expect(bar).toContain("useBackCancels(model, focused);");
-    expect(bar).toContain("<Animated.View style={[styles.shape, { backgroundColor: colors.tonal }, shape]}>");
     expect(screen).toContain("const NO_BAR = { headerShown: false } as const;");
     // The 64 bar row (4 around the 56 bar), the 72 view header (8 around it), on the page's 16 from its sides.
     expect(screen).toContain("const TOP_BAR = SEARCH_BAR.height + 2 * BAR_ROOM;");

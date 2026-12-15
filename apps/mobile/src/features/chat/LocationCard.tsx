@@ -11,7 +11,7 @@ import { os } from "@/ui/Text";
 import { weightOn, weights } from "@/ui/type-scale";
 import { useColors, useOrgId } from "../shared/hooks";
 import { successHaptic } from "../shared/parts";
-import { type AskAnswer, AskButtons, AskCard, AskFoot, useAskStore, useAskTint } from "./asks";
+import { type AskAnswer, AskButtons, AskCard, AskFoot, useAskStore } from "./asks";
 import { accuracyMeters, addressLine, isApproximate, locationOutcome } from "./location-place";
 import { useRowDirectory, useRowMeId } from "./row-data";
 
@@ -45,7 +45,6 @@ export function LocationCard({ question }: { question: AgentQuestion }) {
   const dir = useRowDirectory();
   const toast = useToast();
   const asks = useAskStore();
-  const tint = useAskTint(question.agentId);
   // What this phone did to it (the message's copy changes only when the server says so).
   const [answered, setAnswered] = useState<AgentQuestion | null>(null);
   // Refused because it ended meanwhile (answered in words, its run stopped): the card closes here, even with no event.
@@ -191,7 +190,6 @@ export function LocationCard({ question }: { question: AgentQuestion }) {
               <Button
                 variant="primary"
                 size="ask"
-                tint={tint}
                 label={t("question.location.share")}
                 loading={busy === "share"}
                 disabled={busy === "decline"}

@@ -5,7 +5,7 @@ import { openConversationNow } from "@/lib/push";
 
 /**
  * The island on the phone (ADR 0071 §9): one list for the workspace on screen, fed by the socket
- * (`useUserEvents`) and drawn by `NoticeIsland`, growing out of the camera's island.
+ * (`useUserEvents`) and drawn by `NoticeIsland` over the top of the current screen.
  */
 export const island = createIsland();
 

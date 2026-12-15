@@ -116,3 +116,74 @@ test("what the right hand found: the problem itself as the headline, in the read
   expect(budget.querySelector(".ib-row__sub")?.textContent).toBe("IA e uso");
   expect((await open("n-budget")).querySelector(".ib-read__say")).toBeNull();
 });
+
+test("where the team trips over itself: plain rows that say what rubs and open where it is fixed", async () => {
+  const state = seedState({
+    proposals: [],
+    notifications: [
+      notification({
+        id: "n-gap",
+        kind: "team_watch",
+        actors: [{ type: "agent", id: ADA_ID }],
+        source: { agentId: ADA_ID },
+        latest: {
+          reason: "access_gap",
+          names: ["Sentry"],
+          text: "Your agents keep hitting the same refusal from Sentry.",
+        },
+      }),
+      notification({
+        id: "n-always",
+        kind: "team_watch",
+        actors: [{ type: "agent", id: ADA_ID }],
+        source: { agentId: ADA_ID },
+        latest: { reason: "always_candidate", names: ["Ada"], text: "This week you approved every request from Ada." },
+      }),
+      notification({
+        id: "n-limit",
+        kind: "team_watch",
+        actors: [{ type: "agent", id: ADA_ID }],
+        latest: { reason: "plan_limit", names: ["Claude da Ana"], text: "Claude da Ana hit its limit." },
+      }),
+      notification({
+        id: "n-orphan",
+        kind: "team_watch",
+        actors: [{ type: "agent", id: ADA_ID }],
+        latest: { reason: "routines_orphaned", names: ["Atlas"], text: "Atlas was archived." },
+      }),
+    ],
+  });
+  const { router } = await renderApp(`/org/${ORG_ID}/notifications`, { api: createFakeApi(state) });
+  await settle(8);
+  const row = (id: string) => document.querySelector(`.ib-list [data-n="${id}"]`) as HTMLElement;
+  const headline = (id: string) => row(id).querySelector(".ib-row__line")?.textContent;
+  const open = async (id: string) => {
+    await act(async () => fireEvent.click(row(id)));
+    await settle(4);
+    return within(document.querySelector("section.ib-read .ib-decide") as HTMLElement).getAllByRole("button");
+  };
+  expect(headline("n-gap")).toBe(
+    "Seus agentes continuam recebendo a mesma recusa de Sentry. Tentar de novo não muda nada, então dê o acesso ou diga a eles quem pode.",
+  );
+  expect(headline("n-always")).toBe("Nesta semana você aprovou todos os pedidos de Ada e não recusou nenhum.");
+  expect(headline("n-limit")).toBe("Claude da Ana chegou ao limite hoje com vários agentes esperando.");
+  expect(headline("n-orphan")).toBe(
+    "Atlas foi arquivado e as atualizações dos painéis dele pararam. Passe para outro agente.",
+  );
+  // The line under says only where it is fixed: an agent's own wall has none (the face says whose).
+  const sub = (id: string) => row(id).querySelector(".ib-row__sub")?.textContent ?? null;
+  expect([sub("n-gap"), sub("n-always"), sub("n-limit"), sub("n-orphan")]).toEqual([
+    null,
+    "Aprovações",
+    "IA e uso",
+    "Rotina",
+  ]);
+  expect((await open("n-orphan")).map((b) => b.textContent)).toEqual(["Ver rotinas"]);
+  expect((await open("n-limit")).map((b) => b.textContent)).toEqual(["Ver contas de IA"]);
+  expect((await open("n-always")).map((b) => b.textContent)).toEqual(["Ajustar aprovações"]);
+  const [see] = await open("n-gap");
+  expect(see?.textContent).toBe("Ver acesso");
+  await act(async () => fireEvent.click(see as HTMLElement));
+  await settle(4);
+  expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/agents/${ADA_ID}`);
+});

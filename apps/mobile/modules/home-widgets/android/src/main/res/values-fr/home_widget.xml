@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="home_widget_name">Widget du tableau de bord</string>
+  <string name="home_widget_choose">Choisir un widget</string>
+  <string name="home_widget_description">Consultez les dernières données d’un tableau de bord.</string>
+  <string name="home_widget_empty">Ouvrez un widget dans agentes et ajoutez-le à l’écran d’accueil.</string>
+</resources>

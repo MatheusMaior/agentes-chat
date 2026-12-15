@@ -34,6 +34,7 @@ import {
   CARD_PAD,
   CodeWords,
   EmptyState,
+  FacePile,
   fieldText,
   GROUPED_ROW,
   GroupedField,
@@ -248,19 +249,20 @@ function Form({
   const [key, setKey] = useState("");
   const [address, setAddress] = useState("");
   const [error, setError] = useState<string | null>(problem);
-  // A Telegram bot connects with the token @BotFather gives, not an API key.
-  const telegram = def?.id === "telegram";
+  // A Telegram bot connects with the token @BotFather gives, a Clarity project with its Data Export token: not an API
+  // key, and each says where to get its own.
+  const ownToken = def?.id === "telegram" || def?.id === "clarity" ? def.id : null;
   // A git host (GitLab, Bitbucket, a git server) connects with an access token, and may run at its own address.
   const gitHost = def?.id === "gitlab" || def?.id === "bitbucket" || def?.id === "git" ? def.id : null;
   const keyGuide = keyGuideOf(def?.kind === "remote_mcp" ? def.id : null);
   const typedAddress = def?.address ? address.trim() : "";
-  const keyLabel = telegram
-    ? t("connectFlow.telegram.token")
+  const keyLabel = ownToken
+    ? t(`connectFlow.${ownToken}.token`)
     : gitHost
       ? t("connectFlow.git.token")
       : t("mobile.connectors.keyLabel", { name });
-  const keyHelp = telegram
-    ? t("connectFlow.telegram.steps")
+  const keyHelp = ownToken
+    ? t(`connectFlow.${ownToken}.steps`)
     : gitHost
       ? t(`connectFlow.git.tokenHelp.${gitHost}`)
       : null;
@@ -460,11 +462,11 @@ function Form({
             {guidance && <Text style={styles.center}>{guidance}</Text>}
           </View>
           <View style={styles.recipients}>
-            <View style={styles.faces}>
+            <FacePile size={28} ground={c.bg}>
               {initialAgentIds.slice(0, 3).map((id) => (
                 <AgentFace key={id} agentId={id} size={28} live={false} />
               ))}
-            </View>
+            </FacePile>
             <Text variant="subhead">
               {t("agentPackage.grant", {
                 agents: initialAgentIds.map((id) => `@${directory.agentById.get(id)?.handle}`).join(" · "),
@@ -652,7 +654,6 @@ const styles = StyleSheet.create({
   mark: { borderRadius: 22, marginBottom: 4, boxShadow: MARK_SHADOW },
   center: { textAlign: "center" },
   recipients: { gap: 8, paddingHorizontal: 4 },
-  faces: { flexDirection: "row", gap: 4 },
   input: { flex: 1, paddingVertical: 12, paddingHorizontal: 0 },
   // A row of the list on its own: a grouped row's height and sides (`GROUPED_ROW`), "Colar" at its end.
   keyRow: {

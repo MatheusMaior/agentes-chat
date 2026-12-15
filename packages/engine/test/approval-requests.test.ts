@@ -131,6 +131,8 @@ test("a role named in the request decides it; a refusal says who refused", async
   await drainOutbox(f.db, f.handlers);
   expect(results.at(-1)).toContain("carla refused this action");
   expect(results.at(-1)).toContain("not this quarter");
+  const [run] = await f.db.select().from(schema.agentRuns);
+  expect(run?.transcript).toMatchObject({ refusedToolIds: [row.toolUseId] });
 });
 
 test("the people a request names see its inbox item, and the agent's owner it no longer asks doesn't", async () => {

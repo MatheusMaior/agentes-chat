@@ -6,6 +6,7 @@ import { runAround, runPosition } from "@agenteschat/client/lib/chat";
 import { consultBlocksNearEnd, consultsForLine } from "@agenteschat/client/lib/consult-group";
 import { formatInt } from "@agenteschat/client/lib/format";
 import { issueTakenOf, issueWorkOf } from "@agenteschat/client/lib/issues";
+import { isEventLine } from "@agenteschat/client/lib/notices";
 import {
   latestSecret,
   secretClosedBy,
@@ -1075,6 +1076,26 @@ describe("asking an agent to implement an issue", () => {
     expect(issueTakenOf({ issueTaken: { issueId: "x" } })).toBeNull();
     expect(issueWorkOf(message({ id: "plain" }).meta)).toBeNull();
   });
+
+  test("a line the workspace posts itself (a call's recap, the voice time used up) stands alone, with no sender", () => {
+    const recap = message({
+      id: "recap",
+      author: { type: "agent", id: "lodi" },
+      body: "Call recap: Standup",
+      meta: { bodyCode: "call_recap", bodyParams: { name: "Standup" }, callRecap: { v: 1 } },
+    });
+    const capped = message({
+      id: "capped",
+      author: { type: "agent", id: "lodi" },
+      body: "Voice time for this month is used up.",
+      meta: { bodyCode: "call_voice_capped", bodyParams: { date: "2027-01-01" } },
+    });
+    // An automatic line to the list (`isEventLine`: `EventLine` draws it), never a message under a face and a name.
+    for (const m of [recap, capped]) {
+      expect(standsAlone(m)).toBe(true);
+      expect(isEventLine(m.meta)).toBe(true);
+    }
+  });
 });
 
 describe("an agent's turn: nothing drawn while it works, its work kept for the reply", () => {
@@ -1318,11 +1339,30 @@ describe("automatic lines (notices) and fast replies", () => {
       names,
     );
     expect(line).toMatchObject({
+      kind: "card",
+      icon: "github",
       key: "chat.notice.github.commentIssue",
       values: { who: "drive-by", number: "5", repo: "acme/app" },
       detail: { content: "Pode revisar?\n\nhttps://github.com/acme/app/issues/5" },
       answer: true,
     });
+  });
+
+  test("a GitHub check has a detail to open only when there are words or a link, and never requests an answer", () => {
+    const check = (text: string) =>
+      eventLineOf(agentMsg("check", { notice: { kind: "github_check", text, refs: { number: "7" } } }), names);
+    expect(check("")).toMatchObject({ kind: "notice", icon: "github", detail: null, answer: false });
+    expect(check("Tests failed")).toMatchObject({
+      kind: "card",
+      icon: "github",
+      detail: { content: "Tests failed" },
+      answer: false,
+    });
+  });
+
+  test("asking for a reply can be the only button on a GitHub card", () => {
+    const notice = { kind: "github_event", text: "", refs: { outside: "1" } };
+    expect(eventLineOf(agentMsg("ask", { notice }), names)).toMatchObject({ kind: "card", detail: null, answer: true });
   });
 
   test("another agent's answer and note say its name, not the agent-facing handle (no @)", () => {

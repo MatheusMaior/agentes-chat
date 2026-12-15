@@ -270,6 +270,9 @@ p {
   color: transparent;
   animation: dk-shim 1.6s linear infinite;
 }
+html[data-sight="hidden"] .dk-shimmer {
+  animation-play-state: paused;
+}
 .dk-btn-lg {
   height: 44px;
   padding: 0 20px;

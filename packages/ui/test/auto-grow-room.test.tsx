@@ -4,7 +4,7 @@ import { setupDom } from "../testing/dom";
 setupDom();
 
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { useState } from "react";
+import { Activity, useState } from "react";
 import { Composer } from "../src/components/Composer";
 
 afterEach(cleanup);
@@ -66,6 +66,30 @@ function Chat() {
     />
   );
 }
+
+test("opening, revisiting and clearing an empty chat never measures the text height", async () => {
+  const layout = laidOut();
+  try {
+    const pane = (visible: boolean) => (
+      <Activity mode={visible ? "visible" : "hidden"}>
+        <Chat />
+      </Activity>
+    );
+    const { rerender } = render(pane(true));
+    const box = screen.getByRole("textbox") as HTMLTextAreaElement;
+    rerender(pane(false));
+    rerender(pane(true));
+    expect(layout.read).toHaveLength(0);
+    await act(async () => fireEvent.change(box, { target: { value: "a\nb" } }));
+    expect(box.style.height).toBe("56px");
+    layout.read.length = 0;
+    await act(async () => fireEvent.change(box, { target: { value: "" } }));
+    expect(box.style.height).toBe("");
+    expect(layout.read).toHaveLength(0);
+  } finally {
+    layout.restore();
+  }
+});
 
 test("a key that takes text away never gives the box's room back while it is measured: what stands beside it stays", async () => {
   const layout = laidOut();

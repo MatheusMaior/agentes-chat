@@ -10,7 +10,7 @@ import {
 } from "@agenteschat/client";
 import { managesAgent } from "@agenteschat/client/lib/audience";
 import { type ConsultPairItem, workPairItem } from "@agenteschat/client/lib/consult-group";
-import { relativeTime } from "@agenteschat/client/lib/format";
+import { relativeTime, upperFirst } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { handedFinished, heldBack } from "@agenteschat/client/lib/issues";
 import {
@@ -22,27 +22,27 @@ import {
   workWaitsOnPerson,
 } from "@agenteschat/client/lib/long-work";
 import { can } from "@agenteschat/client/lib/permissions";
-import { type RoutineRunRef, routineRunLine, routineRunsOf } from "@agenteschat/client/lib/routine-run-line";
+import { type RoutineRunRef, routineRunLine } from "@agenteschat/client/lib/routine-run-line";
 import { isRunAtWork } from "@agenteschat/client/lib/routine-view";
 import { plainWords, talkCardFailedFoot, talkCardWorkFoot, talkStateOfWork } from "@agenteschat/client/lib/talk-line";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocalSearchParams } from "expo-router";
 import { createContext, type ReactNode, useCallback, useContext, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { Alert, Pressable, type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
+import { Alert, Pressable, type StyleProp, StyleSheet, useWindowDimensions, View, type ViewStyle } from "react-native";
 import { useOrg } from "@/providers/org";
-import { Button, haptics, Icon, IconButton, LineIcon, MESSAGE_CARD_X, Text, useToast } from "@/ui";
+import { Button, haptics, Icon, IconButton, LineIcon, Text, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
+import { CHAT_CARD_EDGES, SPACE, TOUCH } from "@/ui/rhythm";
 import { chatHref, routineHref } from "../links/logic";
 import { AgentFace } from "../shared/Face";
 import { useColors, useNow, useOrgId } from "../shared/hooks";
-import { agentLook } from "../shared/logic";
 import { ownsIn } from "../shared/owner";
 import { tapHaptic, useSurface } from "../shared/parts";
-import { StatusBadge } from "../shared/StatusBadge";
 import { AgentTalkCard } from "./AgentTalkCard";
 import { openConsultLine } from "./ConsultGroup";
-import { RowPartContext, useCardTop, useMessageCardFrame } from "./look";
+import { CHAT_TEXT_MAX_SCALE, chatQuietOf, chatTitleOf, workCardTop } from "./logic";
+import { RowPartContext, useCardTop, useMessageCardFrame, useRowLook } from "./look";
 import { useRowDirectory, useRowMeId } from "./row-data";
 
 /** The conversation's list scrolls to one of its messages (false: it doesn't show it). */
@@ -214,32 +214,21 @@ function Line({
       <LineIcon variant={variant} name={mark.icon} size={size} color={mark.color} />
     );
   if (inBody) {
-    // In a message, a second bubble of the turn (the message's fill, joined to it; the conversation's card in the other
-    // looks): the agent at work on its face, what the work is ("Passado para o Atlas", or the agent's own long work
-    // "Em segundo plano"), its state as a badge with its facts and the way to it ("Trabalhando · 5 min · Ver"); the
-    // agent's own work adds its last update (or the question it waits on). Loose words
-    // under the bubble read as small print; the bubble says it is part of what the agent said. Stop is the kit's round
-    // button with the stop square, asked first; a tap on the card opens the work.
+    // The message already identifies the agent. Keep the work, its state and the next action on its text edge.
     const state = h ?? line.handed();
     const go = actions.filter((a) => !a.danger).sort((a, b) => a.rank - b.rank)[0];
     const halt = actions.find((a) => a.danger);
     const g = agentGrammar(line.agentName);
-    const working = state.tone === "working";
-    // Its state as a badge, as the web's line draws it; its facts and the way to it after it.
-    const badgeTone =
-      view.tone === "done" ? "done" : working ? "working" : state.tone === "waiting" ? "you" : "neutral";
-    // A hand-off: after its badge, why it failed or its time alone, never a chain of dots (the chevron says Ver).
-    const after = h ? (h.why ?? h.facts.at(-1) ?? "") : [...state.facts, go?.label].filter(Boolean).join(" · ");
+    const after = h
+      ? (h.why ?? h.facts.at(-1) ?? "")
+      : [state.why, ...state.facts, go?.label].filter(Boolean).join(" · ");
     const title = h ? t("mobile.chat.handedTo", { name: g.name, context: g.context }) : t("mobile.chat.inBackground");
     // The agent's own work: what it last said (or asks).
     const detail = h ? null : (view.question?.text ?? view.update);
     return (
       <WorkBubble
-        agentId={work.agentId}
-        working={working}
         title={title}
         state={state.state}
-        badgeTone={badgeTone}
         after={after}
         go={go}
         halt={halt}
@@ -289,78 +278,89 @@ interface WorkAction {
   disabled?: boolean;
 }
 
-/**
- * A work's bubble in a message: the agent at work on its face, what the work is, its state as a badge with what comes
- * after it, Stop as the kit's round button (or the chevron of the tap's way in), and under a hairline what it last said
- * or asks and when it says more. The agent's own long work, a hand-off and a routine it started draw it.
- */
+/** A job and its routine share the same card. The separate Stop target never opens the result. */
 function WorkBubble({
-  agentId,
-  working,
   title,
   state,
-  badgeTone,
   after,
   go,
   halt,
   detail,
 }: {
-  agentId: string;
-  working: boolean;
   title: string;
   state: string;
-  badgeTone: "done" | "working" | "you" | "neutral";
   after: string;
   go?: WorkAction;
   halt?: WorkAction;
   detail?: { text: string; asks: boolean } | null;
 }) {
   const c = useColors();
+  const { i18n } = useTranslation();
   const cardTop = useCardTop();
   const card = useMessageCardFrame();
-  const dir = useRowDirectory();
-  const agentColor = agentLook(dir.agentById.get(agentId)).color;
+  const text = useRowLook().text;
+  const edges = CHAT_CARD_EDGES[card.bubble ? "bubbles" : "lines"];
+  const { fontScale } = useWindowDimensions();
+  const titleSize = text && chatTitleOf(text);
+  const lineHeight = (titleSize?.lineHeight ?? 20) * Math.min(fontScale, CHAT_TEXT_MAX_SCALE);
+  const top = workCardTop(lineHeight, edges.y, halt ? TOUCH : 0);
   const frame = [styles.handed, card.style];
+  const summary = [upperFirst(state, i18n.language), after].filter(Boolean).join(" · ");
   return (
     <View style={cardTop}>
-      <Pressable
-        onPress={go?.onPress}
-        disabled={!go}
-        accessibilityRole={go ? "button" : "summary"}
-        {...(go ? { accessibilityHint: go.label } : {})}
-        style={({ pressed }) => [frame, pressed && go && styles.pressed]}
-      >
-        <View style={styles.handedRow}>
-          <AgentFace agentId={agentId} size={HANDED_FACE} live={false} mode={working ? "run" : "idle"} />
-          <View style={styles.handedWords}>
-            <Text variant="cardTitle" numberOfLines={1}>
+      {card.face}
+      <View style={frame}>
+        <Pressable
+          onPress={go?.onPress}
+          disabled={!go}
+          accessibilityRole={go ? "button" : "summary"}
+          accessibilityHint={go && !after.includes(go.label) ? go.label : undefined}
+          style={({ pressed }) => [
+            styles.handedWords,
+            {
+              paddingLeft: edges.x,
+              paddingRight: halt ? SPACE[1] : edges.x,
+              paddingTop: top.title,
+              paddingBottom: edges.y,
+            },
+            pressed && go && styles.pressed,
+          ]}
+        >
+          <View style={styles.handedTitle}>
+            <Text variant="cardTitle" style={[styles.workTitle, titleSize]} maxFontSizeMultiplier={CHAT_TEXT_MAX_SCALE}>
               {title}
             </Text>
-            <View style={styles.handedState}>
-              <StatusBadge text={state} tone={badgeTone} color={agentColor} />
-              {after ? (
-                <Text variant="footnote" numberOfLines={1} style={[styles.shrink, { color: c.muted }]}>
-                  {after}
-                </Text>
-              ) : null}
-            </View>
+            {go && !halt ? (
+              <View style={[styles.workChevron, { height: lineHeight }]}>
+                <Icon name="right" size={16} color={c.faint} />
+              </View>
+            ) : null}
           </View>
-          {halt ? (
-            // Stop as the kit's round button with the stop square, centred on the bubble's row: a word there took the
-            // room the state's words needed and sat off their middle.
-            <IconButton icon="stop" small label={halt.label} disabled={halt.disabled} onPress={halt.onPress} />
-          ) : go ? (
-            <Icon name="right" size={16} color={c.faint} />
-          ) : null}
-        </View>
-        {detail ? (
-          <View style={[styles.handedDetail, { borderTopColor: c.line }]}>
-            <Text variant="small" tone={detail.asks ? "ink" : "ink2"} numberOfLines={3}>
+          <Text
+            variant="footnote"
+            tone="muted"
+            style={text && chatQuietOf(text)}
+            maxFontSizeMultiplier={CHAT_TEXT_MAX_SCALE}
+          >
+            {summary}
+          </Text>
+          {detail ? (
+            <Text
+              variant="small"
+              tone={detail.asks ? "ink" : "ink2"}
+              style={text && chatQuietOf(text)}
+              maxFontSizeMultiplier={CHAT_TEXT_MAX_SCALE}
+            >
               {detail.text}
             </Text>
+          ) : null}
+        </Pressable>
+        {halt ? (
+          <View style={[styles.workStop, { marginTop: top.stop }]}>
+            <IconButton icon="stop" small label={halt.label} disabled={halt.disabled} onPress={halt.onPress} />
           </View>
         ) : null}
-      </Pressable>
+      </View>
     </View>
   );
 }
@@ -368,14 +368,10 @@ function WorkBubble({
 /**
  * Under the reply of an agent that started one of its routines (`meta.routineRuns`): each run's bubble, as its own
  * long work's. The routine works in its own room (ADR 0053 §4), so this is all the conversation sees of it until it
- * reports: the face in its aura while it works, the routine's name, its state and time, Stop for who manages the
+ * reports: the routine's name, its state and time, Stop for who manages the
  * routine (asked first), and a tap that opens the result once it reported, else the routine.
  */
-export function RoutineRunLines({ message }: { message: Message }) {
-  return routineRunsOf(message.meta).map((ref) => <RoutineRunBubble key={ref.runId} routineRef={ref} />);
-}
-
-function RoutineRunBubble({ routineRef }: { routineRef: RoutineRunRef }) {
+export function RoutineRunBubble({ routineRef }: { routineRef: RoutineRunRef }) {
   const { t } = useTranslation();
   const orgId = useOrgId();
   const dir = useRowDirectory();
@@ -428,15 +424,10 @@ function RoutineRunBubble({ routineRef }: { routineRef: RoutineRunRef }) {
             ),
         }
       : undefined;
-  const working = line.tone === "working";
-  const badgeTone = line.tone === "done" ? "done" : working ? "working" : line.tone === "waiting" ? "you" : "neutral";
   return (
     <WorkBubble
-      agentId={routine.agentId}
-      working={working}
       title={t("channel.routineTag", { name: routine.name })}
       state={line.state}
-      badgeTone={badgeTone}
       after={line.facts.join(" · ")}
       go={go}
       halt={halt}
@@ -446,10 +437,6 @@ function RoutineRunBubble({ routineRef }: { routineRef: RoutineRunRef }) {
 
 /** The status mark beside the line, on its first line's middle (the work's card on a task's screen). */
 const MARK = 16;
-/** A work's bubble in a message: the agent's face, as large as the faces of the conversation's other cards. */
-const HANDED_FACE = 40;
-
-/** A state's words opening a line ("pronto em 1 min" → "Pronto em 1 min"). */
 
 /** One action in words, on a task's screen: neutral, the stop in the danger color. */
 function Action({ action: a }: { action: WorkAction }) {
@@ -689,30 +676,13 @@ const styles = StyleSheet.create({
   card: { borderRadius: 20, borderTopLeftRadius: 6 },
   // The mark and the words: text at 14 + 16 + 10 = 40 from the card's left edge.
   line: { flexDirection: "row", gap: 10, paddingHorizontal: 14, paddingVertical: 12 },
-  // A work's bubble: the face, its two lines and the stop (or the chevron) on one row, as wide as the column allows;
-  // the agent's own work's last update under a hairline.
-  handed: {
-    alignSelf: "flex-start",
-    maxWidth: "100%",
-    minWidth: 240,
-    paddingVertical: 10,
-    paddingHorizontal: MESSAGE_CARD_X,
-    // Outside a bubble group, the cards' hairline (the frame takes it off in one).
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  // As wide as its words (the bubble grows with them up to the column), shrinking only when the column runs out: with
-  // no width of its own (`flex: 1`) the bubble stayed at its least and cut the words that had room.
-  handedRow: { flexDirection: "row", alignItems: "center", gap: 10 },
-  handedWords: { flexShrink: 1, flexGrow: 1, minWidth: 0, gap: 1 },
-  // The last update on the words' column's full width, under a hairline, as the card's second part.
-  handedDetail: {
-    gap: 4,
-    marginTop: 10,
-    paddingTop: 10,
-    borderTopWidth: StyleSheet.hairlineWidth,
-  },
-  handedState: { flexDirection: "row", alignItems: "center", gap: 4 },
-  shrink: { flexShrink: 1 },
+  // The shared frame owns the edge. Give the words all the room that remains next to Stop.
+  handed: { alignSelf: "flex-start", maxWidth: "100%", flexDirection: "row", alignItems: "flex-start" },
+  handedWords: { flexShrink: 1, flexGrow: 1, minWidth: 0, gap: SPACE[1] },
+  handedTitle: { flexDirection: "row", gap: SPACE[2], alignItems: "flex-start" },
+  workTitle: { flexGrow: 1, flexShrink: 1, minWidth: 0 },
+  workChevron: { justifyContent: "center" },
+  workStop: { width: TOUCH, height: TOUCH, alignItems: "center", justifyContent: "center" },
   mark: { width: 16, alignItems: "center" },
   body: { flex: 1, minWidth: 0, gap: 4 },
   actions: { flexDirection: "row", flexWrap: "wrap", columnGap: 16, rowGap: 4, marginTop: 4 },

@@ -38,7 +38,13 @@ export const MessageLookContext = createContext<MessageLook | null>(null);
 /** In a bubble the quoted message sits directly above the words. */
 const BubbleQuote = createContext<ReactNode>(null);
 /** Anchor to the bubble itself, even when reactions, a file or a thread follow it. */
-const BubbleEdge = createContext<ReactNode>(null);
+const BubbleEdge = createContext<{ text: ReactNode; card: ReactNode } | null>(null);
+/**
+ * Where a done reply's work says itself (`ToolBlock`'s `quiet`, ADR 0273, addendum of 2026-12-14, second round): its
+ * name's line, where one shows and holds no words (Compact's does: there the work follows them). Null in a message with
+ * no such line: the work says itself where that line would be. Undefined outside a message.
+ */
+export const WorkPlace = createContext<HTMLElement | null | undefined>(undefined);
 
 export interface MessageProps extends Omit<HTMLAttributes<HTMLElement>, "children"> {
   /** In grouped bubbles, the last message carries the turn's avatar. */
@@ -97,11 +103,8 @@ export interface MessageProps extends Omit<HTMLAttributes<HTMLElement>, "childre
   quote?: ReactNode;
   /** Nothing in a `MessageText` (a card, a picture): in `bubbles` its name and time stay above it, with no bubble. */
   bare?: boolean;
-  /**
-   * In `bubbles`, its one card (a request) is its bubble and carries its name and time: the row draws no line over it
-   * (both stay for screen readers). A grouped row and my own keep theirs.
-   */
-  cardHead?: boolean;
+  /** A request or work update is the last bubble in this message. Keep the face beside it, below any words. */
+  bubbleTail?: boolean;
   /** The name's color in `bubbles`, on a light and on a dark surface. */
   nameColor?: readonly [string, string];
   /** Lays the body out as a column (approval cards). */
@@ -176,7 +179,7 @@ export function Message({
   children,
   quote,
   bare,
-  cardHead: headOnCard = false,
+  bubbleTail,
   nameColor,
   stacked,
   aside,
@@ -201,13 +204,12 @@ export function Message({
   const bubbles = drawn === "bubbles";
   const inBubble = bubbles && !bare;
   const named = look?.names !== false;
-  const cardHead = headOnCard && !grouped && !mine && drawn === "bubbles";
   const quoteInBubble = (inBubble || mine) && !bare;
-  const first = !grouped && !waiting && !mine && !cardHead;
+  const first = !grouped && !waiting && !mine;
   const showName = first && (!bubbles || named);
   const showHead = showName || (first && Boolean(tags || note));
   // A time without a visible byline sits off the words, on hover and keyboard focus.
-  const peekTime = bubbles && !waiting && !cardHead && (mine || grouped || !named);
+  const peekTime = bubbles && !waiting && (mine || grouped || !named);
   const tipId = useId();
   const noteId = useId();
   const row = useRef<HTMLElement>(null);
@@ -240,14 +242,17 @@ export function Message({
   };
   const menuOpen = Boolean(menu) && menuAt !== null;
   const last = run === "end" || run === "solo";
-  // A group keeps one column through the turn. A standalone card keeps its own heading.
+  // Keep one column through the turn, including a row made up entirely of a request or work update.
   const faceLane =
-    bubbles && !mine && named && look?.faces !== false && !waiting && !cardHead && (inBubble || grouped || !last);
+    bubbles && !mine && named && look?.faces !== false && !waiting && (inBubble || bubbleTail || grouped || !last);
   const endFace = faceLane && last && avatar && <span className="ac-msg__avatar ac-msg__bubble-face">{avatar}</span>;
   const footed = mine && !bubbles && last;
   // A grouped row's receipt: in the gutter, or with no faces (so no gutter) on the line under the words.
   const groupedAside = Boolean(aside || mark) && grouped && !mine && !bubbles;
-  const headAside = !grouped && !mine && (!bubbles || (named && !waiting && !cardHead));
+  // Compact keeps the name and the words on one line with nothing between them (ADR 0273, addendum of 2026-12-14,
+  // second round): a receipt ends the words instead, unless there are none (a card alone).
+  const wordsAside = drawn === "compact" && !grouped && !mine && !bare;
+  const headAside = !grouped && !mine && !wordsAside && (!bubbles || (named && !waiting));
   // In bubbles a receipt never sits on the words: it shows on hover, keyboard focus or a long press. In a bubble's own
   // box when there is one (mine on its left, someone else's on the corner away from their face); mine with no bubble
   // (a file alone) beside what it sent.
@@ -257,6 +262,11 @@ export function Message({
   const markNode = mark && <span className="ac-msg__mark">{mark}</span>;
   const gutterAside = groupedAside && look?.faces !== false;
   const footAside = groupedAside && look?.faces === false;
+  // A done reply's work on the name's line (`WorkPlace`): in Bolhas right after the name, as the time there shows only
+  // on hover, elsewhere after the time and its note.
+  const workOnName = showName && drawn !== "compact";
+  const [workPlace, setWorkPlace] = useState<HTMLElement | null>(null);
+  const workSlot = workOnName && <span ref={setWorkPlace} className="ac-msg__work" />;
   // The keys' focus in my row: its head is hidden, so its time's details open under its bubble.
   const [keysIn, setKeysIn] = useState(false);
   useEffect(() => {
@@ -282,7 +292,7 @@ export function Message({
       tip={meta}
       look="ac-msg__tip"
       align={peekTime && !mine ? "end" : "start"}
-      tabIndex={!peekTime && (grouped || mine || cardHead || waiting) ? -1 : 0}
+      tabIndex={!peekTime && (grouped || mine || waiting) ? -1 : 0}
       aria-describedby={tipId}
     >
       {clockText}
@@ -319,6 +329,7 @@ export function Message({
       </span>
       {showHead && !showName && tags}
       {!bubbles && !grouped && !waiting && !mine && markNode}
+      {bubbles && workSlot}
       {!peekTime && clock}
       {note && (
         // Focusable so the reason is reachable without a mouse.
@@ -340,6 +351,7 @@ export function Message({
       {/* A run's earlier row of mine has no line under it once sent, so none while it sends: its hidden head
           reads the state out. */}
       {headStatus && statusNode}
+      {!bubbles && workSlot}
       {headAside && !cornerAside && asideNode}
     </div>
   );
@@ -371,6 +383,7 @@ export function Message({
       aria-busy={streaming || undefined}
       style={{ ...rowVars, ...style } as CSSProperties}
       data-look={look ? drawn : undefined}
+      data-bare={bare || undefined}
       data-own={own && !mine ? "true" : undefined}
       data-tone={mine && drawn === "bubbles" ? look?.tone : undefined}
       data-names={bubbles && !named ? "false" : undefined}
@@ -434,7 +447,7 @@ export function Message({
       )}
       {peekTime && <span className="ac-msg__bubble-time">{clock}</span>}
       {bubbles && !headAside && !cornerAside && !bodyAside && asideNode}
-      {!inBubble && endFace}
+      {!inBubble && !bubbleTail && endFace}
       {mine || look?.faces === false || (bubbles && !waiting) ? null : grouped ? (
         // Same width as the avatar column; the time shows here on hover (it's also in the hidden header). A grouped
         // row's receipt stands here too, always seen, the time appearing on its left: the row's bar, at its right
@@ -462,18 +475,20 @@ export function Message({
         {mine && !grouped && tags}
         <BubbleQuote.Provider value={quoteInBubble ? quote : null}>
           <BubbleEdge.Provider
-            value={
-              faceLane && inBubble ? (
-                <>
-                  {endFace}
-                  {asideNode}
-                </>
-              ) : cornerAside ? (
-                asideNode
-              ) : null
-            }
+            value={{
+              text:
+                faceLane && inBubble ? (
+                  <>
+                    {!bubbleTail && endFace}
+                    {asideNode}
+                  </>
+                ) : cornerAside || wordsAside ? (
+                  asideNode
+                ) : null,
+              card: bubbleTail && endFace,
+            }}
           >
-            {children}
+            <WorkPlace.Provider value={workOnName ? workPlace : null}>{children}</WorkPlace.Provider>
           </BubbleEdge.Provider>
         </BubbleQuote.Provider>
         {bodyAside && asideNode}
@@ -532,6 +547,12 @@ export function Message({
   );
 }
 
+/** At the end of the last request or work bubble, above any reactions or thread link. */
+export function MessageBubbleEnd() {
+  const face = useContext(BubbleEdge)?.card;
+  return face ? <div className="ac-msg__bubble-end">{face}</div> : null;
+}
+
 export interface MessageTextProps extends HTMLAttributes<HTMLDivElement> {
   /** False when this is a continuation and the first text already carries the quote. */
   opens?: boolean;
@@ -544,8 +565,26 @@ export function MessageText({ className, opens = true, children, ...rest }: Mess
     <div className={cx("ac-msg__text", className)} {...rest}>
       {opens && quote && <div className="ac-msg__reply">{quote}</div>}
       {children}
-      {opens && edge}
+      {opens && edge?.text}
     </div>
+  );
+}
+
+/**
+ * What a message came through ("via Claude Code", "via WhatsApp"), for `Message`'s `mark`: a glyph and the words, quiet
+ * as the time it stands before ("via Claude Code · 14:02"), the whole sentence in the kit's tip on hover, focus or a
+ * tap. In a grouped row's gutter the glyph alone shows; the words stay in its tip.
+ */
+export function MessageVia({ glyph, label, tip }: { glyph: ReactNode; label: string; tip: string }) {
+  const id = useId();
+  return (
+    <Tip className="ac-msg__via" tip={tip} look="ac-msg__tip" tabIndex={0} aria-describedby={id}>
+      {glyph}
+      <span className="ac-msg__via-label">{label}</span>
+      <span id={id} hidden>
+        {tip}
+      </span>
+    </Tip>
   );
 }
 

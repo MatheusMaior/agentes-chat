@@ -255,6 +255,10 @@ export const ChatPrefs = z
     fullMessages: z.boolean().optional().openapi({
       description: "Show messages in full without See more; absent: long messages are folded.",
     }),
+    dockRequests: z.boolean().optional().openapi({
+      description:
+        "Requests waiting for the person sit over the composer, a line in their message; absent: they do. `false`: the cards stay in the messages.",
+    }),
     feedbackAuto: z.boolean().optional().openapi({
       description:
         "Always send: a report an agent offers about the app goes with its reply, without asking; absent: it asks.",
@@ -1152,6 +1156,9 @@ export const PlanModelOut = z
   .object({
     id: z.string(),
     label: z.string(),
+    contextWindow: z.number().int().optional(),
+    maxOutputTokens: z.number().int().optional(),
+    efforts: z.array(z.enum(BRAIN_EFFORTS)).optional(),
     alias: z.enum(["opus", "sonnet", "haiku"]).optional(),
     tag: z.enum(["cheap", "fast", "smart"]).optional(),
     needs: z.enum(["globalRegion", "paidTraining", "freeTraining"]).optional(),
@@ -1166,6 +1173,9 @@ export const Model = z
     label: z.string(),
     provider: z.string(),
     contextWindow: z.number().int().openapi({ description: "Its context window in tokens." }),
+    efforts: z.array(z.enum(BRAIN_EFFORTS)).optional().openapi({
+      description: "Efforts the workspace endpoint lists, lowest first. An empty list means it takes no effort.",
+    }),
     inputUsdPerMTok: z.number(),
     outputUsdPerMTok: z.number(),
     pick: z.boolean().optional().openapi({
@@ -1481,8 +1491,8 @@ export const AgentBrain = z
     }),
     effort: BrainEffortSetting.nullable().openapi({ description: "`auto` = per run; null = the CLI's default." }),
     speed: BrainSpeed,
-    contextTokens: ContextLimit.nullable().openapi({
-      description: "The most context it reads, any brain; null = its model's window (the smaller one wins).",
+    contextTokens: z.number().int().nullable().openapi({
+      description: "Its saved token limit, including older values outside the current presets. Null uses the default.",
     }),
     accounts: z.array(MachineAccount).openapi({
       description:

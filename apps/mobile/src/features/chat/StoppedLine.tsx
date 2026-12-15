@@ -6,13 +6,13 @@ import { modelStandInKey } from "@agenteschat/client/lib/plan-usage";
 import { planOf } from "@agenteschat/client/lib/plans";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { StyleSheet, View } from "react-native";
+import { View } from "react-native";
 import { useOrg } from "@/providers/org";
 import { EventPill, EventPillAction, PixelStop } from "@/ui";
 import { openAgentAi } from "../ai/AgentAiScreen";
 import { openKeyForAll } from "../ai/AgentSetupScreen";
 import { useColors, useWhen } from "../shared/hooks";
-import { useQuietInset } from "./look";
+import { eventRowFrame } from "./logic";
 import { useRowDirectory, useRowMeId } from "./row-data";
 import { useStoppedRun } from "./stopped-runs";
 
@@ -77,12 +77,11 @@ export function StopPill({
 export function StoppedLine({ message, notice, gap }: { message: Message; notice: StoppedNotice; gap: number }) {
   const { t } = useTranslation();
   const dir = useRowDirectory();
-  const inset = useQuietInset();
   const inReply = useStoppedRun(notice.runId);
   if (inReply) return null;
   const agent = dir.nameOf(message.author) || t("channel.unknownAgent");
   return (
-    <View style={[styles.line, { paddingLeft: inset, marginTop: gap }]}>
+    <View style={eventRowFrame(gap)}>
       <StopPill agent={agent} notice={notice} at={message.createdAt} fallback={t("mobile.chat.stopped.plain")} />
     </View>
   );
@@ -150,8 +149,3 @@ export function ModelStandInLine({ message, text }: { message: Message; text: st
     </EventPill>
   );
 }
-
-const styles = StyleSheet.create({
-  // Aligned with the messages' words, as the other automatic events (`EventLine`). The list sets its top.
-  line: { paddingRight: 16 },
-});

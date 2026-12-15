@@ -510,6 +510,7 @@ const LODI_GAPS: Record<string, string> = {
   "POST /connectors/custom/:serverId/accept-suggestion": OTHERS,
   "POST /connectors/custom/:serverId/refresh": OTHERS,
   "DELETE /logo": OTHERS,
+  "PUT /dashboards/default": "Lodi has no action to set or clear the workspace's default dashboard yet",
   "PUT /dashboards/:dashboardId/layout": OTHERS,
   "POST /dashboards/:dashboardId/proposal": OTHERS,
   "POST /dashboards/:dashboardId/widgets/pin": OTHERS,
@@ -564,6 +565,7 @@ const LODI: Record<string, string> = {
   "POST /invite-links/:linkId/renew": `${ACTION}invite_link`,
   // Agents
   "DELETE /agents/:agentId": "propose_remove_agents",
+  "POST /agents/:agentId/archive": "propose_remove_agents",
   "PUT /agents/:agentId/access": "propose_instruction_change",
   "PUT /agents/:agentId/scopes": "propose_instruction_change",
   "DELETE /connectors/:connectionId/agents/:agentId": "propose_instruction_change",

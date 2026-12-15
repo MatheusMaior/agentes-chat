@@ -331,3 +331,26 @@ WhatsApp connect through Composio's own apps, in another change.
   moved to Enterprise by X, which `CONNECTOR_X_CALLS_PER_MONTH` doesn't change. The way out then is a workspace's own X
   app, sealed per workspace as the server's GitHub App is per server, which this ADR doesn't build.
 - One account per service per workspace until agencies ask for more.
+
+## Addendum (2026-12-15): Microsoft Clarity on its Data Export API
+
+Clarity publishes two ways in: an MCP server that runs on a person's computer (`@microsoft/clarity-mcp-server`, which
+signs in through a browser to a loopback address and keeps the sign-in in the system's keychain, so it can't sign in
+from this server) and the Data Export API, one `GET` with a project's token. Composio's Clarity toolkit is that same
+read behind a key, which `ComposioWay.auth` refuses. Clarity is a connector of ours on the Data Export API
+(`connectors/native/clarity.ts`, catalog `clarity`, category `data`):
+
+- **The key.** The token a project admin makes in Clarity's Settings › Data Export, pasted like Telegram's and sealed
+  like every connection's secret. It reads one project, so the connection is that project; the label says which when
+  someone renames it.
+- **One tool**, `live_insights` (scope `insights.read`): the last 1 to 3 days, by up to three of Clarity's nine
+  dimensions, its answer as Clarity gives it (at most 1,000 rows) and read as outside data. No recordings or heatmaps:
+  the API has none.
+- **Ten calls a day.** Clarity counts 10 calls a day per project across every tool holding one of its tokens, and
+  answers 429 past them. So connecting never calls Clarity (`account` checks the token's shape and expiry and names no
+  account, which `NativeService.account` now allows by answering null), the same question within the hour is answered
+  from the last read (in the process, by connection, days and dimensions), the tool's description tells the agent to
+  ask everything in one call, and a 429 is `connector.rate_limited` in words. A token Clarity refuses (401, 403) marks
+  the connection to reconnect, as for the others.
+- One project per workspace, and one per person as a personal connection, as for every connector here, until the
+  several accounts of step 4 above.

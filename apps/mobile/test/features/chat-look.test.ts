@@ -12,6 +12,7 @@ import {
   BUBBLE_LEAD,
   BUBBLES_EDGE,
   bubbleFill,
+  bubbleInk,
   CHAT_TEXT,
   CHAT_TEXT_MAX_SCALE,
   chatCellOf,
@@ -26,6 +27,7 @@ import {
   rowBodyInset,
   showBubbleAuthor,
 } from "../../src/features/chat/logic";
+import { voiceTones } from "../../src/features/voice/logic";
 import { appColors } from "../../src/ui/palette";
 import { typeScale } from "../../src/ui/type-scale";
 import { chatScreenSource } from "./chat-screen-source";
@@ -54,6 +56,23 @@ describe("the bubbles' colors", () => {
       expect(contrastOf(nameInk(color, true), appColors("dark").bubble)).toBeGreaterThanOrEqual(4.5);
     }
   });
+
+  test("my recording keeps a visible wave and a readable clock on both solid bubble tones", () => {
+    for (const theme of ["light", "dark"] as const) {
+      const palette = appColors(theme);
+      for (const tone of ["ink", "strong"] as const) {
+        const ink = bubbleInk(tone, palette);
+        if (!ink) throw new Error("A solid bubble needs ink");
+        for (const color of colors) {
+          const fill = bubbleFill(color, tone, palette, theme === "dark");
+          const { wave, clock } = voiceTones(fill, ink);
+          expect(contrastOf(wave, fill)).toBeGreaterThanOrEqual(3);
+          expect(contrastOf(clock, fill)).toBeGreaterThanOrEqual(4.5);
+          expect(wave).not.toBe(ink);
+        }
+      }
+    }
+  });
 });
 
 describe("the rows follow the same choice as the web", () => {
@@ -72,7 +91,7 @@ describe("the rows follow the same choice as the web", () => {
   test("compact holds no column of times: a pull shows them, its face at the rows' edge", async () => {
     const row = await read("chat/MessageRow.tsx");
     expect(row).not.toContain("compactClock");
-    expect(row).toContain("{inBubble || compact ? (");
+    expect(row).toContain("{hasBubble || compact ? (");
     expect(row).toContain('move={bubbled ? "giveWay" : compact ? "slide" : null}');
     expect(await read("chat/swipe-time.tsx")).toContain("const slide = useContext(PullStyles)?.slide;");
     expect(await read("chat/look.ts")).toContain(
@@ -162,13 +181,7 @@ describe("the rows follow the same choice as the web", () => {
     );
     expect(await read("chat/look.ts")).toContain("return { paddingLeft: body.left, paddingRight: body.right };");
     expect(chatScreenSource()).toContain("const quiet = quietInset(rowLook);");
-    for (const file of [
-      "chat/EventLine.tsx",
-      "chat/issue-work.tsx",
-      "chat/StoppedLine.tsx",
-      "chat/AgentReceipts.tsx",
-      "queue/parts.tsx",
-    ]) {
+    for (const file of ["chat/AgentReceipts.tsx", "queue/parts.tsx"]) {
       const src = await read(file);
       expect(src).toContain("useQuietInset()");
       expect(src).not.toContain("MSG_TEXT");
@@ -180,7 +193,6 @@ describe("the rows follow the same choice as the web", () => {
     // One preview, in the look the conversation hands its rows, with the conversation's own words and frames.
     expect(page).toContain("const faced = !right && facesShown(style, dm);");
     expect(page).toContain("<RowLookContext.Provider value={look}>");
-    expect(page).toContain("text: CHAT_TEXT[size]");
     expect(page).toContain("<MessageText body={line.text}");
     expect(page).toContain("lookRows.bubblesRow");
   });
@@ -210,6 +222,10 @@ describe("Tamanho do texto on the phone", () => {
       const [fontSize, lineHeight] = STEPS[step];
       expect(CHAT_TEXT[step]).toEqual({ fontSize, lineHeight });
       expect(chatNameOf(CHAT_TEXT[step])).toEqual({ fontSize: Math.max(12, fontSize - 2), lineHeight: lineHeight - 3 });
+      const byline = chatNameOf(CHAT_TEXT[step], true);
+      expect(byline.fontSize).toBe(Math.max(12, fontSize - 3));
+      expect(byline.lineHeight).toBeGreaterThanOrEqual(byline.fontSize + 3);
+      expect(byline.lineHeight).toBeLessThan(lineHeight);
       expect(lineHeight / fontSize).toBeGreaterThanOrEqual(1.35);
       expect(lineHeight / fontSize).toBeLessThanOrEqual(1.45);
       // The time on the name's line, never bigger than the name; code two points under the words, inline or fenced.
@@ -224,6 +240,7 @@ describe("Tamanho do texto on the phone", () => {
     const md = CHAT_TEXT.md;
     expect(md).toEqual({ fontSize: typeScale("ios").body.fontSize - 1, lineHeight: 23 });
     expect(chatNameOf(md)).toEqual({ fontSize: 14, lineHeight: 20 });
+    expect(chatNameOf(md, true)).toEqual({ fontSize: 13, lineHeight: 16 });
     const sizes = CHAT_TEXT_SIZES.map((s) => CHAT_TEXT[s].fontSize);
     expect([...sizes].sort((a, b) => a - b)).toEqual(sizes);
   });

@@ -3754,19 +3754,6 @@
     "suggestions_one": "{{count}} proposition",
     "suggestions_many": "{{count}} propositions",
     "suggestions_other": "{{count}} propositions",
-    "stat": {
-      "done": "exécutions terminées",
-      "stuck": "bloquées",
-      "waiting": "vous attendent",
-      "budget": "sur {{budget}} ce mois-ci"
-    },
-    "worked": "Ce qui a marché",
-    "workedRuns_one": "{{name}} a fait {{count}} travail dans #{{channel}}",
-    "workedRuns_many": "{{name}} a fait {{count}} travaux dans #{{channel}}",
-    "workedRuns_other": "{{name}} a fait {{count}} travaux dans #{{channel}}",
-    "workedTasks_one": "{{name}} a fermé {{count}} tâche",
-    "workedTasks_many": "{{name}} a fermé {{count}} tâches",
-    "workedTasks_other": "{{name}} a fermé {{count}} tâches",
     "improve": "À améliorer",
     "needsYou": "A besoin de vous",
     "approvals": {
@@ -4641,7 +4628,6 @@
   "teamChecks": {
     "group": "Ce que l'agent n'a pas refait",
     "teammate": "Pas refait : <b>{{who}}</b> l'a déjà fait avec {{target}} {{when}}",
-    "self": "Pas refait : je l'ai déjà fait avec {{target}} {{when}}",
     "someone": "Pas refait : quelqu'un de l'équipe l'a déjà fait avec {{target}} {{when}}",
     "someonePersonal": "Pas refait : cela a déjà été fait avec {{target}} {{when}}",
     "inChannel": "dans #{{channel}}",
@@ -5058,6 +5044,9 @@
     "working": "Au travail",
     "waiting": "Vous attend",
     "idle": "Inactif",
+    "inCall": "En appel",
+    "inCallAt": "En appel dans #{{channel}}",
+    "inThisCall": "Dans l'appel",
     "lower": {
       "online": "en ligne",
       "away": "absent",
@@ -5812,7 +5801,8 @@
       "agent": "Propose un nouvel agent",
       "team": "Propose une équipe",
       "firstTask": "Première tâche",
-      "code": "Suggère une session de code"
+      "code": "Suggère une session de code",
+      "event": "Propose un événement"
     },
     "kindDone": {
       "approval": "A demandé votre approbation",
@@ -5824,7 +5814,8 @@
       "proposal": "A proposé une modification",
       "agent": "A proposé un nouvel agent",
       "team": "A proposé une équipe",
-      "code": "A suggéré une session de code"
+      "code": "A suggéré une session de code",
+      "event": "A proposé un événement"
     },
     "kindDoneOther": {
       "approval": "A demandé une approbation",
@@ -5832,11 +5823,36 @@
       "browser": "Avait besoin de quelqu'un dans le navigateur",
       "desktop": "Avait besoin de quelqu'un sur l'ordinateur"
     },
+    "card": {
+      "approval": "Demande d'approbation",
+      "secret": "Demande de secret",
+      "question": "Question",
+      "location": "Demande de position",
+      "browser": "Aide dans le navigateur",
+      "desktop": "Aide sur l'ordinateur",
+      "proposal": "Proposition de modification",
+      "agent": "Nouvel agent",
+      "team": "Nouvelle équipe",
+      "firstTask": "Première tâche",
+      "code": "Session de code",
+      "event": "Proposition d'événement"
+    },
     "waitingYou": "vous attend",
     "waitingFor": "attend {{name}}",
     "seeChange": "Voir la modification",
     "seeScreen": "Voir l'écran",
     "otherAnswer": "Autre réponse",
+    "dock": {
+      "label_one": "Une demande vous attend",
+      "label_many": "{{count}} demandes vous attendent",
+      "label_other": "{{count}} demandes vous attendent",
+      "count": "{{at}} sur {{count}}",
+      "previous": "Demande précédente",
+      "next": "Demande suivante",
+      "fold": "Replier la demande",
+      "unfold": "Ouvrir la demande",
+      "below": "Voir"
+    },
     "bar": {
       "approval": "<b>{{name}}</b> attend votre approbation",
       "secret": "<b>{{name}}</b> attend un secret",
@@ -5849,6 +5865,7 @@
       "team": "<b>{{name}}</b> propose une équipe",
       "firstTask": "<b>{{name}}</b> suggère une première tâche",
       "code": "<b>{{name}}</b> suggère une session de code",
+      "event": "<b>{{name}}</b> propose un événement",
       "more": "+{{count}}",
       "here_one": "{{count}} vous attend ici",
       "here_many": "{{count}} vous attendent ici",
@@ -5888,6 +5905,14 @@
     "askPlain": "J'ai besoin de votre accord pour continuer :",
     "askPlainOther": "J'ai besoin d'un accord pour continuer :",
     "seeDetails": "Voir les détails",
+    "hideDetails": "Masquer les détails",
+    "trigger": {
+      "from": "En réponse à {{name}}",
+      "plain": "En réponse à un message",
+      "open": "Ouvrir dans la conversation"
+    },
+    "command": "Commande",
+    "commandIn": "Commande en {{language}}",
     "notNow": "Pas maintenant",
     "askMany_one": "J'ai besoin de votre accord pour continuer ceci :",
     "askMany_many": "J'ai besoin de votre accord pour continuer ces {{count}} actions :",
@@ -6006,7 +6031,8 @@
       "leavesPersonal": "Part chez quelqu'un d'autre · irréversible",
       "noUndo": "Irréversible",
       "revert": "Annulable avec un revert",
-      "unsent": "Reste dans les brouillons : rien n'est envoyé"
+      "unsent": "Reste dans les brouillons : rien n'est envoyé",
+      "computer": "Peut modifier des fichiers sur l’ordinateur où il travaille"
     },
     "seeWholeText": "Voir tout le texte",
     "requestDetails": "Détails de la demande",
@@ -6026,9 +6052,9 @@
       "unapproved": "Personne ne l'a approuvée à temps, donc rien n'a été fait."
     },
     "titles": {
-      "run_code": "Exécuter du code {{language}}",
+      "run_code": "Exécuter une commande",
       "upload_file": "Envoyer {{path}} vers le Drive",
-      "run_skill_script": "Exécuter le script {{path}} de la compétence {{skill}}",
+      "run_skill_script": "Utiliser le skill {{skill}}",
       "post_message": "Publier dans #{{channel}}",
       "request_permission": "Activer : {{permission}}",
       "delete_branches_one": "Supprimer {{count}} branche dans {{repo}}",
@@ -6118,7 +6144,8 @@
       "send": "Envoyer"
     },
     "waiting": {
-      "title": "Vous attend"
+      "title": "Vous attend",
+      "hint": "Les demandes d’approbation, les questions et les mentions s’affichent ici."
     },
     "working": {
       "title": "En cours",
@@ -6187,13 +6214,29 @@
       "computer_one": "{{names}} est hors ligne et des agents attendent.",
       "computer_many": "{{names}} sont hors ligne et des agents attendent.",
       "computer_other": "{{names}} sont hors ligne et des agents attendent.",
+      "access_gap_one": "Vos agents se heurtent toujours au même refus de {{names}}. Réessayer n'y changera rien, alors donnez l'accès ou dites-leur qui peut le faire.",
+      "access_gap_many": "Vos agents se heurtent toujours aux mêmes refus de {{names}}. Réessayer n'y changera rien, alors donnez l'accès ou dites-leur qui peut le faire.",
+      "access_gap_other": "Vos agents se heurtent toujours aux mêmes refus de {{names}}. Réessayer n'y changera rien, alors donnez l'accès ou dites-leur qui peut le faire.",
+      "always_candidate_one": "Cette semaine, vous avez approuvé toutes les demandes de {{names}} sans en refuser aucune.",
+      "always_candidate_many": "Cette semaine, vous avez approuvé toutes les demandes de {{names}} sans en refuser aucune.",
+      "always_candidate_other": "Cette semaine, vous avez approuvé toutes les demandes de {{names}} sans en refuser aucune.",
+      "routines_orphaned_one": "{{names}} a été archivé et les mises à jour de ses tableaux de bord se sont arrêtées. Confiez-les à un autre agent.",
+      "routines_orphaned_many": "{{names}} ont été archivés et les mises à jour de leurs tableaux de bord se sont arrêtées. Confiez-les à d'autres agents.",
+      "routines_orphaned_other": "{{names}} ont été archivés et les mises à jour de leurs tableaux de bord se sont arrêtées. Confiez-les à d'autres agents.",
+      "plan_limit_one": "{{names}} a atteint sa limite aujourd'hui avec plusieurs agents en attente.",
+      "plan_limit_many": "{{names}} ont atteint leurs limites aujourd'hui avec plusieurs agents en attente.",
+      "plan_limit_other": "{{names}} ont atteint leurs limites aujourd'hui avec plusieurs agents en attente.",
       "ownSignIn": "{{cli}} sur {{computer}}",
       "act": {
         "sign_in": "Se reconnecter",
         "held": "Voir le compte",
         "reconnect": "Reconnecter",
         "budget": "Augmenter le budget",
-        "computer": "Changer d'ordinateur"
+        "computer": "Changer d'ordinateur",
+        "access": "Voir l'accès",
+        "approvals": "Régler les approbations",
+        "routines": "Voir les routines",
+        "plan": "Voir les comptes IA"
       }
     },
     "docTitleUnread": "({{count}}) Boîte de réception",
@@ -7506,13 +7549,50 @@
       "action": "Archiver {{name}}",
       "action_female": "Archiver {{name}}",
       "button": "Archiver",
-      "help": "Quitte la liste des agents et les canaux, et les routines s'arrêtent. Les conversations, la mémoire et l'historique sont conservés.",
+      "help": "Quitte l'équipe. Vous choisissez qui reprend ses routines, ses tâches et ses canaux. Les conversations et la mémoire sont conservées.",
       "title": "Archiver {{name}} ?",
       "title_female": "Archiver {{name}} ?",
       "text": "{{name}} quitte la liste des agents et les canaux, et les routines s'arrêtent. Les conversations, la mémoire et l'historique sont conservés.",
       "text_female": "{{name}} quitte la liste des agents et les canaux, et les routines s'arrêtent. Les conversations, la mémoire et l'historique sont conservés.",
       "done": "{{name}} a été archivé.",
-      "done_female": "{{name}} a été archivée."
+      "done_female": "{{name}} a été archivée.",
+      "intro": "{{name}} quitte l'équipe. Choisissez ce que devient ce qui dépend de lui.",
+      "intro_female": "{{name}} quitte l'équipe. Choisissez ce que devient ce qui dépend d'elle.",
+      "alone": "{{name}} quitte l'équipe. Rien ne dépend de lui.",
+      "alone_female": "{{name}} quitte l'équipe. Rien ne dépend d'elle.",
+      "kept": "Conservés : mémoire, conversations, apps, clés, l'ordinateur et la connexion. Tout revient si vous le désarchivez.",
+      "handTo": "Confier à {{name}}",
+      "takesOver": "{{name}} prend le relais",
+      "keepPaused": "Laisser en pause",
+      "unassigned": "Laisser sans responsable",
+      "nobody": "Personne",
+      "who": "Qui prend le relais : {{group}}",
+      "routinesKept_one": "{{count}} routine est restée en pause.",
+      "routinesKept_many": "{{count}} routines sont restées en pause.",
+      "routinesKept_other": "{{count}} routines sont restées en pause.",
+      "groups": {
+        "routines": "Routines",
+        "widgets": "Widgets de tableau de bord",
+        "tasks": "Tâches ouvertes",
+        "channels": "Canaux",
+        "approvals": "En attente d'approbation"
+      },
+      "widgetsOn_one": "Sur le tableau de bord {{boards}}",
+      "widgetsOn_many": "Sur les tableaux de bord {{boards}}",
+      "widgetsOn_other": "Sur les tableaux de bord {{boards}}",
+      "widgetsAny": "Sur les tableaux de bord de l'espace de travail",
+      "channelsLeads": "Pilote {{channels}}",
+      "channelsAnswers": "Travaille dans {{channels}}",
+      "channelsBoth": "Pilote {{leads}} et travaille dans {{answers}}",
+      "approvalsText": "Des demandes que personne n'a encore tranchées",
+      "surfacesText_one": "{{accounts}} ne répond plus",
+      "surfacesText_many": "{{accounts}} ne répondent plus",
+      "surfacesText_other": "{{accounts}} ne répondent plus",
+      "outcome": {
+        "widgets": "Suivent les routines",
+        "approvals": "Sont annulées",
+        "surfaces": "Reste en pause"
+      }
     },
     "delete": {
       "action": "Supprimer {{name}}",
@@ -9184,6 +9264,10 @@
     "telegram_messages_read": {
       "label": "Lire les messages",
       "description": "Lister les discussions du bot et lire ce qu'on lui a écrit ou là où il se trouve."
+    },
+    "clarity_insights_read": {
+      "label": "Lire le tableau de bord",
+      "description": "Lire les chiffres du projet des 1 à 3 derniers jours, par navigateur, appareil, pays, source, campagne ou page. Clarity autorise 10 lectures par jour et par projet."
     },
     "telegram_messages_write": {
       "label": "Envoyer des messages",
@@ -11516,6 +11600,13 @@
   },
   "calendar": {
     "title": "Agenda",
+    "create": "Créer",
+    "dayRoutines": "Routines du jour",
+    "todayRoutines": "Routines d’aujourd’hui",
+    "allRoutines": "Voir toutes les routines",
+    "seeDayRoutines": "Voir les {{total}} routines du jour",
+    "next30": "30 prochains jours",
+    "emptyDay": "Rien de prévu ce jour-là.",
     "prev": {
       "day": "Jour précédent",
       "week": "Semaine précédente",
@@ -11566,7 +11657,10 @@
     "confirmed": "Événement créé et invitations envoyées.",
     "proposalDismissed": "Proposition écartée",
     "proposalWaits": "{{name}} confirme cet événement.",
+    "organizer": "Organisé par {{name}}",
+    "deleteAsk": "Supprimer cet événement ?",
     "rsvp": {
+      "going": "Vous venez ?",
       "accept": "J'y vais",
       "decline": "Je n'y vais pas",
       "accepted": "y va",
@@ -11618,7 +11712,13 @@
       "endTime": "Fin",
       "timeInvalid": "La fin doit être après le début.",
       "repeat": "Répétition",
+      "noRepeat": "Ne se répète pas",
+      "customRepeat": "Récurrence personnalisée",
+      "applyRepeat": "Appliquer la récurrence",
       "participants": "Participants",
+      "addGuest": "Ajouter",
+      "addLocation": "Ajouter un lieu ou un lien",
+      "addDescription": "Ajouter une description",
       "participantsSearch": "Rechercher des personnes et des agents",
       "participantsEmpty": "Personne de ce nom.",
       "location": "Lieu ou lien",
@@ -14741,9 +14841,14 @@
     "s3": "Votre propre stockage",
     "s3Text": "Cloudflare R2, Amazon S3, Backblaze B2 ou un autre service compatible S3.",
     "current": "Utilisé",
+    "split": {
+      "files": "Fichiers",
+      "computer": "Ordinateur de l'espace de travail"
+    },
     "computer": {
       "title": "Ordinateur de l'espace de travail",
       "used": "{{used}} sur {{size}} utilisés",
+      "inUse": "{{used}} utilisés",
       "bar": "Disque de l'ordinateur de l'espace de travail",
       "measuring": "Mesure de ce qui occupe l'espace.",
       "part": {
@@ -14757,7 +14862,7 @@
       },
       "full": "Presque plein, il reste {{free}}. Un agent peut vider les caches et les fichiers temporaires et supprimer ce que plus personne n'utilise.",
       "ask": "Libère de l'espace sur l'ordinateur de l'espace de travail : vide les caches et les fichiers temporaires (gestionnaires de paquets, navigateurs, outils de build), les dossiers node_modules et les images de conteneurs que personne n'utilise, puis dis-moi ce qui prend le plus de place à part ça.",
-      "bigger": "Une autre offre inclut un disque de {{gb}} Go."
+      "bigger": "Une autre offre inclut {{gb}} Go de stockage."
     },
     "usage": {
       "files": "{{size}} de fichiers",
@@ -15501,6 +15606,10 @@
         "1": "Voir les visites, entonnoirs et revenus",
         "2": "Créer et modifier des entonnoirs"
       },
+      "clarity": {
+        "1": "Voir le trafic et l’engagement des 3 derniers jours",
+        "2": "Repérer les clics de rage, les clics morts et les erreurs"
+      },
       "meta_ads": {
         "1": "Voir les campagnes et les résultats",
         "2": "Créer et ajuster des campagnes",
@@ -15899,6 +16008,7 @@
       "mixpanel": "Événements, rapports et entonnoirs.",
       "amplitude": "Graphiques, tableaux de bord et expériences.",
       "himetrica": "Visiteurs, entonnoirs, revenus et trafic de recherche.",
+      "clarity": "Trafic, engagement et signaux de frustration d’un projet Clarity sur les 3 derniers jours.",
       "meta_ads": "Campagnes publicitaires Facebook et Instagram et leurs résultats.",
       "tiktok_ads": "Campagnes, groupes d’annonces et annonces TikTok, avec leurs résultats.",
       "klaviyo": "Campagnes, flows, listes et profils.",
@@ -16815,6 +16925,7 @@
       "ignore_usage_limit": "Ignorer la limite d'utilisation",
       "send_feedback": "Envoyer un retour",
       "offer_feedback": "Proposer de signaler un problème",
+      "live_insights": "Lire le tableau de bord Clarity",
       "list_chats": "Lister les discussions",
       "read_messages": "Lire les messages",
       "get_chat": "Voir la discussion",
@@ -17174,6 +17285,11 @@
     "done": {
       "title": "{{name}} connecté",
       "everyone": "Tous les agents peuvent l'utiliser.",
+      "some_one": "{{names}} peut l'utiliser.",
+      "some_many": "{{names}} peuvent l'utiliser.",
+      "some_other": "{{names}} peuvent l'utiliser.",
+      "someMore": "{{names}} et {{count}} autres peuvent l'utiliser.",
+      "nobody": "Aucun agent ne peut encore l'utiliser.",
       "asks_one": "{{count}} action demande une approbation dans le chat.",
       "asks_many": "{{count}} actions demandent une approbation dans le chat.",
       "asks_other": "{{count}} actions demandent une approbation dans le chat.",
@@ -17214,6 +17330,10 @@
         "bitbucket": "Un jeton d’accès de workspace ou de dépôt, avec l’écriture sur les dépôts et les pull requests. Avec votre propre jeton d’API, saisissez votre e-mail Atlassian, deux-points et le jeton : you@company.com:TOKEN.",
         "git": "Le jeton que le serveur accepte comme mot de passe git. S’il demande un nom d’utilisateur, saisissez username:token."
       }
+    },
+    "clarity": {
+      "token": "Jeton d’API",
+      "steps": "Dans Clarity, ouvrez votre projet, puis Settings › Data Export, et choisissez Generate new API token. Copiez le jeton et collez-le ici. Chaque jeton lit un projet. Clarity autorise 10 lectures par jour et par projet."
     },
     "telegram": {
       "token": "Jeton du bot",
@@ -18353,7 +18473,8 @@
       "undoForbidden": "Seuls la personne pour qui l'agent a travaillé, son responsable ou un admin peuvent annuler cela.",
       "undoSkillsAdmins": "Seules les personnes qui peuvent modifier l'agent peuvent annuler ou rétablir une modification de ses compétences.",
       "ownerBoth": "Le propriétaire est une personne ou un rôle, pas les deux. Choisissez-en un.",
-      "ownerRoleUnknown": "Ce rôle n'existe plus dans cet espace de travail. Choisissez un autre propriétaire."
+      "ownerRoleUnknown": "Ce rôle n'existe plus dans cet espace de travail. Choisissez un autre propriétaire.",
+      "archiveSuccessor": "Choisissez un agent de l'équipe à qui vous pouvez confier cela."
     },
     "account": {
       "notRestorable": "Ce compte ne peut plus être restauré.",
@@ -20148,6 +20269,21 @@
   "settings": {
     "notOpen": "Votre rôle dans cet espace de travail n'ouvre pas {{section}}. Les personnes qui gèrent les rôles peuvent vous l'ouvrir.",
     "nav": "Sections des paramètres",
+    "sounds": {
+      "title": "Sons",
+      "style": "Style",
+      "volume": "Volume",
+      "volumeQuiet": "Faible",
+      "volumeNormal": "Normal",
+      "volumeLoud": "Fort",
+      "group": {
+        "messages": "Messages et alertes",
+        "ringing": "Sonnerie",
+        "calls": "Début et fin d’appel",
+        "people": "Quelqu’un rejoint ou quitte un appel",
+        "mic": "Micro coupé et rétabli"
+      }
+    },
     "thisDevice": {
       "title": "Ce {{device}}",
       "section": {
@@ -20293,6 +20429,8 @@
         "textSizeHelp": "Des messages, dans toutes les discussions et sur tous vos appareils",
         "fullMessages": "Afficher les messages en entier",
         "fullMessagesHelp": "Affiche les longs messages sans « Voir plus », dans toutes les discussions et sur tous vos appareils",
+        "dockRequests": "Demandes au-dessus du champ de message",
+        "dockRequestsHelp": "Les approbations et questions qui vous attendent restent au-dessus du champ de message, avec une ligne dans la conversation",
         "textSizePhone": "S'applique à toute l'app, en plus de la taille du texte de votre téléphone",
         "textXs": "Plus petit",
         "textSm": "Petit",
@@ -22097,7 +22235,7 @@
     },
     "request_public_link": {
       "label": "Demander un lien public",
-      "description": "Vous demande de confirmer un lien public pour un fichier Drive, un dossier ou le Drive partagé."
+      "description": "Vous demande de confirmer un lien public vers un seul fichier Drive."
     },
     "list_issues": {
       "label": "Voir les tâches",
@@ -23012,7 +23150,7 @@
     "planMonth": "{{plan}}, au mois",
     "planYear": "{{plan}}, à l'année",
     "people": "Personnes",
-    "files": "Fichiers",
+    "storage": "Stockage",
     "usedOf": "{{used}} sur {{limit}}",
     "seatsPaid_one": "{{count}} place payée",
     "seatsPaid_many": "{{count}} places payées",
@@ -23997,6 +24135,13 @@
     "stopOnHome": "Retirer de l'accueil",
     "onHome": "Sur l'accueil",
     "onHomeDone": "L'accueil affiche maintenant ce tableau de bord",
+    "switch": "Changer de tableau de bord",
+    "seeAllBoards": "Voir tous les tableaux de bord",
+    "workspaceDefault": "Par défaut dans l’espace de travail",
+    "makeDefault": "Définir par défaut pour tous",
+    "clearDefault": "Retirer comme choix par défaut pour tous",
+    "defaultHint": "Les membres actuels et futurs verront ce tableau de bord sur l’accueil, sauf s’ils en choisissent un autre.",
+    "clearDefaultHint": "Les membres qui suivent le choix par défaut de l’espace de travail verront de nouveau Mon accueil.",
     "groups": {
       "workspace": "Espace de travail",
       "roles": "Vos rôles",
@@ -24383,14 +24528,9 @@
     "never": "Sans expiration",
     "day": "24 heures",
     "file": "Toute personne disposant du lien peut consulter et télécharger cette version sans se connecter.",
-    "files": "Toute personne disposant du lien peut consulter et télécharger les versions enregistrées sans se connecter. Les fichiers privés, les conversations et les futurs envois sont exclus.",
-    "countLabel": "Fichiers à partager · {{total}}",
-    "empty": "Aucun fichier partagé avec tout l’espace ici.",
-    "tooMany": "Pour partager par lien, choisissez un dossier contenant au maximum {{limit}} fichiers.",
     "loading": "Vérification du lien",
     "failed": "Impossible de vérifier le lien. Réessayez.",
-    "review": "La sélection a changé. Vérifiez les fichiers avant de créer un nouveau lien.",
-    "shared": "Drive partagé",
+    "review": "Le fichier ou son lien a changé. Vérifiez le fichier avant de créer un nouveau lien.",
     "unavailable": "Ce lien est indisponible",
     "unavailableText": "Il a peut-être expiré ou été révoqué. Demandez un nouveau lien.",
     "noPreview": "Téléchargez le fichier pour l’ouvrir sur votre appareil.",
@@ -24721,12 +24861,14 @@
     "onMonth": "Vous êtes sur {{plan}}, au mois",
     "onYear": "Vous êtes sur {{plan}}, à l'année",
     "room": {
-      "both_one": "De la place pour {{people}} personne et {{files}} de fichiers.",
-      "both_other": "De la place pour {{people}} personnes et {{files}} de fichiers.",
-      "people_one": "De la place pour {{people}} personne, sans limite de fichiers.",
-      "people_other": "De la place pour {{people}} personnes, sans limite de fichiers.",
-      "files": "De la place pour {{files}} de fichiers, sans limite de personnes.",
-      "none": "Aucune limite de personnes ni de fichiers."
+      "both_one": "De la place pour {{people}} personne et {{files}} de stockage.",
+      "both_many": "De la place pour {{people}} personnes et {{files}} de stockage.",
+      "both_other": "De la place pour {{people}} personnes et {{files}} de stockage.",
+      "people_one": "De la place pour {{people}} personne, sans limite de stockage.",
+      "people_many": "De la place pour {{people}} personnes, sans limite de stockage.",
+      "people_other": "De la place pour {{people}} personnes, sans limite de stockage.",
+      "files": "De la place pour {{files}} de stockage, sans limite de personnes.",
+      "none": "Aucune limite de personnes ni de stockage."
     },
     "computer": {
       "on": "Votre ordinateur est allumé.",
@@ -26828,6 +26970,7 @@
     "invite": "Inviter un agent",
     "inviteNone": "Tous les agents que vous pouvez appeler sont déjà là.",
     "inProgress": "Appel en cours",
+    "nobody": "Personne n'est dans l'appel",
     "withName": "Appel avec {{name}}",
     "people_one": "{{count}} dans l'appel",
     "people_many": "{{count}} dans l'appel",
@@ -26847,8 +26990,8 @@
     "ring": {
       "title": "{{name}} vous appelle",
       "place": "Appel vocal dans {{place}}",
+      "dm": "Appel vocal",
       "decline": "Refuser",
-      "reply": "Répondre",
       "answer": "Décrocher"
     },
     "stillHere": {
@@ -26905,6 +27048,9 @@
     "recap": "Résumé",
     "transcript": "Transcription",
     "noTranscript": "Cet appel n'a pas de transcription.",
-    "due": "Échéance {{date}}"
+    "due": "Échéance {{date}}",
+    "writing": "Rédaction du résumé",
+    "failed": "Le résumé n'a pas pu être rédigé",
+    "readTranscript": "Lire la transcription"
   }
 }

@@ -1,8 +1,10 @@
+import type { TFunction } from "i18next";
 import type {
   CallParticipantKind,
   CallRecapCard,
   CallRecapItem,
   CallRecapOwner,
+  CallRecapState,
   CallTranscriptItem,
 } from "../calls/types";
 
@@ -66,8 +68,18 @@ export function callRecapOf(meta: unknown): CallRecapCard | null {
       return [{ title: str(s.title) ?? "", text, atMs: typeof s.atMs === "number" ? s.atMs : null }];
     }),
     words: typeof c.words === "number" ? c.words : 0,
-    state: c.state === "tasks_made" ? "tasks_made" : "posted",
+    state: RECAP_STATES.find((st) => st === c.state) ?? "posted",
   };
+}
+
+const RECAP_STATES: readonly CallRecapState[] = ["writing", "posted", "tasks_made", "failed"];
+
+/** Past this after its call ended, a card still writing lost its job (its worker stopped): it reads as failed. */
+export const RECAP_WRITING_MAX_MS = 10 * 60_000;
+
+/** A card's state as it shows: one still writing long after its call is failed, never a loader forever. */
+export function recapStateOf(card: CallRecapCard, now = Date.now()): CallRecapState {
+  return card.state === "writing" && now - Date.parse(card.endedAt) > RECAP_WRITING_MAX_MS ? "failed" : card.state;
 }
 
 /** Whether "Make tasks" can still be pressed: once, and only with items to make. */
@@ -118,4 +130,18 @@ export function voiceNames(
     out.set(v.id, { word, n: (counts.get(word) ?? 0) > 1 ? n : null });
   }
   return out;
+}
+
+/**
+ * Someone's call in words, for a member row or a profile card: "In the call" in the call's own channel (`here`), "In a
+ * call in #standup" where its channel is named to me (`channelName`), else "In a call" (a DM, or a channel I don't see).
+ */
+export function inCallWords(
+  t: TFunction,
+  where: { channelId: string | null },
+  channelName: string | undefined,
+  here?: string,
+): string {
+  if (here && where.channelId === here) return t("presence.inThisCall");
+  return where.channelId && channelName ? t("presence.inCallAt", { channel: channelName }) : t("presence.inCall");
 }

@@ -223,10 +223,9 @@ describe("workspace reset", () => {
       contentType: "text/plain",
       channelId: null,
     });
-    // A link to the whole Drive has no parent file or folder to remove it by cascade.
     const links = { ...f.artifactDeps, secret: SECRET, publicUrl: "https://example.com" };
-    const { snapshot } = await inspectDriveLink(links, f.owner.id, f.org.id, {});
-    const { url } = await createDriveLink(links, f.owner.id, f.org.id, { snapshot, minutes: 60 });
+    const { snapshot } = await inspectDriveLink(links, f.owner.id, f.org.id, { artifactId: file.id });
+    const { url } = await createDriveLink(links, f.owner.id, f.org.id, { artifactId: file.id, snapshot, minutes: 60 });
     const token = new URL(url).pathname.slice("/s/".length);
     expect((await openPublicDrive(links, token)).files.map((entry) => entry.title)).toEqual([file.title]);
     await f.db.insert(schema.usageRecords).values({

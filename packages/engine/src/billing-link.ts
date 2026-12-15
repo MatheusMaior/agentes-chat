@@ -58,6 +58,11 @@ export interface BillingLinkClaims {
     members: number;
     agents: number;
     storageBytes: number | null;
+    /**
+     * What the workspace's Cloud computer holds on its disk, as its runner last measured it, last of all; absent with no
+     * word, as from a core before it.
+     */
+    computerBytes?: number | null;
     messages: number;
     channels: number;
     files: number;
@@ -375,6 +380,15 @@ async function monthOf(db: Database, orgId: string, now: Date): Promise<BillingM
   };
 }
 
+/** What a computer's workspace disk holds, from its runner's last load (`MachineLoadRecord`); null: it never said. */
+export function diskUsedBytes(load: schema.MachineLoadRecord | null | undefined): number | null {
+  const free = load?.diskFreeGb;
+  if (free === undefined) return null;
+  const use = load?.diskUse;
+  const size = load?.diskGb ?? (use !== undefined && use < 1 ? free / (1 - use) : null);
+  return size === null ? null : Math.round(Math.max(0, size - free) * 2 ** 30);
+}
+
 /**
  * A sealed link to the workspace's plan and billing on the billing service, for its owners and admins. A
  * suspended workspace refuses it (`org.suspended`); a held one doesn't, since paying is how a billing hold ends, nor
@@ -398,7 +412,7 @@ export async function mintBillingLink(
   const { userId, orgId, from } = input;
   const membership = await requirePermission(db, userId, orgId, "manage_billing");
   const now = input.now ?? new Date();
-  const [org, [user], [totals], team, month] = await Promise.all([
+  const [org, [user], [totals], team, month, [computer]] = await Promise.all([
     operatorOrg(db, orgId),
     db
       .select({ email: schema.users.email, name: schema.users.name, locale: schema.users.locale })
@@ -407,8 +421,16 @@ export async function mintBillingLink(
     db.select(totalsOf(orgId)).from(organizations).where(eq(organizations.id, orgId)),
     teamOf(db, orgId),
     monthOf(db, orgId, now),
+    db
+      .select({ load: schema.machines.load })
+      .from(schema.machines)
+      .where(
+        and(eq(schema.machines.orgId, orgId), eq(schema.machines.kind, "managed"), isNull(schema.machines.deletedAt)),
+      )
+      .limit(1),
   ]);
   if (!org || !user || !totals) throw new Error("billing link: the workspace or the account is gone");
+  const computerBytes = diskUsedBytes(computer?.load);
   const { routines: routinesOn, ...counts } = totals;
   const iat = Math.floor(now.getTime() / 1000);
   const exp = iat + BILLING_LINK_SECONDS;
@@ -436,6 +458,7 @@ export async function mintBillingLink(
       team,
       routines: routinesOn,
       month,
+      ...(computerBytes === null ? {} : { computerBytes }),
     },
   });
   return { url: linkUrl(input.baseUrl, token), expiresAt: new Date(exp * 1000) };

@@ -1,7 +1,7 @@
 import { useChannelCall } from "@agenteschat/client";
 import type { CallProblem } from "@agenteschat/client/lib/call-store";
 import { taskClock } from "@agenteschat/client/lib/task-manager";
-import { Button, CloseButton, useNow } from "@agenteschat/ui";
+import { AvatarStack, Button, CloseButton, useNow } from "@agenteschat/ui";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { ActorAvatar } from "@/components/AgentAvatar";
@@ -63,18 +63,46 @@ function CallProblemNotice({ problem, channelId }: { problem: CallProblem; chann
 }
 
 /** The call in a compact bar over the conversation: who, how long, who is in it, my controls, open it, leave. */
+/** Faces the call bar shows before "+N". */
+const STRIP_FACES = 5;
+
+/** Who is in the call, overlapping as every group of faces does, each named on hover and to a screen reader. */
+function StripFaces({ faces }: { faces: { key: string; kind: "person" | "agent"; id: string; speaking?: boolean }[] }) {
+  const name = useCallName();
+  if (faces.length === 0) return null;
+  const more = faces.length - STRIP_FACES;
+  return (
+    <AvatarStack className="call-strip__faces">
+      {faces.slice(0, STRIP_FACES).map((f) => (
+        <ActorAvatar
+          key={f.key}
+          actor={{ type: f.kind, id: f.id }}
+          name={name(f.kind, f.id)}
+          title={name(f.kind, f.id)}
+          labelled
+          size="xs"
+          speaking={f.speaking}
+        />
+      ))}
+      {more > 0 && <span className="ac-avatar-stack__more">+{more}</span>}
+    </AvatarStack>
+  );
+}
+
 function CallStrip({ title, channelId }: { title: string; channelId: string }) {
   const { t } = useTranslation();
   const calls = useCalls();
   const startedAt = useCallState((s) => s.startedAt);
   const status = useCallState((s) => s.status);
   const { members, joining } = useStageMembers(channelId);
-  const name = useCallName();
   if (!calls) return null;
+  const count = members.length + joining.length;
+  // The conversation's header above already names it: the bar says how many are in the call. While it connects the
+  // room has reported nobody yet, so the bar says Connecting alone rather than "0 in the call".
   return (
     <section className="call-strip" aria-label={title} data-channel={channelId}>
       <span className="call-strip__who">
-        <b>{title}</b>
+        {count > 0 ? <b>{t("call.people", { count })}</b> : null}
         {status === "connected" ? (
           <CallClock since={startedAt} />
         ) : (
@@ -82,24 +110,14 @@ function CallStrip({ title, channelId }: { title: string; channelId: string }) {
             {status === "reconnecting" ? t("call.reconnecting") : t("call.connecting")}
           </span>
         )}
-        <span className="call-strip__faces">
-          {[...members, ...joining].slice(0, 5).map((m) => (
-            <span
-              key={m.identity}
-              className="call-face"
-              role="img"
-              aria-label={name(m.kind, m.id)}
-              title={name(m.kind, m.id)}
-            >
-              <ActorAvatar
-                actor={{ type: m.kind, id: m.id }}
-                name={name(m.kind, m.id)}
-                size="xs"
-                speaking={m.speaking || m.activity === "speaking"}
-              />
-            </span>
-          ))}
-        </span>
+        <StripFaces
+          faces={[...members, ...joining].map((m) => ({
+            key: m.identity,
+            kind: m.kind,
+            id: m.id,
+            speaking: m.speaking || m.activity === "speaking",
+          }))}
+        />
       </span>
       <span className="call-strip__acts">
         <CallControls
@@ -133,7 +151,6 @@ export function ConversationCall({ channelId, voice = false }: { channelId: stri
   const mine = useCallState((s) => s.channelId === channelId);
   const s = useCallState((x) => x);
   const live = useChannelCall(org.id, channelId, Boolean(calls?.available));
-  const name = useCallName();
   const title = useCallTitle(channelId);
   const markShown = calls?.markShown;
   useEffect(() => markShown?.(channelId), [markShown, channelId]);
@@ -164,18 +181,9 @@ export function ConversationCall({ channelId, voice = false }: { channelId: stri
   return (
     <section className="call-strip" aria-label={title}>
       <span className="call-strip__who">
-        <b>{live ? t("call.inProgress") : title}</b>
+        <b>{live ? t("call.inProgress") : t("call.nobody")}</b>
         {live && <CallClock since={live.startedAt} />}
-        <span className="call-strip__faces">
-          {inLive.slice(0, 5).map((p) => (
-            <ActorAvatar
-              key={`${p.kind}:${p.id}`}
-              actor={{ type: p.kind, id: p.id }}
-              name={name(p.kind, p.id)}
-              size="xs"
-            />
-          ))}
-        </span>
+        <StripFaces faces={inLive.map((p) => ({ key: `${p.kind}:${p.id}`, kind: p.kind, id: p.id }))} />
       </span>
       <span className="call-strip__acts">
         <Button size="sm" variant="primary" icon={"call"} onClick={() => void calls.start(channelId)}>

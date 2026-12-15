@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="home_widget_name">대시보드 위젯</string>
+  <string name="home_widget_choose">위젯 선택</string>
+  <string name="home_widget_description">대시보드의 최신 데이터를 확인하세요.</string>
+  <string name="home_widget_empty">agentes에서 위젯을 열고 홈 화면에 추가하세요.</string>
+</resources>

@@ -169,7 +169,7 @@ export function createMockArtifacts(
   });
   /** The Drive's folders: none seeded (a test adds its own with `createFolder`). */
   const published = new Map<string, DriveLink>();
-  const scope = (orgId: string, target: DriveLinkTarget) => [orgId, target.artifactId, target.folderId].join("/");
+  const scope = (orgId: string, target: DriveLinkTarget) => `${orgId}/${target.artifactId}`;
   const folders = perOrg(async (): Promise<DriveFolder[]> => []);
   const inside = (all: DriveFolder[], id: string): Set<string> => {
     const out = new Set([id]);
@@ -320,8 +320,8 @@ export function createMockArtifacts(
       messageId: mockId("msg"),
     }),
     inspectLink: async (orgId, target) => ({
-      title: target.artifactId ? (await find(orgId, target.artifactId)).meta.title : "Drive",
-      count: target.artifactId ? 1 : (await store(orgId)).length,
+      title: (await find(orgId, target.artifactId)).meta.title,
+      count: 1,
       link: published.get(scope(orgId, target)) ?? null,
       snapshot: "reviewed",
     }),

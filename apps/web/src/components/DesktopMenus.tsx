@@ -111,13 +111,14 @@ export function ContextMenuHost() {
   );
 }
 
-/** Entries as our menu's items: the desktop app's right click, and a message's menu on touch. */
-export function MenuEntries({ entries, onRun }: { entries: MenuEntry[]; onRun?: () => void }) {
+/** A row can defer building its entries until the menu opens. */
+export function MenuEntries({ entries, onRun }: { entries: MenuEntry[] | (() => MenuEntry[]); onRun?: () => void }) {
   const run = (fn: () => void) => () => {
     onRun?.();
     fn();
   };
-  return entries.map((e, i) => {
+  const items = typeof entries === "function" ? entries() : entries;
+  return items.map((e, i) => {
     const key = e.kind === "item" ? e.id : `${e.kind}-${i}`;
     if (e.kind === "separator") return <MenuSeparator key={key} />;
     if (e.kind === "header") return <MenuHeading key={key}>{e.label}</MenuHeading>;

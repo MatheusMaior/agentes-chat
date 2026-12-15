@@ -1426,16 +1426,16 @@ export const envVars = {
     schema: z
       .string()
       .regex(
-        /^\s*\d+(\.\d+)?\s*,\s*\d+(\.\d+)?\s*$/,
-        "must be two prices in US dollars per million tokens, input then output, such as 0.1,0.4",
+        /^\s*\d+(\.\d+)?\s*,\s*\d+(\.\d+)?\s*(,\s*\d+(\.\d+)?\s*,\s*\d+(\.\d+)?\s*)?$/,
+        "must be two prices in US dollars per million tokens, input then output, such as 0.1,0.4, or four with a cache read and a cache write after them, such as 0.1,0.4,0.01,0.125",
       )
       .transform((value) => {
-        const [input = 0, output = 0] = value.split(",").map(Number);
-        return { input, output };
+        const [input = 0, output = 0, cacheRead, cacheWrite] = value.split(",").map(Number);
+        return { input, output, ...(cacheRead === undefined ? {} : { cacheRead, cacheWrite }) };
       })
       .optional(),
     description:
-      "What the calls' reply model costs, in US dollars per million tokens: input, then output, comma-separated. Its calls' usage is recorded at these prices. Only with `VOICE_REPLY_URL`.",
+      "What the calls' reply model costs, in US dollars per million tokens: input, then output, then optionally a cache read and a cache write, comma-separated. Its calls' usage is recorded at these prices. Without the cache prices, the `anthropic` style records a cache read at a tenth of the input price and a cache write at 1.25 times it (that API's 5-minute cache), and the `openai` style both at the input price. Only with `VOICE_REPLY_URL`.",
     section: "Chat",
     example: "0.1,0.4",
   },

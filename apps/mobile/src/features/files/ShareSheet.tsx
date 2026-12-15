@@ -296,7 +296,7 @@ function Form({
         </View>
         {readOnly ? null : <Button variant="primary" wide label={t("common.save")} onPress={keep} />}
         <Button variant="secondary" wide icon="link" label={t("publicLink.workspace")} onPress={() => void copy()} />
-        {!readOnly || (publicChannel && a.myAccess === "edit") ? <PublicLink target={{ artifactId: a.id }} /> : null}
+        {!readOnly || (publicChannel && a.myAccess === "edit") ? <PublicLink artifactId={a.id} /> : null}
       </Locked>
     </SheetScreen>
   );

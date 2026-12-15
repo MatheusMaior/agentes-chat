@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="home_widget_name">Widget do painel</string>
+  <string name="home_widget_choose">Escolha um widget</string>
+  <string name="home_widget_description">Veja os dados mais recentes de um painel.</string>
+  <string name="home_widget_empty">Abra um widget no agentes e adicione à tela inicial.</string>
+</resources>

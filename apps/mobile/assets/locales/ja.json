@@ -4,6 +4,12 @@
     "NSCameraUsageDescription": "会話用の写真の撮影、QRコードの読み取り、通話でのカメラ表示に使用します。",
     "NSPhotoLibraryAddUsageDescription": "会話の画像を写真に保存するために使用します。",
     "NSMicrophoneUsageDescription": "ボイスメッセージの録音と通話での会話に使用します。",
-    "NSLocationWhenInUseUsageDescription": "エージェントのリクエストで「共有」をタップしたときだけ、位置情報をそのエージェントと共有するために使用します。"
+    "NSLocationWhenInUseUsageDescription": "エージェントのリクエストで「共有」をタップしたときだけ、位置情報をそのエージェントと共有するために使用します。",
+    "Localizable.strings": {
+      "Dashboard widget": "ダッシュボードのウィジェット",
+      "Choose a widget": "ウィジェットを選択",
+      "See the latest data from a dashboard.": "ダッシュボードの最新データを確認できます。",
+      "Open a widget in agentes and add it to your Home Screen.": "agentes でウィジェットを開いてホーム画面に追加してください。"
+    }
   }
 }

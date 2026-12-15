@@ -25,7 +25,8 @@ import { haptics } from "./haptics";
 import { Icon, type IconName } from "./Icon";
 import { LineIcon } from "./LineIcon";
 import { PRESS_DELAY } from "./PressScale";
-import { TOUCH } from "./rhythm";
+import { RADIUS } from "./radius";
+import { SPACE, TOUCH } from "./rhythm";
 import { Text, textLineOf } from "./Text";
 import { useFontScale } from "./text-scale";
 import { useTheme } from "./theme";
@@ -35,9 +36,13 @@ import { CHROME_MAX_SCALE } from "./type-scale";
 const UnderContext = createContext(false);
 /** Inside a message: its event lines start where the message's words start (`EventPill`'s `start`). */
 export const EventPillStart = createContext(false);
+/**
+ * First under a message's name (a stopped reply with no words): how much more room the row puts above it than above
+ * its words (0 under a bubble's byline). The line pays that back with the room over its sentence, so the sentence sits
+ * where the words would. `null` elsewhere.
+ */
+export const EventPillUnderName = createContext<number | null>(null);
 const MARK = 14;
-/** The corner of the plate an opened text sits on. */
-const RADIUS = 10;
 /** Above and below the sentence. */
 const MAIN_Y = 6;
 /** An action's height beside the sentence and under it, each grown to a finger's 44. */
@@ -59,6 +64,8 @@ export interface EventPillProps {
   actions?: ReactNode;
   /** Under the line: the opened text (`EventPillText`), a reason's field. */
   below?: ReactNode;
+  /** Instead of inline actions, group the event and a row of buttons on one surface. */
+  footer?: ReactNode;
   /** A request still waiting for someone: its sentence in ink (the breathing mark and a `primary` action say the rest). */
   waiting?: boolean;
   /**
@@ -72,7 +79,7 @@ export interface EventPillProps {
 /**
  * The one automatic line of a conversation (an agent stopped, a follow-up set, a routine's report, a decided request),
  * as the web's: centred, no frame and no hairlines, the sentence, its time and what can be done about it as words.
- * Never a voice, never a card. What opens text is an action like the others, with a chevron that turns.
+ * An event with a button footer keeps the sentence, opened text and buttons together in one card.
  */
 export function EventPill({
   mark,
@@ -81,6 +88,7 @@ export function EventPill({
   time,
   actions,
   below,
+  footer,
   waiting = false,
   start: startProp,
   style,
@@ -88,6 +96,7 @@ export function EventPill({
   const { colors: c } = useTheme();
   const inMessage = useContext(EventPillStart);
   const start = startProp ?? inMessage;
+  const over = useContext(EventPillUnderName);
   const line = textLineOf("small", useFontScale()).height;
   const list = actionsOf(actions);
   const pill = useRef<ViewInstance>(null);
@@ -120,13 +129,27 @@ export function EventPill({
   return (
     <View
       ref={pill}
-      style={[styles.pill, start ? styles.start : null, style]}
+      style={[
+        styles.pill,
+        start ? styles.start : null,
+        over === null ? null : { marginTop: -(over + MAIN_Y) },
+        footer ? [styles.card, { backgroundColor: c.raised, borderColor: c.line2 }] : null,
+        style,
+      ]}
       onLayout={stacked ? undefined : (e: LayoutChangeEvent) => setRoom(Math.round(e.nativeEvent.layout.width))}
     >
       <View style={[styles.frame, stacked ? styles.frameStacked : null, stacked && start ? styles.start : null]}>
-        <View ref={main} style={[styles.main, stacked ? null : styles.mainBeside, start ? styles.mainStart : null]}>
+        <View
+          ref={main}
+          style={[
+            styles.main,
+            stacked ? null : styles.mainBeside,
+            start ? styles.mainStart : null,
+            footer ? styles.fill : null,
+          ]}
+        >
           {markNode}
-          <Text variant="small" tone={waiting ? "ink" : "ink2"} style={styles.words}>
+          <Text variant="small" tone={waiting ? "ink" : "ink2"} style={[styles.words, footer ? styles.fill : null]}>
             {children}
           </Text>
           {time ? (
@@ -154,7 +177,14 @@ export function EventPill({
           </View>
         ) : null}
       </View>
-      {below}
+      {footer ? (
+        <View style={styles.footer}>
+          {below}
+          {footer}
+        </View>
+      ) : (
+        below
+      )}
     </View>
   );
 }
@@ -271,6 +301,17 @@ export function EventPillText({ children }: { children: ReactNode }) {
 
 const styles = StyleSheet.create({
   pill: { alignSelf: "stretch", alignItems: "center", gap: 4 },
+  card: {
+    alignSelf: "center",
+    alignItems: "stretch",
+    width: "100%",
+    maxWidth: 480,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: RADIUS.xl,
+    paddingTop: SPACE[1],
+  },
+  fill: { flexGrow: 1 },
+  footer: { gap: SPACE[2], paddingHorizontal: SPACE[2], paddingBottom: SPACE[2] },
   start: { alignItems: "flex-start" },
   frame: { flexDirection: "row", alignItems: "stretch", maxWidth: "100%", minHeight: 32 },
   frameStacked: { flexDirection: "column", alignItems: "center" },
@@ -319,5 +360,5 @@ const styles = StyleSheet.create({
   dim: { opacity: 0.6 },
   turned: { transform: [{ rotate: "90deg" }] },
   // A plate under the line: the plates' room and the scale's item corner.
-  text: { alignSelf: "stretch", paddingHorizontal: 12, paddingVertical: 10, borderRadius: RADIUS },
+  text: { alignSelf: "stretch", paddingHorizontal: 12, paddingVertical: 10, borderRadius: RADIUS.md },
 });

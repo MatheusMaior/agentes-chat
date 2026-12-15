@@ -85,17 +85,13 @@ export function useOverflows(box: RefObject<HTMLElement | null>, active = true, 
       cutRef.current = next;
       setCut(next);
     };
-    const measure = () => {
-      const was = cutRef.current;
-      const height = el.scrollHeight;
-      const next = height > ((was ? under : over) ?? el.clientHeight) + 1;
-      applyCut(next);
-    };
-    // A conversation's rows are skipped while off screen (`content-visibility: auto` in layout.css): measuring one
-    // lays it out anyway. Visible rows measure in React's single useLayoutEffect read pass (zero interleaved writes);
-    // skipped rows are measured in one shared ResizeObserver batch once they come on screen.
-    if (el.checkVisibility?.({ contentVisibilityAuto: true }) !== false) measure();
     const ro = getObserver();
+    // A message has an explicit limit. Read it in the observer's initial delivery, after layout
+    // and before paint. Even checking visibility during each row's mount can lay out the whole chat.
+    // Other boxes have only their CSS max-height, which can already be masking overflow.
+    if ((!ro || over === undefined) && el.checkVisibility?.({ contentVisibilityAuto: true }) !== false) {
+      applyCut(el.scrollHeight > ((cutRef.current ? under : over) ?? el.clientHeight) + 1);
+    }
     if (!ro) return;
     const child = el.firstElementChild;
     const item: Entry = { el, child, over, under, getCut: () => cutRef.current, applyCut };

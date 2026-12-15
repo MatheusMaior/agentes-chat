@@ -77,7 +77,10 @@ describe("the tools block", () => {
     expect(style(tools, "why")).toContain("marginTop: 6 - (TOUCH - LOGO) / 2");
     expect(tools).toContain("minHeight: TOUCH,");
     expect(tools).toContain("paddingVertical: (TOUCH - LOGO) / 2,");
-    expect(tools.match(/unstable_pressDelay=\{ROW_PRESS_DELAY\}/g)).toHaveLength(2);
+    expect(tools.match(/unstable_pressDelay=\{ROW_PRESS_DELAY\}/g)).toHaveLength(3);
+    // A done reply's quiet line too, from its 16 to 20 points of words.
+    expect(tools).toContain("const VIA_SLOP = { top: 14, bottom: 14, left: 6, right: 6 };");
+    expect(fn(tools, "WorkViaLine")).toContain("hitSlop={VIA_SLOP}");
   });
 });
 
@@ -130,11 +133,13 @@ describe("the kit's press, not one of its own", () => {
     // Its choices are the request cards' option rows (a choice card's too), each the kit's press.
     expect(question).toContain("<AskChoices");
     expect(question).not.toContain("<PressScale");
-    // "Another answer" and "Skip" are the kit's buttons, said as words under the choices.
-    expect(question).toContain('<Button variant="text" size="ask" muted label={t("ask.otherAnswer")}');
+    // "Another answer" is the choices' last line, as the web's, and "Skip" the kit's button under them.
+    expect(question).toContain('other={{ label: t("ask.otherAnswer"), onPress: write }}');
+    expect(question).toContain('label={t("question.skip")}');
     const rows = cards.slice(cards.indexOf("export function AskChoices("), cards.indexOf("// ── Thread link"));
     expect(rows).not.toContain("optPressed");
-    expect(rows.match(/<PressScale/g)?.length).toBe(1);
+    // One press for the options, one for that last line.
+    expect(rows.match(/<PressScale/g)?.length).toBe(2);
     expect(rows).toContain("contentStyle={styles.opt}");
     // The press gives the one haptic: the answer adds none.
     expect(rows).not.toContain("tapHaptic()");

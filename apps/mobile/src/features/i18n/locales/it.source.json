@@ -880,6 +880,15 @@
   "chat.headerMembers": {
     "value": "{{who}}. See who is here"
   },
+  "chat.inPortrait": {
+    "value": "In the picture"
+  },
+  "chat.otherParticipants": {
+    "value": "Other participants ({{count}})"
+  },
+  "chat.seeParticipants": {
+    "value": "See all participants ({{count}})"
+  },
   "chat.switchHint": {
     "value": "Hold to switch conversations"
   },
@@ -6746,6 +6755,33 @@
   "dashboards.widget.titleSaved": {
     "value": "Title saved"
   },
+  "dashboards.widget.screenAdd": {
+    "value": "Add to Home Screen"
+  },
+  "dashboards.widget.screenTitle": {
+    "value": "Home Screen widget"
+  },
+  "dashboards.widget.screenPrivacy": {
+    "value": "This widget will appear in your phone’s widget gallery. Anyone who sees your Home Screen can read its data."
+  },
+  "dashboards.widget.screenAllow": {
+    "value": "Allow this widget"
+  },
+  "dashboards.widget.screenStop": {
+    "value": "Stop showing data"
+  },
+  "dashboards.widget.screenIos": {
+    "value": "Touch and hold an empty spot on the Home Screen. Tap Edit, then Add Widget, or tap +. Search for agentes and add the widget."
+  },
+  "dashboards.widget.screenChoose": {
+    "value": "To choose what it shows, touch and hold the widget and tap Edit Widget."
+  },
+  "dashboards.widget.screenLatest": {
+    "value": "This iPhone shows the last widget you allowed."
+  },
+  "dashboards.widget.screenAndroid": {
+    "value": "Touch and hold an empty spot on the Home Screen. Tap Widgets, find agentes and choose your widget."
+  },
   "dashboards.example.stats1": {
     "value": "Visitors"
   },
@@ -8072,9 +8108,6 @@
   "phoneCall.decline": {
     "value": "Decline"
   },
-  "phoneCall.reply": {
-    "value": "Message"
-  },
   "phoneCall.answer": {
     "value": "Answer"
   },
@@ -8167,6 +8200,15 @@
   },
   "phoneCall.recap.missing": {
     "value": "Open the recap from its message in the chat"
+  },
+  "phoneCall.recap.writing": {
+    "value": "Writing the recap"
+  },
+  "phoneCall.recap.failed": {
+    "value": "The recap couldn't be written"
+  },
+  "phoneCall.recap.readTranscript": {
+    "value": "Read the transcript"
   },
   "phoneCall.voice.title": {
     "value": "Voice and calls"

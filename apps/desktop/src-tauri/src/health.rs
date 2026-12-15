@@ -4,8 +4,9 @@
 //! to do, and a web view's process that ended.
 
 use std::io::Write;
-use std::path::Path;
-use std::sync::{mpsc, Mutex};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use tauri::{AppHandle, Manager};
@@ -16,16 +17,39 @@ const MAX_BYTES: u64 = 512 * 1024;
 const OLD_FILE: &str = "window.old.log";
 /// A main thread that takes longer than this to answer is logged.
 const STALL: Duration = Duration::from_secs(1);
+/// While the window is hidden or unfocused, check less often so the OS run loop can sleep (App Nap / C-states).
+const IDLE_POLL: Duration = Duration::from_secs(10);
 /// A stall still going after this is logged at once, so a main thread that never answers again leaves its line too.
 const STUCK: Duration = Duration::from_secs(5);
 
 /// What the main thread was last asked to do: an app command, or a window's event.
 static LAST: Mutex<String> = Mutex::new(String::new());
+/// Whether the main window is currently focused (drives `watch` cadence).
+static ACTIVE: AtomicBool = AtomicBool::new(true);
+/// Background log writer so `note()` never blocks the main thread on disk I/O.
+static LOG_WRITER: OnceLock<mpsc::Sender<(PathBuf, String, String)>> = OnceLock::new();
 
-/// One line in the log.
+fn log_writer() -> &'static mpsc::Sender<(PathBuf, String, String)> {
+    LOG_WRITER.get_or_init(|| {
+        let (tx, rx) = mpsc::channel::<(PathBuf, String, String)>();
+        let _ = std::thread::Builder::new().name("window-log-writer".into()).spawn(move || {
+            for (dir, version, what) in rx {
+                write_line(&dir, &version, &what);
+            }
+        });
+        tx
+    })
+}
+
+/// Whether the main window is actively focused (slows the watchdog while hidden/away).
+pub fn set_active(active: bool) {
+    ACTIVE.store(active, Ordering::Relaxed);
+}
+
+/// One line in the log (queued off the main thread).
 pub fn note(app: &AppHandle, what: &str) {
     if let Ok(dir) = app.path().app_log_dir() {
-        write_line(&dir, &app.package_info().version.to_string(), what);
+        let _ = log_writer().send((dir, app.package_info().version.to_string(), what.to_string()));
     }
 }
 
@@ -45,8 +69,10 @@ fn write_line(dir: &Path, version: &str, what: &str) {
 /// Records what the main thread is about to do, for the stall line.
 pub fn mark(what: &str) {
     if let Ok(mut last) = LAST.lock() {
-        last.clear();
-        last.push_str(what);
+        if last.as_str() != what {
+            last.clear();
+            last.push_str(what);
+        }
     }
 }
 
@@ -80,20 +106,24 @@ pub fn start(app: &AppHandle) {
     std::thread::spawn(move || watch(&app));
 }
 
-/// Asks the main thread for an empty turn every second and logs every answer that took longer than `STALL`.
+/// Asks the main thread for an empty turn and logs every answer that took longer than `STALL`.
+/// While hidden/unfocused, backs off to `IDLE_POLL` so the OS GUI run loop can sleep (App Nap / C-states).
 fn watch(app: &AppHandle) {
+    // Only one ping at a time. Reuse its slot, and never make the UI wait for the watcher.
+    let (tx, rx) = mpsc::sync_channel(1);
     loop {
+        let interval = if ACTIVE.load(Ordering::Relaxed) { STALL } else { IDLE_POLL };
         let slept = Instant::now();
-        std::thread::sleep(STALL);
+        std::thread::sleep(interval);
         // Woken this late, the whole app was paused (the computer slept, App Nap): not the main thread's doing.
-        if slept.elapsed() > STALL * 2 {
+        if slept.elapsed() > interval * 2 {
             continue;
         }
-        let (tx, rx) = mpsc::channel::<()>();
+        let reply = tx.clone();
         let asked = Instant::now();
         if app
             .run_on_main_thread(move || {
-                let _ = tx.send(());
+                let _ = reply.try_send(());
             })
             .is_err()
         {

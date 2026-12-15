@@ -132,6 +132,18 @@ describe("a conversation's row says it from plain values, worked out once per sc
     expect(facts.label).toBe(ctx.t("mobile.homeNow.doingLabel", { what: "Corrigir o link" }));
   });
 
+  test("an agent in a call says its call over its work, as the web's sidebar", async () => {
+    const ctx = await context({ inCall: (id) => (id === ada.id ? "In a call in #standup" : null) });
+    const facts = rowFacts(
+      agentDm(),
+      { kind: "working", work: { kind: "run", what: "Corrigir o link" } as never },
+      ctx,
+    );
+    expect(facts.line).toEqual({ kind: "call", text: "In a call in #standup" });
+    expect(facts.label).toBe("In a call in #standup");
+    expect(src("chats/ConversationRowView.tsx")).toContain('l.kind === "call"');
+  });
+
   test("a channel's agents at work wear their aura in its face, each its own", async () => {
     const working = await context({ workingIn: (id) => (id === "c-vendas" ? [ada.id] : []) });
     expect(rowFacts(channel(), undefined, working).working).toEqual([ada.id]);
@@ -423,5 +435,5 @@ test("a row's, a pinned face's and a sector's long press is felt as it takes, be
   // A part of Conversas held: on iOS the system's menu over the lifted header, as a message's; elsewhere our sheet.
   expect(section).toContain("const system = hold && !menu && HAS_SYSTEM_MENU ? hold : null;");
   expect(section).toContain("onPress: () => void showActionSheet(title, hold.actions)");
-  expect(section).toMatch(/\{system \? \([\s\S]*?<SystemMenu[\s\S]*?\{head\}\s*<\/SystemMenu>/);
+  expect(section).toMatch(/\bsystem \? \([\s\S]*?<SystemMenu\b[\s\S]*?\{head\}\s*<\/SystemMenu>/);
 });

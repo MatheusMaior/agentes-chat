@@ -152,10 +152,28 @@ html:not([data-pointer]) .ap-card:focus-visible {
   gap: 8px;
   min-width: 0;
 }
+/* An agent's own request: its words as the why over them reads, at the text's size, keeping their lines. */
+.ap-exact__words {
+  margin: 0;
+  color: var(--ink2);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
 /* The tool's exact name: one long word, so it breaks anywhere. */
 .ap-exact__via > code {
   min-width: 0;
-  overflow-wrap: anywhere;
+}
+/* The command a request runs: its language over it, then the code as written, in the code font. */
+.ap-exact__command {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.ap-exact__command > span {
+  font-size: var(--text-xs);
+  line-height: 16px;
+  color: var(--faint);
 }
 .ap-conn {
   display: flex;
@@ -225,9 +243,12 @@ html:not([data-pointer]) .ap-conn-mark:focus-visible {
   flex-wrap: wrap;
   gap: 10px 20px;
   margin: 0;
+  font-size: 13.5px;
+}
+/* A hairline only between the service it goes through and its values. */
+.ap-exact__via + .ap-exact__rows {
   padding-top: 10px;
   border-top: 1px solid var(--line);
-  font-size: 13.5px;
 }
 .ap-exact__rows > div {
   display: flex;
@@ -259,6 +280,7 @@ html:not([data-pointer]) .ap-conn-mark:focus-visible {
   max-height: none;
   overflow-y: visible;
 }
+.ap-exact__command > pre,
 .ap-exact__tech pre {
   margin: 0;
   padding: 10px 12px;

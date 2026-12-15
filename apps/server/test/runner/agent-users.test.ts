@@ -324,8 +324,9 @@ test("the launcher: the agent's slice, its own temporary folders, its user, abso
     LOGNAME: "ag-a1b2c3d4",
     SHELL: "/bin/bash",
     // The shared folder's bin/ (ADR 0115) is named, never on the PATH: every agent can write there. Its own
-    // ~/.local/bin is, last: only it writes there, and its subagents find what it installed by name.
-    PATH: "/usr/local/bin:/usr/bin:/bin:/home/ag-a1b2c3d4/.local/bin",
+    // ~/.local/bin is: only it writes there, and its subagents find what it installed by name. Then its plugins'
+    // launchers ahead of their programs, so `gplay` and `heygen` run by name (heygen through its launcher).
+    PATH: "/usr/local/bin:/usr/bin:/bin:/home/ag-a1b2c3d4/.local/bin:/home/ag-a1b2c3d4/.local/share/agentes-plugins/run:/home/ag-a1b2c3d4/.local/share/agentes-plugins/bin",
     AGENTES_SHARED_BIN: "/home/ag-a1b2c3d4/shared/bin",
     LANG: "C.UTF-8",
     ANDROID_ADB_SERVER_PORT: "31627",
@@ -474,6 +475,8 @@ test.if(process.platform !== "win32")(
     // The containers service keeps them: its kept cgroup2 is bound back from there after its network hook.
     const service = containersCommand({ id: ANA.id, user: "ag-a1b2c3d4", uid: 21003 }, true, undefined, false);
     expect(service.join("\n")).not.toContain(HIDE_TMP_SOURCES[1] ?? "");
+    // Its PATH is the one it had before plugins ran by name: a new command would restart every agent's containers.
+    expect(service).toContain("PATH=/usr/local/bin:/usr/bin:/bin:/home/ag-a1b2c3d4/.local/bin");
   },
 );
 

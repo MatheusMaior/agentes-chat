@@ -10,12 +10,12 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
-import { CHROME_MAX_SCALE, Glass, Icon, type IconName, PressScale, Text, TOUCH } from "@/ui";
-import { TALK_LINE_H } from "../live-files/talk/TalkLine";
+import { CHROME_MAX_SCALE, Glass, Icon, type IconName, PressScale, Text, TOOL_H, TOUCH, useFontScale } from "@/ui";
 import { useColors } from "../shared/hooks";
 import { videoClock } from "./logic";
 import {
   barParts,
+  canSeek,
   KNOB,
   knobAt,
   momentAt,
@@ -29,7 +29,7 @@ import {
 } from "./video-controls";
 
 /** The timeline's line, across. */
-const RAIL = 3;
+const RAIL = 4;
 /** The knob grows a little under the finger (UI thread), at once with reduced motion. */
 const GRIP = { duration: 120 };
 /** The controls' fade: a plain fade, kept with reduced motion (it slides nothing). */
@@ -56,11 +56,8 @@ export interface VideoBarProps {
 }
 
 /**
- * Our video's controls, the web player's (`VideoPlayer` in `@agenteschat/ui`) on a phone, one look in a message's tile
- * and in the viewer: on a glass bar as the file's conversation line under it, play (pause while it plays, play again
- * once it ended), the timeline, the clock and the sound, each part leaving as the bar narrows (`barParts`). No speed:
- * a message's video is short, and a fourth control would leave the timeline too short to aim at on a tile. Every
- * button is 44 to the finger, with its word for the screen reader.
+ * Give playback a distinct key in the viewer. The stronger track, clock and sound sit on the same row,
+ * each control keeping its full touch area even when the clock must shorten or leave.
  */
 export function VideoBar({
   variant,
@@ -80,7 +77,8 @@ export function VideoBar({
   const { t } = useTranslation();
   const c = useColors();
   const [width, setWidth] = useState(guess);
-  const parts = barParts(width, variant);
+  const viewer = variant === "viewer";
+  const parts = barParts(width, variant, duration, Math.min(useFontScale(), CHROME_MAX_SCALE), TOUCH);
   // The moment under a scrubbing finger, for the clock (null: where the player is).
   const [scrubAt, setScrubAt] = useState<number | null>(null);
   const key: { icon: IconName; label: string; onPress: () => void } =
@@ -89,29 +87,25 @@ export function VideoBar({
       : phase === "ended"
         ? { icon: "replay", label: t("mobile.files.video.replay"), onPress: onReplay }
         : { icon: "play", label: t("mobile.files.video.play"), onPress: onPlay };
-  return (
-    <View onLayout={(e) => setWidth(Math.round(e.nativeEvent.layout.width))}>
-      <Glass
-        liquid
-        interactive={false}
-        intensity={70}
-        style={[
-          styles.bar,
-          variant === "viewer" ? styles.barViewer : null,
-          { borderColor: c.line2 },
-          parts.sound ? null : styles.barEnd,
-        ]}
+  const controls = (
+    <>
+      <PressScale
+        to={0.9}
+        onPress={key.onPress}
+        accessibilityRole="button"
+        accessibilityLabel={key.label}
+        style={styles.key}
+        contentStyle={styles.center}
       >
-        <PressScale
-          to={0.9}
-          onPress={key.onPress}
-          accessibilityRole="button"
-          accessibilityLabel={key.label}
-          style={styles.key}
-          contentStyle={styles.center}
-        >
+        {viewer ? (
+          <View style={[styles.center, styles.play, { backgroundColor: c.ink }]}>
+            <Icon name={key.icon} size={20} color={c.bg} filled />
+          </View>
+        ) : (
           <Icon name={key.icon} size={20} color={c.ink} filled />
-        </PressScale>
+        )}
+      </PressScale>
+      {canSeek(duration) ? (
         <Timeline
           progress={progress}
           duration={duration}
@@ -120,20 +114,37 @@ export function VideoBar({
           onHold={onHold}
           onScrub={setScrubAt}
         />
-        {parts.clock ? <Clock clock={clock} duration={duration} withLength={parts.length} scrubAt={scrubAt} /> : null}
-        {parts.sound ? (
-          <PressScale
-            to={0.9}
-            onPress={onMute}
-            accessibilityRole="button"
-            accessibilityLabel={muted ? t("mobile.files.video.unmute") : t("mobile.files.video.mute")}
-            style={styles.key}
-            contentStyle={styles.center}
-          >
-            <Icon name={muted ? "mute" : "sound"} size={20} color={c.ink} filled />
-          </PressScale>
-        ) : null}
-      </Glass>
+      ) : (
+        <View style={styles.timeline}>
+          <View style={[styles.rail, { backgroundColor: c.line2 }]} />
+        </View>
+      )}
+      {parts.clock ? <Clock clock={clock} duration={duration} withLength={parts.length} scrubAt={scrubAt} /> : null}
+      {parts.sound ? (
+        <PressScale
+          to={0.9}
+          onPress={onMute}
+          accessibilityRole="button"
+          accessibilityLabel={muted ? t("mobile.files.video.unmute") : t("mobile.files.video.mute")}
+          style={styles.key}
+          contentStyle={styles.center}
+        >
+          <Icon name={muted ? "mute" : "sound"} size={20} color={c.ink} filled />
+        </PressScale>
+      ) : null}
+    </>
+  );
+  const bar = [styles.bar, { borderColor: c.line2 }, !parts.sound && styles.barEnd];
+  return (
+    <View onLayout={(e) => setWidth(Math.round(e.nativeEvent.layout.width))}>
+      {/* A stable tint over the moving video, without having to blur each full-screen frame. */}
+      {viewer ? (
+        <View style={[bar, { backgroundColor: c.glass }]}>{controls}</View>
+      ) : (
+        <Glass liquid interactive={false} intensity={70} style={bar}>
+          {controls}
+        </Glass>
+      )}
     </View>
   );
 }
@@ -155,7 +166,7 @@ function Clock({
     // The timeline says the same to the screen reader, as its value.
     <Text
       variant="footnote"
-      tone="muted"
+      tone="ink2"
       numberOfLines={1}
       maxFontSizeMultiplier={CHROME_MAX_SCALE}
       accessible={false}
@@ -290,7 +301,7 @@ function Timeline({
           onSeek(steppedMoment(second, e.nativeEvent.actionName === "increment" ? 1 : -1, duration))
         }
       >
-        <View style={[styles.rail, { backgroundColor: c.line2 }]} />
+        <View style={[styles.rail, { backgroundColor: c.outline }]} />
         <Animated.View style={[styles.rail, { backgroundColor: c.ink }, fill]} />
         <Animated.View style={[styles.knob, { backgroundColor: c.ink }, knob]} />
       </View>
@@ -317,14 +328,18 @@ export function ControlsFade({
   }, [visible, shown]);
   const fade = useAnimatedStyle(() => ({ opacity: shown.value }));
   return (
-    <Animated.View pointerEvents={visible ? "box-none" : "none"} style={[style, fade]}>
+    <Animated.View
+      pointerEvents={visible ? "box-none" : "none"}
+      accessibilityElementsHidden={!visible}
+      importantForAccessibility={visible ? "auto" : "no-hide-descendants"}
+      style={[style, fade]}
+    >
       {children}
     </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
-  // As tall as a finger, round at its ends, on the glass of the conversation line (`TalkLine`).
   bar: {
     flexDirection: "row",
     alignItems: "center",
@@ -333,8 +348,7 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     overflow: "hidden",
   },
-  // In the viewer it sits over the conversation line: as tall as that line, so the two read as one stack.
-  barViewer: { height: TALK_LINE_H, borderRadius: TALK_LINE_H / 2 },
+  play: { width: TOOL_H, height: TOOL_H, borderRadius: TOOL_H / 2 },
   // With no sound button, the clock keeps off the bar's round end.
   barEnd: { paddingRight: 12 },
   key: { width: TOUCH, height: TOUCH, borderRadius: TOUCH / 2 },

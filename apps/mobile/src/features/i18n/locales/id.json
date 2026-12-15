@@ -358,6 +358,9 @@
     "headerAgent": "{{who}}. Buka profil",
     "headerChannel": "{{who}}. Opsi",
     "headerMembers": "{{who}}. Lihat siapa saja di sini",
+    "inPortrait": "Di foto grup",
+    "otherParticipants": "Peserta lainnya ({{count}})",
+    "seeParticipants": "Lihat semua peserta ({{count}})",
     "switchHint": "Tahan untuk berganti percakapan",
     "switchTitle": "Ganti percakapan",
     "switchSearch": "Cari percakapan",
@@ -2649,7 +2652,16 @@
       "routine": "Rutinitasnya",
       "title": "Judul",
       "titlePlaceholder": "Nama singkat untuk widget",
-      "titleSaved": "Judul disimpan"
+      "titleSaved": "Judul disimpan",
+      "screenAdd": "Tambahkan ke layar utama",
+      "screenTitle": "Widget layar utama",
+      "screenPrivacy": "Widget ini akan muncul di galeri widget ponsel. Siapa pun yang melihat layar utama Anda dapat membaca datanya.",
+      "screenAllow": "Izinkan widget ini",
+      "screenStop": "Sembunyikan data",
+      "screenIos": "Sentuh dan tahan area kosong di layar utama. Ketuk Edit lalu Tambah Widget, atau ketuk +. Cari agentes dan tambahkan widget.",
+      "screenChoose": "Untuk memilih kontennya, sentuh dan tahan widget lalu ketuk Edit Widget.",
+      "screenLatest": "iPhone ini menampilkan widget terakhir yang Anda izinkan.",
+      "screenAndroid": "Sentuh dan tahan area kosong di layar utama. Ketuk Widget, cari agentes, lalu pilih widget Anda."
     },
     "example": {
       "stats1": "Pengunjung",
@@ -3210,7 +3222,6 @@
     "ringing": "Memanggil Anda",
     "ringingIn": "Panggilan di {{place}}",
     "decline": "Tolak",
-    "reply": "Pesan",
     "answer": "Jawab",
     "endedTitle": "Panggilan berakhir",
     "endedIdle": "Panggilan berakhir setelah lama hening.",
@@ -3239,7 +3250,10 @@
       "tabRecap": "Ringkasan",
       "tabTranscript": "Transkrip",
       "noTranscript": "Panggilan ini tidak punya transkrip",
-      "missing": "Buka ringkasan dari pesannya di chat"
+      "missing": "Buka ringkasan dari pesannya di chat",
+      "writing": "Menulis ringkasan",
+      "failed": "Ringkasan tidak dapat ditulis",
+      "readTranscript": "Baca transkrip"
     },
     "voice": {
       "title": "Suara dan panggilan",

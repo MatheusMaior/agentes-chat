@@ -34,7 +34,7 @@ import { can } from "@agenteschat/client/lib/permissions";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { useSeat } from "@agenteschat/client/lib/seat-context";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
-import { Button, ComputerPortrait, cx, Dialog, gradientOf, Icon, SkyStrip } from "@agenteschat/ui";
+import { Button, ComputerPortrait, cx, Dialog, gradientOf, Icon, NightGround, SkyStrip } from "@agenteschat/ui";
 import { useNavigate } from "@tanstack/react-router";
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -71,6 +71,19 @@ import "./computer.css";
 const POLL_MS = 5_000;
 /** While the page shows: it has a stream of its own; the screen may come on meanwhile. */
 const PAGE_POLL_MS = 30_000;
+
+/** The line under the screen the full screen's night stays dark at: the run's steps, else what programs there see. */
+const wordsUnder = (host: HTMLElement) =>
+  [...host.querySelectorAll(".cmp-body > .cmp-steps-row, .cmp-body .dsk-line")]
+    .reverse()
+    .find((line) => line.getClientRects().length > 0);
+/**
+ * What the night holds, which no pixel agent passes in front of and a click on is theirs: the screen or the page and
+ * its bar, a cover over them, what is said under them, a banner, the dock.
+ */
+const HELD_ON_NIGHT =
+  ".dsk-screen, .cmp-stage__box, .brw-dim, .brw-ac__page, .brw-go, .cmp-asked, .cmp-steps, .dsk-line > *, .cmp-banner, .cmp-prep, .brw-ac__foot, .cmp-dock";
+const heldOnNight = (host: HTMLElement) => [...host.querySelectorAll(HELD_ON_NIGHT)];
 /**
  * "Pronto" for a moment when the computer it was waiting for gets ready, then it opens by itself. A hold also
  * ends the wait's stage, and the computer isn't ready then.
@@ -208,6 +221,15 @@ export function ComputerDialog({
         }
       }}
     >
+      {/* Full screen stands on the agent's night: its color, its team, stars (ADR 0058 §19). */}
+      {full && (
+        <NightGround
+          color={color}
+          mode={mine ? "held" : working ? "working" : "idle"}
+          words={wordsUnder}
+          clear={heldOnNight}
+        />
+      )}
       <SkyStrip className="cmp-strip" color={color} muted={mine} moving={working && !mine} />
       <ComputerStage
         agent={agent}

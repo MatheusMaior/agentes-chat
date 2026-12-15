@@ -1,10 +1,19 @@
-import { ApiError, type Approval, useApproval, useDecideApproval, useRoutineZone } from "@agenteschat/client";
+import {
+  ApiError,
+  type Approval,
+  useApproval,
+  useApprovalTrigger,
+  useDecideApproval,
+  useRoutineZone,
+} from "@agenteschat/client";
 import { asOfNow } from "@agenteschat/client/lib/approval-card";
 import { approvalWords } from "@agenteschat/client/lib/approval-origin";
 import { approvalChange } from "@agenteschat/client/lib/approval-review";
 import { alwaysRoutineName, approvalWaitsFor, approveAlwaysWords } from "@agenteschat/client/lib/approval-words";
-import { capitalize, nextLabel } from "@agenteschat/client/lib/format";
+import { capitalize, nextLabel, whenAt } from "@agenteschat/client/lib/format";
+import { plainLine } from "@agenteschat/client/lib/markdown";
 import { LinearGradient } from "expo-linear-gradient";
+import type { TFunction } from "i18next";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, StyleSheet, View } from "react-native";
@@ -25,11 +34,12 @@ import {
 } from "@/ui";
 import { router } from "@/ui/navigation";
 import { SHEET_TOP } from "@/ui/Sheet";
-import { CardSky, useAskTint } from "../chat/asks";
+import { CardSky } from "../chat/asks";
 import { useApprovalAnswer } from "../chat/cards";
 import { markedParts, parseInline } from "../chat/logic";
 import { Spans } from "../chat/MessageSpans";
 import { withOpacity } from "../chat/turn";
+import { chatHref } from "../links/logic";
 import { AgentFace } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
 import { useColors, useDirectory, useMeId, useNow, useOrgId, useOwnerRoles } from "../shared/hooks";
@@ -60,8 +70,8 @@ const ANDROID = Platform.OS === "android";
  * close; the agent's own words; what it does and where (the card's heading, a step quieter); its one warning; what
  * will change, drawn small and cut (an email, the text it writes) with "See the whole text ›" opening it whole; then
  * plain rows, "Always approve" as a switch where its kind allows it and "Request details ›" (the values it runs with,
- * where it came from, who may decide and, for who manages its agent, when that agent asks); then "Approve" in the
- * agent's color (held for high risk) and "Refuse" as its words. Two sizes of text (the body's and the subhead's), one
+ * where it came from, who may decide and, for who manages its agent, when that agent asks); then "Approve", the kit's
+ * ink (held for high risk), and "Refuse" beside it. Two sizes of text (the body's and the subhead's), one
  * weight but on the buttons, one margin. Nothing counts down here.
  *
  * Decided, the same sheet says it in the past ("Ada asked for your approval"), keeps what it does and what changed,
@@ -155,6 +165,22 @@ function HeadWords({ approval: a, name }: { approval: Approval; name: string }) 
   return <>{t(key, { name })}</>;
 }
 
+type Trigger = NonNullable<Approval["trigger"]>;
+type Directory = ReturnType<typeof useDirectory>;
+
+/** "Em resposta a Ana": who wrote the message a request's run answers, by name when there is one to show. */
+function triggerHead(t: TFunction, trigger: Trigger, dir: Directory) {
+  const { type, id } = trigger.author;
+  const name = !id
+    ? undefined
+    : type === "person"
+      ? dir.memberById.get(id)?.name
+      : type === "agent"
+        ? dir.agentById.get(id)?.name
+        : undefined;
+  return name ? t("approval.trigger.from", { name }) : t("approval.trigger.plain");
+}
+
 function Request({
   approval: a,
   name,
@@ -176,7 +202,6 @@ function Request({
   const roles = useOwnerRoles();
   const toast = useToast();
   const decide = useDecideApproval(orgId);
-  const tint = useAskTint(a.agentId);
   const [reason, setReason] = useState("");
   const [always, setAlways] = useState(false);
   const g = genderOf(name);
@@ -185,6 +210,8 @@ function Request({
   const runAt = a.runAt ? nextLabel(i18n.language, a.runAt, zone) : null;
   const title = approvalHeadline(t, a, i18n.language);
   const high = approvalRisk(a) === "high";
+  // What led to it: the message its run answers, to open in its conversation.
+  const trigger = useApprovalTrigger(orgId, a.id, Boolean(a.runId)).data;
 
   /** `withAlways`: "Always approve", this one and the agent's next ones of its kind; `why`: a refusal's reason. */
   const done = (decision: "approve" | "refuse", withAlways = false, why = reason) =>
@@ -283,8 +310,21 @@ function Request({
         </Text>
       ) : null}
       {heading}
-      {pending ? <ApprovalWarningLine approval={a} large /> : null}
+      {pending ? <ApprovalWarningLine approval={a} /> : null}
       {pending ? <ApprovalAheadLine approval={a} /> : null}
+      {trigger ? (
+        <GroupedList>
+          <GroupedRow
+            key="trigger"
+            label={triggerHead(t, trigger, dir)}
+            sub={plainLine(trigger.text)}
+            subLines={3}
+            belowText={whenAt(t, i18n.language, trigger.at)}
+            chevron
+            onPress={() => router.push(chatHref(trigger.channelId, trigger.threadId, trigger.messageId))}
+          />
+        </GroupedList>
+      ) : null}
       <Change approval={a}>
         {(whole) => (
           <GroupedList>
@@ -312,7 +352,7 @@ function Request({
                 a sheet of their own over this one. */}
             <GroupedRow
               key="details"
-              label={t("approval.requestDetails")}
+              label={t("approval.seeDetails")}
               chevron
               onPress={() => router.push(`/approval-details/${a.id}`)}
             />
@@ -321,12 +361,11 @@ function Request({
       </Change>
       {pending ? (
         a.canDecide ? (
-          // The request card's decision at the sheet's size: Approve in the agent's color (held for high risk), then
-          // Refuse as its words; what the card's ⋯ holds is above ("Always approve") and in the details.
+          // The request's decision at the sheet's size: Approve, the kit's ink (held for high risk), and Refuse beside
+          // it; what the card's ⋯ holds is above ("Always approve") and in the details.
           <View style={styles.decision}>
             <ApprovalDecision
               size="md"
-              tint={tint}
               high={high}
               label={
                 high

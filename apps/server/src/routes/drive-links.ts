@@ -30,7 +30,7 @@ import {
   security,
 } from "./app/context";
 
-const target = z.object({ artifactId: z.uuid().optional(), folderId: z.uuid().optional() }).strict();
+const target = z.object({ artifactId: z.uuid() }).strict();
 const duration = z
   .union([z.number().int().min(1).max(DRIVE_LINK_MAX_MINUTES), z.literal("never")])
   .default(DRIVE_LINK_DEFAULT_MINUTES);
@@ -56,7 +56,7 @@ export function driveLinkRoutes(deps: AppDeps) {
       path,
       security,
       tags,
-      summary: "Review the saved files and current public link. Without a file or folder this means the shared Drive.",
+      summary: "Review one saved file and its current public link.",
       request: { params: OrgParams, query: target },
       responses: { 200: json(Inspection), ...errors },
     }),
@@ -73,7 +73,7 @@ export function driveLinkRoutes(deps: AppDeps) {
       security,
       tags,
       summary:
-        "Publish for 24 hours by default, or set minutes to 'never' for access until revoked. Replaces the previous link.",
+        "Publish one file for 24 hours by default, or set minutes to 'never' for access until revoked. Replaces the previous link.",
       request: { params: OrgParams, body: body(target.extend({ minutes: duration, snapshot: z.string().length(64) })) },
       responses: { 201: json(Link, "Created"), ...errors },
     }),
@@ -89,7 +89,7 @@ export function driveLinkRoutes(deps: AppDeps) {
       path: `${path}/{id}`,
       security,
       tags,
-      summary: "Set the lifetime from now without changing the public address or saved files.",
+      summary: "Set the lifetime from now without changing the public address or saved file.",
       request: { params, body: body(z.object({ minutes: duration }).strict()) },
       responses: { 200: json(Link), ...errors },
     }),

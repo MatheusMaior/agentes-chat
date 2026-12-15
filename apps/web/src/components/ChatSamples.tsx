@@ -3,6 +3,7 @@ import { type AgentColor, Avatar, cx, Message, MessageText } from "@agenteschat/
 import type { ReactNode } from "react";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { useOrg } from "@/components/org-context";
+import "./chat-samples.css";
 
 /**
  * A few real rows of a conversation, drawn by its own code and scaled down: the previews of Settings › Aparência

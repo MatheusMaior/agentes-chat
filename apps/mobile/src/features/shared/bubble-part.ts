@@ -1,18 +1,21 @@
 import type { RunPosition } from "@agenteschat/client/lib/chat";
 import { createContext, type ReactNode, useContext } from "react";
 import type { ViewStyle } from "react-native";
-import { corners, RADIUS } from "@/ui/radius";
+import { type Corners, corners, RADIUS } from "@/ui/radius";
 
 /**
- * A card under someone else's words in a conversation of bubbles: a part of the same message, the one gap under the
- * part above it as every part of the message, on the cards' raised face with a hairline (never the bubble's gray) and
- * the bubbles' light edge over a background instead of a card's shadow (`useSurface`). Null elsewhere (a conversation
- * of lines, my own row, Atividade, Início).
+ * A card under a message's words in a conversation of bubbles: a part of the same message, the one gap under the part
+ * above it as every part of the message, in the bubbles' own gray with no hairline, its parts on wells of the page's
+ * color, and the bubbles' light edge over a background instead of a card's shadow (ADR 0259, addendum of
+ * 2026-12-14). Null elsewhere (a conversation of lines, Atividade, Início).
  */
 export interface BubblePart {
-  /** The card's face: the raised surface, what fades into it or rings a face on it. */
+  /** The card's face: someone else's bubble's gray, what fades into it or rings a face on it. */
   fill: string;
   edge: ViewStyle | null;
+  /** A receipt, request or work update in the speaker's turn takes the same corners and final avatar as words. */
+  corners?: Corners;
+  face?: ReactNode;
 }
 export const BubblePartContext = createContext<BubblePart | null>(null);
 export const useBubblePart = () => useContext(BubblePartContext);
@@ -26,18 +29,11 @@ export function bubbleCorners(run: RunPosition, mine: boolean) {
   return mine ? corners(BUBBLE_RADIUS, top, bottom, BUBBLE_RADIUS) : corners(top, BUBBLE_RADIUS, BUBBLE_RADIUS, bottom);
 }
 
-/** An attachment is a separate piece, with air on every side. Keep the cut corner for the other looks. */
+/** An attachment is a separate piece, with air on every side. */
 export const BUBBLE_PART_CORNERS = bubbleCorners("solo", false);
-export const MESSAGE_CARD_CORNERS = corners(RADIUS.sm, 24, 24, 24);
-export const MY_BUBBLE_CORNERS = corners(24, RADIUS.sm, 24, 24);
-
 /**
- * A message in bubbles with no words whose one card is a request (an approval, a question, a secret): its name (`who`)
- * leads the card's first line. Null elsewhere.
+ * A card in a message of the looks without bubbles: a white card with every corner round, as round as a bubble, since
+ * there is no bubble to join (ADR 0273, addendum of 2026-12-14, the second round).
  */
-export interface BubbleHead {
-  /** The message's name line. */
-  who: ReactNode;
-}
-export const BubbleHeadContext = createContext<BubbleHead | null>(null);
-export const useBubbleHead = () => useContext(BubbleHeadContext);
+export const MESSAGE_CARD_CORNERS = corners(BUBBLE_RADIUS, BUBBLE_RADIUS, BUBBLE_RADIUS, BUBBLE_RADIUS);
+export const MY_BUBBLE_CORNERS = corners(24, RADIUS.sm, 24, 24);

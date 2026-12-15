@@ -114,7 +114,7 @@ import { useNotNow } from "../browser/HandoffCard";
 import { keyPastDraft } from "../browser/logic";
 import { TypeBar } from "../browser/parts";
 import { useFinishHandoff } from "../browser/useFinishHandoff";
-import { AskButtons, AskCard, AskFoot, useAskTint } from "../chat/asks";
+import { AskButtons, AskCard, AskFoot } from "../chat/asks";
 import { mayStopRun } from "../chat/logic";
 import { useColors, useDirectory, useMeId, useNow } from "../shared/hooks";
 import { agentLook } from "../shared/logic";
@@ -418,7 +418,6 @@ export function AgentScreen({
 
   // A request on this screen is the chat's request card, under the screen: Help and Not now for whom it asks.
   const notNow = useNotNow(waiting);
-  const tint = useAskTint(agentId);
   const askCard = waiting ? (
     <AskCard
       id={waiting.id}
@@ -441,7 +440,6 @@ export function AgentScreen({
                 <Button
                   variant="primary"
                   size="ask"
-                  tint={tint}
                   label={t("agentComputer.help")}
                   loading={taking}
                   onPress={() => void take()}

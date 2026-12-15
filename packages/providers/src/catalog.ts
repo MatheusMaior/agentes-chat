@@ -1,4 +1,7 @@
+import { listedEffort, type ReasoningEffort } from "./model-limits";
 import type { ModelRequest, ModelUsage } from "./types";
+
+export { listedEffort, REASONING_EFFORTS } from "./model-limits";
 
 /**
  * Prices in nano-USD per token (1e-9 USD), i.e. USD per million tokens × 1000,
@@ -127,10 +130,14 @@ export interface ModelInfo {
   /** The most output tokens one call may ask for; the gateway caps each call at it. */
   maxOutputTokens?: number;
   /**
-   * The reasoning efforts it takes, highest first: a request's effort goes as the nearest. Absent: any up to `high`
+   * The reasoning efforts it takes. A request's effort goes as the nearest. Absent: any up to `high`
    * (`effortWithin`); on OpenRouter's list, any.
    */
   efforts?: readonly string[];
+  /** The endpoint requires Chat Completions' reasoning_content back during tool use. */
+  reasoningContent?: true;
+  /** The key's cached model list already supplied any output limit it knows. */
+  endpointListed?: true;
   /** It can't follow an `outputSchema`: never a pick for routing, the judge or summaries. */
   structuredOutput?: false;
   /**
@@ -170,13 +177,15 @@ export const isAutoModel = (model: string | null | undefined) => model === AUTO_
 
 type Effort = NonNullable<ModelRequest["effort"]>;
 
-/** The effort a model is sent: `xhigh` and `max` go as `high` unless its row lists them (`efforts`). */
+/** An endpoint's nearest listed level. Otherwise `xhigh` and `max` go as `high` unless the catalog lists them. */
 export function effortWithin<E extends Effort>(effort: E | undefined): Exclude<E, "xhigh" | "max"> | "high" | undefined;
 export function effortWithin<E extends Effort>(
   effort: E | undefined,
   info: ModelInfo | undefined,
-): E | "high" | undefined;
+): E | ReasoningEffort | undefined;
 export function effortWithin(effort: Effort | undefined, info?: ModelInfo): Effort | undefined {
+  if (effort && effort !== "none" && info?.provider === "custom" && info.efforts)
+    return listedEffort(effort, info.efforts);
   return (effort === "xhigh" || effort === "max") && !info?.efforts?.includes(effort) ? "high" : effort;
 }
 
@@ -185,12 +194,14 @@ export function effortWithin(effort: Effort | undefined, info?: ModelInfo): Effo
  * 16K cut long answers and big tool inputs at high effort: 64K (128K at `max`), within the most the model's row says
  * it may write. A model whose limit no row knows is asked the same: the gateway learns its limit from its provider's
  * list or from the refusal, and sends the call again within it. At most a quarter of the window (16K at least): the
- * cap is held back from the input budget, and a listed row's limit is often its window.
+ * cap is held back from the input budget, and a listed row's limit is often its window. A small workspace
+ * endpoint may have less than 16K in all, so it always gets the quarter-window ceiling.
  */
 export function agentOutputTokens(model: string, effort?: ModelRequest["effort"]): number {
   const info = modelInfo(model);
   const target = effortWithin(effort, info) === "max" ? 128_000 : 64_000;
-  return Math.min(info?.maxOutputTokens ?? target, target, Math.max(16_000, Math.floor(contextWindowOf(model) / 4)));
+  const floor = info?.provider === "custom" ? 1 : 16_000;
+  return Math.min(info?.maxOutputTokens ?? target, target, Math.max(floor, Math.floor(contextWindowOf(model) / 4)));
 }
 
 /** Context window assumed for a model without one in the catalog: the smallest current one, so runs stay inside it. */

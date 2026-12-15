@@ -176,7 +176,7 @@ export const words: EmailWords = {
       `${used} z ${size} zajęte na ${computer} (${org}). Gdy się zapełni, agenci nie zapiszą już niczego.`,
     fills:
       "Zwykle zapełniają go: pliki i projekty agentów, pamięć podręczna menedżerów pakietów, przeglądarek i narzędzi do budowania, foldery node_modules i obrazy kontenerów. Poproś agenta, by wyczyścił pamięć podręczną i pliki tymczasowe oraz usunął to, czego nikt już nie używa.",
-    bigger: (gb) => `Inny plan ma dysk ${gb}.`,
+    bigger: (gb) => `Inny plan ma ${gb} miejsca.`,
     button: "Zobacz, co zajmuje miejsce",
     why: (org) => `Dostajesz ten e-mail, bo jesteś właścicielem lub administratorem ${org}.`,
   },

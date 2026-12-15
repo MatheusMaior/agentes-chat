@@ -3,6 +3,7 @@ import {
   type CalItem,
   dayEntries,
   dayItemsKey,
+  dayRoutines,
   dragRange,
   grownHeights,
   HOUR_PX,
@@ -13,6 +14,8 @@ import {
   layoutDay,
   onDay,
   rangeLabel,
+  routinePreview,
+  scheduledRoutines,
   toItems,
   upcomingItems,
   viewDays,
@@ -39,6 +42,69 @@ const reminder = (key: string, start: Date): CalItem => ({
 });
 
 describe("calendar layout", () => {
+  test("a busy day shows three upcoming routines, with the full count, even when one runs every 15 minutes", () => {
+    const slots = Array.from({ length: 80 }, (_, i) => ({
+      routineId: String(i),
+      name: "Report",
+      agentId: "ada",
+      at: at(0, i * 15).toISOString(),
+      target: { type: "dm" as const },
+    }));
+    const repeated = slots.map((slot) => ({ ...slot, routineId: "0" }));
+    const result = (hour: number) => routinePreview([...slots, ...repeated], at(hour));
+    expect(result(12).total).toBe(80);
+    expect(result(12).preview.map((slot) => slot.at)).toEqual([at(12), at(12), at(12, 15)].map((d) => d.toISOString()));
+    expect(result(23).preview.map((slot) => slot.at)).toEqual(
+      [at(19, 30), at(19, 45), at(19, 45)].map((d) => d.toISOString()),
+    );
+    expect(routinePreview([], at(0))).toEqual({ total: 0, preview: [] });
+  });
+
+  test("the selected day's list keeps visible records and their permissions in forecast order", () => {
+    const late = { id: "late", canManage: true };
+    const early = { id: "early", canManage: false };
+    const schedules = [late, { id: "other-day", canManage: true }, early];
+    const slots = ["unknown", "early", "late", "early"].map((routineId, i) => ({
+      routineId,
+      name: "Report",
+      agentId: "ada",
+      at: at(9 + i).toISOString(),
+      target: { type: "dm" as const },
+    }));
+    expect(scheduledRoutines(schedules, slots, at(8))).toEqual([
+      { routine: early, at: at(10).toISOString() },
+      { routine: late, at: at(11).toISOString() },
+    ]);
+    expect(scheduledRoutines(schedules, slots, at(11))).toEqual([
+      { routine: late, at: at(11).toISOString() },
+      { routine: early, at: at(12).toISOString() },
+    ]);
+  });
+
+  test("one forecast per routine, even with the same name, out of order or repeated throughout the day", () => {
+    const slot = (routineId: string, hour: number) => ({
+      routineId,
+      name: "Report",
+      agentId: "ada",
+      at: at(hour).toISOString(),
+      target: { type: "dm" as const },
+    });
+    const slots = [slot("a", 16), slot("a", 8), slot("b", 11), slot("a", 12)];
+    expect(dayRoutines(slots, at(8))).toEqual([slot("a", 8), slot("b", 11)]);
+    expect(dayRoutines(slots, at(10))).toEqual([slot("b", 11), slot("a", 12)]);
+    expect(dayRoutines(slots, at(17))).toEqual([slot("b", 11), slot("a", 16)]);
+    expect(
+      dayRoutines(
+        [
+          { ...slot("rem", 8), target: { type: "conversation", channelId: "c", threadId: null, reminder: true } },
+          { ...slot("widget", 9), target: { type: "widget", widgetId: "w", dashboardId: "d" } },
+          { ...slot("a", 9), target: { type: "conversation", channelId: "c", threadId: null } },
+        ],
+        at(8),
+      ).map((r) => r.routineId),
+    ).toEqual(["a"]);
+  });
+
   test("a block drawn past its slot (a title that wraps) pushes the next one beside it", () => {
     // 09:00–09:30 drawn 50px tall reaches 10:08: the 09:45 meeting goes beside it.
     const short = item("short", at(9), at(9, 30));

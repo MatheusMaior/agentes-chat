@@ -86,6 +86,7 @@ import { TaskPanel } from "@/components/tasks/TaskPanel";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useNow } from "@/hooks/useNow";
 import { useRightHandLook } from "@/hooks/useRightHandLook";
+import { usePageTitle } from "@/lib/page-title";
 import { useToast } from "@/lib/toast";
 import "./task-manager.css";
 
@@ -117,6 +118,7 @@ export function TaskManagerPage({
 }) {
   const { t } = useTranslation();
   const { org, me } = useOrg();
+  usePageTitle([t("taskManager.title")]);
   const dir = useDirectory(org.id);
   const look = useRightHandLook();
   const view = useTaskManager(org.id, { since: todayStart() });

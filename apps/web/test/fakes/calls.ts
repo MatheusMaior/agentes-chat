@@ -30,6 +30,8 @@ export interface FakeRoom {
   camera?: string[];
   /** The media connection fails this way (after the server started the call). */
   fail?: "connect" | "no_webrtc";
+  /** The media connection never answers: the call stays connecting. */
+  hang?: boolean;
 }
 
 export interface FakeVoiceCalls {
@@ -82,6 +84,14 @@ export function createFakeCalls(
   const client: CallsApi = {
     available: async () => ({ available: calls().available }),
     live: async () => calls().live.filter((c) => c.state === "live"),
+    presence: async () =>
+      calls()
+        .live.filter((c) => c.state === "live")
+        .flatMap((c) =>
+          c.participants
+            .filter((p) => p.state === "in" || p.state === "joining")
+            .map((p) => ({ kind: p.kind, id: p.id, channelId: c.kind === "dm" ? null : c.channelId })),
+        ),
     get: async (_orgId, callId) => find(callId),
     start: async (_orgId, channelId, clientId) => {
       record("calls.start", channelId, clientId);
@@ -160,6 +170,7 @@ export function fakeCallMedia(api: ApiClient): ConnectCallMedia {
     const call = await api.calls.get("", join.token.replace(/^fake:/, ""));
     const room = calls?.room ?? {};
     if (room.fail) throw new CallMediaError(room.fail);
+    if (room.hang) return new Promise<never>(() => {});
     const members = (): CallMember[] =>
       call.participants
         .filter((p) => p.state === "in")

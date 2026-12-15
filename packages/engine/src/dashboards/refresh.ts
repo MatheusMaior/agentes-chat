@@ -16,9 +16,11 @@ import { can, getMembership, type Membership } from "../organizations";
 import { type EventMerge, queueEventRun, routineInFlight } from "../routine-events";
 import { haltRoutineRuns } from "../routine-firing";
 import { queueRoutineRun } from "../routines";
+import type { ToolContext } from "../tools/types";
 import { assertMayContinuePause, overrideUsagePause } from "../usage-pause";
 import { dashboardRights, requireWidget, viewerOf } from "./access";
 import { publishWidgetChanged, widgetEvent } from "./events";
+import { saveWidgetReading } from "./recipe-store";
 import {
   mayContinueWidgetWait,
   rightHandWidgetsReady,
@@ -572,7 +574,14 @@ async function refuseData(
  */
 export async function applyWidgetUpdate(
   deps: DashboardDeps,
-  input: { orgId: string; widgetId: string; routineRunId: string; agentRunId: string; update: WidgetUpdateInput },
+  input: {
+    orgId: string;
+    widgetId: string;
+    routineRunId: string;
+    agentRunId: string;
+    update: WidgetUpdateInput;
+    replay?: ToolContext["widgetReplay"];
+  },
 ): Promise<WidgetView> {
   const { db } = deps;
   const { orgId, update } = input;
@@ -591,6 +600,16 @@ export async function applyWidgetUpdate(
     .limit(1);
   if (done || rr.finishedAt || !OPEN_RUN.includes(rr.status)) {
     throw new ConflictError("This run already updated its widget", "widget.already_updated");
+  }
+  const { replay } = input;
+  if (
+    replay &&
+    (rr.trigger !== "schedule" ||
+      rr.event ||
+      rr.agentRunId !== input.agentRunId ||
+      widget.updatedAt.getTime() !== replay.updatedAt.getTime())
+  ) {
+    throw new ConflictError("The widget changed while reading", "widget.read_changed");
   }
   const asked = widgetChangeOf(rr.event);
   const change = asked?.text ?? null;
@@ -660,9 +679,26 @@ export async function applyWidgetUpdate(
   const alert =
     widget.alertEnabled && !widget.draft && update.alert?.trim() ? update.alert.trim().slice(0, ALERT_MAX) : null;
   const summary = (update.summary ?? "").replace(/\s+/g, " ").trim().slice(0, SUMMARY_MAX);
+  const request = rr.agentRunId === input.agentRunId ? update.recipe : undefined;
   const now = nowOf(deps);
 
   const row = await db.transaction(async (tx) => {
+    if (replay) {
+      // A cancellation or replacement during a slow read wins. Do not apply an obsolete value or send an alert.
+      const [live] = await tx
+        .select({ id: routineRuns.id })
+        .from(routineRuns)
+        .where(
+          and(
+            eq(routineRuns.orgId, orgId),
+            eq(routineRuns.id, rr.id),
+            eq(routineRuns.status, "started"),
+            eq(routineRuns.agentRunId, input.agentRunId),
+          ),
+        )
+        .for("update");
+      if (!live) throw new ConflictError("The widget run ended", "widget.already_updated");
+    }
     const [updated] = await tx
       .update(dashboardWidgets)
       .set({
@@ -681,8 +717,16 @@ export async function applyWidgetUpdate(
         ...(alert ? { lastAlertAt: now } : {}),
         updatedAt: now,
       })
-      .where(eq(dashboardWidgets.id, widget.id))
+      .where(
+        and(
+          eq(dashboardWidgets.orgId, orgId),
+          eq(dashboardWidgets.id, widget.id),
+          replay || request ? eq(dashboardWidgets.updatedAt, widget.updatedAt) : undefined,
+        ),
+      )
       .returning();
+    if (!updated) throw new ConflictError("The widget changed while reading", "widget.read_changed");
+    await saveWidgetReading(tx, { ...widget, prompt }, spec, input.agentRunId, now, Boolean(alert), request, replay);
     await tx.insert(dashboardWidgetUpdates).values({
       orgId,
       widgetId: widget.id,

@@ -123,23 +123,24 @@ export interface Lane {
 }
 
 const STILL_LANE: Lane = {};
+type BubbleWidth = "text" | "card" | null;
 
 /**
  * Someone else's row: the face's slot and the body side by side, moved together by the pull to the times. `giveWay`
- * (bubbles): they give way while `on` (the row is a bubble) and its bubble is too wide for the times; `slide`
+ * (bubbles): the widest bubble, a full card or the measured words, gives way to the times; `slide`
  * (compact): they slide over with the pull; null (the looks that hold their time): plain views, with no style on the UI
  * thread and nothing measured for a pull that never comes.
  */
 export function RowLanes({
   move,
-  on,
+  bubble,
   spare,
   slot,
   bodyStyle,
   children,
 }: {
   move: "giveWay" | "slide" | null;
-  on: boolean;
+  bubble: BubbleWidth;
   /** The room a bubble leaves at its end before the times reach it (`giveWay`'s `spare`). */
   spare: number;
   /** The face's slot (null: a look without faces). */
@@ -149,7 +150,7 @@ export function RowLanes({
 }) {
   if (move === "giveWay")
     return (
-      <GiveWayLanes on={on} spare={spare} slot={slot} bodyStyle={bodyStyle}>
+      <GiveWayLanes bubble={bubble} spare={spare} slot={slot} bodyStyle={bodyStyle}>
         {children}
       </GiveWayLanes>
     );
@@ -168,24 +169,24 @@ export function RowLanes({
 }
 
 function GiveWayLanes({
-  on,
+  bubble,
   spare,
   slot,
   bodyStyle,
   children,
 }: {
-  on: boolean;
+  bubble: BubbleWidth;
   spare: number;
   slot: { style: StyleProp<ViewStyle>; face: ReactNode } | null;
   bodyStyle: StyleProp<ViewStyle>;
   children: (lane: Lane) => ReactNode;
 }) {
-  const giveWay = useGiveWay(spare);
-  const moved = on ? giveWay.style : undefined;
+  const giveWay = useGiveWay(spare, bubble === "card");
+  const moved = bubble ? giveWay.style : undefined;
   return (
     <>
       {slot ? <Animated.View style={[slot.style, moved]}>{slot.face}</Animated.View> : null}
-      <Animated.View style={[bodyStyle, moved]}>{children(giveWay)}</Animated.View>
+      <Animated.View style={[bodyStyle, moved]}>{children(bubble === "text" ? giveWay : STILL_LANE)}</Animated.View>
     </>
   );
 }
@@ -213,12 +214,12 @@ function SlideLanes({
  * for them; then the row gives way, only as far as they need. `onArea` measures the width the bubble may take and
  * `onBubble` its own: the difference (and `spare`, see `giveWay`) is the room at its right, which the pull fills first.
  */
-export function useGiveWay(spare: number) {
+export function useGiveWay(spare: number, fullWidth: boolean) {
   const pull = useContext(SwipeTimeContext);
   const area = useSharedValue(0);
   const bubble = useSharedValue(0);
   const style = useAnimatedStyle(() => ({
-    transform: [{ translateX: -giveWay(pull.value, area.value, bubble.value, spare) }],
+    transform: [{ translateX: -giveWay(pull.value, area.value, fullWidth ? null : bubble.value, spare) }],
   }));
   const onArea = useCallback(
     (e: LayoutChangeEvent) => {

@@ -171,7 +171,12 @@ pub fn setup(app: &AppHandle) {
         receive(app, urls);
     }
     #[cfg(target_os = "linux")]
-    let _ = app.deep_link().register_all();
+    {
+        let handle = app.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            let _ = handle.deep_link().register_all();
+        });
+    }
 }
 
 /// A second launch carrying a link (Windows, Linux): the link is handled, the main window stays as it is.

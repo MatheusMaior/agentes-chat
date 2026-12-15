@@ -14,17 +14,17 @@ export const matchesNow = (query: string) =>
   typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(query).matches;
 
 /** Whether `query` (a CSS media query) matches now, kept current as the window changes. */
-export function useMatchMedia(query: string) {
-  const [matches, setMatches] = useState(() => matchesNow(query));
+export function useMatchMedia(query: string | null) {
+  const [matches, setMatches] = useState(() => query !== null && matchesNow(query));
   useEffect(() => {
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    if (query === null || typeof window === "undefined" || typeof window.matchMedia !== "function") return;
     const list = window.matchMedia(query);
     const update = () => setMatches(list.matches);
     update();
     list.addEventListener?.("change", update);
     return () => list.removeEventListener?.("change", update);
   }, [query]);
-  return matches;
+  return query !== null && matches;
 }
 
 /**
@@ -32,6 +32,7 @@ export function useMatchMedia(query: string) {
  * needs (Radix flips it over the trigger when there is no room under it either).
  */
 export function useSideWithRoom<S extends "top" | "bottom" | "left" | "right">(side: S) {
-  const phone = useMatchMedia(PHONE_QUERY);
-  return phone && (side === "left" || side === "right") ? "bottom" : side;
+  // Top and bottom menus keep their side on phones. Avoid a viewport listener on every message in a chat.
+  const phone = useMatchMedia(side === "left" || side === "right" ? PHONE_QUERY : null);
+  return phone ? "bottom" : side;
 }

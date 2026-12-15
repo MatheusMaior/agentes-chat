@@ -1,5 +1,5 @@
 import type { TFunction } from "i18next";
-import { type Approval, type Proposal, QUALITY_MEASURES, type QualityMeasure } from "../api/types";
+import { type Approval, type Proposal, QUALITY_MEASURES, type QualityMeasure, type WaitingItem } from "../api/types";
 import { durationText, formatInt, formatPercent, formatUsd, keepWhole } from "./format";
 import { agentGrammar } from "./grammar";
 
@@ -240,12 +240,6 @@ export const teamWeekLessOf = (
     ? { key: "teamWeek.kpi.stop", act: { skip: true } }
     : { key: "teamWeek.less", act: { less: true } };
 
-/**
- * Whether the card shows its counts and what worked: the week's. The day's says only what is worth the reader's time
- * (a card from before it still holds counts).
- */
-export const teamWeekShowsCounts = (card: Pick<TeamWeekCard, "period">) => card.period !== "day";
-
 /** Rows with "Dispensar": a suggestion its reader can put away for good, alone. */
 export const skipsAlone = (row: TeamWeekRow) =>
   row.kind === "retire" || row.kind === "model" || row.kind === "unanswered" || row.kind === "quality";
@@ -342,6 +336,12 @@ function kpiMoveText(say: Say, locale: string, row: Extract<TeamWeekRow, { kind:
 export const teamWeekTitleKey = (card: Pick<TeamWeekCard, "period">) =>
   card.period === "day" ? ("teamWeek.dayTitle" as const) : ("teamWeek.title" as const);
 
+/** A single item in the daily summary needs no second heading. */
+export function teamWeekSectionKey(card: Pick<TeamWeekCard, "period" | "rows">) {
+  if (card.period !== "day") return "teamWeek.improve";
+  return card.rows.length > 1 ? "teamWeek.needsYou" : null;
+}
+
 /** Names the rows need, from the reader's directory. */
 export interface TeamWeekNames {
   agent: (id: string | null) => string;
@@ -382,8 +382,35 @@ function qualityWords(t: TFunction, locale: string, row: Extract<TeamWeekRow, { 
   };
 }
 
+/** The inbox can identify a single open request without repeating its private text in Lodi's DM. */
+type WaitingRequest = Pick<WaitingItem, "id" | "kind" | "source">;
+
+function waitingTitle(
+  say: Say,
+  row: Extract<TeamWeekRow, { kind: "waiting" }>,
+  names: TeamWeekNames,
+  waiting?: readonly WaitingRequest[],
+) {
+  if (row.count === 1 && row.agentId) {
+    const item = waiting?.find((i) => i.id === row.ids[0]);
+    const name = names.agent(row.agentId);
+    const ask = (kind: "question" | "secret" | "browser" | "desktop") =>
+      say(`ask.bar.${kind}`, { name }).replace(/<\/?b>/g, "");
+    if (item?.kind === "agent_question") return ask("question");
+    if (item?.kind === "secret_request") return ask("secret");
+    if (item?.kind === "browser_handoff") return ask(item.source.screen === "desktop" ? "desktop" : "browser");
+  }
+  return say("teamWeek.waiting.title", { count: row.count });
+}
+
 /** A row's title, its line and its button, in the reader's language. */
-export function teamWeekRowText(t: TFunction, locale: string, row: TeamWeekRow, n: TeamWeekNames) {
+export function teamWeekRowText(
+  t: TFunction,
+  locale: string,
+  row: TeamWeekRow,
+  n: TeamWeekNames,
+  waiting?: readonly WaitingRequest[],
+) {
   const say = t as unknown as Say;
   const named = (id: string | null) => agentGrammar(n.agent(id));
   switch (row.kind) {
@@ -452,7 +479,7 @@ export function teamWeekRowText(t: TFunction, locale: string, row: TeamWeekRow, 
       };
     case "waiting":
       return {
-        title: say("teamWeek.waiting.title", { count: row.count }),
+        title: waitingTitle(say, row, n, waiting),
         line: say("teamWeek.waiting.line", { count: row.count, since: n.since(row.since) }),
         action: say("teamWeek.waiting.action"),
       };

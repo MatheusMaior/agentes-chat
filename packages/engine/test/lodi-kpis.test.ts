@@ -342,6 +342,21 @@ describe("the cards lead with them", () => {
     expect(await asks()).toHaveLength(1);
   });
 
+  test("a week with nothing to say posts no card but still asks once which numbers matter", async () => {
+    f = await setup({ rightHand: true });
+    await inZone(f);
+    await salesWidget(f, 10, null);
+    const id = await postTeamWeek({ db: f.db, pubsub: f.pubsub }, f.org.id, {
+      userId: f.owner.id,
+      slot: FRIDAY.toISOString(),
+      period: "week",
+    });
+    expect(id).toBeNull();
+    const messages = await f.db.select().from(schema.messages).where(eq(schema.messages.orgId, f.org.id));
+    expect(messages.filter((m) => m.meta.bodyCode === "kpi_ask")).toHaveLength(1);
+    expect(messages.filter((m) => m.meta.actionCard)).toHaveLength(0);
+  });
+
   test("a day's card comes for a sharp move, once each way it turns", async () => {
     f = await setup({ rightHand: true });
     await inZone(f);

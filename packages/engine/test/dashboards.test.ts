@@ -23,6 +23,7 @@ import {
   requireDashboard,
   saveDashboardLayout,
   setDashboardAudience,
+  setDefaultDashboard,
   setHomeDashboard,
   setMemberRoles,
   shareDashboard,
@@ -468,6 +469,89 @@ describe("My Home (ADR 0135 §9)", () => {
 });
 
 describe("a board on Início (ADR 0135 §18)", () => {
+  test("the workspace default reaches current and new members and leaves personal choices alone", async () => {
+    const org = f.org.id;
+    const nina = await addMember(f.db, org, "member", "nina");
+    const admin = await addMember(f.db, org, "admin", "lia");
+    const sales = await board(nina.id);
+    const ops = await board(nina.id, { title: "Operations" });
+    const mine = await board(nina.id, { audience: "private", title: "My goals" });
+    const view = (id: string) => listDashboards(deps, id, org);
+    await setHomeDashboard(deps, nina.id, org, mine.id);
+    const events: RealtimeEvent[] = [];
+    f.pubsub.subscribe(orgTopic(org), (event) => events.push(event));
+    await setDefaultDashboard(deps, admin.id, org, sales.id);
+    expect(events).toHaveLength(1);
+    expect(await view(f.owner.id)).toMatchObject({ homeDashboardId: sales.id, followsDefault: true });
+    expect(await view(nina.id)).toMatchObject({
+      homeDashboardId: mine.id,
+      defaultDashboardId: sales.id,
+      followsDefault: false,
+    });
+    const theo = await addMember(f.db, org, "member", "theo");
+    expect(await view(theo.id)).toMatchObject({ homeDashboardId: sales.id, followsDefault: true });
+    await setHomeDashboard(deps, theo.id, org, null);
+    await setDefaultDashboard(deps, f.owner.id, org, ops.id);
+    expect(await view(theo.id)).toMatchObject({
+      homeDashboardId: null,
+      followsDefault: false,
+      defaultDashboardId: ops.id,
+    });
+    expect(await view(admin.id)).toMatchObject({ homeDashboardId: ops.id, followsDefault: true });
+    expect(await setHomeDashboard(deps, theo.id, org, "default")).toEqual({ homeDashboardId: ops.id });
+    expect(await view(theo.id)).toMatchObject({ homeDashboardId: ops.id, followsDefault: true });
+    await setDefaultDashboard(deps, admin.id, org, null);
+    expect(await view(theo.id)).toMatchObject({
+      homeDashboardId: null,
+      defaultDashboardId: null,
+      followsDefault: true,
+    });
+    expect((await view(nina.id)).homeDashboardId).toBe(mine.id);
+  });
+
+  test("a restricted, deleted or home board cannot replace the default, even for its owner", async () => {
+    const org = f.org.id;
+    const choose = (id: string | null) => setDefaultDashboard(deps, f.owner.id, org, id);
+    const sales = await board(f.owner.id);
+    const personal = await getOrCreateHome(deps, f.owner.id, org);
+    const hidden = await board(f.owner.id, { audience: "private" });
+    const limited = await board(f.owner.id, { audience: "roles", roleIds: [(await role("Team")).id] });
+    const removed = await board(f.owner.id);
+    await deleteDashboard(deps, f.owner.id, org, removed.id);
+    await choose(sales.id);
+    for (const denied of [personal, hidden, limited, removed]) {
+      await expect(choose(denied.id)).rejects.toMatchObject({ code: "dashboard.not_found" });
+    }
+    expect((await listDashboards(deps, f.owner.id, org)).defaultDashboardId).toBe(sales.id);
+  });
+
+  test("losing a personal board falls back to the team. Narrowing or deleting the default retires it", async () => {
+    const org = f.org.id;
+    const nina = await addMember(f.db, org, "member", "nina");
+    const sales = await board(f.owner.id);
+    const other = await board(f.owner.id);
+    const share = (id: string, audience: "private" | "workspace") =>
+      shareDashboard(deps, f.owner.id, org, id, { audience, roleIds: [], editPolicy: "owner" });
+    const view = () => listDashboards(deps, nina.id, org);
+    await setDefaultDashboard(deps, f.owner.id, org, sales.id);
+    await setHomeDashboard(deps, nina.id, org, other.id);
+    await share(other.id, "private");
+    expect(await view()).toMatchObject({ homeDashboardId: sales.id, followsDefault: true });
+    await share(sales.id, "private");
+    expect(await view()).toMatchObject({ homeDashboardId: null, defaultDashboardId: null });
+    await share(sales.id, "workspace");
+    expect((await view()).defaultDashboardId).toBeNull();
+    await setDefaultDashboard(deps, f.owner.id, org, sales.id);
+    const [row] = await f.db.select().from(schema.dashboards).where(eq(schema.dashboards.id, sales.id));
+    if (!row) throw new Error("missing dashboard");
+    await setDashboardAudience(deps, row, "private", []);
+    await setDashboardAudience(deps, row, "workspace", []);
+    expect((await view()).defaultDashboardId).toBeNull();
+    await setDefaultDashboard(deps, f.owner.id, org, sales.id);
+    await deleteDashboard(deps, f.owner.id, org, sales.id);
+    expect(await view()).toMatchObject({ homeDashboardId: null, defaultDashboardId: null });
+  });
+
   test("any board the person sees, for them only; null is their own home again", async () => {
     const nina = await addMember(f.db, f.org.id, "member", "nina");
     const sales = await board(f.owner.id);

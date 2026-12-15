@@ -16,7 +16,7 @@ import {
 } from "../../control/activity";
 import { orgName, pairedHomes } from "../../control/store";
 import { agentOf, useAppInfo } from "../../hooks";
-import { desktopStrings, systemLocale } from "../../i18n";
+import type { DesktopTranslations } from "../../i18n/keys.en";
 import { mountReportPanel } from "../../report/panel";
 import { computerReport } from "../../report/report";
 import { AgentFace, OrgTile } from "../../ui/bits";
@@ -210,7 +210,11 @@ function ComputerReport({ homeId, onClose }: { homeId: string; onClose: () => vo
     const el = document.createElement("div");
     el.className = "dk-report-scrim";
     dialog.append(el);
-    const words = desktopStrings(systemLocale()).report;
+    // The panel interpolates the raw templates itself. Both dictionaries are already in this window.
+    const words: DesktopTranslations["report"] = {
+      ...i18n.getResource("en", "translation", "desktop.report"),
+      ...i18n.getResource(i18n.language, "translation", "desktop.report"),
+    };
     let unmount = () => {};
     let live = true;
     // This computer's system and size come too; an app whose Rust is older than its page goes without them.
@@ -240,7 +244,7 @@ function ComputerReport({ homeId, onClose }: { homeId: string; onClose: () => vo
       unmount();
       el.remove();
     };
-  }, [store, app, homeId, info, i18n.language]);
+  }, [store, app, homeId, info, i18n, i18n.language]);
   return <span ref={anchor} hidden />;
 }
 

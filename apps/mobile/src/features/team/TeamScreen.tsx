@@ -25,6 +25,7 @@ import {
   Button,
   Disclosure,
   EmptyState,
+  FacePile,
   LIST_AVATAR,
   ListRow,
   PressScale,
@@ -177,6 +178,7 @@ function TeamBody({
   roles: OrgRole[] | undefined;
 }) {
   const { t } = useTranslation();
+  const c = useColors();
   // Nobody to chart yet: no heading over nothing, no count of nobody.
   const charts = lodi !== undefined || chart.length > 0;
   return (
@@ -211,13 +213,11 @@ function TeamBody({
           </View>
           {outside.length > 0 ? (
             <View style={styles.outside}>
-              <View style={styles.faces}>
-                {outside.slice(0, CHANNEL_FACES).map((a, i) => (
-                  <View key={a.id} style={i > 0 ? styles.overlap : undefined}>
-                    <AgentFace agentId={a.id} size={24} live={false} />
-                  </View>
+              <FacePile size={24} ground={c.bg}>
+                {outside.slice(0, CHANNEL_FACES).map((a) => (
+                  <AgentFace key={a.id} agentId={a.id} size={24} live={false} />
                 ))}
-              </View>
+              </FacePile>
               <Text variant="small" tone="muted" numberOfLines={1} style={styles.grow}>
                 {`${t("team.list.noChannel")}: ${outside.map((a) => a.name).join(", ")}`}
               </Text>
@@ -501,18 +501,11 @@ function ChannelCard({
       <Text variant="title" numberOfLines={1}>
         {`#${name}`}
       </Text>
-      <View style={styles.faces}>
-        {agents.slice(0, CHANNEL_FACES).map((a, i) => (
-          <View key={a.id} style={i > 0 ? styles.overlap : undefined}>
-            <AgentFace agentId={a.id} size={AGENT} mode={a.busy ? "run" : "idle"} live={false} ring={c.raised} />
-          </View>
+      <FacePile size={AGENT} ground={c.raised} more={more}>
+        {agents.slice(0, CHANNEL_FACES).map((a) => (
+          <AgentFace key={a.id} agentId={a.id} size={AGENT} mode={a.busy ? "run" : "idle"} live={false} />
         ))}
-        {more > 0 ? (
-          <Text variant="footnote" tone="faint" style={styles.more}>
-            {`+${more}`}
-          </Text>
-        ) : null}
-      </View>
+      </FacePile>
       <Text variant="footnote" tone="faint" numberOfLines={1}>
         {agents.map((a) => a.name).join(", ")}
       </Text>
@@ -550,9 +543,6 @@ const styles = StyleSheet.create({
   grid: { flexDirection: "row", flexWrap: "wrap", gap: COLUMN_GAP, paddingHorizontal: SCREEN_X },
   card: { borderRadius: 20, borderBottomLeftRadius: 6 },
   cardIn: { padding: 16, gap: 8 },
-  faces: { flexDirection: "row", alignItems: "center" },
-  overlap: { marginLeft: -8 },
-  more: { marginLeft: 6 },
   outside: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: SCREEN_X, paddingTop: 14 },
   grow: { flex: 1, minWidth: 0 },
   semibold: { fontWeight: weights.semibold },

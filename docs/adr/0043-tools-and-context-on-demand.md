@@ -151,3 +151,23 @@ On the API brain the tools come first in the prompt cache, before the system pro
 **B12 on other providers starts at a quarter of the window.** On providers other than Claude's own API, old tool steps read cut only once the run's messages pass a quarter of the model's window, or of the agent's limit when smaller (`CUT_TOOL_STEPS_FROM` in `context-budget.ts`, estimated with `estimateRequestTokens`). Short and medium investigations keep every result whole, the evidence an answer is built from; a long run pays for that in tokens until the cut starts. The messages grow through a run, so the cut starts once and then moves at its anchors as before. Computer brains' text view is unchanged.
 
 **A removed result keeps its start and end.** When a request would not fit the window and `fitContextWindow` removes an old result, the placeholder keeps its first 500 and last 100 characters and the call's name, as B12's cut does. It says the middle can't be reopened (`expand` doesn't reach it: the compacted transcript is saved without it) and to call the tool again only if the run needs it, so the model neither guesses the middle nor repeats a call it can do without. A result made large only by its images keeps its text. Tested in `context-budget.test.ts` and `token-trim.test.ts`.
+
+## Addendum (2026-12-15) · Tool history in larger windows
+
+On the API brain with `expand`, the smaller of the model's window and the agent's chosen limit determines the regular cut. Sizes below are in characters. The old result and input thresholds apply only to older steps.
+
+| Window | Whole recent steps | Cut advances by | Result threshold | Input threshold |
+| --- | ---: | ---: | ---: | ---: |
+| Below 400K | 4 | 4 | 1,500 | 1,500 |
+| 400K to below 1M | 12 | 8 | 8,000 | 4,000 |
+| 1M or more | 24 | 12 | 16,000 | 8,000 |
+
+The quarter-window threshold still defers the first cut while the request fits. Under pressure the engine counts system text, tool definitions, output reservation, margin and the input cap. It uses the smaller policy on the oldest batches needed before permanently removing a result. It computes the savings at previous steps in one pass, so an anchor crossing cannot restore an already shortened batch under the same budget. The fit check and the outgoing call use the same view. Claude's own API and computer brains keep their previous behavior.
+
+Holding evidence longer increases the input sent. In a synthetic run with 55K fixed tokens, an automatic input cap on a 1M model and 80 results of 12,000 characters each, the prior policy changed the message prefix six times and shortened 76 results. The new one kept all 80 whole, with about 34% more estimated cumulative input before cache discounts. This measures request composition. Actual cache hits, latency, cost and answer quality depend on the provider and workload.
+
+### Reopening a result after compaction (2026-12-15)
+
+Under pressure, the reversible cut can advance one step at a time between anchors, keeping the four most recent steps whole. When the run still needs space, a shortened result can now point to saved text. The transcript keeps up to 256 calls and 4 MiB of JSON outside the model's messages, favoring recent calls. The archive holds the arguments and result text already available to the agent. Images, opaque provider blocks and calls to `expand` itself are excluded.
+
+The summary (ADR 0051) lists saved call ids in a short index. Reading archived text requires `expand` and `context:read` on the same organization, agent and run. A continuation carries its own transcript forward. Results outside the bounds can expire, so a reference is a hint to try the saved text. A run without the tool can still use saved originals to prepare a summary.

@@ -122,6 +122,21 @@ export const Approval = z
       .array(z.object({ text: z.string(), at: z.string() }))
       .optional()
       .openapi({ description: "One approval only: what the agent said at each turn before asking." }),
+    trigger: z
+      .object({
+        messageId: z.uuid(),
+        channelId: z.uuid(),
+        threadId: z.uuid().nullable(),
+        author: z.object({ type: z.enum(["person", "agent", "app"]), id: z.string().nullable() }),
+        text: z.string().openapi({ description: "The start of its text." }),
+        at: z.string(),
+      })
+      .nullable()
+      .optional()
+      .openapi({
+        description:
+          "One approval only: the message its run answers, for whoever reads that conversation. Null: none, or not yours to read.",
+      }),
     approveAlways: z
       .object({ tool: z.string(), actions: z.array(z.string()), routineId: z.string().optional() })
       .nullable()

@@ -1,8 +1,13 @@
 import type { TeamCheck } from "../api/types";
 
-/** The team checks a message carries (`meta.teamChecks`, ADR 0064), if any. */
-export const teamChecksOf = (meta: Record<string, unknown> | undefined): TeamCheck[] =>
-  Array.isArray(meta?.teamChecks) ? (meta.teamChecks as TeamCheck[]) : [];
+/**
+ * The team checks a message carries (`meta.teamChecks`, ADR 0064) that people see: not one where the agent only
+ * found its own earlier action (`self`, its author), which tells a person nothing.
+ */
+export const teamChecksOf = (meta: Record<string, unknown> | undefined, self?: string | null): TeamCheck[] =>
+  Array.isArray(meta?.teamChecks)
+    ? (meta.teamChecks as TeamCheck[]).filter((c) => !self || c.matches[0]?.agentId !== self)
+    : [];
 
 /** What a target is, for its icon: an address, a phone number, a page, or code. */
 export function targetKind(target: string): "email" | "phone" | "code" | "url" | "other" {

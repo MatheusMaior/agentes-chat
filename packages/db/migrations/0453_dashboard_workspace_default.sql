@@ -1,0 +1,2 @@
+ALTER TABLE "dashboards" ADD COLUMN "workspace_default" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+CREATE UNIQUE INDEX "dashboards_one_default" ON "dashboards" USING btree ("org_id") WHERE "dashboards"."workspace_default";

@@ -1,16 +1,18 @@
 import { keys, useChannels, useDms } from "@agenteschat/client";
+import { inCallWords } from "@agenteschat/client/lib/call-card";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { useRealtime } from "@/providers/realtime";
-import { Button, type HeaderMenuItem, Text, useTheme, useToast } from "@/ui";
+import { Button, FacePile, type HeaderMenuItem, Text, useTheme, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
 import { SPACE } from "@/ui/rhythm";
+import { Face } from "../shared/Face";
 import { useMeId, useOrgId } from "../shared/hooks";
 import { liveCallIn, offersCall, ringEventOf } from "./logic";
-import { callKeys, useCalls, useCallsAvailable, useLiveCalls } from "./queries";
+import { callKeys, useCallPresence, useCalls, useCallsAvailable, useLiveCalls } from "./queries";
 import { callNow, joinCall, useCallSession } from "./session";
 
 /** Where a call happens, in words: a channel's name, or who a DM is with. */
@@ -23,6 +25,16 @@ export function useCallPlace(channelId: string | undefined): string {
   if (dm) return dm.with.name;
   const channel = channels.data?.find((c) => c.id === channelId);
   return channel ? `#${channel.name}` : "";
+}
+
+/** "In a call" (or "In a call in #standup" where that channel is mine to see) for a profile; null when not in one. */
+export function useInCallText(kind: "person" | "agent", id: string): string | null {
+  const { t } = useTranslation();
+  const orgId = useOrgId();
+  const where = useCallPresence().get(`${kind}:${id}`);
+  const channels = useChannels(orgId);
+  if (!where) return null;
+  return inCallWords(t, where, channels.data?.find((c) => c.id === where.channelId)?.name);
 }
 
 /**
@@ -51,7 +63,15 @@ export function useStartCall() {
         qc.setQueryData(callKeys.call(orgId, answer.call.id), answer.call);
         void qc.invalidateQueries({ queryKey: callKeys.live(orgId) });
         router.push(`/call/${answer.call.id}`);
-        await joinCall({ calls, orgId, callId: answer.call.id, channelId, meId, join: answer.join });
+        await joinCall({
+          calls,
+          orgId,
+          callId: answer.call.id,
+          channelId,
+          meId,
+          join: answer.join,
+          kind: answer.call.kind,
+        });
       } catch (error) {
         toast({ title: errorText(t, error, i18n.language), icon: "x" });
       } finally {
@@ -114,6 +134,10 @@ export function useCallEntry(o: {
   };
 }
 
+/** Faces the strip over the composer shows before "+N", and their size. */
+const STRIP_FACES = 4;
+const STRIP_FACE = 22;
+
 /**
  * Over the composer, while a call is on in this conversation: who is in it, and Join (or Back to the call when this
  * phone is in it). Null when there is none.
@@ -128,11 +152,17 @@ export function useCallStrip(channelId: string, enabled: boolean) {
   return useMemo(() => {
     if (!enabled || !available || !live) return null;
     const mine = session?.callId === live.id && session.status !== "ended";
-    const count = live.participants.filter((p) => p.state === "in").length;
+    const inCall = live.participants.filter((p) => p.state === "in");
+    const faces = inCall.slice(0, STRIP_FACES);
     return (
       <View style={[styles.strip, { backgroundColor: colors.raised, borderColor: colors.line }]}>
+        <FacePile size={STRIP_FACE} ground={colors.raised} more={inCall.length - faces.length}>
+          {faces.map((p) => (
+            <Face key={`${p.kind}:${p.id}`} who={{ type: p.kind, id: p.id }} size={STRIP_FACE} live={false} />
+          ))}
+        </FacePile>
         <Text variant="subhead" numberOfLines={2} style={styles.stripWords}>
-          {t("mobile.phoneCall.liveHere", { count })}
+          {t("mobile.phoneCall.liveHere", { count: inCall.length })}
         </Text>
         <Button
           variant="primary"

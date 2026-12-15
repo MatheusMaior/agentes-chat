@@ -372,6 +372,9 @@
     "headerAgent": "{{who}}. Open het profiel",
     "headerChannel": "{{who}}. Opties",
     "headerMembers": "{{who}}. Bekijk wie er is",
+    "inPortrait": "Op de groepsafbeelding",
+    "otherParticipants": "Andere deelnemers ({{count}})",
+    "seeParticipants": "Alle deelnemers bekijken ({{count}})",
     "switchHint": "Ingedrukt houden om van gesprek te wisselen",
     "switchTitle": "Van gesprek wisselen",
     "switchSearch": "Gesprekken zoeken",
@@ -2766,7 +2769,16 @@
       "routine": "Zijn routine",
       "title": "Titel",
       "titlePlaceholder": "Een korte naam voor de widget",
-      "titleSaved": "Titel opgeslagen"
+      "titleSaved": "Titel opgeslagen",
+      "screenAdd": "Voeg toe aan beginscherm",
+      "screenTitle": "Widget op het beginscherm",
+      "screenPrivacy": "Deze widget komt in de widgetgalerie van je telefoon. Iedereen die je beginscherm ziet, kan de gegevens lezen.",
+      "screenAllow": "Sta deze widget toe",
+      "screenStop": "Verberg de gegevens",
+      "screenIos": "Houd een lege plek op het beginscherm ingedrukt. Tik op Wijzig en dan op Voeg widget toe, of tik op +. Zoek naar agentes en voeg de widget toe.",
+      "screenChoose": "Houd de widget ingedrukt en tik op Wijzig widget om te kiezen wat je ziet.",
+      "screenLatest": "Deze iPhone toont de widget die je het laatst hebt toegestaan.",
+      "screenAndroid": "Houd een lege plek op het beginscherm ingedrukt. Tik op Widgets, zoek naar agentes en kies je widget."
     },
     "example": {
       "stats1": "Bezoekers",
@@ -3344,7 +3356,6 @@
     "ringing": "Belt je",
     "ringingIn": "Een gesprek in {{place}}",
     "decline": "Weigeren",
-    "reply": "Bericht",
     "answer": "Opnemen",
     "endedTitle": "Gesprek beëindigd",
     "endedIdle": "Het gesprek stopte na een stille tijd.",
@@ -3376,7 +3387,10 @@
       "tabRecap": "Samenvatting",
       "tabTranscript": "Transcriptie",
       "noTranscript": "Dit gesprek heeft geen transcriptie",
-      "missing": "Open de samenvatting via het bericht in de chat"
+      "missing": "Open de samenvatting via het bericht in de chat",
+      "writing": "Samenvatting wordt geschreven",
+      "failed": "De samenvatting kon niet worden geschreven",
+      "readTranscript": "Transcript lezen"
     },
     "voice": {
       "title": "Stem en gesprekken",

@@ -8940,33 +8940,6 @@
       "other": "{{count}} suggestions"
     }
   },
-  "teamWeek.stat.done": {
-    "value": "runs finished"
-  },
-  "teamWeek.stat.stuck": {
-    "value": "got stuck"
-  },
-  "teamWeek.stat.waiting": {
-    "value": "wait for you"
-  },
-  "teamWeek.stat.budget": {
-    "value": "of {{budget}} this month"
-  },
-  "teamWeek.worked": {
-    "value": "Worked"
-  },
-  "teamWeek.workedRuns": {
-    "value": {
-      "one": "{{name}} did {{count}} job in #{{channel}}",
-      "other": "{{name}} did {{count}} jobs in #{{channel}}"
-    }
-  },
-  "teamWeek.workedTasks": {
-    "value": {
-      "one": "{{name}} closed {{count}} task",
-      "other": "{{name}} closed {{count}} tasks"
-    }
-  },
   "teamWeek.improve": {
     "value": "To improve"
   },
@@ -10911,9 +10884,6 @@
   "teamChecks.teammate": {
     "value": "Didn't repeat: <b>{{who}}</b> already did this with {{target}} {{when}}"
   },
-  "teamChecks.self": {
-    "value": "Didn't repeat: I already did this with {{target}} {{when}}"
-  },
   "teamChecks.someone": {
     "value": "Didn't repeat: someone on the team already did this with {{target}} {{when}}"
   },
@@ -11959,6 +11929,15 @@
   },
   "presence.idle": {
     "value": "Idle"
+  },
+  "presence.inCall": {
+    "value": "In a call"
+  },
+  "presence.inCallAt": {
+    "value": "In a call in #{{channel}}"
+  },
+  "presence.inThisCall": {
+    "value": "In the call"
   },
   "presence.lower.online": {
     "value": "online"
@@ -13790,6 +13769,9 @@
   "ask.kind.code": {
     "value": "Suggests a code session"
   },
+  "ask.kind.event": {
+    "value": "Proposes an event"
+  },
   "ask.kindDone.approval": {
     "value": "Asked for your approval"
   },
@@ -13820,6 +13802,9 @@
   "ask.kindDone.code": {
     "value": "Suggested a code session"
   },
+  "ask.kindDone.event": {
+    "value": "Proposed an event"
+  },
   "ask.kindDoneOther.approval": {
     "value": "Asked for approval"
   },
@@ -13831,6 +13816,42 @@
   },
   "ask.kindDoneOther.desktop": {
     "value": "Needed someone on the computer"
+  },
+  "ask.card.approval": {
+    "value": "Approval request"
+  },
+  "ask.card.secret": {
+    "value": "Secret request"
+  },
+  "ask.card.question": {
+    "value": "Question"
+  },
+  "ask.card.location": {
+    "value": "Location request"
+  },
+  "ask.card.browser": {
+    "value": "Help in the browser"
+  },
+  "ask.card.desktop": {
+    "value": "Help on the computer"
+  },
+  "ask.card.proposal": {
+    "value": "Change proposal"
+  },
+  "ask.card.agent": {
+    "value": "New agent"
+  },
+  "ask.card.team": {
+    "value": "New team"
+  },
+  "ask.card.firstTask": {
+    "value": "First task"
+  },
+  "ask.card.code": {
+    "value": "Code session"
+  },
+  "ask.card.event": {
+    "value": "Event proposal"
   },
   "ask.waitingYou": {
     "value": "waiting for you"
@@ -13846,6 +13867,30 @@
   },
   "ask.otherAnswer": {
     "value": "Another answer"
+  },
+  "ask.dock.label": {
+    "value": {
+      "one": "A request waiting for you",
+      "other": "{{count}} requests waiting for you"
+    }
+  },
+  "ask.dock.count": {
+    "value": "{{at}} of {{count}}"
+  },
+  "ask.dock.previous": {
+    "value": "Previous request"
+  },
+  "ask.dock.next": {
+    "value": "Next request"
+  },
+  "ask.dock.fold": {
+    "value": "Fold the request"
+  },
+  "ask.dock.unfold": {
+    "value": "Open the request"
+  },
+  "ask.dock.below": {
+    "value": "View"
   },
   "ask.bar.approval": {
     "value": "<b>{{name}}</b> is waiting for your approval"
@@ -13879,6 +13924,9 @@
   },
   "ask.bar.code": {
     "value": "<b>{{name}}</b> suggests a code session"
+  },
+  "ask.bar.event": {
+    "value": "<b>{{name}}</b> proposes an event"
   },
   "ask.bar.more": {
     "value": "+{{count}}"
@@ -13951,6 +13999,24 @@
   },
   "approval.seeDetails": {
     "value": "See details"
+  },
+  "approval.hideDetails": {
+    "value": "Hide details"
+  },
+  "approval.trigger.from": {
+    "value": "In reply to {{name}}"
+  },
+  "approval.trigger.plain": {
+    "value": "In reply to a message"
+  },
+  "approval.trigger.open": {
+    "value": "Open in conversation"
+  },
+  "approval.command": {
+    "value": "Command"
+  },
+  "approval.commandIn": {
+    "value": "Command in {{language}}"
   },
   "approval.notNow": {
     "value": "Not now"
@@ -14255,6 +14321,9 @@
   "approval.warning.unsent": {
     "value": "Stays in drafts: nothing is sent"
   },
+  "approval.warning.computer": {
+    "value": "Can change files on the computer it works on"
+  },
   "approval.seeWholeText": {
     "value": "See the whole text"
   },
@@ -14301,13 +14370,13 @@
     "value": "Nobody approved it before its time, so nothing was done."
   },
   "approval.titles.run_code": {
-    "value": "Run {{language}} code"
+    "value": "Run a command"
   },
   "approval.titles.upload_file": {
     "value": "Send {{path}} to the Drive"
   },
   "approval.titles.run_skill_script": {
-    "value": "Run script {{path}} of the skill {{skill}}"
+    "value": "Use the {{skill}} skill"
   },
   "approval.titles.post_message": {
     "value": "Post in #{{channel}}"
@@ -14492,6 +14561,9 @@
   "home.waiting.title": {
     "value": "Waiting on you"
   },
+  "home.waiting.hint": {
+    "value": "Approval requests, questions and mentions appear here."
+  },
   "home.working.title": {
     "value": "Working now"
   },
@@ -14609,6 +14681,30 @@
       "other": "{{names}} are offline with agents waiting."
     }
   },
+  "notifications.teamWatch.access_gap": {
+    "value": {
+      "one": "Your agents keep hitting the same refusal from {{names}}. Retrying won't change it, so give access or tell them who can.",
+      "other": "Your agents keep hitting the same refusals from {{names}}. Retrying won't change them, so give access or tell them who can."
+    }
+  },
+  "notifications.teamWatch.always_candidate": {
+    "value": {
+      "one": "This week you approved every request from {{names}} and refused none.",
+      "other": "This week you approved every request from {{names}} and refused none."
+    }
+  },
+  "notifications.teamWatch.routines_orphaned": {
+    "value": {
+      "one": "{{names}} was archived and its dashboard updates stopped. Hand them to another agent.",
+      "other": "{{names}} were archived and their dashboard updates stopped. Hand them to other agents."
+    }
+  },
+  "notifications.teamWatch.plan_limit": {
+    "value": {
+      "one": "{{names}} hit its limit today with several agents waiting on it.",
+      "other": "{{names}} hit their limits today with several agents waiting on them."
+    }
+  },
   "notifications.teamWatch.ownSignIn": {
     "value": "{{cli}} on {{computer}}"
   },
@@ -14626,6 +14722,18 @@
   },
   "notifications.teamWatch.act.computer": {
     "value": "Switch computer"
+  },
+  "notifications.teamWatch.act.access": {
+    "value": "See access"
+  },
+  "notifications.teamWatch.act.approvals": {
+    "value": "Approval settings"
+  },
+  "notifications.teamWatch.act.routines": {
+    "value": "See routines"
+  },
+  "notifications.teamWatch.act.plan": {
+    "value": "See AI accounts"
   },
   "notifications.docTitleUnread": {
     "value": "({{count}}) Inbox"
@@ -17814,7 +17922,7 @@
     "value": "Archive"
   },
   "agentPage.archive.help": {
-    "value": "Leaves the agent list and the channels, and routines stop. Conversations, memory and history are kept."
+    "value": "Leaves the team. You choose who takes over its routines, tasks and channels. Conversations and memory are kept."
   },
   "agentPage.archive.title": {
     "value": "Archive {{name}}?"
@@ -17824,6 +17932,90 @@
   },
   "agentPage.archive.done": {
     "value": "{{name}} was archived."
+  },
+  "agentPage.archive.intro": {
+    "value": "{{name}} leaves the team. Choose what happens to what depends on it."
+  },
+  "agentPage.archive.alone": {
+    "value": "{{name}} leaves the team. Nothing depends on it."
+  },
+  "agentPage.archive.kept": {
+    "value": "Kept: memory, conversations, apps, keys, its computer and sign-in. Unarchiving brings it all back."
+  },
+  "agentPage.archive.handTo": {
+    "value": "Hand to {{name}}"
+  },
+  "agentPage.archive.takesOver": {
+    "value": "{{name}} takes over"
+  },
+  "agentPage.archive.keepPaused": {
+    "value": "Leave paused"
+  },
+  "agentPage.archive.unassigned": {
+    "value": "Leave unassigned"
+  },
+  "agentPage.archive.nobody": {
+    "value": "Nobody"
+  },
+  "agentPage.archive.who": {
+    "value": "Who takes over: {{group}}"
+  },
+  "agentPage.archive.routinesKept": {
+    "value": {
+      "one": "1 routine stayed paused.",
+      "other": "{{count}} routines stayed paused."
+    }
+  },
+  "agentPage.archive.groups.routines": {
+    "value": "Routines"
+  },
+  "agentPage.archive.groups.widgets": {
+    "value": "Dashboard widgets"
+  },
+  "agentPage.archive.groups.tasks": {
+    "value": "Open tasks"
+  },
+  "agentPage.archive.groups.channels": {
+    "value": "Channels"
+  },
+  "agentPage.archive.groups.approvals": {
+    "value": "Waiting for approval"
+  },
+  "agentPage.archive.widgetsOn": {
+    "value": {
+      "one": "On the {{boards}} board",
+      "other": "On the {{boards}} boards"
+    }
+  },
+  "agentPage.archive.widgetsAny": {
+    "value": "On the workspace's dashboards"
+  },
+  "agentPage.archive.channelsLeads": {
+    "value": "Leads {{channels}}"
+  },
+  "agentPage.archive.channelsAnswers": {
+    "value": "Works in {{channels}}"
+  },
+  "agentPage.archive.channelsBoth": {
+    "value": "Leads {{leads}} and works in {{answers}}"
+  },
+  "agentPage.archive.approvalsText": {
+    "value": "Requests nobody has decided yet"
+  },
+  "agentPage.archive.surfacesText": {
+    "value": {
+      "one": "{{accounts}} stops answering",
+      "other": "{{accounts}} stop answering"
+    }
+  },
+  "agentPage.archive.outcome.widgets": {
+    "value": "Go with the routines"
+  },
+  "agentPage.archive.outcome.approvals": {
+    "value": "Get canceled"
+  },
+  "agentPage.archive.outcome.surfaces": {
+    "value": "Stays paused"
   },
   "agentPage.delete.action": {
     "value": "Delete {{name}}"
@@ -21473,6 +21665,12 @@
   },
   "scopes.telegram_messages_read.description": {
     "value": "List the bot's chats and read what people wrote to it or where it is."
+  },
+  "scopes.clarity_insights_read.label": {
+    "value": "Read the dashboard"
+  },
+  "scopes.clarity_insights_read.description": {
+    "value": "Read the project's figures for the last 1 to 3 days, by browser, device, country, source, campaign or page. Clarity allows 10 reads a day per project."
   },
   "scopes.telegram_messages_write.label": {
     "value": "Send messages"
@@ -26879,6 +27077,27 @@
   "calendar.title": {
     "value": "Calendar"
   },
+  "calendar.create": {
+    "value": "Create"
+  },
+  "calendar.dayRoutines": {
+    "value": "Routines for the day"
+  },
+  "calendar.todayRoutines": {
+    "value": "Today’s routines"
+  },
+  "calendar.allRoutines": {
+    "value": "View all routines"
+  },
+  "calendar.seeDayRoutines": {
+    "value": "View all {{total}} for the day"
+  },
+  "calendar.next30": {
+    "value": "Next 30 days"
+  },
+  "calendar.emptyDay": {
+    "value": "Nothing scheduled for this day."
+  },
   "calendar.prev.day": {
     "value": "Previous day"
   },
@@ -27004,6 +27223,15 @@
   },
   "calendar.proposalWaits": {
     "value": "{{name}} confirms this event."
+  },
+  "calendar.organizer": {
+    "value": "Organized by {{name}}"
+  },
+  "calendar.deleteAsk": {
+    "value": "Delete this event?"
+  },
+  "calendar.rsvp.going": {
+    "value": "Are you going?"
   },
   "calendar.rsvp.accept": {
     "value": "Going"
@@ -27140,8 +27368,26 @@
   "calendar.form.repeat": {
     "value": "Repeats"
   },
+  "calendar.form.noRepeat": {
+    "value": "Doesn't repeat"
+  },
+  "calendar.form.customRepeat": {
+    "value": "Custom recurrence"
+  },
+  "calendar.form.applyRepeat": {
+    "value": "Apply recurrence"
+  },
   "calendar.form.participants": {
     "value": "Participants"
+  },
+  "calendar.form.addGuest": {
+    "value": "Add"
+  },
+  "calendar.form.addLocation": {
+    "value": "Add location or link"
+  },
+  "calendar.form.addDescription": {
+    "value": "Add description"
   },
   "calendar.form.participantsSearch": {
     "value": "Search people and agents"
@@ -34616,11 +34862,20 @@
   "storage.current": {
     "value": "In use"
   },
+  "storage.split.files": {
+    "value": "Files"
+  },
+  "storage.split.computer": {
+    "value": "Workspace computer"
+  },
   "storage.computer.title": {
     "value": "Workspace computer"
   },
   "storage.computer.used": {
     "value": "{{used}} of {{size}} in use"
+  },
+  "storage.computer.inUse": {
+    "value": "{{used}} in use"
   },
   "storage.computer.bar": {
     "value": "The workspace computer's disk"
@@ -34656,7 +34911,7 @@
     "value": "Free up space on the workspace computer: clear caches and temporary files (package managers, browsers, build tools), node_modules folders and container images nobody uses, then tell me what else takes the most room."
   },
   "storage.computer.bigger": {
-    "value": "Another plan comes with a {{gb}} GB disk."
+    "value": "Another plan comes with {{gb}} GB of storage."
   },
   "storage.usage.files": {
     "value": "{{size}} of files"
@@ -36267,6 +36522,12 @@
   "connectors.can.himetrica.2": {
     "value": "Create and edit funnels"
   },
+  "connectors.can.clarity.1": {
+    "value": "See traffic and engagement for the last 3 days"
+  },
+  "connectors.can.clarity.2": {
+    "value": "Spot rage clicks, dead clicks and errors"
+  },
   "connectors.can.meta_ads.1": {
     "value": "See campaigns and results"
   },
@@ -37004,6 +37265,9 @@
   },
   "connectors.descriptions.himetrica": {
     "value": "Visitors, funnels, revenue and search traffic."
+  },
+  "connectors.descriptions.clarity": {
+    "value": "A Clarity project's traffic, engagement and frustration signals for the last 3 days."
   },
   "connectors.descriptions.meta_ads": {
     "value": "Facebook and Instagram ad campaigns and results."
@@ -39729,6 +39993,9 @@
   "toolNames.label.offer_feedback": {
     "value": "Offer to report a problem"
   },
+  "toolNames.label.live_insights": {
+    "value": "Read the Clarity dashboard"
+  },
   "toolNames.label.list_chats": {
     "value": "List chats"
   },
@@ -40578,6 +40845,18 @@
   "connectFlow.done.everyone": {
     "value": "Every agent can use it."
   },
+  "connectFlow.done.some": {
+    "value": {
+      "one": "{{names}} can use it.",
+      "other": "{{names}} can use it."
+    }
+  },
+  "connectFlow.done.someMore": {
+    "value": "{{names}} and {{count}} more can use it."
+  },
+  "connectFlow.done.nobody": {
+    "value": "No agent can use it yet."
+  },
   "connectFlow.done.asks": {
     "value": {
       "one": "{{count}} action asks for approval in the chat.",
@@ -40670,6 +40949,12 @@
   },
   "connectFlow.git.tokenHelp.git": {
     "value": "The token the server takes as git's password. If it wants a username, type username:token."
+  },
+  "connectFlow.clarity.token": {
+    "value": "API token"
+  },
+  "connectFlow.clarity.steps": {
+    "value": "In Clarity, open your project, then Settings › Data Export, and select Generate new API token. Copy the token and paste it here. Each token reads one project. Clarity allows 10 reads a day per project."
   },
   "connectFlow.telegram.token": {
     "value": "Bot token"
@@ -43331,6 +43616,9 @@
   },
   "errors.agent.ownerRoleUnknown": {
     "value": "That role no longer exists in this workspace. Pick another owner."
+  },
+  "errors.agent.archiveSuccessor": {
+    "value": "Choose an agent of the team you can hand this to."
   },
   "errors.account.notRestorable": {
     "value": "This account can't be restored anymore."
@@ -47774,6 +48062,39 @@
   "settings.nav": {
     "value": "Settings sections"
   },
+  "settings.sounds.title": {
+    "value": "Sounds"
+  },
+  "settings.sounds.style": {
+    "value": "Style"
+  },
+  "settings.sounds.volume": {
+    "value": "Volume"
+  },
+  "settings.sounds.volumeQuiet": {
+    "value": "Quiet"
+  },
+  "settings.sounds.volumeNormal": {
+    "value": "Normal"
+  },
+  "settings.sounds.volumeLoud": {
+    "value": "Loud"
+  },
+  "settings.sounds.group.messages": {
+    "value": "Messages and alerts"
+  },
+  "settings.sounds.group.ringing": {
+    "value": "Ringing"
+  },
+  "settings.sounds.group.calls": {
+    "value": "Call start and end"
+  },
+  "settings.sounds.group.people": {
+    "value": "Someone joins or leaves a call"
+  },
+  "settings.sounds.group.mic": {
+    "value": "Mute and unmute"
+  },
   "settings.thisDevice.title": {
     "value": "This {{device}}"
   },
@@ -48148,6 +48469,12 @@
   },
   "settings.account.chat.fullMessagesHelp": {
     "value": "Show long messages without “See more”, in every conversation and on all your devices"
+  },
+  "settings.account.chat.dockRequests": {
+    "value": "Requests above the message box"
+  },
+  "settings.account.chat.dockRequestsHelp": {
+    "value": "Approvals and questions waiting for you stay above the message box, with a line in the conversation"
   },
   "settings.account.chat.textSizePhone": {
     "value": "Applies to the whole app, on top of your phone's text size"
@@ -52484,7 +52811,7 @@
     "value": "Request a public link"
   },
   "builtinTools.request_public_link.description": {
-    "value": "Asks you to confirm a public link for a Drive file, a folder or the shared Drive."
+    "value": "Asks you to confirm a public link to a single Drive file."
   },
   "builtinTools.list_issues.label": {
     "value": "View tasks"
@@ -54380,8 +54707,8 @@
   "billing.people": {
     "value": "People"
   },
-  "billing.files": {
-    "value": "Files"
+  "billing.storage": {
+    "value": "Storage"
   },
   "billing.usedOf": {
     "value": "{{used}} of {{limit}}"
@@ -56451,6 +56778,27 @@
   "dashboards.onHomeDone": {
     "value": "Home now shows this dashboard"
   },
+  "dashboards.switch": {
+    "value": "Switch dashboard"
+  },
+  "dashboards.seeAllBoards": {
+    "value": "View all dashboards"
+  },
+  "dashboards.workspaceDefault": {
+    "value": "Workspace default"
+  },
+  "dashboards.makeDefault": {
+    "value": "Set as default for everyone"
+  },
+  "dashboards.clearDefault": {
+    "value": "Remove as default for everyone"
+  },
+  "dashboards.defaultHint": {
+    "value": "Current and new members see this dashboard on Home unless they choose another one."
+  },
+  "dashboards.clearDefaultHint": {
+    "value": "Members who follow the workspace default will see My Home again."
+  },
   "dashboards.groups.workspace": {
     "value": "Workspace"
   },
@@ -57426,18 +57774,6 @@
   "publicLink.file": {
     "value": "Anyone with the link can view and download this version without signing in."
   },
-  "publicLink.files": {
-    "value": "Anyone with this link can view and download the saved versions without signing in. Private files, conversations and future uploads stay out."
-  },
-  "publicLink.countLabel": {
-    "value": "Files to share · {{total}}"
-  },
-  "publicLink.empty": {
-    "value": "There are no workspace-wide files here to share."
-  },
-  "publicLink.tooMany": {
-    "value": "Choose a folder with up to {{limit}} files to share by link."
-  },
   "publicLink.loading": {
     "value": "Checking the link"
   },
@@ -57445,10 +57781,7 @@
     "value": "Couldn’t check this link. Try again."
   },
   "publicLink.review": {
-    "value": "The selection changed. Review the files before creating a new link."
-  },
-  "publicLink.shared": {
-    "value": "Shared Drive"
+    "value": "The file or its link changed. Review it before creating a new link."
   },
   "publicLink.unavailable": {
     "value": "This link is unavailable"
@@ -58109,21 +58442,21 @@
   },
   "paidMoment.room.both": {
     "value": {
-      "one": "Room for {{people}} person and {{files}} of files.",
-      "other": "Room for {{people}} people and {{files}} of files."
+      "one": "Room for {{people}} person and {{files}} of storage.",
+      "other": "Room for {{people}} people and {{files}} of storage."
     }
   },
   "paidMoment.room.people": {
     "value": {
-      "one": "Room for {{people}} person, with no limit on files.",
-      "other": "Room for {{people}} people, with no limit on files."
+      "one": "Room for {{people}} person, with no limit on storage.",
+      "other": "Room for {{people}} people, with no limit on storage."
     }
   },
   "paidMoment.room.files": {
-    "value": "Room for {{files}} of files, with no limit on people."
+    "value": "Room for {{files}} of storage, with no limit on people."
   },
   "paidMoment.room.none": {
-    "value": "No limit on people or files."
+    "value": "No limit on people or storage."
   },
   "paidMoment.computer.on": {
     "value": "Your computer is on."
@@ -63289,6 +63622,9 @@
   "call.inProgress": {
     "value": "Call in progress"
   },
+  "call.nobody": {
+    "value": "No one is in the call"
+  },
   "call.withName": {
     "value": "Call with {{name}}"
   },
@@ -63334,11 +63670,11 @@
   "call.ring.place": {
     "value": "Voice call in {{place}}"
   },
+  "call.ring.dm": {
+    "value": "Voice call"
+  },
   "call.ring.decline": {
     "value": "Decline"
-  },
-  "call.ring.reply": {
-    "value": "Reply"
   },
   "call.ring.answer": {
     "value": "Answer"
@@ -63471,5 +63807,14 @@
   },
   "callRecap.due": {
     "value": "Due {{date}}"
+  },
+  "callRecap.writing": {
+    "value": "Writing the recap"
+  },
+  "callRecap.failed": {
+    "value": "The recap couldn't be written"
+  },
+  "callRecap.readTranscript": {
+    "value": "Read the transcript"
   }
 }

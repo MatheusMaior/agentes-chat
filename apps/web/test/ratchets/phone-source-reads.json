@@ -144,7 +144,7 @@
   "apps/mobile/test/features/plus-voice-work.test.ts": 2,
   "apps/mobile/test/features/question-choices.test.ts": 1,
   "apps/mobile/test/features/reading-place.test.ts": 1,
-  "apps/mobile/test/features/receipts.test.ts": 2,
+  "apps/mobile/test/features/receipts.test.ts": 1,
   "apps/mobile/test/features/review-rows.test.ts": 1,
   "apps/mobile/test/features/right-hand-memory.test.ts": 1,
   "apps/mobile/test/features/right-hand-plans.test.ts": 8,

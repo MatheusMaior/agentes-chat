@@ -170,7 +170,12 @@ test("the page also brings its attached files' details and its approval cards, a
     id: string;
   };
   expect(cards.artifacts).toEqual([ownFile]);
-  const ownApproval = (await (await owner(`${base}/approvals/${approvalId}`)).json()) as { id: string };
+  const { trigger, ...ownApproval } = (await (await owner(`${base}/approvals/${approvalId}`)).json()) as {
+    id: string;
+    trigger: unknown;
+  };
+  // What led to it (the message its run answers) is read on its own, never with a page's cards; this one has no run.
+  expect(trigger).toBeNull();
   expect(cards.approvals).toEqual([ownApproval]);
   // Someone who can't see the approval gets the page without it.
   const member = await joinByInvitation(t, owner, orgId, "member@example.com");

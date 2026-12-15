@@ -215,6 +215,15 @@ export const whoChoice = (title: string) =>
 /** The agents listed under "Agentes específicos": name and line (the level at the row's end apart). */
 export const whoChosen = () =>
   [...document.querySelectorAll(".conn-dialog .conn-who__agent")].map((row) => row.textContent);
+/** Connecting's last step, who uses it, while it shows. */
+export const connectedWho = () => document.querySelector<HTMLElement>(".conn-connected");
+/** "Pronto" on connecting's last step: who uses it stays as it is shown. */
+export async function finishWho() {
+  const step = connectedWho();
+  if (!step) throw new Error("connecting didn't ask who uses it");
+  await act(async () => fireEvent.click(within(step).getByRole("button", { name: "Pronto" })));
+  await settle(4);
+}
 /** "Escolher agentes", over the connection's dialog, when it is open. */
 export const pickDialog = () => document.querySelector<HTMLElement>(".conn-pick");
 /** Opens "Escolher agentes": its button under "Agentes específicos", or that choice when every agent has it. */

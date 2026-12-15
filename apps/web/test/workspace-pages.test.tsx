@@ -164,7 +164,7 @@ describe("Requests in the inbox (ADR 0218)", () => {
     expect(open.querySelector(".ib-read__title")?.textContent).toBe("Ver stack trace do evento");
     expect(open.textContent).not.toContain("custom:");
     expect(open.textContent).not.toContain("get_event_stacktrace");
-    await click(within(open).getByRole("button", { name: "Detalhes do pedido" }));
+    await click(within(open).getByRole("button", { name: "Ver detalhes" }));
     const details = open.querySelector(".rqp__details") as HTMLElement;
     expect(details.querySelector(".ap-exact__via")?.textContent).toContain("Só lê");
     expect(details.querySelector(".ap-exact__via")?.textContent).not.toContain("custom:");
@@ -174,7 +174,9 @@ describe("Requests in the inbox (ADR 0218)", () => {
     ]);
     expect(values).toContainEqual(["Name", "get_event_stacktrace"]);
     expect(values).toContainEqual(["Issue", "ACME-177"]);
-    expect(details.querySelector(".ap-exact__via code")?.textContent).toBe("sentry_execute_sentry_tool");
+    // The tool's id only in the technical details.
+    expect(details.querySelector(".ap-exact__via code")).toBeNull();
+    expect(details.querySelector(".ap-exact__tech pre")?.textContent).toContain("sentry_execute_sentry_tool");
     expect(details.querySelector(".ap-exact__tech pre")?.textContent).toContain("get_event_stacktrace");
   });
 

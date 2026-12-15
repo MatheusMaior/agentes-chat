@@ -386,6 +386,9 @@
     "headerAgent": "{{who}}. Apri il profilo",
     "headerChannel": "{{who}}. Opzioni",
     "headerMembers": "{{who}}. Vedi chi c'è",
+    "inPortrait": "Nel mosaico",
+    "otherParticipants": "Altri partecipanti ({{count}})",
+    "seeParticipants": "Vedi tutti i partecipanti ({{count}})",
     "switchHint": "Tieni premuto per cambiare conversazione",
     "switchTitle": "Cambia conversazione",
     "switchSearch": "Cerca conversazioni",
@@ -2873,7 +2876,16 @@
       "routine": "La sua routine",
       "title": "Titolo",
       "titlePlaceholder": "Un nome breve per il widget",
-      "titleSaved": "Titolo salvato"
+      "titleSaved": "Titolo salvato",
+      "screenAdd": "Aggiungi alla schermata Home",
+      "screenTitle": "Widget della schermata Home",
+      "screenPrivacy": "Questo widget apparirà nella galleria dei widget del telefono. Chi vede la schermata Home potrà leggerne i dati.",
+      "screenAllow": "Consenti questo widget",
+      "screenStop": "Nascondi i dati",
+      "screenIos": "Tieni premuto uno spazio vuoto sulla schermata Home. Tocca Modifica e poi Aggiungi widget, oppure tocca +. Cerca agentes e aggiungi il widget.",
+      "screenChoose": "Per scegliere cosa mostrare, tieni premuto il widget e tocca Modifica widget.",
+      "screenLatest": "Questo iPhone mostra l’ultimo widget che hai autorizzato.",
+      "screenAndroid": "Tieni premuto uno spazio vuoto sulla schermata Home. Tocca Widget, cerca agentes e scegli il tuo widget."
     },
     "example": {
       "stats1": "Visitatori",
@@ -3468,7 +3480,6 @@
     "ringing": "Ti sta chiamando",
     "ringingIn": "Una chiamata in {{place}}",
     "decline": "Rifiuta",
-    "reply": "Messaggio",
     "answer": "Rispondi",
     "endedTitle": "Chiamata terminata",
     "endedIdle": "La chiamata è terminata dopo un po' di silenzio.",
@@ -3503,7 +3514,10 @@
       "tabRecap": "Riepilogo",
       "tabTranscript": "Trascrizione",
       "noTranscript": "Questa chiamata non ha una trascrizione",
-      "missing": "Apri il riepilogo dal suo messaggio nella chat"
+      "missing": "Apri il riepilogo dal suo messaggio nella chat",
+      "writing": "Sto scrivendo il riepilogo",
+      "failed": "Non è stato possibile scrivere il riepilogo",
+      "readTranscript": "Leggi la trascrizione"
     },
     "voice": {
       "title": "Voce e chiamate",

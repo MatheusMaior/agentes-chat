@@ -27,12 +27,7 @@
 }
 .drive-group__stack {
   display: inline-flex;
-}
-.drive-group__stack > * + * {
-  margin-left: -5px;
-}
-.drive-group__stack > * {
-  box-shadow: 0 0 0 2px var(--bg);
+  --stack-ring: var(--bg);
 }
 
 /* A button whose hit area covers its card or row (the checkbox and menu sit above it). */
@@ -490,7 +485,8 @@ html:not([data-pointer]) .drive-table .drive-row:has(.drive-hit:focus-visible) {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .drive-group {
+  /* Repainting every preview as the grid fades in can block the next click on a software renderer. */
+  html:not([data-desktop-renderer="cpu"]) .drive-group {
     animation: drive-in 0.3s var(--out) both;
   }
   .drive-dropzone {

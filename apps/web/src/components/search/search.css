@@ -14,15 +14,13 @@
   position: relative;
   border-radius: var(--control-r-md);
   background: var(--field-bg);
-  box-shadow: inset 0 0 0 1px var(--field-line);
+  box-shadow: var(--field-inset);
   color: var(--ink);
   cursor: text;
 }
 .search-box__field:focus-within {
   background: var(--raised);
-  box-shadow:
-    inset 0 0 0 1px var(--field-line),
-    var(--field-ring);
+  box-shadow: var(--field-inset), var(--field-ring);
 }
 .search-box__icon {
   position: absolute;
@@ -283,7 +281,8 @@ html:not([data-pointer]) .search-box__x:focus-visible {
 .search-result:is(:hover, :focus-within) {
   box-shadow: var(--e2);
 }
-.search-result:is(:hover, :focus-within) .search-result__jump {
+.search-result:hover .search-result__jump,
+.search-result:focus-within .search-result__jump {
   opacity: 1;
 }
 /* Touch has no hover: "Ir para" always shows. */

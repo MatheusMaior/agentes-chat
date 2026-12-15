@@ -4,6 +4,12 @@
     "NSCameraUsageDescription": "Om foto's voor je gesprekken te maken, QR-codes te scannen en je in gesprekken op camera te laten zien.",
     "NSPhotoLibraryAddUsageDescription": "Om afbeeldingen uit je gesprekken in Foto's te bewaren.",
     "NSMicrophoneUsageDescription": "Om spraakberichten op te nemen en te praten in gesprekken.",
-    "NSLocationWhenInUseUsageDescription": "Om je locatie met een agent te delen, alleen als je bij zijn verzoek op Delen tikt."
+    "NSLocationWhenInUseUsageDescription": "Om je locatie met een agent te delen, alleen als je bij zijn verzoek op Delen tikt.",
+    "Localizable.strings": {
+      "Dashboard widget": "Dashboardwidget",
+      "Choose a widget": "Kies een widget",
+      "See the latest data from a dashboard.": "Bekijk de nieuwste gegevens van een dashboard.",
+      "Open a widget in agentes and add it to your Home Screen.": "Open een widget in agentes en voeg deze toe aan je beginscherm."
+    }
   }
 }

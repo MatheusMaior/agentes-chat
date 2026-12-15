@@ -122,6 +122,68 @@ export function TableCard({
   );
 }
 
+type TableLayout = { box: HTMLElement; scroller: HTMLElement; standing: HTMLElement[] };
+const tableTargets = new Map<Element, TableLayout>();
+let tableResize: ResizeObserver | undefined;
+
+// A panel opening can resize every table in the conversation. Read all the dimensions before changing any
+// styles so measuring one scrollbar never has to lay out the previous table's sticky columns.
+function measureTables(tables: Iterable<TableLayout>) {
+  const sizes = [];
+  for (const { box, scroller, standing } of tables) {
+    // It may fit again before useScrollSides reports the change. Updating the snap point as WebKit removes
+    // the scrollbar would resize the parent during this same ResizeObserver delivery.
+    if (scroller.scrollWidth <= scroller.clientWidth) continue;
+    const first = standing[0]?.offsetWidth ?? 0;
+    const padding = first + (standing[1]?.offsetWidth ?? 0);
+    const bar = Math.max(0, scroller.offsetHeight - scroller.clientHeight);
+    sizes.push({ box, scroller, first, padding, bar });
+  }
+  for (const { box, scroller, first, padding, bar } of sizes) {
+    setLength(scroller, "--table-card-stick", first);
+    setLength(scroller, "scroll-padding-left", padding);
+    // Keep the fade above the scrollbar, where it won't cover the end of the track.
+    setLength(box, "--table-card-bar", bar);
+  }
+}
+
+function setLength(el: HTMLElement, property: string, value: number) {
+  const px = `${value}px`;
+  if (el.style.getPropertyValue(property) !== px) el.style.setProperty(property, px);
+}
+
+function observeTable(table: TableLayout) {
+  if (typeof ResizeObserver === "undefined") {
+    measureTables([table]);
+    return;
+  }
+  // The initial delivery measures the columns before paint without forcing a layout in the React commit.
+  tableResize ??= new ResizeObserver((entries) => {
+    const dirty = new Set<TableLayout>();
+    for (const { target } of entries) {
+      const item = tableTargets.get(target);
+      if (item) dirty.add(item);
+    }
+    measureTables(dirty);
+  });
+  const resize = tableResize;
+  const nodes = [table.scroller, ...table.standing];
+  for (const node of nodes) {
+    tableTargets.set(node, table);
+    resize.observe(node);
+  }
+  return () => {
+    for (const node of nodes) {
+      resize.unobserve(node);
+      tableTargets.delete(node);
+    }
+    if (!tableTargets.size) {
+      resize.disconnect();
+      tableResize = undefined;
+    }
+  };
+}
+
 /**
  * The table inside its box, in the card and in full screen alike: it scrolls sideways under its standing columns
  * (`position: sticky`, measured so the second stands at the first's width and a column snaps in right after them),
@@ -148,25 +210,21 @@ function TableScroll({
   // A column that only counts the rows says nothing alone: the column after it stands with it. One column, or two
   // with the count, have nothing to pass under them.
   const stick = header.length > 2 && kinds[0] === "index" ? 2 : header.length > 1 ? 1 : 0;
+  const overflows = more !== undefined;
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: again when it starts or stops overflowing (its scrollbar)
   useLayoutEffect(() => {
     const el = scroller.current;
-    if (!el) return;
+    if (!el || !box.current) return;
+    // A table that fits needs neither a snap offset nor its own column measurements.
+    if (!overflows) {
+      el.style.removeProperty("--table-card-stick");
+      el.style.removeProperty("scroll-padding-left");
+      box.current.style.removeProperty("--table-card-bar");
+      return;
+    }
     const standing = Array.from(el.querySelectorAll<HTMLElement>("thead th")).slice(0, stick);
-    const measure = () => {
-      el.style.setProperty("--table-card-stick", `${standing[0]?.offsetWidth ?? 0}px`);
-      el.style.scrollPaddingLeft = `${standing.reduce((w, th) => w + th.offsetWidth, 0)}px`;
-      // The fade stops above our scrollbar, which it would otherwise cover at its end.
-      box.current?.style.setProperty("--table-card-bar", `${Math.max(0, el.offsetHeight - el.clientHeight)}px`);
-    };
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const resize = new ResizeObserver(measure);
-    resize.observe(el);
-    for (const th of standing) resize.observe(th);
-    return () => resize.disconnect();
-  }, [stick, more]);
+    return observeTable({ scroller: el, box: box.current, standing });
+  }, [stick, overflows]);
 
   const cell = (j: number) => cx(j < stick && "table-card__stick", j === stick - 1 && "table-card__edge") || undefined;
   const side = (j: number) => (kinds[j] === "index" ? "right" : align[j]);

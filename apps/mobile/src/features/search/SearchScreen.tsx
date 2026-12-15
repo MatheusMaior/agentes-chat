@@ -23,6 +23,7 @@ import {
   useReducedMotion,
   useTheme,
 } from "@/ui";
+import { searchBarSurface } from "@/ui/field-surface";
 import { ReadableColumn, usePane } from "@/ui/pane";
 import { focusSearchField, SEARCH_BAR, SEARCH_RADIUS } from "@/ui/SearchField";
 import { useDocked } from "../dock/here";
@@ -142,7 +143,7 @@ const NAVIGATION_BAR = 80;
 function BarSearch() {
   const { t } = useTranslation();
   const focused = useIsFocused();
-  const { colors } = useTheme();
+  const { colors, fieldEdges } = useTheme();
   const reduced = useReducedMotion();
   const safe = useSafeAreaInsets();
   const foot = useContext(TabFoot);
@@ -183,7 +184,7 @@ function BarSearch() {
     <View style={[styles.screen, { backgroundColor: colors.bg }]}>
       <Stack.Screen options={NO_BAR} />
       <Animated.View style={band}>
-        <Animated.View style={[styles.shape, { backgroundColor: colors.tonal }, shape]}>
+        <Animated.View style={[styles.shape, searchBarSurface(colors, fieldEdges, open ? "expanded" : "bar"), shape]}>
           <Animated.View style={[styles.row, row]}>
             <SearchField
               ref={field}

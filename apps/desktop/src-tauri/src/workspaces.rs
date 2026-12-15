@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use base64::Engine;
 use serde::Serialize;
 use serde_json::Value;
-use tauri::{AppHandle, Emitter, Manager, Url};
+use tauri::{AppHandle, Manager, Url};
 
 use crate::{main_window, servers};
 
@@ -188,6 +188,15 @@ pub fn due(age: Option<Duration>, shown: bool, open: bool) -> bool {
     age.is_none_or(|age| age + EVERY / 2 >= every)
 }
 
+/// Persistent HTTP client shared across workspace polls so TLS configs and keep-alive sockets are reused.
+fn http_agent() -> &'static ureq::Agent {
+    static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
+    AGENT.get_or_init(|| ureq::AgentBuilder::new().timeout(TIMEOUT).redirects(0).build())
+}
+
+/// Cap cached base64 workspace logos so memory stays bounded across server/account churn.
+const MAX_CACHED_LOGOS: usize = 64;
+
 /// The servers due now (`due`), or every one (`all`); new unread notifications on a server not open in the window
 /// are told.
 fn refresh(app: &AppHandle, all: bool) {
@@ -210,7 +219,7 @@ fn refresh(app: &AppHandle, all: bool) {
     if asking.is_empty() {
         return;
     }
-    let agent = ureq::AgentBuilder::new().timeout(TIMEOUT).redirects(0).build();
+    let agent = http_agent();
     let home = app.path().home_dir().ok();
     let before = list(app);
     let mut next = Vec::with_capacity(file.servers.len());
@@ -227,7 +236,7 @@ fn refresh(app: &AppHandle, all: bool) {
         let here = crate::local_server::is_here(app, server);
         let agents_here = main_window::agents_here(server, here)
             && home.as_ref().is_some_and(|h| !crate::discover::served_here(h, server));
-        match ask(&agent, server, &cookie, &mut logos) {
+        match ask(agent, server, &cookie, &mut logos) {
             Some(answer) => next.push(ServerWorkspaces { here, agents_here, ..answer }),
             // Not reached (offline, an error): what it said last stays, marked since when.
             None => {
@@ -266,7 +275,7 @@ fn refresh(app: &AppHandle, all: bool) {
         tell(app, &server, &org, count, Some(&account));
     }
     if changed {
-        let _ = app.emit(CHANGED_EVENT, ());
+        crate::emit_to_views(app, &["popover", crate::app_layer::LABEL], CHANGED_EVENT, ());
     }
 }
 
@@ -360,8 +369,8 @@ pub fn window_user(app: &AppHandle, server: &str) -> Option<String> {
     if cookie.is_empty() {
         return None;
     }
-    let agent = ureq::AgentBuilder::new().timeout(TIMEOUT).redirects(0).build();
-    let me = get_json(&agent, &format!("{server}/api/app/me"), &cookie).ok()??;
+    let agent = http_agent();
+    let me = get_json(agent, &format!("{server}/api/app/me"), &cookie).ok()??;
     me.pointer("/user/id").and_then(Value::as_str).map(str::to_string)
 }
 
@@ -409,6 +418,9 @@ fn logo_data(
         Some(format!("data:{kind};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
     };
     let logo = read();
+    if logos.len() >= MAX_CACHED_LOGOS {
+        logos.clear();
+    }
     logos.insert(url.to_string(), logo.clone());
     logo
 }

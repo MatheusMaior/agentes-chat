@@ -11,7 +11,7 @@ import { StyleSheet, View } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { AgentAvatar } from "@/agent/AgentAvatar";
 import { Button, IconButton, Locked, PressScale, SheetBar, SheetScreen, SkeletonList, Sky, Text, useTheme } from "@/ui";
-import { AskDone, AskWaiting } from "../chat/asks";
+import { AskButtons, AskDone, AskWaiting } from "../chat/asks";
 import { ConnectorIcon } from "../connectors/ConnectorIcon";
 import { openConnectForm, openConnection, openWho } from "../connectors/connect";
 import { LoadFailed } from "../shared/FirstUse";
@@ -93,6 +93,19 @@ function PackagePortraits({ agents }: Pick<PackageCard, "agents">) {
   if (!current) return null;
   const { cards, previous, next } = packageFan(agents.length, active);
   const many = agents.length > 1;
+  const paged = agents.length > cards.length;
+  const bio = (
+    <View accessibilityLiveRegion="polite" style={paged ? undefined : styles.label}>
+      <Text variant="subhead" style={styles.center}>
+        {[current.role, `@${current.handle}`].filter(Boolean).join(" · ")}
+      </Text>
+      {current.skills.length > 0 && (
+        <Text variant="footnote" style={styles.center}>
+          {current.skills.join(" · ")}
+        </Text>
+      )}
+    </View>
+  );
   return (
     <View>
       <View style={styles.hand}>
@@ -110,23 +123,16 @@ function PackagePortraits({ agents }: Pick<PackageCard, "agents">) {
           ) : null;
         })}
       </View>
+      {paged && bio}
       <View style={styles.row}>
         {many && <IconButton icon="left" label={t("look.previous")} onPress={() => setActive(previous)} />}
-        <View accessibilityLiveRegion="polite" style={styles.label}>
-          <Text variant="subhead" style={styles.center}>
-            {[current.role, `@${current.handle}`].filter(Boolean).join(" · ")}
+        {paged ? (
+          <Text variant="footnote" tone="muted">
+            {active + 1} / {agents.length}
           </Text>
-          {current.skills.length > 0 && (
-            <Text variant="footnote" style={styles.center}>
-              {current.skills.join(" · ")}
-            </Text>
-          )}
-          {agents.length > 3 && (
-            <Text variant="footnote" style={styles.center}>
-              {active + 1} / {agents.length}
-            </Text>
-          )}
-        </View>
+        ) : (
+          bio
+        )}
         {many && <IconButton icon="right" label={t("look.next")} onPress={() => setActive(next)} />}
       </View>
     </View>
@@ -145,13 +151,14 @@ function PackageGuide() {
   );
 }
 
-function ReviewSheet({ messageId, name }: { messageId: string; name: string }) {
+function ReviewSheet({ messageId, card }: { messageId: string; card: PackageCard }) {
   const { t, i18n } = useTranslation();
   const sheet = useSheet();
   const details = usePackageReview(useOrgId(), messageId, true);
+  const { counts } = packageWords(t, card);
   return (
     <SheetScreen>
-      <SheetBar inset title={name} onClose={sheet.back} />
+      <SheetBar inset title={card.name} onClose={sheet.back} />
       {details.isError ? (
         <LoadFailed onRetry={() => void details.refetch()} />
       ) : !details.data ? (
@@ -165,6 +172,11 @@ function ReviewSheet({ messageId, name }: { messageId: string; name: string }) {
               {row.text ? <Text selectable>{row.text}</Text> : null}
             </View>
           ))}
+          {counts.length > 0 && (
+            <Text variant="footnote" tone="muted">
+              {counts.map(({ label, total }) => `${label} ${total}`).join(" · ")}
+            </Text>
+          )}
           <PackageGuide />
         </View>
       )}
@@ -259,7 +271,7 @@ export function AgentPackageCard({ message, card }: { message: Message; card: Pa
   const sheet = useSheet();
   const mine = card.forUserId === useMeId();
   const decide = useDecidePackage(useOrgId(), messageId, card.digest);
-  const { counts, notes, end } = packageWords(t, card);
+  const { notes, end } = packageWords(t, card);
   if (end)
     return (
       <View style={styles.fields}>
@@ -285,11 +297,6 @@ export function AgentPackageCard({ message, card }: { message: Message; card: Pa
         <View style={styles.fields}>
           {card.description ? <Text>{card.description}</Text> : null}
           <PackagePortraits agents={card.agents} />
-          {counts.length > 0 && (
-            <Text variant="footnote" tone="muted">
-              {counts.map(({ label, total }) => `${label} ${total}`).join(" · ")}
-            </Text>
-          )}
           {!!card.mcps?.length && <PackageApps card={card} message={message} />}
           {!mine || notes.length > 0 ? (
             <Text variant="footnote" tone="muted">
@@ -301,23 +308,35 @@ export function AgentPackageCard({ message, card }: { message: Message; card: Pa
             <Locked when={decide.isPending} style={styles.fields}>
               <Button
                 wide
+                wrap
                 variant="primary"
                 label={t("agentPackage.install")}
                 loading={decide.isPending && decide.variables === "install"}
                 onPress={() => decide.mutate("install")}
               />
-              <Button
-                wide
-                variant="secondary"
-                label={t("agentPackage.review")}
-                onPress={() => sheet.push(<ReviewSheet messageId={messageId} name={card.name} />)}
-              />
-              <Button
-                wide
-                variant="text"
-                label={t("agentPackage.decline")}
-                loading={decide.isPending && decide.variables === "decline"}
-                onPress={() => decide.mutate("decline")}
+              <AskButtons
+                primary={
+                  <Button
+                    wide
+                    wrap
+                    size="card"
+                    variant="secondary"
+                    label={t("agentPackage.review")}
+                    onPress={() => sheet.push(<ReviewSheet messageId={messageId} card={card} />)}
+                  />
+                }
+                secondary={
+                  <Button
+                    wide
+                    wrap
+                    muted
+                    size="card"
+                    variant="ghost"
+                    label={t("agentPackage.decline")}
+                    loading={decide.isPending && decide.variables === "decline"}
+                    onPress={() => decide.mutate("decline")}
+                  />
+                }
               />
             </Locked>
           ) : null}
@@ -346,7 +365,7 @@ const styles = StyleSheet.create({
   art: { height: 96, borderRadius: 12, overflow: "hidden", alignItems: "center", justifyContent: "center" },
   artSmall: { height: 76 },
   name: { paddingHorizontal: 8, paddingTop: 4, paddingBottom: 8, textAlign: "center" },
-  row: { flexDirection: "row", alignItems: "center", gap: 4 },
+  row: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4 },
   center: { textAlign: "center" },
   label: { flex: 1 },
   copy: { gap: 4 },

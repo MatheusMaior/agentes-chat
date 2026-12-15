@@ -408,8 +408,8 @@ export function ProgramStack({ tasks }: { tasks: ManagedTask[] }) {
 }
 
 /**
- * "Parar": the stop square and the word; "Parando…" with the orbit once pressed. `compact`: only the square (the
- * agent's panel, where the word crowds the title), its words for screen readers and on hover.
+ * "Parar": the stop square and the word; "Parando…" with the orbit once pressed. `compact`: only the square (a
+ * long work's card, where the word crowds the title), its words for screen readers and on hover.
  */
 export function StopTaskButton({
   label,

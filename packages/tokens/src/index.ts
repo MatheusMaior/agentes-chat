@@ -22,6 +22,9 @@ export interface ThemeColors {
   line: string;
   line2: string;
   lineStrong: string;
+  fieldLine: string;
+  fieldHighlight: string;
+  fieldShade: string;
   ink: string;
   ink2: string;
   muted: string;
@@ -52,8 +55,17 @@ export interface ThemeColors {
   onAttention: string;
   attentionSoft: string;
   success: string;
-  /** The face of every card in a message (`--msg-card-face`): raised, never the words' bubble gray. */
+  /** Someone else's bubble on the web (`--msg-bubble`): the gray a step off the page. */
+  msgBubble: string;
+  /** The face of every card in a message (`--msg-card-face`): the bubbles' own gray (ADR 0259, 2026-12-14). */
   msgCardFace: string;
+  /** What a card in a message holds stands on this (`--msg-card-well`): the page's color on the bubbles' gray. */
+  msgCardWell: string;
+  /**
+   * What a request in a bubble holds (its second button, its options) stands on a key (`--msg-key`): white over the
+   * bubble's gray in light, a lighter plate in dark (ADR 0273, addendum of 2026-12-14, second round).
+   */
+  msgKey: string;
 }
 
 export const themes = { light, dark } as const;

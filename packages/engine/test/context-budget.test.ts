@@ -23,12 +23,14 @@ import {
   compactToolResults,
   contextBudgetTokens,
   cutOldToolSteps,
+  cutResultIds,
   dropOldImages,
   estimateRequestTokens,
   fitContextWindow,
   MAX_CONTEXT_TOKENS,
   removableToolResults,
   removedPlaceholder,
+  sentToolSteps,
 } from "../src/context-budget";
 import { type Fixture, setup } from "./fixtures";
 
@@ -48,6 +50,19 @@ test("older page and task reads still show the first 10k, with expand for the re
   expect(visible).toContain("end1");
   expect(visible).not.toContain("end2");
   expect(visible).toContain("expand 0 reopens it whole");
+});
+
+test("an id that expand cannot resolve never gets a misleading link", () => {
+  const history = conversation(
+    Array.from({ length: 8 }, (_, i) => ({
+      id: i === 0 ? "provider/id" : String(i),
+      name: "read_report",
+      content: big("report", 4000),
+    })),
+  );
+  const view = cutOldToolSteps(history, [{ name: "expand" }]);
+  expect(view[2]).toEqual(history[2]);
+  expect([...cutResultIds(view)]).toEqual(["1", "2", "3"]);
 });
 
 /** A run's messages: the request, then one tool call and its result per entry (the last entry is the latest turn). */
@@ -76,6 +91,114 @@ const removed = (messages: ModelMessage[]) =>
   results(messages)
     .filter((b) => b.content.includes("\n[Removed to save space:"))
     .map((b) => b.toolUseId);
+
+describe("tool history within the actual request budget", () => {
+  const tools = [{ name: "expand", description: "Reopen a call", inputSchema: { type: "object" } }];
+  const model = "gpt-6-sol";
+  const bounds = {
+    system: [{ text: "s".repeat(55_000 * CHARS_PER_TOKEN) }],
+    windowTokens: 1_000_000,
+    maxOutputTokens: 128_000,
+  };
+  const reads = (steps: number, chars: number) =>
+    conversation(
+      Array.from({ length: steps }, (_, i) => ({ id: String(i), name: "query", content: big("rows", chars) })),
+    );
+
+  test("a series of long briefs shortens reversibly when even their 10k excerpts would overflow", async () => {
+    const history = conversation(
+      Array.from({ length: 6 }, (_, i) => ({
+        id: String(i),
+        name: i % 2 ? "list_issues" : "read_wiki_page",
+        content: big("brief", 24_000),
+      })),
+    );
+    const limitTokens = 90_000;
+    const view = sentToolSteps(history, tools, model, limitTokens, bounds);
+    expect([...cutResultIds(view)]).toEqual(["0", "1"]);
+    expect(view.slice(-8)).toEqual(history.slice(-8));
+    expect(
+      await fitContextWindow(null, { orgId: "org", model, tools, ...bounds, messages: view, limitTokens }),
+    ).toBeNull();
+    expect(cutResultIds(history).size).toBe(0);
+  });
+
+  test("a million-token model keeps 80 ordinary CSVs at 55k fixed input, a 120k agent keeps its smaller budget", async () => {
+    const history = reads(80, 12_000);
+    expect(sentToolSteps(history, tools, model, null, bounds)).toEqual(history);
+    const short = history.slice(0, 1 + 2 * 18);
+    const view = sentToolSteps(short, tools, model, 120_000, bounds);
+    expect(cutResultIds(view).size).toBe(12);
+    expect(
+      await fitContextWindow(null, { orgId: "org", model, tools, ...bounds, messages: view, limitTokens: 120_000 }),
+    ).toBeNull();
+    expect(cutResultIds(short).size).toBe(0);
+  });
+
+  test("large inputs and results move at twelve-step boundaries, while short queries and the last 24 stay intact", () => {
+    const history = reads(48, 24_000);
+    for (const m of history) {
+      if (typeof m.content === "string") continue;
+      for (const b of m.content) if (b.type === "tool_use") b.input = { query: "q".repeat(b.id === "0" ? 6000 : 9000) };
+    }
+    const at = (steps: number) => sentToolSteps(history.slice(0, 1 + steps * 2), tools, model, null, bounds);
+    expect(cutResultIds(at(35)).size).toBe(0);
+    const first = at(36);
+    expect(cutResultIds(first).size).toBe(12);
+    expect(first[1]).toEqual(history[1]);
+    expect(JSON.stringify(first[3])).toContain("expand 1 reopens the call");
+    expect(JSON.stringify(at(47).slice(0, first.length))).toBe(JSON.stringify(first));
+    expect(cutResultIds(at(48)).size).toBe(24);
+    expect(at(48).slice(-48)).toEqual(history.slice(-48));
+    expect(cutResultIds(sentToolSteps(history, tools, model, 400_000, bounds)).size).toBe(32);
+    expect(sentToolSteps(history, [], model, null, bounds)).toBe(history);
+    expect(sentToolSteps(history, tools, "claude-sonnet-5-5", null, bounds)).toBe(history);
+  });
+
+  test("pressure from fixed input, tools or output switches to reversible cuts before permanent compaction", async () => {
+    const history = reads(36, 60_000);
+    // 24 results alone take about 480k. The fixed 55k pushes that view over Auto's 500k input budget.
+    const view = sentToolSteps(history, tools, model, null, bounds);
+    expect(cutResultIds(view).size).toBe(24);
+    expect(await fitContextWindow(null, { orgId: "org", model, tools, ...bounds, messages: view })).toBeNull();
+    expect(cutResultIds(sentToolSteps(history, tools, model, 1_000_000, bounds)).size).toBe(12);
+    expect(
+      cutResultIds(sentToolSteps(history, tools, model, 1_000_000, { ...bounds, maxOutputTokens: 450_000 })).size,
+    ).toBe(24);
+    const heavy = [{ name: "expand", inputSchema: {}, description: "s".repeat(430_000 * CHARS_PER_TOKEN) }];
+    const early = reads(12, 10_000);
+    expect(cutResultIds(sentToolSteps(early, heavy, model, null, bounds)).size).toBe(8);
+    expect(cutResultIds(early).size).toBe(0);
+  });
+
+  test("crossing a larger anchor under pressure never reopens evidence cut at a previous turn", () => {
+    const history = reads(60, 50_000);
+    let before = new Set<string>();
+    for (let n = 20; n <= 60; n++) {
+      const view = sentToolSteps(history.slice(0, 1 + n * 2), tools, model, null, bounds);
+      const cut = cutResultIds(view);
+      expect([...before].every((id) => cut.has(id))).toBe(true);
+      expect(estimateRequestTokens({ system: bounds.system, tools, messages: view })).toBeLessThanOrEqual(
+        MAX_CONTEXT_TOKENS,
+      );
+      before = cut;
+    }
+  });
+
+  test("a 120K cap fits between anchors with the smallest additional reversible cut", () => {
+    const request = { ...bounds, system: [{ text: "s".repeat(10_000 * CHARS_PER_TOKEN) }] };
+    const history = reads(15, 48_000);
+    const at = (n: number) => sentToolSteps(history.slice(0, 1 + 2 * n), tools, model, 120_000, request);
+    for (const n of [7, 11, 15]) {
+      const view = at(n);
+      expect(cutResultIds(view).size).toBe(n - 6);
+      expect(estimateRequestTokens({ ...request, tools, messages: view })).toBeLessThanOrEqual(120_000);
+      expect(view.slice(-12)).toEqual(history.slice(1 + 2 * (n - 6), 1 + 2 * n));
+      expect(cutResultIds(at(n - 1)).size).toBe(n - 7);
+    }
+    expect(cutResultIds(history).size).toBe(0);
+  });
+});
 
 /** Three 30k-char results (~10k tokens each) and a window where only about two fit. */
 const three = () =>
@@ -184,6 +307,14 @@ describe("fitContextWindow", () => {
     // The output is held back from the model's window, not from the limit.
     const roomy = { ...input(three(), 200_000), maxOutputTokens: 64_000, limitTokens: 40_000 };
     expect(await fitContextWindow(null, roomy)).toBeNull();
+  });
+
+  test("accounts for the whole removal notice even on a near fit", async () => {
+    const messages = three();
+    const request = input(messages, 200_000);
+    const afterOne = estimateRequestTokens({ ...request, messages: compactToolResults(messages, new Set(["a"])) });
+    const fitted = await fitContextWindow(null, { ...request, limitTokens: afterOne - 1 });
+    expect(fitted?.report).toMatchObject({ fits: true, removed: 2 });
   });
 
   test("over budget without a judge: the oldest results go first, the latest turn's never", async () => {

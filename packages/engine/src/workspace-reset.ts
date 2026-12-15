@@ -192,6 +192,8 @@ export const RESET_ERASES = [
   "context_items",
   "context_proposals",
   "context_usage",
+  "dashboard_widget_samples",
+  "dashboard_widget_recipes",
   "dashboard_widget_updates",
   "dashboard_widgets",
   "dashboards",

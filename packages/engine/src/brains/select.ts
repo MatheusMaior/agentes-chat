@@ -45,6 +45,7 @@ import {
   rightHandStandIn,
   thinkingAgent,
 } from "../right-hand";
+import { inConversationRun } from "../run-scope";
 import { runState } from "../run-state";
 import { runnerUpdateWay } from "../runner-update";
 import type { AgentRun } from "../runs";
@@ -849,6 +850,7 @@ async function sessionFor(
   let notPickedUp: string[] | undefined;
   if (!options.fresh && !run.background) {
     const { agentRuns, agentRunSteps, usageRecords, messages } = schema;
+    const threadId = conversation === run.channelId ? null : conversation;
     const [last] = await db
       .select({
         id: agentRuns.id,
@@ -884,8 +886,7 @@ async function sessionFor(
           eq(agentRuns.orgId, run.orgId),
           eq(agentRuns.agentId, run.agentId),
           eq(agentRuns.channelId, run.channelId),
-          // A flat conversation (a DM) is the channel itself; a thread is its root.
-          ...(conversation === run.channelId ? [] : [eq(agentRuns.threadRootId, conversation)]),
+          inConversationRun(sql`${agentRuns}`, threadId),
           isNotNull(agentRuns.brainSessionId),
           ne(agentRuns.id, run.id),
           // Never a session a run still going on uses (a paused long job picks up there, ADR 0118), nor background
@@ -903,12 +904,13 @@ async function sessionFor(
           sql`not exists (select 1 from ${usageRecords} u5 where u5.org_id = "agent_runs"."org_id"
             and u5.run_id = "agent_runs"."id" and u5.provider = ${kind} and u5.brain_account_id is not null
             and u5.brain_account_id is distinct from ${accountId}::uuid)`,
-          // Never a session background work thought in (a routine's: it was told to answer NO_REPLY, and a
-          // conversation that picked it up answered that). Any run that shared it counts, older rows too.
+          // A session may already contain another conversation (e.g. a turn moved to a hand-off thread) or a
+          // routine told to answer NO_REPLY. Check every run that shared it, even when the latest one fits.
           sql`not exists (select 1 from ${agentRuns} r2
             where r2.org_id = "agent_runs"."org_id" and r2.agent_id = "agent_runs"."agent_id"
               and r2.brain_session_id = "agent_runs"."brain_session_id"
-              and (r2.background or exists (select 1 from ${messages} m
+              and (r2.channel_id <> "agent_runs"."channel_id" or not ${inConversationRun(sql`r2`, threadId)}
+                or r2.background or exists (select 1 from ${messages} m
                 where m.org_id = r2.org_id and m.id = r2.trigger_message_id and m.meta->'routine' is not null)))`,
         ),
       )

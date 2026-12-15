@@ -47,7 +47,7 @@ async function todaysColumn(
         recurrence: "none",
         participants: [],
       });
-    const app = await renderApp(`/org/${ORG_ID}/calendar`, { api });
+    const app = await renderApp(`/org/${ORG_ID}/calendar?view=week`, { api });
     await settle(8);
     if (change) {
       await change({ ...app, api });

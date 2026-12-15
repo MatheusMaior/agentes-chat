@@ -136,6 +136,11 @@ test("the routes need a session and our origin; people outside the workspace see
   expect([403, 404]).toContain((await s.api(zed, `/dashboards/${sales.id}`)).status);
   expect([403, 404]).toContain((await s.api(zed, `/widgets/${widget.id}`)).status);
   const zedOrg = await seedOrg(zed);
+  const crossOrg = await zed(`/api/app/organizations/${zedOrg.orgId}/dashboards/default`, {
+    method: "PUT",
+    json: { defaultDashboardId: sales.id },
+  });
+  expect(crossOrg.status).toBe(404);
   const elsewhere = (path: string) => zed(`/api/app/organizations/${zedOrg.orgId}${path}`);
   const board = await elsewhere(`/dashboards/${sales.id}`);
   expect(board.status).toBe(404);
@@ -298,6 +303,31 @@ test("Use on Home: a board Ana sees goes on her Início alone; one she can't see
   expect(await codeOf(refused)).toBe("dashboard.not_found");
   await read(await choose(s.ana, null));
   expect((await s.list(s.ana)).homeDashboardId).toBeNull();
+});
+
+test("only administrators can set or clear a workspace default. Members may leave it and follow it again", async () => {
+  const s = await start();
+  const team = await s.newBoard(s.ana, { title: "Team" });
+  const set = (b: Browser, defaultDashboardId: string | null) =>
+    s.api(b, "/dashboards/default", { method: "PUT", json: { defaultDashboardId } });
+  const choose = (homeDashboardId: string | null) =>
+    s.api(s.bia, "/dashboards/home-choice", { method: "PUT", json: { homeDashboardId } });
+  expect((await set(s.ana, team.id)).status).toBe(403);
+  expect((await set(s.lia, "wrong")).status).toBe(400);
+  expect(await read(await set(s.lia, team.id))).toEqual({ defaultDashboardId: team.id });
+  expect((await set(s.ana, null)).status).toBe(403);
+  expect(await s.list(s.bia)).toMatchObject({
+    defaultDashboardId: team.id,
+    homeDashboardId: team.id,
+    followsDefault: true,
+  });
+  expect((await s.list(s.bia)).dashboards[0]?.canEdit).toBe(false);
+  await read(await choose(null));
+  expect(await s.list(s.bia)).toMatchObject({ homeDashboardId: null, followsDefault: false });
+  expect(await read(await choose("default"))).toEqual({ homeDashboardId: team.id });
+  expect(await s.list(s.bia)).toMatchObject({ homeDashboardId: team.id, followsDefault: true });
+  expect(await read(await set(s.owner, null))).toEqual({ defaultDashboardId: null });
+  expect(await s.list(s.bia)).toMatchObject({ defaultDashboardId: null, homeDashboardId: null });
 });
 
 test("My Home: made on first read, then the same board, its person's alone, never shared or deleted", async () => {

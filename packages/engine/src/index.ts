@@ -6,6 +6,7 @@ export * from "./agent-audit";
 export * from "./agent-deletion";
 export * from "./agent-for-you";
 export * from "./agent-groups";
+export * from "./agent-handover";
 export * from "./agent-import";
 export * from "./agent-packages";
 export * from "./agent-proposals";
@@ -308,6 +309,7 @@ export * from "./office";
 export * from "./open-requests";
 export * from "./operator";
 export * from "./operator-content-reads";
+export * from "./operator-db-health";
 export * from "./operator-events";
 export {
   OPERATOR_JOB_COUNTS,

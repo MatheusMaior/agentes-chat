@@ -3,29 +3,7 @@ import { cx } from "../cx";
 import { Icon } from "../icons/Icon";
 import { Button } from "./Button";
 
-/**
- * The one fold ("Advanced", "Details", a list row that opens in place): what most people never need, behind one line
- * that opens it where it is. Closed by default, every time. A native `<details>`: the keyboard, screen readers and
- * find-in-page work as they do on any page. `reset` puts "Back to defaults" inside it, under what it holds.
- * `onOpenChange` for a caller that shows more while it is open (an account's bars split by agent); with `open` too, the
- * caller holds its state (one fold of several open at a time).
- *
- * As a list's row (`face`, `meta` or `end`): its line is the row's (`.ac-foldrow__head`, a MediaRow with the chevron last),
- * the summary the name. Closed, the rest is out of reach, so whatever needs the person is said on the line itself (a
- * pill, a short word). `end` goes under the name when the list is narrow.
- */
-export function Disclosure({
-  summary,
-  children,
-  defaultOpen = false,
-  open,
-  onOpenChange,
-  reset,
-  face,
-  meta,
-  end,
-  className,
-}: {
+interface DisclosureProps {
   summary: ReactNode;
   children: ReactNode;
   defaultOpen?: boolean;
@@ -40,7 +18,44 @@ export function Disclosure({
   /** What ends a row's line (a count, a state word). */
   end?: ReactNode;
   className?: string;
-}) {
+}
+
+/** A card with a separate header action and a measured body keeps the trigger beside that action. */
+interface DisclosureTriggerProps {
+  controls: string;
+  summary: ReactNode;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  className?: string;
+}
+
+/**
+ * The one fold ("Advanced", "Details", a list row that opens in place): what most people never need, behind one line
+ * that opens it where it is. Closed by default, every time. A native `<details>`: the keyboard, screen readers and
+ * find-in-page work as they do on any page. `reset` puts "Back to defaults" inside it, under what it holds.
+ * `onOpenChange` for a caller that shows more while it is open (an account's bars split by agent); with `open` too, the
+ * caller holds its state (one fold of several open at a time).
+ *
+ * As a list's row (`face`, `meta` or `end`): its line is the row's (`.ac-foldrow__head`, a MediaRow with the chevron last),
+ * the summary the name. Closed, the rest is out of reach, so whatever needs the person is said on the line itself (a
+ * pill, a short word). `end` goes under the name when the list is narrow.
+ */
+export function Disclosure(props: DisclosureProps | DisclosureTriggerProps) {
+  if ("controls" in props) {
+    return (
+      <Button
+        variant="bare"
+        className={props.className}
+        aria-expanded={props.open}
+        aria-controls={props.controls}
+        onClick={() => props.onOpenChange(!props.open)}
+      >
+        <Icon name={props.open ? "chevronDown" : "chevronRight"} size={16} />
+        {props.summary}
+      </Button>
+    );
+  }
+  const { summary, children, defaultOpen = false, open, onOpenChange, reset, face, meta, end, className } = props;
   const row = face !== undefined || meta !== undefined || end !== undefined;
   return (
     <details

@@ -31,6 +31,13 @@ describe("synthesized sounds", () => {
     expect(a.length === b.length && a.every((v, i) => v === b[i])).toBe(false);
   });
 
+  test("an agent coming or going never sounds like a person doing it", () => {
+    for (const style of SOUND_STYLES) {
+      expect(renderSound(style, "agentJoin")).not.toEqual(renderSound(style, "personJoin"));
+      expect(renderSound(style, "agentLeave")).not.toEqual(renderSound(style, "personLeave"));
+    }
+  });
+
   test("a WAV: 16-bit mono PCM at the sample rate, the samples after a 44-byte header", () => {
     const samples = new Float32Array([0, 0.5, -1, 1]);
     const bytes = wavBytes(samples);

@@ -64,6 +64,28 @@ const places: RecentPlace[] = [
   base,
 ];
 
+test("folding recent places leaves See all available, remembers the fold and restores the rows", async () => {
+  const state = seedState();
+  state.recents = places;
+  const mount = async () => {
+    await renderApp(`/org/${ORG_ID}/home`, { api: createFakeApi(state) });
+    await settle(6);
+    return within(screen().getByRole("region", { name: "Continuar de onde parou" }));
+  };
+  const name = "Continuar de onde parou";
+  const card = await mount();
+  const toggle = card.getByRole("button", { name, expanded: true });
+  await act(async () => fireEvent.click(toggle));
+  expect(card.queryByRole("list")).toBeNull();
+  expect(card.getByRole("button", { name: "Ver tudo" })).toBeTruthy();
+  cleanup();
+  const again = await mount();
+  const expand = again.getByRole("button", { name, expanded: false });
+  expect(again.queryByRole("list")).toBeNull();
+  await act(async () => fireEvent.click(expand));
+  expect(again.getAllByRole("listitem")).toHaveLength(3);
+});
+
 test("Início's card and ⌘K list where I was; a place opens where it lives", async () => {
   const state = seedState();
   state.recents = places;

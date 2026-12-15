@@ -44,7 +44,9 @@ describe("the live picture's edge on the phone", () => {
     expect(card).toContain("edge={styles.page.borderRadius}");
     expect(style(handoff, "peek")).not.toContain("borderWidth");
     expect(style(handoff, "peek")).toContain("borderRadius: 12");
-    expect(handoff).toContain("<View style={[styles.peek, { backgroundColor: c.sunken }]}>");
+    // On a message's card its well, as everything the card holds (`useCardWell`: the page's color in bubbles).
+    expect(handoff).toContain("<View style={[styles.peek, { backgroundColor: well }]}>");
+    expect(handoff).toContain("const well = useCardWell();");
     expect(handoff).toContain("edge={styles.peek.borderRadius}");
     // The picture's own view draws it: over the picture, under the agent's pointer and the touch hint.
     const LINE = "{edge === undefined ? null : <PictureEdge radius={edge} />}";

@@ -1,6 +1,5 @@
 import type { Agent, Channel } from "@agenteschat/client";
 import {
-  useArchiveAgent,
   useArchiveChannel,
   useDms,
   useDuplicateChannel,
@@ -9,7 +8,6 @@ import {
   useMuteChannel,
   usePeople,
   useRoles,
-  useUnarchiveAgent,
   useUnarchiveChannel,
 } from "@agenteschat/client";
 import { hidesAgentPage } from "@agenteschat/client/lib/agent-facts";
@@ -32,6 +30,7 @@ import { copyText, type MenuEntry } from "@/lib/context-menu";
 import { publicOrigin } from "@/lib/public-origin";
 import { useToast } from "@/lib/toast";
 import { useLiveStore } from "@/realtime/context";
+import { useArchiveAgentDialog } from "./ArchiveAgentDialog";
 import { useOpenAgentPanel } from "./agent-panel-context";
 import { useChannelActions } from "./channel-actions";
 import { useDeleteAgentDialog } from "./DeleteAgentDialog";
@@ -91,40 +90,6 @@ export function useArchiveChannelWithUndo() {
           run: () => restore.run(channel),
         }),
       // A refusal puts the channel back and says so once, from the app's own handler.
-      () => undefined,
-    );
-  };
-  return { run, pending: archive.isPending };
-}
-
-/**
- * "Arquivar agente" with "Desfazer" in its toast, from an agent's right click: out of the lists at once, its
- * conversation or page closed when one was open. Desfazer brings it back where it was.
- */
-export function useArchiveAgentWithUndo() {
-  const { t } = useTranslation();
-  const { org } = useOrg();
-  const toast = useToast();
-  const navigate = useNavigate();
-  const router = useRouter();
-  const archive = useArchiveAgent(org.id);
-  const unarchive = useUnarchiveAgent(org.id);
-  const run = (agent: Pick<Agent, "id" | "name">) => {
-    const path = router.state.location.pathname;
-    const open = path.includes(`/dm/agent/${agent.id}`) || path.includes(`/agents/${agent.id}`) ? path : null;
-    if (open) void navigate({ to: "/org/$orgId", params: { orgId: org.id } });
-    // The call's own promise, not a mutation callback: Desfazer runs after the menu that archived it closed. A refusal
-    // puts the agent back and says so once, from the app's own handler.
-    void archive.mutateAsync(agent.id).then(
-      () =>
-        toast.show(t("agentPage.archive.done", agentGrammar(agent.name)), "info", {
-          label: t("agentPage.undo"),
-          run: () =>
-            void unarchive.mutateAsync(agent.id).then(
-              () => open && void router.history.push(open),
-              () => undefined,
-            ),
-        }),
       () => undefined,
     );
   };
@@ -339,7 +304,7 @@ export function useAgentMenu() {
   const favorites = useSidebarFavorites();
   const myRoleIds = useMyRoleIds();
   const dir = useDirectory(org.id);
-  const archive = useArchiveAgentWithUndo();
+  const archiveDialog = useArchiveAgentDialog();
   const deleteDialog = useDeleteAgentDialog();
   /** `extra`: the sidebar row's own items (Mudar de grupo), after Fixar no topo. */
   return (
@@ -449,13 +414,17 @@ export function useAgentMenu() {
       ...(managesAgent(a) && !isRightHand(a)
         ? ([
             { kind: "separator" },
-            {
-              kind: "item",
-              id: "archive",
-              label: t("contextMenu.archiveAgent"),
-              icon: "archive",
-              run: () => archive.run(a),
-            },
+            ...(archiveDialog
+              ? ([
+                  {
+                    kind: "item",
+                    id: "archive",
+                    label: t("contextMenu.archiveAgent"),
+                    icon: "archiveBox",
+                    run: () => archiveDialog(a),
+                  },
+                ] satisfies MenuEntry[])
+              : []),
             ...(deleteDialog
               ? ([
                   {

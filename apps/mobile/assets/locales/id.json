@@ -4,6 +4,12 @@
     "NSCameraUsageDescription": "Untuk mengambil foto bagi percakapan Anda, memindai kode QR, dan menampilkan Anda di kamera saat panggilan.",
     "NSPhotoLibraryAddUsageDescription": "Untuk menyimpan gambar dari percakapan Anda ke Foto.",
     "NSMicrophoneUsageDescription": "Untuk merekam pesan suara dan berbicara saat panggilan.",
-    "NSLocationWhenInUseUsageDescription": "Untuk membagikan lokasi Anda dengan agen, hanya saat Anda mengetuk Bagikan pada permintaannya."
+    "NSLocationWhenInUseUsageDescription": "Untuk membagikan lokasi Anda dengan agen, hanya saat Anda mengetuk Bagikan pada permintaannya.",
+    "Localizable.strings": {
+      "Dashboard widget": "Widget dasbor",
+      "Choose a widget": "Pilih widget",
+      "See the latest data from a dashboard.": "Lihat data terbaru dari dasbor.",
+      "Open a widget in agentes and add it to your Home Screen.": "Buka widget di agentes dan tambahkan ke layar utama."
+    }
   }
 }

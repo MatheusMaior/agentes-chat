@@ -3,7 +3,7 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import { keys, type Message } from "@agenteschat/client";
+import { keys, type Message, outbox } from "@agenteschat/client";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import * as React from "react";
 import { ADA_ID, createFakeApi, GENERAL_ID, ORG_ID, seedState } from "./fake-api";
@@ -59,8 +59,13 @@ describe("conversations load fast", () => {
         pages.push({ before: options?.before, limit: options?.limit });
       return real(orgId, channelId, options);
     };
+    const outboxListener = spyOn(outbox, "subscribe");
     const { services } = await renderApp(`/org/${ORG_ID}/c/${GENERAL_ID}`, { api });
     await settle(8);
+    // A delivered row cannot be waiting for a connection. Only the app's sender needs this subscription.
+    const subscriptions = outboxListener.mock.calls.length;
+    outboxListener.mockRestore();
+    expect(subscriptions).toBeLessThan(3);
     expect(document.body.textContent).toContain("Mensagem antiga 129");
     expect(document.body.textContent).not.toContain("Mensagem antiga 29");
     // The cache calls every listener on every event, each observer a row adds included: one per row makes a long
@@ -83,14 +88,24 @@ describe("conversations load fast", () => {
         keys.people(ORG_ID),
         keys.agentStatus(ORG_ID),
         keys.aiStatus(ORG_ID),
+        keys.artifact(ORG_ID, ""),
       ].map((queryKey) => services.queryClient.getQueryCache().find({ queryKey })?.getObserversCount() ?? 0);
     const observers = sharedObservers();
     const list = screen().getByRole("region", { name: "Mensagens" });
-    await act(async () => {
-      fireEvent.wheel(list);
-      fireEvent.scroll(list, { target: { scrollTop: 0 } });
-    });
-    await settle(6);
+    const translations = spyOn(services.i18n, "t");
+    try {
+      await act(async () => {
+        fireEvent.wheel(list);
+        fireEvent.scroll(list, { target: { scrollTop: 0 } });
+      });
+      await settle(6);
+      // Paging in more rows never prepares the actions inside their closed menus.
+      const translated = translations.mock.calls.map(([key]) => key);
+      expect(translated).not.toContain("contextMenu.copyText");
+      expect(translated).not.toContain("emoji.dialog");
+    } finally {
+      translations.mockRestore();
+    }
     expect(pages.at(-1)).toEqual({ before: history(130)[30]?.createdAt, limit: 50 });
     expect(document.body.textContent).toContain("Mensagem antiga 29");
     expect(document.body.textContent).toContain("Mensagem antiga 129");
@@ -171,7 +186,7 @@ describe("conversations load fast", () => {
     }
   }, 15_000);
 
-  test("Safari measures the batch before letting WebKit skip offscreen rows", async () => {
+  test("Safari keeps a short page drawn and measures the batch before it can grow into a long history", async () => {
     const supports = spyOn(Object.getPrototypeOf(CSS) as typeof CSS, "supports").mockImplementation(
       (property: string) => property !== "overflow-anchor",
     );
@@ -191,6 +206,7 @@ describe("conversations load fast", () => {
       await renderApp(`/org/${ORG_ID}/c/${GENERAL_ID}`, { api: createFakeApi(state) });
       await settle();
       const list = screen().getByRole("region", { name: "Mensagens" });
+      expect(list.dataset.manualAnchor).toBe("page");
       const rows = Array.from(list.children) as HTMLElement[];
       const resize = observed.get(rows[0] as HTMLElement);
       if (!resize || rows.length < 2) throw new Error("missing row observer");
@@ -324,6 +340,13 @@ describe("conversations load fast", () => {
     // Something above grew and the browser moved the scroll: not the person, so it stays pinned.
     list.scrollTop = 1200;
     await act(async () => fireEvent.scroll(list));
+    // A new row changes both the page's timestamp and its last key in one commit.
+    const pins: number[] = [];
+    Object.defineProperty(list, "scrollTop", {
+      configurable: true,
+      get: () => pins.at(-1) ?? 1200,
+      set: (top: number) => pins.push(top),
+    });
     await act(async () =>
       socket.push({
         type: "event",
@@ -347,6 +370,7 @@ describe("conversations load fast", () => {
     );
     await settle(4);
     expect(list.scrollTop).toBe(3000);
+    expect(pins).toEqual([3000]);
   });
 
   test("?m= (a copied link): pages back to the message, scrolls to it, centres it again once the rows around it are drawn, and highlights it", async () => {

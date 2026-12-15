@@ -14,7 +14,16 @@
 import type { ControlAccessRequest } from "@agenteschat/adapters/runner-control";
 import { joinNames } from "@agenteschat/client/lib/format";
 import { Button, Icon, InfoHint, PixelSpinner, Segmented } from "@agenteschat/ui";
-import { type CSSProperties, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { useHost, useSnapshot, useStore } from "../app";
 import { toolWords } from "../control/activity";
@@ -48,7 +57,17 @@ import { type Home, isIncompatible, isRefusedHome, orgName, pairedHomes } from "
 import { answerThisMac, type PrefsTab, whenHostHomeReady } from "../control/this-mac";
 import { isOnline, macStateOf, trayStateOf } from "../control/tray";
 import { AUTO_UPDATE_PREF, autoUpdateOn, installNight } from "../control/version";
-import { agentOf, readPref, useLocalServer, useOnShown, usePending, useUpdateCheck, writePref } from "../hooks";
+import { visibleInterval } from "../control/visible-interval";
+import {
+  agentOf,
+  readAppInfo,
+  readPref,
+  useLocalServer,
+  useOnShown,
+  usePending,
+  useUpdateCheck,
+  writePref,
+} from "../hooks";
 import type { BadgeCounts } from "../host/types";
 import { settingsRouteOf } from "../layer/routes";
 import { AgentFace, Banner, MenuRow, OrgTile } from "../ui/bits";
@@ -104,14 +123,14 @@ export function Popover() {
   const localRuns = useRef(false);
   localRuns.current = local.run;
   const current = list.current;
-  const readList = () =>
+  const readList = useCallback(() => {
     void host
       .servers()
       .then(setList)
       .catch(() => {});
-  useEffect(readList, [host]);
+  }, [host]);
   useEffect(() => host.onBadge(setCounts), [host]);
-  // The server open now, checked again each time the popover shows (the cover says it as the server opens).
+  // A quick reopen shares the previous server check.
   const [tooOld, setTooOld] = useState<VersionProblem | null>(null);
   // The "went back" note, dismissed for that version (it comes back for another one).
   const [backSeen, setBackSeen] = useState(() => readPref(BACK_SEEN_PREF, ""));
@@ -120,19 +139,30 @@ export function Popover() {
       setTooOld(null);
       return;
     }
-    const ask = () =>
+    let lastChecked = -Infinity;
+    let live = true;
+    setTooOld(null);
+    const ask = () => {
+      const at = performance.now();
+      if (at - lastChecked < 15_000) return;
+      lastChecked = at;
       void host
         .checkServer(current)
-        .then((c) => setTooOld(versionProblem(c)))
+        .then((c) => live && setTooOld(versionProblem(c)))
         .catch(() => {});
+    };
     ask();
-    return host.onShown((name) => {
+    const off = host.onShown((name) => {
       if (name === "popover") ask();
     });
+    return () => {
+      live = false;
+      off();
+    };
   }, [host, current]);
   // The server here's address moves with reach: the list again.
   // biome-ignore lint/correctness/useExhaustiveDependencies: when its address or whether it runs changes
-  useEffect(readList, [local.publicUrl, local.run]);
+  useEffect(readList, [readList, local.publicUrl, local.run]);
 
   // The server here's sync made a home: its first tools once its runner is up.
   useEffect(() => host.onNewHostHome((homeId) => whenHostHomeReady(store, homeId)), [host, store]);
@@ -233,32 +263,53 @@ export function Popover() {
   }, [askKeys]);
   const openAsk = () => void host.showLayer({ screen: "permissionAsk" }).catch(() => {});
 
-  // "há 2 min" stays true.
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 30_000);
-    return () => clearInterval(timer);
-  }, []);
+  // Relative times on the menu. The tray's notifications and update checks stay active in the background.
+  useEffect(() => visibleInterval(() => setNow(Date.now()), 30_000), []);
 
   // Preferences › Updates › "Install updates by itself, at night": the update the check found installs in the
   // night's window once no agent works on this Mac, with "Update and reopen"'s path (its rollback included). A
   // night's try is made once: one that fails or finds nothing waits for the next night.
   const triedNight = useRef<string | null>(null);
+  const canInstall = update.state.available && jobs.length === 0;
   useEffect(() => {
-    const night = installNight(new Date(now));
-    if (!night || triedNight.current === night || !update.state.available || jobs.length > 0) return;
-    if (!autoUpdateOn(readPref<boolean | null>(AUTO_UPDATE_PREF, null))) return;
-    triedNight.current = night;
-    void host.installUpdate().catch(() => {});
-  }, [now, update.state.available, jobs.length, host]);
+    if (!canInstall) return;
+    const tryInstall = () => {
+      const night = installNight(new Date());
+      if (!night || triedNight.current === night || runningJobs.current > 0) return;
+      if (!autoUpdateOn(readPref<boolean | null>(AUTO_UPDATE_PREF, null))) return;
+      triedNight.current = night;
+      void host.installUpdate().catch(() => {});
+    };
+    tryInstall();
+    const timer = setInterval(tryInstall, 5 * 60_000);
+    return () => clearInterval(timer);
+  }, [canInstall, host]);
 
   // The menu's Quit asking here: the show it brings must not clear the question it shows for.
   const quitOnShow = useRef(false);
+  const lastSize = useRef<{ w: number; h: number } | null>(null);
+  const fitCard = useCallback(
+    (height?: number) => {
+      const el = card.current;
+      if (!el) return;
+      const w = POP_WIDTH + POP_PAD.x * 2;
+      const h = Math.round(height ?? el.offsetHeight) + POP_PAD.top + POP_PAD.bottom;
+      if (lastSize.current?.w === w && lastSize.current?.h === h) return;
+      const size = { w, h };
+      lastSize.current = size;
+      void host.resize(w, h).catch(() => {
+        if (lastSize.current === size) lastSize.current = null;
+      });
+    },
+    [host],
+  );
   useOnShown("popover", () => {
     setPauseMenu(false);
     setConfirmQuit(quitOnShow.current);
     quitOnShow.current = false;
     setNow(Date.now());
     readList();
+    fitCard();
   });
   // Preferences changes these two in its own window: read them again when this one is in front.
   useEffect(() => {
@@ -268,22 +319,21 @@ export function Popover() {
     };
     window.addEventListener("storage", reread);
     return () => window.removeEventListener("storage", reread);
-  });
+  }, [readList]);
 
   // The window follows the card's height, which `.dk-pop` caps. Its layout height: the drawn box is smaller
-  // while the card's entrance animation scales it.
+  // while the card's entrance animation scales it. Deduplicated and skipped while hidden to avoid background IPC churn.
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-observe the new card after switching views
   useLayoutEffect(() => {
     const el = card.current;
     if (!el || typeof ResizeObserver === "undefined") return;
-    const fit = () => {
-      void host.resize(POP_WIDTH + POP_PAD.x * 2, el.offsetHeight + POP_PAD.top + POP_PAD.bottom).catch(() => {});
-    };
-    fit();
-    const ro = new ResizeObserver(fit);
+    fitCard();
+    const ro = new ResizeObserver(([entry]) => {
+      if (!document.hidden) fitCard(entry?.borderBoxSize?.[0]?.blockSize);
+    });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [host, confirmQuit]);
+  }, [fitCard, confirmQuit]);
 
   // The middle's end out of sight: it fades out at the bottom, so what's below reads as more to scroll to.
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-observe the new middle after switching views
@@ -330,7 +380,7 @@ export function Popover() {
             // Local Network list in System Settings: asked just in time, never at Prepare (ADR 0265 §7). Before
             // macOS 15 it is no permission at all.
             if (host.platform !== "mac") return;
-            const { version, system } = await host.appInfo();
+            const { version, system } = await readAppInfo(host);
             if (!hasLocalNetwork(system)) return;
             const saved = readPref<Asked | null>(MAC_ASKED_PREF, null);
             if (askedIn(saved, version).includes("network")) return host.openPrivacy("network");
@@ -426,30 +476,30 @@ export function Popover() {
     void host.hideWindow("popover").catch(() => {});
   };
 
+  const onKey = useEffectEvent((e: KeyboardEvent) => {
+    if (e.key === "Escape") {
+      if (confirmQuit) setConfirmQuit(false);
+      else if (pauseMenu) setPauseMenu(false);
+      else void host.hideWindow("popover").catch(() => {});
+      return;
+    }
+    if (!e.metaKey && !e.ctrlKey) return;
+    const k = e.key.toLowerCase();
+    if (k === "o") {
+      e.preventDefault();
+      openMain();
+    } else if (k === ",") {
+      e.preventDefault();
+      openPrefs();
+    } else if (k === "q") {
+      e.preventDefault();
+      quit();
+    }
+  });
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        if (confirmQuit) setConfirmQuit(false);
-        else if (pauseMenu) setPauseMenu(false);
-        else void host.hideWindow("popover").catch(() => {});
-        return;
-      }
-      if (!e.metaKey && !e.ctrlKey) return;
-      const k = e.key.toLowerCase();
-      if (k === "o") {
-        e.preventDefault();
-        openMain();
-      } else if (k === ",") {
-        e.preventDefault();
-        openPrefs();
-      } else if (k === "q") {
-        e.preventDefault();
-        quit();
-      }
-    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  });
+  }, []);
 
   /** Pauses every workspace's agents here. */
   const doPause = async (choice: PauseChoice) => {

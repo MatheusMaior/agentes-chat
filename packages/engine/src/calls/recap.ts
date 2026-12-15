@@ -102,22 +102,136 @@ async function rosterOf(db: Database, callId: string) {
   });
 }
 
+const wordsIn = (text: string) => text.split(/\s+/).filter(Boolean).length;
+
+/** Who posts a call's recap: the workspace's right hand, else the first agent in the call; null: neither. */
+async function recapAuthor(db: Database, orgId: string, firstAgent: string | null) {
+  const [lodi] = await db
+    .select({ id: agents.id })
+    .from(agents)
+    .where(and(eq(agents.orgId, orgId), eq(agents.builtin, "right_hand"), isNull(agents.archivedAt)));
+  return lodi?.id ?? firstAgent;
+}
+
+/** The card's facts that need no model: the call, its length and who was in it, with nothing summed up yet. */
+function emptyCard(
+  call: typeof calls.$inferSelect,
+  title: string,
+  roster: Awaited<ReturnType<typeof rosterOf>>,
+  words: number,
+  state: CallRecapCard["state"],
+): CallRecapCard {
+  const endedAt = call.endedAt ?? new Date();
+  return {
+    v: 1,
+    callId: call.id,
+    title,
+    startedAt: call.startedAt.toISOString(),
+    endedAt: endedAt.toISOString(),
+    durationMs: Math.max(0, endedAt.getTime() - call.startedAt.getTime()),
+    participants: roster.map((r) => ({ kind: r.kind, id: r.id, name: r.name })),
+    actionItems: [],
+    decisions: [],
+    sections: [],
+    words,
+    state,
+  };
+}
+
+/** The recap card a call's message holds now, and that message's thread; null: the call has no recap message. */
+async function recapMessageOf(db: Database, messageId: string | null) {
+  if (!messageId) return null;
+  const [row] = await db
+    .select({ meta: messages.meta, threadId: messages.threadId })
+    .from(messages)
+    .where(eq(messages.id, messageId));
+  const card = callRecapOf(row?.meta as Record<string, unknown>);
+  return card && row ? { card, threadId: row.threadId } : null;
+}
+
 /**
- * The `call.recap` job: once a call with an agent ended, its transcript summed up into a card the right hand posts in
- * the call's conversation. Calls of fewer than `RECAP_MIN_WORDS` words get none. Safe to run twice: a posted recap
- * is never posted again.
+ * The moment a call with an agent ends: its recap card in the call's conversation at once, "writing" (who was in it
+ * and for how long), which the `call.recap` job fills in, so people see the recap coming and no second message ever
+ * appears. A call with fewer than `RECAP_MIN_WORDS` words heard so far gets none here (the job may still post one
+ * when the last words take it past). Returns the message's id, or null when none was posted.
+ */
+export async function openCallRecap(deps: Pick<RecapDeps, "db" | "pubsub">, callId: string): Promise<string | null> {
+  const { db } = deps;
+  const [call] = await db.select().from(calls).where(eq(calls.id, callId));
+  if (call?.state !== "ended" || call.recapMessageId || !call.hadAgent) return null;
+  const lines = await db
+    .select({ text: callUtterances.text })
+    .from(callUtterances)
+    .where(eq(callUtterances.callId, callId));
+  const words = lines.reduce((n, l) => n + wordsIn(l.text), 0);
+  if (words < RECAP_MIN_WORDS) return null;
+  const [channel] = await db.select().from(channels).where(eq(channels.id, call.channelId));
+  if (!channel) return null;
+  const roster = await rosterOf(db, callId);
+  const authorId = await recapAuthor(db, call.orgId, roster.find((r) => r.kind === "agent")?.id ?? null);
+  if (!authorId) return null;
+  const title = await callRoomTitle(db, channel);
+  const card = emptyCard(call, title, roster, words, "writing");
+  const locale = await personLocale(db, call.startedByUserId);
+  const bodyParams = { name: title };
+  const posted = await db.transaction(async (tx) => {
+    // The job got there first (it never waits on this): its card stands.
+    const [fresh] = await tx.select().from(calls).where(eq(calls.id, callId)).for("update");
+    if (!fresh || fresh.recapMessageId) return null;
+    const m = await insertMessage(tx, {
+      orgId: call.orgId,
+      channelId: call.channelId,
+      author: { type: "agent", agentId: authorId, runId: null, hop: 1, stretchId: null },
+      body: serverText(locale, "chat.body.call_recap", bodyParams),
+      meta: { bodyCode: "call_recap", bodyParams, callRecap: card },
+      origin: "system",
+    });
+    await tx.update(calls).set({ recapMessageId: m.id }).where(eq(calls.id, callId));
+    return m;
+  });
+  if (posted && deps.pubsub) await publishMessageCreated(deps.pubsub, messageView(posted));
+  return posted?.id ?? null;
+}
+
+/** A card still "writing" when its job gave up: it says so, and the transcript stays a tap away. */
+export async function failCallRecap(deps: Pick<RecapDeps, "db" | "pubsub">, callId: string): Promise<void> {
+  const { db } = deps;
+  const [call] = await db.select().from(calls).where(eq(calls.id, callId));
+  if (!call?.recapMessageId) return;
+  const [row] = await db
+    .update(messages)
+    .set({ meta: sql`jsonb_set(${messages.meta}, '{callRecap,state}', '"failed"')` })
+    .where(and(eq(messages.id, call.recapMessageId), sql`${messages.meta}->'callRecap'->>'state' = 'writing'`))
+    .returning({ meta: messages.meta, threadId: messages.threadId });
+  const card = callRecapOf(row?.meta as Record<string, unknown>);
+  if (!row || !card) return;
+  await publishChannelEvent(deps.pubsub, {
+    type: "call_recap.updated",
+    channelId: call.channelId,
+    threadId: row.threadId,
+    messageId: call.recapMessageId,
+    recap: card,
+  });
+}
+
+/**
+ * The `call.recap` job: once a call with an agent ended, its transcript summed up into the card the right hand posted
+ * in the call's conversation at its end (`openCallRecap`), or a new one when it posted none. Calls of fewer than
+ * `RECAP_MIN_WORDS` words get none. Safe to run twice: a written recap is never written again.
  */
 export async function postCallRecap(deps: RecapDeps, callId: string): Promise<string | null> {
   const { db } = deps;
   const [call] = await db.select().from(calls).where(eq(calls.id, callId));
-  if (call?.state !== "ended" || call.recapMessageId || !call.hadAgent) return null;
+  if (call?.state !== "ended" || !call.hadAgent) return null;
+  const waiting = await recapMessageOf(db, call.recapMessageId);
+  if (call.recapMessageId && waiting?.card.state !== "writing") return null;
   const lines = await db
     .select()
     .from(callUtterances)
     .where(eq(callUtterances.callId, callId))
     .orderBy(asc(callUtterances.startMs));
-  const words = lines.reduce((n, l) => n + l.text.split(/\s+/).filter(Boolean).length, 0);
-  if (words < RECAP_MIN_WORDS) return null;
+  const words = lines.reduce((n, l) => n + wordsIn(l.text), 0);
+  if (!waiting && words < RECAP_MIN_WORDS) return null;
   const roster = await rosterOf(db, callId);
   const names = new Map(roster.map((r) => [r.speaker, r.name]));
   const firstAgent = roster.find((r) => r.kind === "agent")?.id ?? null;
@@ -151,15 +265,8 @@ export async function postCallRecap(deps: RecapDeps, callId: string): Promise<st
   const [channel] = await db.select().from(channels).where(eq(channels.id, call.channelId));
   if (!channel) return null;
   const title = await callRoomTitle(db, channel);
-  const endedAt = call.endedAt ?? new Date();
   const card: CallRecapCard = {
-    v: 1,
-    callId,
-    title,
-    startedAt: call.startedAt.toISOString(),
-    endedAt: endedAt.toISOString(),
-    durationMs: Math.max(0, endedAt.getTime() - call.startedAt.getTime()),
-    participants: roster.map((r) => ({ kind: r.kind, id: r.id, name: r.name })),
+    ...emptyCard(call, title, roster, words, "posted"),
     actionItems: list(raw.actionItems)
       .slice(0, 15)
       .flatMap((i, n) => {
@@ -189,14 +296,26 @@ export async function postCallRecap(deps: RecapDeps, callId: string): Promise<st
           ? [{ title: sTitle, text: str(s.text, 4000), atMs: typeof s.atMs === "number" ? Math.round(s.atMs) : null }]
           : [];
       }),
-    words,
-    state: "posted",
   };
-  const [lodi] = await db
-    .select({ id: agents.id })
-    .from(agents)
-    .where(and(eq(agents.orgId, call.orgId), eq(agents.builtin, "right_hand"), isNull(agents.archivedAt)));
-  const authorId = lodi?.id ?? firstAgent;
+  if (waiting && call.recapMessageId) {
+    const messageId = call.recapMessageId;
+    // Decided once: of two workers on the same job, the second finds the card written.
+    const [filled] = await db
+      .update(messages)
+      .set({ meta: sql`jsonb_set(${messages.meta}, '{callRecap}', ${JSON.stringify(card)}::jsonb)` })
+      .where(and(eq(messages.id, messageId), sql`${messages.meta}->'callRecap'->>'state' = 'writing'`))
+      .returning({ id: messages.id });
+    if (!filled) return null;
+    await publishChannelEvent(deps.pubsub, {
+      type: "call_recap.updated",
+      channelId: call.channelId,
+      threadId: waiting.threadId,
+      messageId,
+      recap: card,
+    });
+    return messageId;
+  }
+  const authorId = await recapAuthor(db, call.orgId, firstAgent);
   if (!authorId) return null;
   const locale = await personLocale(db, call.startedByUserId);
   const bodyParams = { name: title };

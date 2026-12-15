@@ -1,5 +1,6 @@
 import type { Message } from "@agenteschat/client";
 import { VOICE_COUNTDOWN_MS, VOICE_MAX_MS, VOICE_SPEEDS, voiceParts } from "@agenteschat/client/lib/voice";
+import { contrastOf, mixHex } from "@agenteschat/ui/agent/engine";
 import type { VoiceSend } from "./outbox";
 
 /**
@@ -8,6 +9,17 @@ import type { VoiceSend } from "./outbox";
  */
 /** How long a press is held before it records. */
 export const HOLD_MS = 220;
+
+/** Keep the unplayed wave distinguishable from the playhead and the small clock legible on custom bubble colors. */
+export function voiceTones(fill: string, ink: string) {
+  const wave = mixHex(fill, ink, 0.64);
+  const clock = mixHex(fill, ink, 0.78);
+  return {
+    wave: contrastOf(wave, fill) >= 3 ? wave : mixHex(fill, ink, 0.86),
+    clock: contrastOf(clock, fill) >= 4.5 ? clock : ink,
+  };
+}
+
 /**
  * The take's start sound (`record`) rings for under this long, and the recorder starts after it: the microphone would
  * take it into the take. Below the time a person takes to start speaking after the haptic.

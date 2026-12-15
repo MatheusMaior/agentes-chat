@@ -18,7 +18,7 @@ import { whereAction } from "./where";
 /** One option: its name and pill (what it costs shows: the Cloud's plan, the own server free), and its one line. No radio dot. */
 function Option({ hosting, on, onPress }: { hosting: Hosting; on: boolean; onPress: () => void }) {
   const { t } = useTranslation();
-  const { colors } = useTheme();
+  const { colors, fieldEdges } = useTheme();
   const cloud = hosting === "cloud";
   return (
     <Pressable
@@ -31,9 +31,8 @@ function Option({ hosting, on, onPress }: { hosting: Hosting; on: boolean; onPre
       accessibilityState={{ selected: on }}
       style={({ pressed }) => [
         styles.option,
-        // The other option's edge at 3:1 too: in light the faint hairline left a white card on the sheet's gray.
         { backgroundColor: colors.raised, borderColor: on ? colors.ink : colors.outline },
-        on ? styles.optionOn : null,
+        on ? styles.optionOn : fieldEdges?.border,
         pressed && !on ? styles.pressed : null,
       ]}
     >

@@ -4,6 +4,12 @@
     "NSCameraUsageDescription": "用于为对话拍照、扫描二维码，以及在通话中通过摄像头显示你。",
     "NSPhotoLibraryAddUsageDescription": "用于将对话中的图片保存到“照片”。",
     "NSMicrophoneUsageDescription": "用于录制语音消息和在通话中讲话。",
-    "NSLocationWhenInUseUsageDescription": "仅在你于智能体的请求中轻点“共享”时，用于与该智能体共享你的位置。"
+    "NSLocationWhenInUseUsageDescription": "仅在你于智能体的请求中轻点“共享”时，用于与该智能体共享你的位置。",
+    "Localizable.strings": {
+      "Dashboard widget": "仪表板小组件",
+      "Choose a widget": "选择小组件",
+      "See the latest data from a dashboard.": "查看仪表板的最新数据。",
+      "Open a widget in agentes and add it to your Home Screen.": "在 agentes 中打开小组件并将其添加到主屏幕。"
+    }
   }
 }

@@ -108,6 +108,12 @@
   min-width: 0;
   cursor: pointer;
 }
+/* "Selecionar todos": its words on the check's axis, where each agent's face starts (no face column of its own). */
+.conn-who__all {
+  display: flex;
+  align-items: center;
+  min-height: var(--mediarow-axis);
+}
 /* The level: its words and the mark that opens its menu, a small ghost button that reaches out by its padding, so its
    chevron ends on the row's edge as a row's chevron does. */
 .conn-level {

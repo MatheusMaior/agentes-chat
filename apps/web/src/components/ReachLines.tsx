@@ -122,7 +122,7 @@ function ReachRow({
   const allow = agent && e.userId && <AllowTalkButton agent={agent} userId={e.userId} pill />;
   return (
     <EventPill
-      className="cn-pill cn-pill--part"
+      className="cn-pill cn-pill--part ac-eventpill--start"
       mark={<Icon name="info" size={14} />}
       actions={
         addButton || allow ? (

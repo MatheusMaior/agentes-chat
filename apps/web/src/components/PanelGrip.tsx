@@ -1,6 +1,7 @@
 import { cx, ResizeHandle } from "@agenteschat/ui";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useOrg } from "@/components/org-context";
+import { queryVisible } from "@/lib/activity-dom";
 import { STORAGE_KEYS, storage } from "@/lib/storage";
 import "./live/talk-grip.css";
 
@@ -17,10 +18,6 @@ export interface GripDock {
   /** The width when the person never dragged it; null leaves it to the stylesheet. */
   fallback: (work: HTMLElement) => number | null;
 }
-
-/** A width within what `dock` allows in `work` now. */
-export const clampTo = (dock: GripDock, work: HTMLElement, width: number) =>
-  Math.round(Math.min(dock.max(work), Math.max(dock.min, width)));
 
 /** The right column of a conversation (a DM's details, a channel's members): its narrowest and widest. */
 export const SIDE_COLUMN_MIN = 260;
@@ -67,7 +64,7 @@ export function PanelGrip({
   const [shown, setShown] = useState<number | null>(null);
   // The widest `dock` allows now, read again as the window resizes, during a drag too: the handle clamps to it, and
   // the panel's own width may not change when the window does.
-  const [widest, setWidest] = useState(() => dock.max(work));
+  const [widest, setWidest] = useState(dock.min);
   // A drag or a key is drawing the width: the window's resize leaves it be until it ends.
   const moving = useRef(false);
 
@@ -75,15 +72,38 @@ export function PanelGrip({
   // Before the first paint, so the panel never shows at another width first.
   useLayoutEffect(() => {
     const apply = () => {
-      setWidest(dock.max(work));
+      const max = dock.max(work);
+      setWidest(max);
       if (moving.current) return;
-      showWidth(work, dock, saved === null ? dock.fallback(work) : clampTo(dock, work, saved));
+      showWidth(work, dock, saved === null ? dock.fallback(work) : Math.min(max, Math.max(dock.min, saved)));
+    };
+    const panel = queryVisible(dock.panel, work);
+    // A saved width affects wrapping, so apply it before the first layout. Otherwise the default is
+    // already in CSS. Read the resulting sizes together after layout, including on sidebar resizes.
+    if (panel && typeof ResizeObserver === "function") {
+      if (saved !== null) apply();
+      else showWidth(work, dock, dock.fallback(work));
+      const watch = new ResizeObserver((entries) => {
+        for (const entry of entries) {
+          if (entry.target === work) apply();
+          else if (!moving.current) setShown(Math.round(entry.borderBoxSize?.[0]?.inlineSize ?? panel.offsetWidth));
+        }
+      });
+      watch.observe(work);
+      watch.observe(panel, { box: "border-box" });
+      return () => {
+        watch.disconnect();
+        showWidth(work, dock, null);
+      };
+    }
+    const measure = () => {
+      apply();
       setShown(panelWidth(work, dock));
     };
-    apply();
-    window.addEventListener("resize", apply);
+    measure();
+    window.addEventListener("resize", measure);
     return () => {
-      window.removeEventListener("resize", apply);
+      window.removeEventListener("resize", measure);
       showWidth(work, dock, null);
     };
   }, [saved, work, dock]);
@@ -121,10 +141,11 @@ export function PanelGrip({
 
 /** The docked panel's width on screen now. */
 const panelWidth = (work: HTMLElement, dock: GripDock) =>
-  Math.round(work.querySelector<HTMLElement>(dock.panel)?.getBoundingClientRect().width ?? dock.min);
+  Math.round(queryVisible(dock.panel, work)?.getBoundingClientRect().width ?? dock.min);
 
 /** Sets the panel's width on the work area (its width and the room kept for it). */
 function showWidth(work: HTMLElement, dock: GripDock, width: number | null) {
+  if (work.style.getPropertyValue(dock.prop) === (width === null ? "" : `${width}px`)) return;
   if (width === null) work.style.removeProperty(dock.prop);
   else work.style.setProperty(dock.prop, `${width}px`);
 }

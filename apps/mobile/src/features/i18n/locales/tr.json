@@ -372,6 +372,9 @@
     "headerAgent": "{{who}}. Profili aç",
     "headerChannel": "{{who}}. Seçenekler",
     "headerMembers": "{{who}}. Kimlerin burada olduğunu gör",
+    "inPortrait": "Grup resmindekiler",
+    "otherParticipants": "Diğer katılımcılar ({{count}})",
+    "seeParticipants": "Tüm katılımcıları gör ({{count}})",
     "switchHint": "Sohbet değiştirmek için basılı tutun",
     "switchTitle": "Sohbet değiştir",
     "switchSearch": "Sohbetlerde ara",
@@ -2766,7 +2769,16 @@
       "routine": "Rutini",
       "title": "Başlık",
       "titlePlaceholder": "Widget için kısa bir ad",
-      "titleSaved": "Başlık kaydedildi"
+      "titleSaved": "Başlık kaydedildi",
+      "screenAdd": "Ana ekrana ekle",
+      "screenTitle": "Ana ekran araç takımı",
+      "screenPrivacy": "Bu araç takımı telefonunun araç takımı galerisinde görünecek. Ana ekranını gören herkes verileri okuyabilir.",
+      "screenAllow": "Bu araç takımına izin ver",
+      "screenStop": "Verileri gizle",
+      "screenIos": "Ana ekranda boş bir alana basılı tut. Düzenle’ye, ardından Araç Takımı Ekle’ye veya + simgesine dokun. agentes’i bul ve araç takımını ekle.",
+      "screenChoose": "İçeriği seçmek için araç takımına basılı tut ve Araç Takımını Düzenle’ye dokun.",
+      "screenLatest": "Bu iPhone, en son izin verdiğin araç takımını gösterir.",
+      "screenAndroid": "Ana ekranda boş bir alana basılı tut. Widget’lar seçeneğine dokun, agentes’i bul ve araç takımını seç."
     },
     "example": {
       "stats1": "Ziyaretçiler",
@@ -3344,7 +3356,6 @@
     "ringing": "Seni arıyor",
     "ringingIn": "{{place}} içinde bir arama",
     "decline": "Reddet",
-    "reply": "Mesaj",
     "answer": "Yanıtla",
     "endedTitle": "Arama bitti",
     "endedIdle": "Arama bir süre sessiz kaldıktan sonra bitti.",
@@ -3376,7 +3387,10 @@
       "tabRecap": "Özet",
       "tabTranscript": "Döküm",
       "noTranscript": "Bu aramanın dökümü yok",
-      "missing": "Özeti sohbetteki mesajından aç"
+      "missing": "Özeti sohbetteki mesajından aç",
+      "writing": "Özet yazılıyor",
+      "failed": "Özet yazılamadı",
+      "readTranscript": "Dökümü oku"
     },
     "voice": {
       "title": "Ses ve aramalar",

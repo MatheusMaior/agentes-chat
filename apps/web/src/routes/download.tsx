@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { type InstallSystem, systemOfParam } from "@/components/install/guide";
+import { type InstallSystem, systemOfParam } from "@/components/install/system";
 import { DownloadPage } from "@/pages/DownloadPage";
 
 /**

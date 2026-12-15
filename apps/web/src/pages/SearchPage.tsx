@@ -21,6 +21,7 @@ import { ErrorState, LoadingList } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { SearchBox } from "@/components/search/SearchBox";
 import { groupHits, hitLink, SEARCH_PAGE, useWorkspaceSearch } from "@/hooks/useWorkspaceSearch";
+import { usePageTitle } from "@/lib/page-title";
 
 /**
  * "Buscar no workspace" (`GET …/search`, ADR 0123): words and filter chips (`from:`, `in:`, `has:`, `mentions:`,
@@ -31,6 +32,7 @@ import { groupHits, hitLink, SEARCH_PAGE, useWorkspaceSearch } from "@/hooks/use
 export function SearchPage({ scope }: { scope?: string }) {
   const { t } = useTranslation();
   const { org } = useOrg();
+  usePageTitle([t("searchPage.title")]);
   const ws = useWorkspaceSearch();
   const { chips, setChips, q, filter, setFilter, search, hits, active, filtered, placeOf, dmWith, remember } = ws;
   const { places } = ws;

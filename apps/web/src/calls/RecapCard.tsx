@@ -1,18 +1,30 @@
 import { type CallRecapCard, type Message, useCallTranscript, useMakeRecapTasks } from "@agenteschat/client";
-import { parseCallIdentity, recapCanMakeTasks, transcriptTurns } from "@agenteschat/client/lib/call-card";
+import { parseCallIdentity, recapCanMakeTasks, recapStateOf, transcriptTurns } from "@agenteschat/client/lib/call-card";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { taskClock } from "@agenteschat/client/lib/task-manager";
-import { Button, Card, CardHeader, DetailsDialog, Notice, TabPanel, Tabs } from "@agenteschat/ui";
+import {
+  AvatarStack,
+  Button,
+  Card,
+  CardHeader,
+  DetailsDialog,
+  Notice,
+  PixelSpinner,
+  TabPanel,
+  Tabs,
+} from "@agenteschat/ui";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ActorAvatar } from "@/components/AgentAvatar";
+import { ActorAvatar, ActorWho } from "@/components/AgentAvatar";
 import { LoadingList } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { useToast } from "@/lib/toast";
 
 const minutesOf = (card: CallRecapCard) => Math.max(1, Math.round(card.durationMs / 60_000));
+/** Faces the recap's head shows before "+N". */
+const RECAP_FACES = 6;
 
-/** The action items: what, whose, by when, and the task each became. */
+/** The action items: the task each became and what, by when, and whose at the end of its first line. */
 function ActionItems({ card }: { card: CallRecapCard }) {
   const { t } = useTranslation();
   const nameOf = (kind: string, id: string) =>
@@ -20,25 +32,37 @@ function ActionItems({ card }: { card: CallRecapCard }) {
   return (
     <ul className="call-recap__items">
       {card.actionItems.map((item) => (
-        <li key={item.id} className="call-recap__item">
-          <span className="call-recap__text">{item.text}</span>
-          <span className="call-recap__facts ac-iconline">
-            {item.owner && (
-              <span className="call-recap__owner">
-                <ActorAvatar
-                  actor={{ type: item.owner.kind, id: item.owner.id }}
-                  name={nameOf(item.owner.kind, item.owner.id)}
-                  size="xs"
-                />
-                {nameOf(item.owner.kind, item.owner.id)}
-              </span>
-            )}
-            {item.due && <span>{t("callRecap.due", { date: item.due })}</span>}
-            {item.taskNumber !== null && <span>{`#${item.taskNumber}`}</span>}
+        <li key={item.id} className="call-recap__item ac-itemrow">
+          {item.owner && (
+            <span className="ac-itemrow__by" title={nameOf(item.owner.kind, item.owner.id)}>
+              <ActorWho
+                actor={{ type: item.owner.kind, id: item.owner.id }}
+                name={nameOf(item.owner.kind, item.owner.id)}
+              />
+            </span>
+          )}
+          <span className="ac-itemrow__text">
+            {item.taskNumber !== null && <span className="call-recap__num">{`#${item.taskNumber}`}</span>}
+            {item.text}
+            {item.due && <span className="call-recap__due">{t("callRecap.due", { date: item.due })}</span>}
           </span>
         </li>
       ))}
     </ul>
+  );
+}
+
+/** Who was in the call, overlapping: at the head's end on a wide card, under the title on a narrow one. */
+function RecapFaces({ card }: { card: CallRecapCard }) {
+  const shown = card.participants.slice(0, RECAP_FACES);
+  const more = card.participants.length - shown.length;
+  return (
+    <AvatarStack className="call-recap__faces" title={card.participants.map((p) => p.name).join(", ")}>
+      {shown.map((p) => (
+        <ActorAvatar key={`${p.kind}:${p.id}`} actor={{ type: p.kind, id: p.id }} name={p.name} size="xs" />
+      ))}
+      {more > 0 && <span className="ac-avatar-stack__more">+{more}</span>}
+    </AvatarStack>
   );
 }
 
@@ -71,14 +95,17 @@ function RecapDialog({
   card,
   open,
   onOpenChange,
+  first = "recap",
 }: {
   card: CallRecapCard;
   open: boolean;
   onOpenChange: (o: boolean) => void;
+  /** The tab it opens on: the transcript when the recap couldn't be written. */
+  first?: "recap" | "transcript";
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
-  const [tab, setTab] = useState<"recap" | "transcript">("recap");
+  const [tab, setTab] = useState<"recap" | "transcript">(first);
   const transcript = useCallTranscript(org.id, card.callId, open && tab === "transcript");
   const nameOf = (speaker: string) => {
     const who = parseCallIdentity(speaker);
@@ -135,16 +162,28 @@ function RecapDialog({
 }
 
 /**
- * A call's recap in its conversation (ADR 0297): action items with their owners first, then decisions; Make tasks
- * turns the items into tasks once; Open the recap shows the summary and the transcript.
+ * A call's recap in its conversation (ADR 0297): there the moment the call ends, writing, then action items with their
+ * owners first, then decisions; Make tasks turns the items into tasks once; Open the recap shows the summary and the
+ * transcript. A recap that couldn't be written opens on the transcript. Posted with no sender, its `time` leads its
+ * facts.
  */
-export function RecapCard({ message, card }: { message: Pick<Message, "channelId">; card: CallRecapCard }) {
+export function RecapCard({
+  message,
+  card,
+  time,
+}: {
+  message: Pick<Message, "channelId">;
+  card: CallRecapCard;
+  time?: string;
+}) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const toast = useToast();
   const make = useMakeRecapTasks(org.id, message.channelId);
   const [open, setOpen] = useState(false);
+  const state = recapStateOf(card);
   const facts = [
+    ...(time ? [time] : []),
     t("callRecap.minutes", { count: minutesOf(card) }),
     t("callRecap.joined", { count: card.participants.length }),
   ].join(" · ");
@@ -154,8 +193,20 @@ export function RecapCard({ message, card }: { message: Pick<Message, "channelId
         icon={"volume"}
         title={card.title ? t("callRecap.title", { title: card.title }) : t("callRecap.titleDm")}
         subtitle={facts}
+        action={card.participants.length > 0 && <RecapFaces card={card} />}
       />
-      <RecapBody card={card} />
+      {state === "writing" ? (
+        <p className="call-recap__state ac-iconline" role="status">
+          <PixelSpinner size={14} />
+          <span>{t("callRecap.writing")}</span>
+        </p>
+      ) : state === "failed" ? (
+        <p className="call-recap__state" role="status">
+          {t("callRecap.failed")}
+        </p>
+      ) : (
+        <RecapBody card={card} />
+      )}
       <div className="ac-acts">
         {card.actionItems.length > 0 && (
           <Button
@@ -168,11 +219,18 @@ export function RecapCard({ message, card }: { message: Pick<Message, "channelId
             {card.state === "tasks_made" ? t("callRecap.tasksMade") : t("callRecap.makeTasks")}
           </Button>
         )}
-        <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>
-          {t("callRecap.open")}
+        <Button size="sm" variant="ghost" disabled={state === "writing"} onClick={() => setOpen(true)}>
+          {state === "failed" ? t("callRecap.readTranscript") : t("callRecap.open")}
         </Button>
       </div>
-      {open && <RecapDialog card={card} open={open} onOpenChange={setOpen} />}
+      {open && (
+        <RecapDialog
+          card={card}
+          open={open}
+          onOpenChange={setOpen}
+          first={state === "failed" ? "transcript" : "recap"}
+        />
+      )}
     </Card>
   );
 }

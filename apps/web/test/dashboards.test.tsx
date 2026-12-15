@@ -12,12 +12,14 @@ import {
   createFakeApi,
   type FakeState,
   fakeDashboardsOf,
+  meWithRole,
   NOW,
   ORG_ID,
   seedState,
   withRightHand,
 } from "./fake-api";
 import type { FakeDashboards } from "./fakes/dashboards";
+import { pick } from "./new-agent-flow";
 import { renderApp, screen, settle } from "./render";
 
 afterEach(() => cleanup());
@@ -359,8 +361,8 @@ describe("a board on Início (ADR 0135 §18)", () => {
     expect(within(screen().getByRole("menu")).getByRole("menuitem", { name: "Tirar do Início" })).toBeTruthy();
   });
 
-  test("Início shows the board, Painéis in its header; Dashboards marks it and My Home is a page", async () => {
-    await open(`/org/${ORG_ID}/home`, (fake) => {
+  test("Home shows the board with a switcher leading to the full list and My Home", async () => {
+    const { router } = await open(`/org/${ORG_ID}/home`, (fake) => {
       metas(fake);
       fake.homeDashboardId = "dash-m";
     });
@@ -372,15 +374,90 @@ describe("a board on Início (ADR 0135 §18)", () => {
     expect(grids[0]?.textContent).toContain("Esperando você");
     expect(grids[0]?.textContent).toContain("Receita hoje");
     const head = document.querySelector(".ac-pagehead__actions") as HTMLElement;
-    expect(within(head).getByRole("link", { name: "Painéis" }).getAttribute("href")).toBe(`/org/${ORG_ID}/dashboards`);
-    cleanup();
-    await open(`/org/${ORG_ID}/dashboards`, (fake) => {
-      metas(fake);
-      fake.homeDashboardId = "dash-m";
-    });
+    const picker = within(head).getByRole("combobox", { name: "Trocar painel" });
+    expect(picker.textContent).toContain("Metas");
+    await pick(picker, "Ver todos os painéis");
+    await settle(6);
+    expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/dashboards`);
     const home = within(section("Meu Início")).getByRole("link", { name: /Meu Início/ });
     expect(home.getAttribute("href")).toBe(`/org/${ORG_ID}/dashboards/home`);
     expect(within(section("Só seus")).getByRole("link", { name: "Metas" }).textContent).toContain("No Início");
+  });
+
+  const switcher = () => screen().getByRole("combobox", { name: "Trocar painel" });
+  const team = (fake: FakeDashboards) => {
+    metas(fake);
+    fake.addBoard({ id: "team", title: "Vendas", audience: "workspace" });
+    fake.addWidget("team", { agentId: ADA_ID, title: "Pedidos", layout: { position: 0, w: 4, h: 2 } });
+    fake.defaultDashboardId = "team";
+  };
+
+  test("switch between the default, a personal dashboard and My Home without leaving Home", async () => {
+    const { fake, router } = await open(`/org/${ORG_ID}/home`, team);
+    expect(section("Vendas").textContent).toContain("Pedidos");
+    await click(screen().getByRole("button", { name: "Organizar" }));
+    await pick(switcher(), /^Metas/);
+    await settle(4);
+    expect(section("Metas").textContent).toContain("Receita hoje");
+    expect(screen().getByRole("button", { name: "Organizar" })).toBeTruthy();
+    expect(fake.homeDashboardId).toBe("dash-m");
+    await pick(switcher(), /^Meu Início/);
+    await settle(4);
+    expect(fake.homeDashboardId).toBeNull();
+    expect(switcher().textContent).toContain("Meu Início");
+    expect(screen().queryByText("Receita hoje")).toBeNull();
+    await pick(switcher(), /^Padrão do workspace/);
+    await settle(4);
+    expect(fake.homeDashboardId).toBeUndefined();
+    expect(section("Vendas").textContent).toContain("Pedidos");
+    expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/home`);
+  });
+
+  test("an administrator confirms setting and clearing a shared default, preserving a personal choice", async () => {
+    const { fake } = await open(`/org/${ORG_ID}/home`, (f) => {
+      team(f);
+      f.defaultDashboardId = null;
+      f.homeDashboardId = "team";
+    });
+    const set = "Definir como padrão para todos";
+    const clear = "Remover padrão para todos";
+    const confirm = () => within(screen().getByRole("dialog", { name: "Vendas" }));
+    await pick(switcher(), set);
+    expect(fake.defaultDashboardId).toBeNull();
+    await click(confirm().getByRole("button", { name: "Cancelar" }));
+    expect(fake.defaultDashboardId).toBeNull();
+    for (const action of [set, clear]) {
+      await pick(switcher(), action);
+      await click(confirm().getByRole("button", { name: action }));
+      await settle(4);
+      expect(fake.defaultDashboardId).toBe(action === set ? "team" : null);
+      expect(fake.homeDashboardId).toBe("team");
+      expect(section("Vendas").textContent).toContain("Pedidos");
+    }
+  });
+
+  test("a member can choose a board but cannot change the workspace default", async () => {
+    const member = seedState();
+    meWithRole(member, []);
+    await open(`/org/${ORG_ID}/home`, team, member);
+    await key(switcher(), "Enter");
+    const menu = within(screen().getByRole("listbox"));
+    expect(menu.queryByRole("option", { name: /para todos/ })).toBeNull();
+    expect(menu.getByRole("option", { name: /^Metas/ })).toBeTruthy();
+  });
+
+  test("a failed personal choice restores the previous board and the picker", async () => {
+    const { api } = setup(team);
+    api.dashboards.setHome = async () => {
+      throw new Error("Offline");
+    };
+    await renderApp(`/org/${ORG_ID}/home`, { api });
+    await settle(6);
+    await pick(switcher(), /^Metas/);
+    await settle(6);
+    expect(switcher().textContent).toContain("Vendas");
+    expect(section("Vendas").textContent).toContain("Pedidos");
+    expect(screen().queryByText("Receita hoje")).toBeNull();
   });
 });
 

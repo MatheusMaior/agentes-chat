@@ -1,3 +1,4 @@
+import { createMemoryPubSub } from "@agenteschat/adapters";
 import { schema } from "@agenteschat/db";
 import {
   AUDIENCE_MODES,
@@ -13,10 +14,11 @@ import {
   operatorRoutines,
   SYSTEM_STOP_REASONS,
   setRoutineHookTrusted,
+  setRoutinePausedByOperator,
 } from "@agenteschat/engine";
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import { apiError, errorResponse } from "../http/errors";
-import { body, iso, json, OrgParams } from "../routes/app/context";
+import { body, iso, json, OrgParams, routineDepsOf } from "../routes/app/context";
 import type { OperatorDeps } from "./app";
 import { dated } from "./jobs";
 import { Next, paging, word } from "./lookups";
@@ -296,7 +298,8 @@ const RoutinePage = z
  * routine's instructions.
  * All `GET`.
  */
-export function registerOperatorWorkspace(api: OpenAPIHono, { db }: OperatorDeps) {
+export function registerOperatorWorkspace(api: OpenAPIHono, deps: OperatorDeps) {
+  const { db } = deps;
   api.openapi(
     createRoute({
       method: "get",
@@ -418,6 +421,33 @@ export function registerOperatorWorkspace(api: OpenAPIHono, { db }: OperatorDeps
       const { orgId, routineId } = c.req.valid("param");
       const done = await setRoutineHookTrusted(db, orgId, routineId, c.req.valid("json").trusted);
       if (!done) return apiError(c, 404, "not_found", "No webhook routine with this id in this workspace");
+      return c.json(done, 200);
+    },
+  );
+
+  api.openapi(
+    createRoute({
+      method: "put",
+      path: "/orgs/{orgId}/routines/{routineId}/paused",
+      tags,
+      summary: "Pause or resume a routine",
+      description:
+        "As a person does on the routine's page: paused, it has no next run, its work in progress stops and what was approved ahead for it is withdrawn; resumed, it runs from its next slot and why it paused itself is cleared. For an outage, or a routine that harms its workspace. Recorded in the workspace's audit log as `operator.routine_paused_changed` when it changes. 404: no routine with this id in this workspace.",
+      request: {
+        params: OrgParams.extend({ routineId: z.uuid() }),
+        body: body(z.object({ paused: z.boolean() })),
+      },
+      responses: {
+        200: json(z.object({ routineId: z.uuid(), paused: z.boolean() }).openapi("OperatorRoutinePaused")),
+        ...errors,
+      },
+    }),
+    async (c) => {
+      const { orgId, routineId } = c.req.valid("param");
+      // The app's own services where this process serves the app; else what a pause needs of the database alone.
+      const routines = deps.surface ? routineDepsOf(deps.surface) : { db, pubsub: deps.pubsub ?? createMemoryPubSub() };
+      const done = await setRoutinePausedByOperator(routines, orgId, routineId, c.req.valid("json").paused);
+      if (!done) return apiError(c, 404, "not_found", "No routine with this id in this workspace");
       return c.json(done, 200);
     },
   );

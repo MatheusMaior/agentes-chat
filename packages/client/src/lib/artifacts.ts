@@ -57,8 +57,18 @@ export function artifactText(content: ArtifactContent): string | undefined {
  * person's batch of photos, an older reply) stays readable and loads only these. The web and the phone share it.
  */
 export const MESSAGE_FILES_SHOWN = 5;
-/** On the phone videos run the message's full width and two fill the screen: past three, two show. */
-export const MESSAGE_VIDEOS_SHOWN = 2;
+/** An album keeps four photos or videos in view. Extra files keep their own rows below it. */
+export const ALBUM_TILES = 4;
+
+export function messageAlbum<T>(items: readonly T[], isMedia: (item: T) => boolean) {
+  const media: T[] = [];
+  const files: T[] = [];
+  for (const item of items) (isMedia(item) ? media : files).push(item);
+  if (media.length < 2) return null;
+  const tiles = media.slice(0, ALBUM_TILES);
+  const rows = files.slice(0, 2);
+  return { media, tiles, rows, moreMedia: media.length - tiles.length, moreFiles: files.length - rows.length };
+}
 
 /** How many of `count` files show: all of them up to one past `max` ("+ 1" would only take the last one's place). */
 export const filesShown = (count: number, max = MESSAGE_FILES_SHOWN) => (count > max + 1 ? max : count);

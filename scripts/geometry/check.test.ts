@@ -145,6 +145,10 @@ describe("geometry check", () => {
       expect(SELF_TESTED).toContain(rule);
     // A calendar item never covers another: what meets sits beside it.
     expect(SELF_TESTED).toContain("calstack");
+    // A count or a dot on an icon stands on its corner, a longer count too; on a plated button it stands on the plate.
+    expect(SELF_TESTED).toContain("iconmark");
+    for (const twin of ["bad-iconmark", "good-iconmark--long", "bad-iconmark--dot", "good-iconmark--plated"])
+      expect(fixture).toContain(twin);
     // The working line's stop is at its end before its time comes, not beside its words.
     expect(SELF_TESTED).toContain("barend");
     // A size container never shrinks below what it holds (a call bar's buttons one per line).

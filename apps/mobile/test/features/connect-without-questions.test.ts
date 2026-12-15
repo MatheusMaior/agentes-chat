@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { ConnectorDef } from "@agenteschat/client";
 import type { Level, LevelState } from "@agenteschat/client/lib/access-levels";
 import type { ConnectedItem } from "@agenteschat/client/lib/connected";
-import { levelChoices, topLevel } from "@agenteschat/client/lib/connector-use";
+import { levelChoices, topLevel, whoCanUseText } from "@agenteschat/client/lib/connector-use";
 import {
   agentsMatching,
   agentUseLine,
@@ -197,6 +197,19 @@ describe("what the connection's screen and its notices say", () => {
       "Nas sessões de código, commits, pushes e pull requests do que você pedir saem no seu nome.",
     );
     expect(connectedDetail(t, item({ def: notion }), null)).toBe("Todos os agentes podem usar.");
+  });
+
+  test("after connecting's last step, the line says who was left with it", async () => {
+    const t = await translator("pt-BR");
+    const notion = item({ def: def("notion") });
+    const said = (names: string[], total = 5) => connectedDetail(t, notion, null, whoCanUseText(t, { names, total }));
+    expect(said(["Ana", "Bia", "Caio", "Dani", "Eva"])).toBe("Todos os agentes podem usar.");
+    expect(said(["Ana"])).toBe("Ana pode usar.");
+    expect(said(["Ana", "Bia"])).toBe("Ana e Bia podem usar.");
+    expect(said(["Ana", "Bia", "Caio", "Dani", "Eva", "Fábio"], 8)).toBe("Ana, Bia, Caio, Dani e mais 2 podem usar.");
+    expect(said([])).toBe("Nenhum agente pode usar ainda.");
+    const en = await translator("en");
+    expect(whoCanUseText(en, { names: ["Ana"], total: 3 })).toBe("Ana can use it.");
   });
 });
 

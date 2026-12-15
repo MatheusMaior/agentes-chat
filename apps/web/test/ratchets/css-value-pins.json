@@ -18,7 +18,7 @@
   "apps/web/test/computer-queue.test.tsx": 1,
   "apps/web/test/computer-setup.test.tsx": 7,
   "apps/web/test/computer-window-css.test.ts": 9,
-  "apps/web/test/concentric-corners-css.test.ts": 9,
+  "apps/web/test/concentric-corners-css.test.ts": 3,
   "apps/web/test/connect-ai-steps.test.tsx": 20,
   "apps/web/test/connect-page.test.tsx": 1,
   "apps/web/test/connect-team.test.tsx": 4,
@@ -55,7 +55,7 @@
   "apps/web/test/plan-replies-css.test.ts": 5,
   "apps/web/test/profile-card-css.test.ts": 9,
   "apps/web/test/profile-photo.test.tsx": 4,
-  "apps/web/test/question-choices-css.test.ts": 2,
+  "apps/web/test/question-choices-css.test.ts": 1,
   "apps/web/test/receipt-marks.test.tsx": 3,
   "apps/web/test/request-card.test.tsx": 11,
   "apps/web/test/right-hand-own-ai.test.tsx": 1,
@@ -110,7 +110,6 @@
   "packages/ui/test/scroll-area.test.tsx": 3,
   "packages/ui/test/select.test.tsx": 11,
   "packages/ui/test/title-tips.test.ts": 4,
-  "packages/ui/test/toolbar.test.tsx": 3,
   "packages/ui/test/video.test.tsx": 12,
   "packages/ui/test/voice.test.tsx": 2
 }

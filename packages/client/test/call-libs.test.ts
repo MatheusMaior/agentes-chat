@@ -1,7 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
 import { applyCallEvent, callKeys, callRingEndedOf, callRingingOf } from "../src/calls";
-import { callIdentity, callRecapOf, parseCallIdentity, recapCanMakeTasks, transcriptTurns } from "../src/lib/call-card";
+import {
+  callIdentity,
+  callRecapOf,
+  parseCallIdentity,
+  RECAP_WRITING_MAX_MS,
+  recapCanMakeTasks,
+  recapStateOf,
+  transcriptTurns,
+} from "../src/lib/call-card";
 import { applyFaceEvent, FACE_IDLE, gazeToward, parseCaption, parseFaceEvent, rmsOfBytes } from "../src/lib/call-faces";
 import {
   CALL_IDLE_LEAVE_MS,
@@ -122,6 +130,17 @@ describe("call recap card", () => {
     expect(callRecapOf(null)).toBeNull();
   });
 
+  test("a card writing as its call ends, and one whose writing stopped long ago, reads as failed", () => {
+    const writing = callRecapOf({ callRecap: { ...meta.callRecap, state: "writing" } });
+    expect(writing?.state).toBe("writing");
+    expect(callRecapOf({ callRecap: { ...meta.callRecap, state: "failed" } })?.state).toBe("failed");
+    expect(callRecapOf({ callRecap: { ...meta.callRecap, state: "later" } })?.state).toBe("posted");
+    const ended = Date.parse(meta.callRecap.endedAt);
+    expect(writing && recapStateOf(writing, ended + 30_000)).toBe("writing");
+    expect(writing && recapStateOf(writing, ended + RECAP_WRITING_MAX_MS + 1)).toBe("failed");
+    expect(writing && recapCanMakeTasks(writing)).toBe(false);
+  });
+
   test("identities both ways, and one speaker's lines run together", () => {
     expect(callIdentity("agent", "a1")).toBe("a:a1");
     expect(parseCallIdentity("u:user-1")).toEqual({ kind: "person", id: "user-1" });
@@ -140,10 +159,11 @@ describe("call store and events", () => {
     let list = withCaption([], { id: "1", speaker: "a:1", text: "Hel", final: false, lang: null });
     list = withCaption(list, { id: "1", speaker: "a:1", text: "Hello", final: true, lang: null });
     expect(list).toHaveLength(1);
-    for (let i = 2; i < 10; i++)
+    const last = CAPTIONS_KEPT + 8;
+    for (let i = 2; i <= last; i++)
       list = withCaption(list, { id: String(i), speaker: "u:1", text: "x", final: true, lang: null });
     expect(list).toHaveLength(CAPTIONS_KEPT);
-    expect(list[list.length - 1]?.id).toBe("9");
+    expect(list[list.length - 1]?.id).toBe(String(last));
   });
 
   test("the store tells its listeners", () => {

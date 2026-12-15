@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { eq, schema } from "@agenteschat/db";
-import { customModelId, MODEL_CATALOG, ProviderError } from "@agenteschat/providers";
+import {
+  agentOutputTokens,
+  contextWindowOf,
+  customModelId,
+  MODEL_CATALOG,
+  ProviderError,
+} from "@agenteschat/providers";
 import {
   agentAiState,
   allowsPrivateEndpoints,
@@ -10,20 +16,28 @@ import {
   createAgent,
   createCredential,
   type EndpointModel,
+  enableModelListing,
   endpointAddress,
   endpointPricesFromUsd,
+  invalidateDefaults,
   listCredentials,
   listEndpoint,
   modelInfoFor,
+  pickerEndpoint,
   pickerModels,
+  refreshListedModels,
   rotateCredential,
   updateAgent,
   updateEndpointModels,
 } from "../src";
+import { turnEffort } from "../src/brains/model";
 import { addMember, type Fixture, setup } from "./fixtures";
 
 let f: Fixture;
-afterEach(() => f?.close());
+afterEach(() => {
+  enableModelListing(null);
+  return f?.close();
+});
 
 /** DNS as a test sees it: `gw.example` is public, `inside.example` resolves to a private address. */
 const resolveHost = async (host: string) =>
@@ -166,6 +180,147 @@ describe("the credential", () => {
     await expect(
       listEndpoint(f.db, f.owner.id, f.org.id, { style: "openai", baseURL: "https://inside.example/v1" }, cloud),
     ).rejects.toThrow("internal network");
+  });
+});
+
+describe("saved endpoint lists", () => {
+  const flash = "deepseek-v4.1-flash";
+  const remote = {
+    id: flash,
+    limit: { context: 1_000_000, output: 384_000 },
+    capabilities: { reasoning: { effort: ["low", "high", "max"] } },
+  };
+  const listing = (http: (url: string, init?: RequestInit) => Promise<Response>) =>
+    enableModelListing({
+      keyWrappers: () => [f.keyWrapper],
+      fetch: (async () => {
+        throw Error("unguarded fetch");
+      }) as unknown as typeof fetch,
+      endpointFetch: http as unknown as typeof fetch,
+    });
+
+  test("an existing key learns limits once on first use, scoped to its selection, without changing agent settings or prices", async () => {
+    f = await setup();
+    const key = await addEndpoint(f, [
+      { id: flash, label: "My Flash", prices: endpointPricesFromUsd({ input: 2, output: 3 }) },
+    ]);
+    const model = customModelId(key.id, flash);
+    const other = customModelId(key.id, "unselected");
+    const agent = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Listing test", handle: "listing-test", model, credentialId: key.id },
+      { model: "auto" },
+    );
+    await f.db.update(schema.agents).set({ contextTokens: 120_000 }).where(eq(schema.agents.id, agent.id));
+    const seen: [string, string | null][] = [];
+    listing(async (url, init) => {
+      seen.push([url, new Headers(init?.headers).get("authorization")]);
+      return Response.json({ data: [{ ...remote, name: "Other", prices: { input: 0 } }, { id: "unselected" }] });
+    });
+    expect(await modelInfoFor(f.db, other, f.org.id)).toBeUndefined();
+    expect(await modelInfoFor(f.db, model, crypto.randomUUID())).toBeUndefined();
+    expect(seen).toEqual([]);
+    const [info, second] = await Promise.all([
+      modelInfoFor(f.db, model, f.org.id),
+      modelInfoFor(f.db, model, f.org.id),
+    ]);
+    expect(second).toEqual(info);
+    if (!info) throw new Error("Missing endpoint model");
+    expect(info).toMatchObject({
+      contextWindow: 1_000_000,
+      maxOutputTokens: 384_000,
+      label: "My Flash",
+      prices: { input: 2000 },
+      efforts: ["low", "high", "max"],
+    });
+    expect(contextWindowOf(model)).toBe(1_000_000);
+    expect(agentOutputTokens(model, "max")).toBe(128_000);
+    expect(turnEffort(model, undefined)).toBeUndefined();
+    expect(turnEffort(model, "low")).toBe("low");
+    invalidateDefaults(f.org.id);
+    const picked = (await pickerModels(f.db, [f.org.id])).filter(([id]) => id.startsWith("custom:"));
+    expect(picked).toEqual([[model, info]]);
+    expect(pickerEndpoint(model, info)).toMatchObject({ efforts: ["low", "high", "max"] });
+    expect(seen).toEqual([["https://gw.example/v1/models", "Bearer gw-key-1234567"]]);
+    const [saved] = await f.db.select().from(schema.agents).where(eq(schema.agents.id, agent.id));
+    expect(saved?.contextTokens).toBe(120_000);
+  });
+
+  test("a failed read is throttled, a changed selection refreshes, and checking the key preserves the list", async () => {
+    f = await setup({ reply: () => ({ chunks: [], toolUses: [{ name: "report_status", input: { ok: true } }] }) });
+    const key = await addEndpoint(f, [{ id: flash }]);
+    const model = customModelId(key.id, flash);
+    let count = 0;
+    listing(async () =>
+      ++count === 1
+        ? new Response("", { status: 503 })
+        : Response.json({ data: [remote, { id: "local", max_model_len: 8192 }] }),
+    );
+    await modelInfoFor(f.db, model, f.org.id);
+    await pickerModels(f.db, [f.org.id]);
+    expect(contextWindowOf(model)).toBe(200_000);
+    expect(count).toBe(1);
+    await updateEndpointModels(f.db, f.owner.id, f.org.id, key.id, [{ id: flash }, { id: "local" }]);
+    await checkEndpoint(f.db, f.gateway, f.owner.id, f.org.id, key.id);
+    expect((await modelInfoFor(f.db, model, f.org.id))?.contextWindow).toBe(1_000_000);
+    expect((await modelInfoFor(f.db, customModelId(key.id, "local"), f.org.id))?.contextWindow).toBe(8192);
+    expect(count).toBe(2);
+    await updateEndpointModels(f.db, f.owner.id, f.org.id, key.id, [{ id: flash, label: "Updated" }]);
+    expect(await modelInfoFor(f.db, model, f.org.id)).toMatchObject({ label: "Updated", contextWindow: 1_000_000 });
+    expect(count).toBe(2);
+  });
+
+  test("a partial or failed refresh keeps the last good limits, and a smaller window takes effect on recovery", async () => {
+    f = await setup();
+    const key = await addEndpoint(f, [{ id: flash }]);
+    const model = customModelId(key.id, flash);
+    let reads = 0;
+    listing(async () => {
+      reads++;
+      if (reads === 1) return Response.json({ data: [remote] });
+      if (reads === 2) return Response.json({ data: [{ id: flash, context_length: -1 }] });
+      if (reads === 3) throw new Error("offline");
+      return Response.json({ data: [{ id: flash, context_window: 64_000, max_output_tokens: 8192 }] });
+    });
+    const read = () => modelInfoFor(f.db, model, f.org.id);
+    await f.db.transaction(async (tx) => {
+      expect((await modelInfoFor(tx, model, f.org.id))?.contextWindow).toBeUndefined();
+      expect(reads).toBe(0);
+    });
+    expect((await read())?.contextWindow).toBe(1_000_000);
+    for (const n of [2, 3]) {
+      await refreshListedModels(f.db, f.org.id, true);
+      expect(await read()).toMatchObject({ contextWindow: 1_000_000, maxOutputTokens: 384_000 });
+      expect(reads).toBe(n);
+    }
+    await refreshListedModels(f.db, f.org.id, true);
+    expect(await read()).toMatchObject({ contextWindow: 64_000, maxOutputTokens: 8192 });
+    expect(agentOutputTokens(model)).toBe(8192);
+    expect(reads).toBe(4);
+  });
+
+  test("a rotation while the old key is listing cannot put the previous key's limits back", async () => {
+    f = await setup();
+    const key = await addEndpoint(f, [{ id: flash }]);
+    const model = customModelId(key.id, flash);
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    listing(async (_url, init) => {
+      if (new Headers(init?.headers).get("authorization") === "Bearer gw-key-1234567") {
+        started.resolve();
+        await release.promise;
+        return Response.json({ data: [remote] });
+      }
+      return Response.json({ data: [{ id: flash, context_length: 64_000 }] });
+    });
+    const pending = modelInfoFor(f.db, model, f.org.id);
+    await started.promise;
+    await rotateCredential(f.db, f.keyWrapper, f.owner.id, f.org.id, key.id, { apiKey: "gw-key-7654321" });
+    release.resolve();
+    expect((await pending)?.contextWindow).toBeUndefined();
+    expect((await modelInfoFor(f.db, model, f.org.id))?.contextWindow).toBe(64_000);
   });
 });
 

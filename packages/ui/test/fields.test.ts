@@ -9,7 +9,7 @@ const rules = (css: string) =>
   );
 
 const FIELD =
-  /ac-input|ac-select__trigger|ac-search|ac-option|ac-pill|ac-composer|textarea|input|\.field|segmented|\.pill\b/;
+  /ac-input|ac-select__trigger|ac-chipfield|ac-search|ac-option|ac-pill|ac-composer|textarea|input|\.field|segmented|\.pill\b/;
 const INK_BORDER = /border(-[a-z]+)?(-color)?\s*:[^;]*var\(--ink\)/;
 
 describe("fields are v2 (no black borders)", () => {
@@ -25,17 +25,21 @@ describe("fields are v2 (no black borders)", () => {
     });
   }
 
-  test("inputs, textareas and select triggers rest on the soft field surface with a hairline", async () => {
-    const css = await read("../src/styles/components.css");
-    const body = (selector: string) => rules(css).find(([s]) => s === selector)?.[1] ?? "";
-    for (const selector of [".ac-input", ".ac-select__trigger", ".ac-input-affix"]) {
+  test("inputs, textareas, select triggers and chip fields share a soft surface with a hairline", async () => {
+    const sheet = rules(await read("../src/styles/components.css"));
+    const body = (selector: string) =>
+      sheet
+        .filter(([list]) => list.split(",").some((s) => s.trim() === selector))
+        .map(([, declarations]) => declarations)
+        .join("\n");
+    for (const selector of [".ac-input", ".ac-select__trigger", ".ac-input-affix", ".ac-chipfield"]) {
       expect(body(selector)).toContain("background: var(--field-bg)");
       expect(body(selector)).toContain("border: 1px solid var(--field-line)");
     }
     expect(body(".ac-input:focus")).toContain("var(--field-ring)");
     // Option and radio cards: chosen is the kit's chosen state (held down into the page, the same in both themes),
     // never a thick ring. It keeps the card's outline and never moves, so the gaps around it stay the same.
-    const chosen = rules(css).find(([s]) => s.includes('.ac-option[data-state="checked"]') && !s.includes(":has"))?.[1];
+    const chosen = sheet.find(([s]) => s.includes('.ac-option[data-state="checked"]') && !s.includes(":has"))?.[1];
     expect(chosen).toContain("background: var(--chosen-bg)");
     expect(chosen).toContain("box-shadow: var(--pressed)");
     expect(chosen).toMatch(
@@ -44,15 +48,13 @@ describe("fields are v2 (no black borders)", () => {
     expect(chosen).not.toContain("0 0 0 2px var(--ink)");
     expect(chosen).not.toMatch(/transform|translate/);
     // No dark-only look for a chosen card or row, or for the others of its group (only the check's mark changes color).
-    const darkOnly = rules(css).filter(
+    const darkOnly = sheet.filter(
       ([s]) => s.includes('[data-theme="dark"]') && /\.ac-(option|optrow)(?![\w-])/.test(s) && !s.endsWith("::after"),
     );
     expect(darkOnly).toEqual([]);
     // Its own radio marks it: the corner check is a pressed card's alone.
-    expect(rules(css).filter(([s]) => s.includes("::after") && s.includes('.ac-option[data-state="checked"]'))).toEqual(
-      [],
-    );
-    expect(rules(css).some(([s]) => s === '.ac-option[aria-pressed="true"]::after')).toBe(true);
+    expect(sheet.filter(([s]) => s.includes("::after") && s.includes('.ac-option[data-state="checked"]'))).toEqual([]);
+    expect(sheet.some(([s]) => s === '.ac-option[aria-pressed="true"]::after')).toBe(true);
   });
 });
 

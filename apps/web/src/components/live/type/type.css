@@ -9,6 +9,7 @@
   flex: none;
 }
 .lf-fontsel--bar .ac-select__trigger {
+  --field-relief: none;
   width: auto;
   min-width: 112px;
   max-width: 152px;

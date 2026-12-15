@@ -1,8 +1,9 @@
 import type { ControlAgent } from "@agenteschat/adapters/runner-control";
 import type { WifiIphone } from "@agenteschat/client";
 import { WIFI_IPHONES_POLL_MS } from "@agenteschat/client/lib/devices";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useHost } from "./app";
+import { visibleInterval } from "./control/visible-interval";
 import { prefKey, readPref, writePref } from "./prefs";
 
 export { readPref, writePref };
@@ -19,7 +20,7 @@ import {
   type UpdateState,
   updateStateOf,
 } from "./control/version";
-import type { AppInfo, LayerState, WindowName } from "./host/types";
+import type { AppInfo, Host, LayerState, WindowName } from "./host/types";
 import { settingsRouteOf } from "./layer/routes";
 
 /**
@@ -47,12 +48,10 @@ export function useWifiIphones(
         .then((r) => live && setAvailable(r.available))
         .catch(() => live && setAvailable([]));
     void ask();
-    const timer = setInterval(() => {
-      if (!document.hidden) void ask();
-    }, WIFI_IPHONES_POLL_MS);
+    const stop = visibleInterval(ask, WIFI_IPHONES_POLL_MS);
     return () => {
       live = false;
-      clearInterval(timer);
+      stop();
     };
   }, [host, server, orgId, machineId, on]);
   const pick = async (serial: string) => {
@@ -67,14 +66,26 @@ export function useWifiIphones(
   return { available, pick, using };
 }
 
-/** The app's version and the Mac's arch (from the shell). */
+// Version, architecture and renderer cannot change during a launch. Share the pending call too.
+const appInfo = new WeakMap<Host, Promise<AppInfo>>();
+export function readAppInfo(host: Host): Promise<AppInfo> {
+  let result = appInfo.get(host);
+  if (!result) {
+    result = host.appInfo().catch((error) => {
+      appInfo.delete(host);
+      throw error;
+    });
+    appInfo.set(host, result);
+  }
+  return result;
+}
+
 export function useAppInfo(): AppInfo | null {
   const host = useHost();
   const [info, setInfo] = useState<AppInfo | null>(null);
   useEffect(() => {
     let live = true;
-    host
-      .appInfo()
+    void readAppInfo(host)
       .then((i) => live && setInfo(i))
       .catch(() => {});
     return () => {
@@ -141,23 +152,55 @@ export function useUpdateCheck(auto: boolean): UpdateCheck {
   return { state: updateStateOf(version ?? "0.0.0", latest), checkedAt, checking, failed, check, version };
 }
 
-/** The server here (`local_server.rs`), kept current. */
+/** Share one initial read and one subscription among all the sections in a window. */
+function localServerStore(host: Host) {
+  let value = NO_SERVER;
+  const listeners = new Set<() => void>();
+  let stop: (() => void) | undefined;
+  function subscribe(listener: () => void) {
+    listeners.add(listener);
+    if (listeners.size === 1) {
+      let live = true;
+      let received = false;
+      const update = (next: LocalServerStatus) => {
+        if (!live) return;
+        received = true;
+        value = next;
+        for (const notify of listeners) notify();
+      };
+      const off = host.onLocalServer(update);
+      // A state change during the initial read is newer than its reply.
+      void host
+        .localServer()
+        .then((first) => {
+          if (!received) update(first);
+        })
+        .catch(() => {});
+      stop = () => {
+        live = false;
+        off();
+      };
+    }
+    return () => {
+      listeners.delete(listener);
+      if (listeners.size === 0) {
+        stop?.();
+        stop = undefined;
+      }
+    };
+  }
+  return { subscribe, get: () => value };
+}
+
+const localServers = new WeakMap<Host, ReturnType<typeof localServerStore>>();
 export function useLocalServer(): LocalServerStatus {
   const host = useHost();
-  const [local, setLocal] = useState<LocalServerStatus>(NO_SERVER);
-  useEffect(() => {
-    let live = true;
-    host
-      .localServer()
-      .then((s) => live && setLocal(s))
-      .catch(() => {});
-    const off = host.onLocalServer(setLocal);
-    return () => {
-      live = false;
-      off();
-    };
-  }, [host]);
-  return local;
+  let store = localServers.get(host);
+  if (!store) {
+    store = localServerStore(host);
+    localServers.set(host, store);
+  }
+  return useSyncExternalStore(store.subscribe, store.get, store.get);
 }
 
 /** Every server's workspaces as the app last read them, again whenever they change. */

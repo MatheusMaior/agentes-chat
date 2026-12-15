@@ -32,6 +32,15 @@ export const bundle: PackageCard = {
   totals: { skills: 1, pages: 1, columns: 3, tasks: 2, routines: 1, scripts: 0 },
   schedules: [{ agent: "luma", name: "Weekly review", time: "09:00", timezone: "America/New_York", weekdays: ["MO"] }],
 };
+export const largerStudio: PackageCard = {
+  ...bundle,
+  agents: [
+    ...bundle.agents,
+    { name: "Sol", handle: "sol", role: "Sound", appearance: { color: "rose", accessory: "headphones" }, skills: [] },
+    { name: "Rui", handle: "rui", role: "Production", appearance: { color: "amber", accessory: "cap" }, skills: [] },
+    { name: "Bia", handle: "bia", role: "Copywriting", appearance: { color: "indigo", eyes: "happy" }, skills: [] },
+  ],
+};
 export const studioApps: PackageCard = {
   ...bundle,
   mcps: [
@@ -117,7 +126,7 @@ export const packageStory = (card: PackageCard) => ({
         routines: card.schedules.map((s) => ({ ...s, prompt: "List this week's priorities." })),
       }),
       decide: async (_orgId, _id, decision) => ({
-        channelId: "dm",
+        channelId: `dm-${LODI_ID}`,
         card: { ...card, state: decision === "install" ? "installed" : "declined" },
       }),
     };

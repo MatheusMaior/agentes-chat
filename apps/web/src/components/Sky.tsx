@@ -619,28 +619,31 @@ export function SidebarHorizon({ working, total }: { working: number; total: num
   const level = useRef({ now: target, target });
   level.current.target = target;
   if (reduced) level.current.now = target;
-  const opts: SkyOptions = {
-    pixel: 4,
-    surface: "--side",
-    palette: (bg) => softTones("sky", bg),
-    near: 0,
-    ceil: 0.3,
-    light: 0.06,
-    sprites: 0,
-    base: (u, v, tt) => {
-      const s = Math.max(0, (v - 0.1) / 0.9);
-      const e = s * s * (3 - 2 * s);
-      return level.current.now * e * 0.7 + 0.04 * S(u * 5 + tt * 0.6) * e;
-    },
-    blobs: (tt) => {
-      const l = level.current;
-      l.now += (l.target - l.now) * 0.04;
-      return [
-        [0.3 + 0.2 * S(tt * 0.2), 0.95, 0.05, 0.1 * l.now],
-        [0.75 + 0.15 * C(tt * 0.17), 0.9, 0.04, 0.1 * l.now],
-      ];
-    },
-  };
+  const opts = useMemo<SkyOptions>(
+    () => ({
+      pixel: 4,
+      surface: "--side",
+      palette: (bg) => softTones("sky", bg),
+      near: 0,
+      ceil: 0.3,
+      light: 0.06,
+      sprites: 0,
+      base: (u, v, tt) => {
+        const s = Math.max(0, (v - 0.1) / 0.9);
+        const e = s * s * (3 - 2 * s);
+        return level.current.now * e * 0.7 + 0.04 * S(u * 5 + tt * 0.6) * e;
+      },
+      blobs: (tt) => {
+        const l = level.current;
+        l.now += (l.target - l.now) * 0.04;
+        return [
+          [0.3 + 0.2 * S(tt * 0.2), 0.95, 0.05, 0.1 * l.now],
+          [0.75 + 0.15 * C(tt * 0.17), 0.9, 0.04, 0.1 * l.now],
+        ];
+      },
+    }),
+    [],
+  );
   return (
     <span className="sidebar__horizon" aria-hidden="true">
       <PixelSky options={opts} />
@@ -676,37 +679,40 @@ export function WorkspaceSky({ part, rail = false }: { part: "bar" | "side"; rai
       workspaceSkyLayout[part] = 0;
     };
   }, [part]);
-  const opts: SkyOptions = {
-    pixel: WORKSPACE_SKY_PX,
-    // The icon rail is its own glass; the title bar keeps the sidebar's paper.
-    surface: rail && part === "side" ? "--glass-solid" : "--side",
-    palette: (bg) => {
-      const colors = workspaceInk(hour, bg, true);
-      ink.current = { bright: pixelOf(colors.bright), dim: pixelOf(colors.dim) };
-      return workspaceTones(hour, bg);
-    },
-    sprites: 0,
-    light: 0,
-    base: (u, v, tt) => {
-      const { bar, side } = workspaceSkyLayout;
-      const total = bar + side || 1;
-      return headerField(u, (part === "bar" ? v * bar : bar + v * side) / total, tt);
-    },
-    after: ({ buf, w, h, still }) => {
-      const { bar, side } = workspaceSkyLayout;
-      const offset = part === "bar" ? 0 : Math.round(bar / WORKSPACE_SKY_PX);
-      const rows = Math.round((bar + side) / WORKSPACE_SKY_PX) || h;
-      // The clock, not this sky's own time: the other part draws the same clouds and stars. Still, one fixed moment, so
-      // a redraw (a resize, a theme) shows the same sky.
-      const now = still ? 0 : performance.now() / 1000;
-      const draw = hour === "day" ? cloudAt : starAt;
-      for (let y = 0; y < h; y++)
-        for (let x = 0; x < w; x++) {
-          const k = draw(x, y + offset, w, rows, now, HEADER_AREA);
-          if (k) buf[y * w + x] = k === 2 ? ink.current.bright : ink.current.dim;
-        }
-    },
-  };
+  const opts = useMemo<SkyOptions>(
+    () => ({
+      pixel: WORKSPACE_SKY_PX,
+      // The icon rail is its own glass; the title bar keeps the sidebar's paper.
+      surface: rail && part === "side" ? "--glass-solid" : "--side",
+      palette: (bg) => {
+        const colors = workspaceInk(hour, bg, true);
+        ink.current = { bright: pixelOf(colors.bright), dim: pixelOf(colors.dim) };
+        return workspaceTones(hour, bg);
+      },
+      sprites: 0,
+      light: 0,
+      base: (u, v, tt) => {
+        const { bar, side } = workspaceSkyLayout;
+        const total = bar + side || 1;
+        return headerField(u, (part === "bar" ? v * bar : bar + v * side) / total, tt);
+      },
+      after: ({ buf, w, h, still }) => {
+        const { bar, side } = workspaceSkyLayout;
+        const offset = part === "bar" ? 0 : Math.round(bar / WORKSPACE_SKY_PX);
+        const rows = Math.round((bar + side) / WORKSPACE_SKY_PX) || h;
+        // The clock, not this sky's own time: the other part draws the same clouds and stars. Still, one fixed moment, so
+        // a redraw (a resize, a theme) shows the same sky.
+        const now = still ? 0 : performance.now() / 1000;
+        const draw = hour === "day" ? cloudAt : starAt;
+        for (let y = 0; y < h; y++)
+          for (let x = 0; x < w; x++) {
+            const k = draw(x, y + offset, w, rows, now, HEADER_AREA);
+            if (k) buf[y * w + x] = k === 2 ? ink.current.bright : ink.current.dim;
+          }
+      },
+    }),
+    [hour, part, rail],
+  );
   return (
     <span
       ref={box}

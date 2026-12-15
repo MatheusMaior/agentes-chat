@@ -143,7 +143,7 @@ export const ptBR: Words = {
       `${used} de ${size} em uso em ${computer} (${org}). Quando enche, os agentes não conseguem salvar mais nada.`,
     fills:
       "O que costuma encher: arquivos e projetos dos agentes, caches de gerenciadores de pacotes, navegadores e ferramentas de build, pastas node_modules e imagens de contêiner. Peça a um agente para limpar caches e arquivos temporários e apagar o que ninguém usa mais.",
-    bigger: (gb) => `Outro plano vem com um disco de ${gb}.`,
+    bigger: (gb) => `Outro plano vem com ${gb} de armazenamento.`,
     button: "Ver o que ocupa o espaço",
     why: (org) => `Você recebeu este e-mail porque é dono ou admin da ${org}.`,
   },

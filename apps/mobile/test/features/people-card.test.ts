@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { askTitleOf } from "../../src/features/chat/logic";
 
 const src = (file: string) => readFileSync(join(import.meta.dir, "../../src/features", file), "utf8");
 
@@ -61,5 +62,7 @@ test("a workspace change's card says who asked, and its tap says which action th
   // line over it.
   expect(card).toContain("label={t(actionCardApplyKey(card))}");
   expect(card).toContain("headless={actionCardSaysDone(card)}");
-  expect(src("chat/asks.tsx")).toContain("{headless ? null : (");
+  // Headless, a card that offers a change has no title at all: its sentence leads it (`askTitleOf`).
+  expect(askTitleOf({ kind: "proposal", heading: false, lead: "Convites enviados", headless: true })).toBeNull();
+  expect(askTitleOf({ kind: "proposal", heading: false, lead: "Convidar Ana", headless: false })).toBe("kind");
 });

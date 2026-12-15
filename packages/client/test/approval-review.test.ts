@@ -1,10 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import type { Approval, ApprovalEmail, RunStep } from "../src/index";
 import {
+  approvalCommand,
   approvalDetail,
   approvalEffects,
+  approvalSaidKeys,
   approvalTarget,
   approvalText,
+  approvalWarning,
   stepsAround,
   whereOnCard,
 } from "../src/lib/approval-review";
@@ -206,5 +209,36 @@ describe("a run's steps around a request", () => {
   test("a run that asked again later splits at this request's own time", () => {
     const around = stepsAround(steps, { createdAt: at(-60), decidedAt: null, status: "pending" });
     expect(seqs(around.before)).toEqual([1, 2]);
+  });
+});
+
+describe("a command's request in plain words (ADR 0273, addendum of 2026-12-15)", () => {
+  const code = {
+    tool: "run_code",
+    scope: "sandbox:run",
+    connector: null,
+    why: "To bring main in",
+    params: { why: "To bring main in", language: "bash", code: " git merge origin/main \n", timeout_seconds: 180 },
+  };
+
+  test("code says it can change files where it runs; a connector's run_code and a read say nothing", () => {
+    expect(approvalWarning(code)).toEqual({ warning: "computer", tone: "quiet" });
+    expect(approvalWarning({ ...code, tool: "run_skill_script" })).toEqual({ warning: "computer", tone: "quiet" });
+    expect(approvalWarning({ ...code, connector: "custom:conn-x" })).toBeNull();
+    expect(
+      approvalWarning({ tool: "get_issue", scope: "github:issues.read", params: {}, connector: "github" }),
+    ).toBeNull();
+  });
+
+  test("its command is one block under its language; the values it says leave the rows", () => {
+    expect(approvalCommand(code)).toEqual({
+      code: "git merge origin/main",
+      language: "bash",
+      keys: ["code", "language", "timeout_seconds"],
+    });
+    expect(approvalCommand({ ...code, connector: "custom:conn-x" })).toBeNull();
+    expect(approvalCommand({ ...code, params: { language: "bash" } })).toBeNull();
+    expect(approvalSaidKeys(code)).toEqual(["why"]);
+    expect(approvalSaidKeys({ ...code, why: null })).toEqual([]);
   });
 });

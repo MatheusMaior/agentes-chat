@@ -487,7 +487,8 @@ html:not([data-pointer]) .nt-more:focus-visible {
 /* The time ends every row at the card's edge, the same place on each, and the bar floats over it while it shows: no
    room kept per row for buttons that aren't there (it put each row's time somewhere else). */
 @media (min-width: 721px) {
-  .nt-item:is(:hover, :focus-within, .is-cur, :has([data-state="open"])):not(.is-replying) .nt-tm {
+  .nt-item:focus-within:not(.is-replying) .nt-tm,
+  .nt-item:is(:hover, .is-cur, :has([data-state="open"])):not(.is-replying) .nt-tm {
     visibility: hidden;
   }
 }

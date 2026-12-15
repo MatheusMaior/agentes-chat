@@ -1,14 +1,12 @@
 import { useChannels, useDms } from "@agenteschat/client";
 import { startsDm } from "@agenteschat/client/lib/audience";
-import { hitText } from "@agenteschat/client/lib/media";
-import { previewBody } from "@agenteschat/client/lib/message-body";
 import { makesAgents } from "@agenteschat/client/lib/permissions";
 import { searchTerms } from "@agenteschat/client/lib/search-filters";
-import { memo, type ReactNode, useDeferredValue, useMemo } from "react";
+import { memo, useDeferredValue, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
-import { Refreshing, SCREEN_X, SectionHeader, SkeletonList } from "@/ui";
+import { LIST_AVATAR, Refreshing, SkeletonList } from "@/ui";
 import { router } from "@/ui/navigation";
 import { useOpenFile } from "../files/open";
 import { chatHref } from "../links/logic";
@@ -17,12 +15,11 @@ import { useOpenDm } from "../new/useOpenDm";
 import { PATH_SEPARATOR, useFoundSettings, useOpenSetting } from "../settings/SettingsSearchScreen";
 import { AgentFace, Face } from "../shared/Face";
 import { LoadFailed, NoResults } from "../shared/FirstUse";
-import { useDirectory, useMeId, useOrgId, useWhen } from "../shared/hooks";
-import { previewOf } from "../shared/logic";
-import { type ActionItem, ActionList, ChannelTile, Tile } from "../shared/parts";
+import { useDirectory, useMeId, useOrgId } from "../shared/hooks";
+import { ChannelTile, Tile } from "../shared/parts";
 import { useSearchHits } from "./hooks";
 import { hitHref, hitResults, isEmpty, localResults, localSearchIndex, SEARCH_KINDS, type SearchAction } from "./logic";
-import { RESULT_LEAD } from "./SearchFilters";
+import { type NamedResult, ResultGroup } from "./ResultGroup";
 
 type ResultProps = { q: string; onClear: () => void };
 
@@ -38,8 +35,7 @@ const runAction = (a: SearchAction) => {
 const nameIn = (names: ReadonlyMap<string, string>, id: string | undefined) => (id ? names.get(id) : undefined);
 
 /**
- * Busca, under the field of the search tab (the phone's ⌘K): the actions with no words, then the results grouped
- * (Pessoas, Agentes, Configurações, Conversas, Ações do time, Mensagens, Arquivos), each group's count on its header
+ * Busca, under the field of the search tab (the phone's ⌘K): a few results per section, their count in the header
  * and the words looked for lit in the lines. A person opens our DM and an agent what its row in the Agents list
  * opens (its DM where I write to it, else its page); a DM with one of them listed there isn't listed again.
  * Configurações are the settings Você's search finds, each with where it lives. A message opens its conversation at
@@ -62,7 +58,6 @@ const Results = memo(function Results({ q, onClear }: ResultProps) {
   const { t } = useTranslation();
   const orgId = useOrgId();
   const dir = useDirectory();
-  const when = useWhen();
   const meId = useMeId();
   const { org } = useOrg();
   const createsAgents = makesAgents(org);
@@ -108,251 +103,151 @@ const Results = memo(function Results({ q, onClear }: ResultProps) {
   const warm = useWarm();
   const words = Boolean(q.trim());
   const terms = useMemo(() => searchTerms(q), [q]);
+  const group = { query: q, terms };
   // The server's results didn't come: said so with a retry, never as "nothing found".
   const failed = words && hits.isError && !hits.data;
 
-  const actionItems = useMemo<ActionItem[]>(
-    () => actions.map((a) => ({ key: a, icon: ACTION_ICON[a], label: labels[a], onPress: () => runAction(a) })),
+  const actionItems = useMemo<NamedResult[]>(
+    () =>
+      actions.map((a) => ({
+        key: a,
+        leading: <Tile icon={ACTION_ICON[a]} size={LIST_AVATAR} />,
+        label: labels[a],
+        onPress: () => runAction(a),
+      })),
     [actions, labels],
   );
   // The settings the words name, the person's and the workspace's, as Você's search finds them: where each lives under
   // its name, a tap opening it as its row does.
   const settings = useFoundSettings(q);
   const openSetting = useOpenSetting();
-  const settingItems = useMemo<ActionItem[]>(
+  const settingItems = useMemo<NamedResult[]>(
     () =>
       settings.map((f) => ({
         key: `s:${f.entry.id}`,
-        leading: <Tile icon={f.entry.icon} size={RESULT_LEAD} />,
-        avatar: true,
+        leading: <Tile icon={f.entry.icon} size={LIST_AVATAR} />,
         label: f.name,
-        marks: terms,
-        oneLine: true,
         hint: f.where.join(PATH_SEPARATOR),
         onPress: () => openSetting(f.entry),
       })),
-    [settings, terms, openSetting],
+    [settings, openSetting],
   );
-  // Our DM with a person, for the last thing said there under their name (as its row in Conversas showed it).
-  const dmWithPerson = useMemo(
-    () => new Map((dms.data ?? []).filter((d) => d.with.type === "person").map((d) => [d.with.id, d])),
-    [dms.data],
-  );
-  // A person opens our DM, as in "New" and the members list (made on the tap when there is none yet).
-  const peopleItems = useMemo<ActionItem[]>(
+  // A person's handle identifies who matched, even when the query isn't in their name.
+  const peopleItems = useMemo<NamedResult[]>(
     () =>
-      local.people.map((m) => {
-        const last = dmWithPerson.get(m.userId)?.lastMessage;
-        return {
-          key: `p:${m.userId}`,
-          leading: <Face who={{ type: "person", id: m.userId }} size={RESULT_LEAD} live={false} />,
-          avatar: true,
-          label: m.name,
-          marks: terms,
-          oneLine: true,
-          ...(last ? { hint: previewBody(t, previewOf(last.body), last.meta ?? null, last.mediaKind) } : {}),
-          onPress: () => void openDm({ userId: m.userId }, { push: true }),
-        };
-      }),
-    [local.people, dmWithPerson, terms, t, openDm],
+      local.people.map((m) => ({
+        key: `p:${m.userId}`,
+        leading: <Face who={{ type: "person", id: m.userId }} size={LIST_AVATAR} live={false} />,
+        label: m.name,
+        ...(m.handle ? { hint: `@${m.handle}` } : {}),
+        onPress: () => void openDm({ userId: m.userId }, { push: true }),
+      })),
+    [local.people, openDm],
   );
   // An agent opens what its row in the Agents list opens: its DM where I write to it (`startsDm`, ADR 0085), else its
   // page, whose reads start as the finger lands (its DM warms as it opens).
-  const agentItems = useMemo<ActionItem[]>(
+  const agentItems = useMemo<NamedResult[]>(
     () =>
       local.agents.map((a) => ({
         key: `a:${a.id}`,
-        leading: <AgentFace agentId={a.id} size={RESULT_LEAD} live={false} />,
-        avatar: true,
+        leading: <AgentFace agentId={a.id} size={LIST_AVATAR} live={false} />,
         label: a.name,
-        marks: terms,
-        oneLine: true,
         ...(a.role ? { hint: a.role } : {}),
         ...(startsDm(org, a)
           ? { onPress: () => void openDm({ agentId: a.id }, { push: true }) }
           : { onPress: () => router.push(`/agent/${a.id}`), onWarm: () => warm(`/agent/${a.id}`) }),
       })),
-    [local.agents, org, terms, openDm, warm],
+    [local.agents, org, openDm, warm],
   );
-  const chatItems = useMemo<ActionItem[]>(
+  const chatItems = useMemo<NamedResult[]>(
     () => [
       ...local.dms.map((d) => ({
         key: `d:${d.channelId}`,
-        leading: <Face who={{ type: d.with.type, id: d.with.id }} size={RESULT_LEAD} live={false} />,
-        avatar: true,
+        leading: <Face who={{ type: d.with.type, id: d.with.id }} size={LIST_AVATAR} live={false} />,
         label: d.with.name,
-        marks: terms,
-        oneLine: true,
-        ...(d.lastMessage
-          ? {
-              hint: previewBody(t, previewOf(d.lastMessage.body), d.lastMessage.meta ?? null, d.lastMessage.mediaKind),
-            }
-          : {}),
+        ...(d.with.handle ? { hint: `@${d.with.handle}` } : {}),
         onPress: () => router.push(chatHref(d.channelId)),
         onWarm: () => warm(chatHref(d.channelId)),
       })),
       ...local.channels.map((ch) => ({
         key: `c:${ch.id}`,
-        leading: <ChannelTile channelId={ch.id} size={RESULT_LEAD} />,
-        avatar: true,
+        leading: <ChannelTile channelId={ch.id} size={LIST_AVATAR} />,
         label: `#${ch.name}`,
-        marks: terms,
-        oneLine: true,
         ...(ch.topic ? { hint: ch.topic } : {}),
         onPress: () => router.push(chatHref(ch.id)),
         onWarm: () => warm(chatHref(ch.id)),
       })),
     ],
-    [local.dms, local.channels, terms, t, warm],
+    [local.dms, local.channels, warm],
   );
-  const teamItems = useMemo<ActionItem[]>(
+  const teamItems = useMemo(
     () =>
-      found.team.map((h) => {
-        const channelId = h.channelIds[0] ?? "";
-        const where = nameIn(channelNames, channelId);
+      found.team.map((hit) => {
+        const channelId = hit.channelIds[0] ?? "";
+        const href = chatHref(channelId);
         return {
-          key: h.sourceId,
-          leading: h.author ? (
-            <AgentFace agentId={h.author.id} size={RESULT_LEAD} live={false} />
-          ) : (
-            <Tile icon="reply" size={RESULT_LEAD} />
-          ),
-          avatar: true,
-          label: previewOf(h.snippet || h.title),
-          marks: terms,
-          hint: [
-            h.author?.name,
-            where ? t("mobile.chats.waitIn", { where: `#${where}` }) : null,
-            when.short(h.createdAt),
-          ]
-            .filter(Boolean)
-            .join(" · "),
-          onPress: () => router.push(chatHref(channelId)),
-          onWarm: () => warm(chatHref(channelId)),
+          hit,
+          channel: nameIn(channelNames, channelId),
+          onPress: () => router.push(href),
+          onWarm: () => warm(href),
         };
       }),
-    [found.team, channelNames, terms, t, when, warm],
+    [found.team, channelNames, warm],
   );
-  const messageItems = useMemo<ActionItem[]>(
+  const messageItems = useMemo(
     () =>
-      found.messages.map((h) => {
-        const where = nameIn(channelNames, h.channelIds[0]);
-        // Who said it leads the line; where and when follow on one meta line.
+      found.messages.map((hit) => {
+        const href = hitHref(hit);
         return {
-          key: h.sourceId,
-          leading: h.author ? (
-            <Face who={h.author} size={RESULT_LEAD} live={false} />
-          ) : (
-            <Tile icon="chat" size={RESULT_LEAD} />
-          ),
-          avatar: true,
-          label: previewOf(hitText(t, h) || h.title),
-          marks: terms,
-          hint: [
-            h.author?.name,
-            where ? t("mobile.chats.waitIn", { where: `#${where}` }) : null,
-            when.short(h.createdAt),
-          ]
-            .filter(Boolean)
-            .join(" · "),
-          // The conversation opens at the message itself (a reply in its thread), not at its end.
-          onPress: () => router.push(hitHref(h)),
-          onWarm: () => warm(hitHref(h)),
+          hit,
+          channel: nameIn(channelNames, hit.channelIds[0]),
+          onPress: () => router.push(href),
+          onWarm: () => warm(href),
         };
       }),
-    [found.messages, channelNames, terms, t, when, warm],
+    [found.messages, channelNames, warm],
   );
-  const fileItems = useMemo<ActionItem[]>(
+  const fileItems = useMemo(
     () =>
-      found.files.map((h) => {
-        const where = nameIn(channelNames, h.channelIds[0]);
-        return {
-          key: h.sourceId,
-          leading: <Tile icon="doc" size={RESULT_LEAD} />,
-          avatar: true,
-          label: h.title || t("mobile.chat.file"),
-          marks: terms,
-          hint: [where ? t("mobile.chats.waitIn", { where: `#${where}` }) : null, when.short(h.createdAt)]
-            .filter(Boolean)
-            .join(" · "),
-          onPress: () => void openFileNow({ id: h.sourceId, title: h.title }),
-        };
-      }),
-    [found.files, channelNames, terms, t, when, openFileNow],
+      found.files.map((hit) => ({
+        hit,
+        channel: nameIn(channelNames, hit.channelIds[0]),
+        onPress: () => void openFileNow({ id: hit.sourceId, title: hit.title }),
+      })),
+    [found.files, channelNames, openFileNow],
   );
 
   return (
-    <View>
-      <View style={styles.res}>
-        {r.actions.length > 0 ? (
-          <Group title={t("mobile.find.actions")}>
-            <ActionList items={actionItems} />
-          </Group>
-        ) : null}
-        {words && r.people.length > 0 ? (
-          <Group title={t("mobile.find.people")} count={r.people.length}>
-            <ActionList items={peopleItems} />
-          </Group>
-        ) : null}
-        {words && r.agents.length > 0 ? (
-          <Group title={t("mobile.find.agents")} count={r.agents.length}>
-            <ActionList items={agentItems} />
-          </Group>
-        ) : null}
-        {words && settingItems.length > 0 ? (
-          <Group title={t("settings.title")} count={settingItems.length}>
-            <ActionList items={settingItems} />
-          </Group>
-        ) : null}
-        {words && r.channels.length + r.dms.length > 0 ? (
-          <Group title={t("mobile.find.conversations")} count={r.channels.length + r.dms.length}>
-            <ActionList items={chatItems} />
-          </Group>
-        ) : null}
-        <Refreshing busy={hits.isPlaceholderData} label={t("common.loading")}>
-          <View pointerEvents={hits.isPlaceholderData ? "none" : "auto"} aria-hidden={hits.isPlaceholderData}>
-            {r.team.length > 0 ? (
-              <Group title={t("searchPage.kinds.action")} count={r.team.length}>
-                <ActionList items={teamItems} />
-              </Group>
-            ) : null}
-            {r.messages.length > 0 ? (
-              <Group title={t("mobile.find.messages")} count={r.messages.length}>
-                <ActionList items={messageItems} />
-              </Group>
-            ) : null}
-            {r.files.length > 0 ? (
-              <Group title={t("mobile.find.files")} count={r.files.length}>
-                <ActionList items={fileItems} />
-              </Group>
-            ) : null}
-          </View>
-        </Refreshing>
-        {words && hits.isLoading ? <SkeletonList rows={3} /> : null}
-        {failed ? <LoadFailed onRetry={() => void hits.refetch()} /> : null}
-        {words && !failed && isEmpty(r) && settingItems.length === 0 && !hits.isFetching ? (
-          <NoResults
-            title={t("mobile.find.nothing", { q: q.trim() })}
-            label={t("filters.clearSearch")}
-            onPress={onClear}
-          />
-        ) : null}
-      </View>
+    <View style={styles.res}>
+      <ResultGroup {...group} title={t("mobile.find.actions")} items={actionItems} />
+      {words ? (
+        <>
+          <ResultGroup {...group} title={t("mobile.find.people")} items={peopleItems} />
+          <ResultGroup {...group} title={t("mobile.find.agents")} items={agentItems} />
+          <ResultGroup {...group} title={t("settings.title")} items={settingItems} />
+          <ResultGroup {...group} title={t("mobile.find.conversations")} items={chatItems} />
+        </>
+      ) : null}
+      <Refreshing busy={hits.isPlaceholderData} label={t("common.loading")}>
+        <View pointerEvents={hits.isPlaceholderData ? "none" : "auto"} aria-hidden={hits.isPlaceholderData}>
+          <ResultGroup {...group} title={t("mobile.find.messages")} items={messageItems} />
+          <ResultGroup {...group} title={t("mobile.find.files")} items={fileItems} />
+          <ResultGroup {...group} title={t("searchPage.kinds.action")} items={teamItems} />
+        </View>
+      </Refreshing>
+      {words && hits.isLoading ? <SkeletonList rows={3} /> : null}
+      {failed ? <LoadFailed onRetry={() => void hits.refetch()} /> : null}
+      {words && !failed && isEmpty(r) && settingItems.length === 0 && !hits.isFetching ? (
+        <NoResults
+          title={t("mobile.find.nothing", { q: q.trim() })}
+          label={t("filters.clearSearch")}
+          onPress={onClear}
+        />
+      ) : null}
     </View>
   );
 });
 
-/** A group of results under the app's section header, with how many it holds, said once; the list at the 16 margin. */
-function Group({ title, count, children }: { title: string; count?: number; children: ReactNode }) {
-  return (
-    <View>
-      <SectionHeader title={title} {...(count !== undefined ? { count } : {})} />
-      <View style={styles.list}>{children}</View>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   res: { paddingTop: 2 },
-  list: { paddingHorizontal: SCREEN_X },
 });

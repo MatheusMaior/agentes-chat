@@ -13,6 +13,7 @@ import { WorkspaceSky } from "@/sky/Sky";
 import {
   ACT_LINE,
   Button,
+  FacePile,
   haptics,
   Icon,
   IconButton,
@@ -44,8 +45,6 @@ const GREETING_FACES = 2;
 const GREETING_SKY_SIDE = [0.38, 0.86] as const;
 /** A face on a fact's line, which the line's words and "Ler" centre on. */
 const FACT_FACE = 24;
-/** The card's surface around each face of a stack, cutting the one before it. */
-const RING = 2;
 /** A fact's line of words (the small text's): its first one centres on "Ler". */
 const FACT_LINE = 20;
 const NO_PINS: string[] = [];
@@ -299,25 +298,11 @@ export function ChannelWelcome({
             <View style={styles.fact}>
               <View style={styles.factLead}>
                 {crew.length > 0 ? (
-                  <View
-                    style={styles.faces}
-                    accessibilityElementsHidden
-                    importantForAccessibility="no-hide-descendants"
-                  >
-                    {crew.map((id, k) => (
-                      <View
-                        key={id}
-                        style={[styles.faceRing, { borderColor: colors.raised }, k > 0 && styles.faceOver]}
-                      >
-                        <AgentFace agentId={id} size={FACT_FACE} framed />
-                      </View>
+                  <FacePile size={FACT_FACE} ground={colors.raised} more={more}>
+                    {crew.map((id) => (
+                      <AgentFace key={id} agentId={id} size={FACT_FACE} framed />
                     ))}
-                    {more > 0 ? (
-                      <Text variant="small" tone="muted" style={styles.more}>
-                        +{more}
-                      </Text>
-                    ) : null}
-                  </View>
+                  </FacePile>
                 ) : (
                   <View style={[styles.glyph, { backgroundColor: colors.tonal }]}>
                     <Icon name="message" size={16} color={colors.muted} />
@@ -448,11 +433,6 @@ const styles = StyleSheet.create({
   factLead: { height: BUTTON_SIZES.sm.height, justifyContent: "center" },
   factLine: { flex: 1, minWidth: 0, columnGap: 16, rowGap: 0 },
   factWords: { paddingTop: (BUTTON_SIZES.sm.height - FACT_LINE) / 2 },
-  faces: { flexDirection: "row", alignItems: "center", flexShrink: 0 },
-  // Each face ringed in the card's surface, in its own 24 still, the next one 6 over its edge as the web's stack.
-  faceRing: { borderWidth: RING, borderRadius: FACT_FACE * 0.3 + RING, margin: -RING },
-  faceOver: { marginLeft: -8 },
-  more: { marginLeft: 4, alignSelf: "center" },
   glyph: {
     width: FACT_FACE,
     height: FACT_FACE,

@@ -318,6 +318,30 @@ describe("what counts as repetition", () => {
   };
   const page = (content: string): Call => ({ name: "next_page", input: {}, content });
 
+  test("reopening identical tool evidence under fresh ids is a cycle, even between the original reads", () => {
+    const reread = (n: number, amount = 42, page = 1): Call => ({
+      name: "expand",
+      input: { item_id: `q${n}` },
+      content: `Tool call query {"page":${page}}\n\nResult:\namount\n${amount}`,
+    });
+    expect(signs(Array.from({ length: 6 }, (_, i) => reread(i)))).toEqual([
+      null,
+      null,
+      null,
+      null,
+      null,
+      "nothing_new",
+    ]);
+    const query: Call = { name: "query", input: { page: 1 }, content: "amount\n42" };
+    expect(signs([query, reread(1), query, reread(2), query, reread(3), query]).at(-1)).toBe("nothing_new");
+    for (const read of [
+      (i: number) => reread(i, i),
+      (i: number) => reread(i, 42, i),
+      (i: number) => ({ ...reread(i), content: "A message with the same words." }),
+    ])
+      expect(signs(Array.from({ length: 10 }, (_, i) => read(i))).every((s) => s === null)).toBe(true);
+  });
+
   test("the same call a third time in a row, even when what comes back changes (a cursor's next page)", () => {
     expect(signs([page("Page one"), page("Page two"), page("Page three")])).toEqual([null, null, "same_call"]);
   });

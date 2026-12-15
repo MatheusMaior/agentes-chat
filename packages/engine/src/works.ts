@@ -47,7 +47,6 @@ import { ago, stepLine } from "./talker-snapshot";
 import { channelReaderSql } from "./task-access";
 import { nameWork } from "./thread-assess";
 import { maskCredentials } from "./tool-detail";
-import type { ToolContext } from "./tools/types";
 
 const {
   agentConsultations,
@@ -826,40 +825,6 @@ export async function moveRun(
       threadId: null,
     });
   await deps.pubsub.publish(workTopic(run.id), { type: "run.moved", runId: run.id }).catch(() => {});
-}
-
-/**
- * A turn asked at the top of a person's channel or DM that hands work to other agents (`tell_agent`, `ask_agent`)
- * goes on under the message that asked it (ADR 0095 addendum of 2026-12-11): `reply_in_thread`, so the rest of the
- * turn, and every run of the chain through `consultationOrigin`, lands in that one thread. True when it moved now.
- */
-export async function moveHandOffTurnToThread(deps: { db: Database; pubsub?: PubSub }, ctx: ToolContext) {
-  if (ctx.background || replyThreadOf(ctx) !== null) return false;
-  const channel = await getChannelCached(deps.db, ctx.orgId, ctx.channelId);
-  if (!channel || (channel.kind !== "channel" && channel.kind !== "dm") || isAgentOnlyDm(channel)) return false;
-  const [run] = await deps.db
-    .update(agentRuns)
-    .set({ replyInThread: true, updatedAt: new Date() })
-    .where(
-      and(
-        eq(agentRuns.id, ctx.runId),
-        eq(agentRuns.orgId, ctx.orgId),
-        eq(agentRuns.replyInThread, false),
-        eq(agentRuns.background, false),
-        isNull(agentRuns.workId),
-        eq(agentRuns.threadRootId, agentRuns.triggerMessageId),
-      ),
-    )
-    .returning({ id: agentRuns.id, agentId: agentRuns.agentId, threadRootId: agentRuns.threadRootId });
-  if (!run) return false;
-  localMoves.add(run.id);
-  if (deps.pubsub) {
-    const at = { channelId: ctx.channelId, agentId: run.agentId, runId: run.id };
-    await publishChannelEvent(deps.pubsub, { type: "agent.idle", ...at, threadId: null });
-    await publishChannelEvent(deps.pubsub, { type: "agent.thinking", ...at, threadId: run.threadRootId });
-    await deps.pubsub.publish(workTopic(run.id), { type: "run.moved", runId: run.id }).catch(() => {});
-  }
-  return true;
 }
 
 /**

@@ -1,5 +1,5 @@
 import type { ManagedTask } from "@agenteschat/client";
-import { TASK_MANAGER_POLL_MS, useTaskSteps } from "@agenteschat/client";
+import { TASK_MANAGER_POLL_MS, useApprovals, useTaskSteps } from "@agenteschat/client";
 import { keepWhole } from "@agenteschat/client/lib/format";
 import {
   agentCardLine,
@@ -10,7 +10,9 @@ import {
   taskState,
   taskTitle,
   taskWaitWords,
+  waitLeadOf,
   waitsOnPerson,
+  waitsOnYou,
 } from "@agenteschat/client/lib/task-manager";
 import { formatDuration } from "@agenteschat/client/lib/work";
 import { Button, CloseButton, EmptyState, Icon, PixelStop } from "@agenteschat/ui";
@@ -18,6 +20,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
+import { ApprovalAsk } from "@/components/ApprovalAsk";
 import { QueueDialog } from "@/components/ComputerQueue";
 import { ErrorState, LoadingList } from "@/components/Loading";
 import { MetaLine } from "@/components/MetaLine";
@@ -38,6 +41,7 @@ import {
   TaskMark,
   TaskWaitLines,
   taskAge,
+  useOpenTask,
   useProgramText,
   useTaskStop,
 } from "./TaskBits";
@@ -207,7 +211,8 @@ export function AgentTasksPanel({
 /**
  * One of the agent's tasks: its mark, what it is ("aqui" for this conversation's), what it waits for or where and how
  * long, "Passos" while it works (its steps open in the card, asked again every 3 s while open), "Ver fila" while it
- * waits in its computer's line (the line's own dialog), and Parar.
+ * waits in its computer's line (the line's own dialog), and Parar. Waiting on the viewer's ok, the request itself sits
+ * under it with Aprovar, Recusar and Detalhes; waiting on anything else of theirs (a question), Responder opens its card.
  */
 function TaskCard({
   task,
@@ -245,6 +250,22 @@ function TaskCard({
         ? [t("taskManager.state.queued"), where].filter(Boolean).join(" · ")
         : [where, program, keepWhole(formatDuration(t, taskAge(task, now)))].filter(Boolean).join(" · ");
   const name = dir.anyAgent(task.agentId)?.name ?? t("channel.unknownAgent");
+  const openTask = useOpenTask();
+  const approvals = useApprovals(org.id);
+  const yours = waitsOnYou(task) && !stopping;
+  const card = task.work?.card ?? null;
+  const approval =
+    yours && task.status === "waiting_approval"
+      ? approvals.data?.find(
+          (a) =>
+            a.status === "pending" &&
+            a.canDecide &&
+            (a.runId === task.runId || (card !== null && a.messageId === card)),
+        )
+      : undefined;
+  // Until the approvals arrive, a wait on approval shows no button rather than one the request then replaces.
+  const settled = task.status !== "waiting_approval" || !approvals.isLoading;
+  const lead = yours && settled && !approval ? waitLeadOf(task) : null;
   const hasSteps = steps.data?.steps.some((s) => s.kind === "tool_call") ?? false;
   return (
     <li className="tm-taskcard ac-card" data-open={open || undefined}>
@@ -258,6 +279,15 @@ function TaskCard({
             <small>{sub}</small>
           </span>
           <span className="ac-acts">
+            {lead && (
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={() => openTask({ ...task, messageId: lead.to === "card" ? lead.messageId : null })}
+              >
+                {t(task.status === "waiting_input" ? "home.action.answer" : "taskManager.actions.open")}
+              </Button>
+            )}
             {place && (
               <Button variant="link" onClick={() => setQueueOf(place.machineId)}>
                 {t("queue.see")}
@@ -275,12 +305,16 @@ function TaskCard({
                 title={title}
                 stopping={stopping}
                 onClick={onStop}
-                compact
               />
             )}
           </span>
         </span>
       </div>
+      {approval && (
+        <div className="tm-taskcard__ask">
+          <ApprovalAsk approval={approval} agent={dir.anyAgent(task.agentId)} members={dir.memberById} />
+        </div>
+      )}
       {open && (
         <div className="tm-taskcard__steps">
           {steps.isLoading ? (

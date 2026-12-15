@@ -34,6 +34,7 @@ import { openLink } from "../links/open-link";
 import { usePersonalView } from "../settings/hooks";
 import { useColors } from "../shared/hooks";
 import { errorHaptic, successHaptic } from "../shared/parts";
+import { showPlanReplies } from "./logic";
 
 /** Our own website's pages in the in-app browser (its own module, for the links opened at launch). */
 export { openOwnPage } from "../links/own-page";
@@ -147,9 +148,7 @@ export function Note({
  * "Atende outras pessoas" (ADR 0059 §5), the web's `PlanReplies`: off, an agent on its owner's plan answers only them;
  * on, everyone who may talk to it. Under it, a line saying which, on which plan (whose, to an admin), and the plan's
  * terms behind its ⓘ.
- * A plan's page and the agent's AI draw the same. Alone in a personal workspace (ADR 0159) it waits while off, there
- * being nobody else to answer, but where `keep` asks (the agent's Advanced): it comes back as someone joins, and shows
- * whenever it is on.
+ * A plan's page and the agent's AI share the switch. Its visibility in a personal workspace follows ADR 0159.
  */
 export function PlanReplies({
   on,
@@ -160,7 +159,7 @@ export function PlanReplies({
   plan,
   coding,
   disabled,
-  keep = false,
+  advanced,
 }: {
   on: boolean;
   onChange: (on: boolean) => void;
@@ -175,11 +174,11 @@ export function PlanReplies({
   coding?: CodingPlan;
   disabled?: boolean;
   /** Shown even while off and alone in a personal workspace: the agent's Advanced, where the switch always is. */
-  keep?: boolean;
+  advanced?: boolean;
 }) {
   const { t } = useTranslation();
   const { solo } = usePersonalView();
-  if (solo && !on && !keep) return null;
+  if (!showPlanReplies({ solo, on, advanced })) return null;
   const says = planReplies(t, { on, agent, owner, brain, plan, coding });
   return (
     <View>

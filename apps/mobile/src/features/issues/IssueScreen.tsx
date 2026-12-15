@@ -43,6 +43,7 @@ import {
   Button,
   Disclosure,
   EmptyState,
+  FacePile,
   GroupedHeader,
   type HeaderMenuItem,
   Icon,
@@ -256,11 +257,11 @@ function ConversationRow({ issue, onOpen }: { issue: Issue; onOpen: () => void }
     >
       <Icon name="chat" size={18} color={c.muted} />
       {line ? (
-        <View style={styles.faces}>
+        <FacePile size={20} ground={surface.backgroundColor}>
           {line.people.map((p) => (
             <Face key={`${p.type}:${p.id}`} who={p} size={20} live={false} />
           ))}
-        </View>
+        </FacePile>
       ) : null}
       <Text variant="body" style={[styles.bold, styles.grow]} numberOfLines={1}>
         {label}
@@ -1275,5 +1276,4 @@ const styles = StyleSheet.create({
   scroll: { paddingBottom: 40 },
   talk: { marginHorizontal: 16, marginTop: 12, borderRadius: 14 },
   talkIn: { paddingHorizontal: 14, paddingVertical: 12, flexDirection: "row", alignItems: "center", gap: 10 },
-  faces: { flexDirection: "row", gap: 2 },
 });

@@ -54,6 +54,7 @@ function LinkPreviewCard({ href, messageId }: { href: string; messageId: string 
           src={image}
           alt=""
           loading="lazy"
+          decoding="async"
           referrerPolicy="no-referrer"
           draggable={false}
           onError={() => setBroken(image)}

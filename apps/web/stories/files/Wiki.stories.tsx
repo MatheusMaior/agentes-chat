@@ -108,6 +108,97 @@ export const Graph: StoryObj = screen(wiki, {
   },
 });
 
+const TOPICS = [
+  "Product overview",
+  "Pricing and plans",
+  "Onboarding checklist",
+  "Release process",
+  "Incident response",
+  "On-call rotation",
+  "Support playbook",
+  "Refund requests",
+  "Brand voice",
+  "Design tokens",
+  "Hiring loop",
+  "Interview questions",
+  "Quarterly goals",
+  "Board update template",
+  "Security review",
+  "Data retention",
+  "Vendor list",
+  "Travel policy",
+  "Expense reports",
+  "Payroll calendar",
+  "Customer interviews",
+  "Roadmap",
+  "Launch checklist",
+  "Press kit",
+  "Partner program",
+  "API style guide",
+  "Database migrations",
+  "Feature flags",
+  "Testing strategy",
+  "Code review rules",
+  "Glossary",
+  "Meeting notes template",
+  "Team rituals",
+  "Office hours",
+  "Holiday calendar",
+  "Equipment requests",
+  "How every squad runs quarterly planning across time zones",
+  "Accessibility checklist",
+  "Analytics events",
+  "Weekly metrics",
+];
+const FOLDERS = ["Company", "Engineering", "Finance", "Marketing", "Product", "Support"];
+
+/** A workspace's graph of 40 pages: a few linked groups, many pages with no link, long titles. */
+export const GraphMany: StoryObj = screen(wiki, {
+  prepare: (api) => {
+    const nodes = TOPICS.map((title, i) => ({
+      slug: wikiSlug(title),
+      title,
+      folder: FOLDERS[i % FOLDERS.length] ?? "",
+      tags: [],
+    }));
+    const link = (a: number, b: number) => ({ from: nodes[a]?.slug ?? "", to: nodes[b]?.slug ?? "" });
+    api.wiki.graph = async () => ({
+      nodes,
+      edges: [
+        ...[1, 2, 3, 21, 22, 30].map((i) => link(0, i)),
+        link(1, 7),
+        link(3, 4),
+        link(4, 5),
+        link(5, 6),
+        link(10, 11),
+        link(14, 15),
+        link(26, 27),
+        link(27, 28),
+        link(28, 29),
+        link(36, 12),
+      ],
+    });
+  },
+  play: async () => {
+    await press(/^(Graph|See the graph)/);
+    await page().findByRole("img", { name: "Graph with 40 pages" }, { timeout: 5000 });
+  },
+});
+
+/** A wiki of one page: its dot in the middle, its name under it. */
+export const GraphOne: StoryObj = screen(wiki, {
+  prepare: (api) => {
+    api.wiki.graph = async () => ({
+      nodes: [{ slug: "product-overview", title: "Product overview", folder: "", tags: [] }],
+      edges: [],
+    });
+  },
+  play: async () => {
+    await press(/^(Graph|See the graph)/);
+    await page().findByRole("img", { name: "Graph with 1 page" }, { timeout: 5000 });
+  },
+});
+
 /** A search that finds no page. */
 export const NoMatch: StoryObj = screen(wiki, {
   play: async () => {
@@ -167,9 +258,16 @@ export const DeleteSelected: StoryObj = screen(wiki, {
 /** Import: Obsidian vaults and GitHub notes. */
 export const Import: StoryObj = screen(wiki, {
   play: async () => {
-    // Import is in the home's more menu.
-    const head = document.querySelector(".ac-pagehead") as HTMLElement;
-    await userEvent.click(await within(head).findByRole("button", { name: "More options" }, { timeout: 5000 }));
+    // The wiki tree loads before Home mounts its header. Other menus on the page have the same name.
+    const more = await waitFor(
+      () => {
+        const head = document.querySelector<HTMLElement>(".ac-pagehead");
+        if (!head) throw new Error("Waiting for the wiki header");
+        return within(head).getByRole("button", { name: "More options" });
+      },
+      { timeout: 5000 },
+    );
+    await userEvent.click(more);
     await press(/Import/, "menuitem");
     await dialogOpen();
   },

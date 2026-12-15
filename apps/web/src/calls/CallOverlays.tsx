@@ -1,10 +1,12 @@
 import { useDms } from "@agenteschat/client";
-import { Button, Dialog, DialogBody, DialogFooter } from "@agenteschat/ui";
+import { agentGradient, Button, Dialog, DialogBody, DialogFooter } from "@agenteschat/ui";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { ActorAvatar } from "@/components/AgentAvatar";
+import { AgentAvatar, PersonAvatar } from "@/components/AgentAvatar";
 import { useOrg } from "@/components/org-context";
+import { useDirectory } from "@/hooks/useDirectory";
+import { lookOf } from "@/lib/look";
 import { useCallState, useCalls } from "./CallProvider";
 import { CallControls } from "./CallStage";
 import { CallTile, useCallName } from "./CallTile";
@@ -52,7 +54,10 @@ function MiniCall() {
   );
 }
 
-/** A call ringing me: who, from where, Decline, Reply (opens the conversation) and Answer. */
+/**
+ * A call ringing me: the caller's face ringing (on its agent's sky), who and where, then Decline (red, on the left) and
+ * Answer (on the right), the two halves of the row at any width and in any language. Esc or a press outside declines.
+ */
 function RingDialog() {
   const { t } = useTranslation();
   const calls = useCalls();
@@ -62,10 +67,11 @@ function RingDialog() {
   const isDmOf = useIsDm();
   const { org } = useOrg();
   const dms = useDms(org.id);
+  const dir = useDirectory(org.id);
   const ring = calls?.ringing ?? null;
   const known = Boolean(ring && place(ring.channelId));
   const refetchDms = dms.refetch;
-  // A DM someone opened just to call me isn't in my list yet: read the list again, so Reply opens it by its name.
+  // A DM someone opened just to call me isn't in my list yet: read the list again, so Answer opens it by its name.
   useEffect(() => {
     if (ring && !known) void refetchDms();
   }, [ring, known, refetchDms]);
@@ -73,6 +79,10 @@ function RingDialog() {
   if (!calls || !ring) return null;
   const who = name(ring.from.kind, ring.from.id);
   const isDm = isDmOf(ring.channelId) || !known;
+  const title = t("call.ring.title", { name: who });
+  const where = isDm ? t("call.ring.dm") : t("call.ring.place", { place: place(ring.channelId) });
+  const agent = ring.from.kind === "agent";
+  const [top, bottom] = agentGradient(lookOf(agent ? dir.anyAgent(ring.from.id) : undefined)?.color ?? "sky");
   // A ring is a DM's call: its DM opens by who calls, even one with no message yet, which no list has.
   const openRing = () =>
     known
@@ -83,33 +93,32 @@ function RingDialog() {
             : { to: "/org/$orgId/dm/person/$userId", params: { orgId: org.id, userId: ring.from.id } },
         );
   return (
-    <Dialog
-      open
-      onOpenChange={(o) => !o && calls.decline()}
-      title={t("call.ring.title", { name: who })}
-      description={isDm ? undefined : t("call.ring.place", { place: place(ring.channelId) })}
-      size="sm"
-    >
-      <DialogBody>
-        <div className="call-ring">
-          <ActorAvatar actor={{ type: ring.from.kind, id: ring.from.id }} name={who} size="lg" />
-        </div>
-      </DialogBody>
-      <DialogFooter>
-        <Button onClick={calls.decline}>{t("call.ring.decline")}</Button>
-        <Button
-          variant="ghost"
-          icon="comment"
-          onClick={() => {
-            calls.decline();
-            openRing();
-          }}
+    <Dialog open onOpenChange={(o) => !o && calls.decline()} title={title} size="sm" bare>
+      <div className="call-ring">
+        <div
+          className="call-ring__face"
+          data-agent={agent || undefined}
+          style={agent ? { background: `linear-gradient(${top}, ${bottom})` } : undefined}
         >
-          {t("call.ring.reply")}
+          {agent ? (
+            <AgentAvatar agentId={ring.from.id} name={who} size="fill" framed={false} state="idle" />
+          ) : (
+            <PersonAvatar id={ring.from.id} name={who} size="xl" />
+          )}
+        </div>
+        {/* The title again, seen: the dialog's own is for screen readers (`bare`). */}
+        <div className="call-ring__words">
+          <b aria-hidden="true">{title}</b>
+          <span>{where}</span>
+        </div>
+      </div>
+      <div className="call-ring__acts">
+        <Button variant="danger" icon="leave" onClick={calls.decline}>
+          {t("call.ring.decline")}
         </Button>
         <Button
           variant="primary"
-          icon={"call"}
+          icon="call"
           onClick={() => {
             openRing();
             void calls.answer();
@@ -117,7 +126,7 @@ function RingDialog() {
         >
           {t("call.ring.answer")}
         </Button>
-      </DialogFooter>
+      </div>
     </Dialog>
   );
 }

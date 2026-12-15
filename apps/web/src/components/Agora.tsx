@@ -23,6 +23,7 @@ import {
 import { errorText } from "@agenteschat/client/lib/errors";
 import { formatLineTime, upperFirst } from "@agenteschat/client/lib/format";
 import { linePlace, taskWaitWords, todayStart } from "@agenteschat/client/lib/task-manager";
+import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import { Button, cx, GroupHeading, Icon, MenuItem, MenuSeparator, MoreMenu, Popover, Spinner } from "@agenteschat/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useMemo, useRef, useState } from "react";
@@ -74,11 +75,8 @@ export function AgoraButton({
   const counted = align === "end";
   const waitingOnMe = useNotificationCount(org.id).data?.waiting ?? 0;
   // A run this tab hears at work, before the agents' list says so.
-  const liveKey = useStreams((st) => [...runningAgents(st)].sort().join());
-  const glyph = useMemo(
-    () => agoraGlyph(statuses, waitingOnMe, new Set(liveKey ? liveKey.split(",") : [])),
-    [statuses, waitingOnMe, liveKey],
-  );
+  const live = useStreams((st) => [...runningAgents(st)]);
+  const glyph = useMemo(() => agoraGlyph(statuses, waitingOnMe, new Set(live)), [statuses, waitingOnMe, live]);
   const [open, setOpen] = useState(false);
   // At the sidebar's top it opens past the sidebar's edge, so it covers none of the agents' rows (their counts at the
   // end); at the tool column's foot, beside its tile, as the gear's menu under it does.
@@ -110,7 +108,6 @@ export function AgoraButton({
         .filter((s) => s.work?.state === state)
         .sort((a, b) => (a.work?.since ?? "").localeCompare(b.work?.since ?? ""));
     const yours = at("you");
-    const live = liveKey ? liveKey.split(",") : [];
     const ids = [...new Set([...[...yours, ...at("working")].map((s) => s.agentId), ...live])];
     const lines = ids.flatMap((id) => {
       const name = dir.anyAgent(id)?.name;
@@ -122,7 +119,7 @@ export function AgoraButton({
     });
     if (lines.length > 0 && glyph.waiting > yours.length) lines.push(t("agora.waiting", { count: glyph.waiting }));
     return lines.join("\n");
-  }, [statuses, liveKey, dir, t, i18n.language, now, glyph.waiting]);
+  }, [statuses, live, dir, t, i18n.language, now, glyph.waiting]);
   return (
     <>
       <Popover
@@ -132,7 +129,7 @@ export function AgoraButton({
         align={below ? "end" : (align ?? "start")}
         sideOffset={offset}
         label={t("agora.label")}
-        className="agora"
+        className={cx("agora", !isPersonal(org) && "agora--column")}
         trigger={
           <Button
             ref={button}

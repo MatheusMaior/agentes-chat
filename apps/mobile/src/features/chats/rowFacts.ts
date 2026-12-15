@@ -43,6 +43,8 @@ export interface RowContext {
   org: Parameters<typeof modeKey>[0];
   /** A time as the lists say it ("9:41", "Ontem"). */
   short: (iso: string) => string;
+  /** An agent's call in words ("In a call in #standup", `inCallWords`), null when it isn't in one. */
+  inCall?: (agentId: string) => string | null;
 }
 
 /**
@@ -69,6 +71,8 @@ export type RowLine =
   | { kind: "away"; text: string }
   /** What an agent is on. */
   | { kind: "doing"; text: string }
+  /** In a call: the call's icon and the words. */
+  | { kind: "call"; text: string }
   /** The last message, with who said it (`lead`, empty in a DM's own words). */
   | { kind: "last"; lead: string; text: string };
 
@@ -123,6 +127,8 @@ export function rowFacts(r: ConversationRow, agent: AgentRowState | undefined, c
           now,
         )
       : null;
+  // In a call, that is what it does: said over its work, as the web's lists.
+  const call = r.kind === "dm" && agentDm ? (ctx.inCall?.(r.with.id) ?? null) : null;
   // Waiting for its offline computer: dozing, no working orbit (its run only waits).
   const away = agentState?.kind === "computer";
   const threadState = r.kind === "thread" && !r.closed ? threadWorkState(r) : null;
@@ -197,6 +203,9 @@ export function rowFacts(r: ConversationRow, agent: AgentRowState | undefined, c
       amber: lines.state === "waiting",
       rest: ` · ${progress}`,
     };
+  } else if (call) {
+    label = call;
+    line = { kind: "call", text: call };
   } else if (work) {
     // The same line as the web's lists: the status in words (amber what waits on me, the ink otherwise), then its time.
     label = [work.text, work.time].filter(Boolean).join(" · ");

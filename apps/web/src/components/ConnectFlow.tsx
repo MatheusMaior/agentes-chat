@@ -1,4 +1,11 @@
-import type { ConnectOutcome, ConnectorDef, CustomConnectStart, OAuthStart, RequestHeader } from "@agenteschat/client";
+import type {
+  Agent,
+  ConnectOutcome,
+  ConnectorDef,
+  CustomConnectStart,
+  OAuthStart,
+  RequestHeader,
+} from "@agenteschat/client";
 import {
   useAgents,
   useCatalog,
@@ -27,7 +34,7 @@ import {
   outcomeText,
   personalAllowed,
 } from "@agenteschat/client/lib/connected";
-import { MCP_ICON, MCP_MARK, signInUnreachable } from "@agenteschat/client/lib/connector-use";
+import { MCP_ICON, MCP_MARK, signInUnreachable, whoCanUseText } from "@agenteschat/client/lib/connector-use";
 import {
   isHttpsUrl,
   isServerUrl,
@@ -77,7 +84,7 @@ import { useRouterState } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { BrandArt } from "@/components/BrandArt";
-import { ConnectorDialog, connectionLook, HeaderNames } from "@/components/ConnectorDialog";
+import { asksWho, ConnectedWho, ConnectorDialog, connectionLook, HeaderNames } from "@/components/ConnectorDialog";
 import { ConnectorIcon } from "@/components/ConnectorIcon";
 import { offerTaken, useRoutineOffer, useStartRoutine } from "@/components/ConnectRoutine";
 import { useConnectHere } from "@/components/connect-here";
@@ -99,8 +106,9 @@ import "./connectors.css";
 /**
  * Connecting a service asks nothing (ADR 0016 addendum of 2026-12-10): the app takes the common case and goes straight
  * to the service's page. The team's when the person manages connectors, else their own; signed in on the service's
- * page; every agent uses it, sensitive actions ask; the app's routine on. Back from there, one notice says it connected,
- * with "Ajustar", which opens the connection's dialog, where each of those is changed.
+ * page; every agent uses it, sensitive actions ask; the app's routine on. Back from there, a team connection asks who
+ * uses it, every agent checked; then one notice says it connected and who uses it, with "Ajustar", which opens the
+ * connection's dialog, where each of those is changed.
  */
 export type FlowState =
   /**
@@ -125,7 +133,7 @@ export type FlowState =
       dialog?: boolean;
       viaComputer?: boolean;
     }
-  /** Connected: a notice says it (with "Ajustar") and the app's routine starts; nothing to press. */
+  /** Connected: who uses it (a team connection), then a notice says it (with "Ajustar") and the app's routine starts. */
   | { step: "done"; item: ConnectedItem }
   /** A connection's dialog (`page`: who uses it, or what they can do). */
   | { step: "open"; item: ConnectedItem; page?: "who" | "tools" };
@@ -152,7 +160,7 @@ export function ConnectFlow({
   if (!flow) return null;
   if (flow.step === "done")
     return (
-      <Connected
+      <Finish
         key={flow.item.id}
         item={flow.item}
         onAdjust={() => onChange({ step: "open", item: flow.item })}
@@ -190,16 +198,43 @@ export function ConnectFlow({
 }
 
 /**
+ * How connecting ends: a team connection the person may give agents asks who uses it first (`ConnectedWho`), each agent
+ * checked as connecting left it; then the notice. The onboarding's agent step connects for its one agent and asks
+ * nothing.
+ */
+function Finish({ item, onAdjust, onClose }: { item: ConnectedItem; onAdjust: () => void; onClose: () => void }) {
+  const { org, me } = useOrg();
+  const here = useConnectHere();
+  const [chosen, setChosen] = useState<{ agents: Agent[]; total: number } | null | undefined>(
+    here.agentId || here.firstRunLater || !asksWho(item, me.user.id, can(org, "manage_connectors")) ? null : undefined,
+  );
+  if (chosen === undefined) return <ConnectedWho item={item} onDone={setChosen} />;
+  return <Connected item={item} chosen={chosen} onAdjust={onAdjust} onClose={onClose} />;
+}
+
+/**
  * How connecting ends, with no dialog: the app's routine (ADR 0242) starts with its suggested agent and time, then one
  * notice says it connected, who can use it (or who started the routine) and "Ajustar". It waits only for the routine's
  * line to load: before that it couldn't tell whether there is one.
  */
-function Connected({ item, onAdjust, onClose }: { item: ConnectedItem; onAdjust: () => void; onClose: () => void }) {
+function Connected({
+  item,
+  chosen,
+  onAdjust,
+  onClose,
+}: {
+  item: ConnectedItem;
+  /** Who uses it, picked on connecting's last step; `null` when it asked nothing. */
+  chosen: { agents: Agent[]; total: number } | null;
+  onAdjust: () => void;
+  onClose: () => void;
+}) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const toast = useToast();
   const agents = useAgents(org.id);
-  const offer = useRoutineOffer(item.def?.id, agents.data, agents.isPending);
+  // The routine goes to an agent that can use what it reads.
+  const offer = useRoutineOffer(item.def?.id, chosen?.agents ?? agents.data, agents.isPending);
   const start = useStartRoutine();
   // The onboarding's agent step makes it without a run: its first delivery is its first run (ADR 0264).
   const later = useConnectHere().firstRunLater === true;
@@ -207,11 +242,13 @@ function Connected({ item, onAdjust, onClose }: { item: ConnectedItem; onAdjust:
   const end = useRef(() => {});
   end.current = () => {
     const name = itemName(t, item);
+    // Who uses it, as its last step left it, leads the line.
+    const who = chosen ? whoCanUseText(t, { names: chosen.agents.map((a) => a.name), total: chosen.total }) : null;
     const plain = item.toolsError
       ? t("connectors.noToolsNow")
       : item.ownerUserId
         ? t("connectors.personal.done")
-        : connectedSummary(t, item);
+        : connectedSummary(t, item, who ?? undefined);
     const say = (detail: string) =>
       toast.show(
         t("connectors.connectedToast", { name }),
@@ -221,15 +258,13 @@ function Connected({ item, onAdjust, onClose }: { item: ConnectedItem; onAdjust:
       );
     const agent = offer.agent;
     if (offerTaken(offer) && agent)
-      void start(offer, undefined, true).then((made) =>
-        say(
-          !made
-            ? plain
-            : later
-              ? t("connectFlow.routine.created", { name: made.name })
-              : t("connectorUse.routineStarted", { agent: agent.name, name: made.name }),
-        ),
-      );
+      void start(offer, undefined, true).then((made) => {
+        if (!made) return say(plain);
+        const started = later
+          ? t("connectFlow.routine.created", { name: made.name })
+          : t("connectorUse.routineStarted", { agent: agent.name, name: made.name });
+        say(who ? t("common.joinSentences", { a: who, b: started }) : started);
+      });
     else say(plain);
     onClose();
   };
@@ -619,17 +654,18 @@ function ConnectStep({
   }
   if (!open) return null;
 
-  // A Telegram bot connects with the token @BotFather gives, not an API key.
-  const telegram = def?.id === "telegram";
+  // A Telegram bot connects with the token @BotFather gives, a Clarity project with its Data Export token: not an API
+  // key, and each says where to get its own.
+  const ownToken = def?.id === "telegram" || def?.id === "clarity" ? def.id : null;
   // A git host (GitLab, Bitbucket, a git server) connects with an access token, and may run at its own address.
   const gitHost = def?.id === "gitlab" || def?.id === "bitbucket" || def?.id === "git" ? def.id : null;
-  const keyLabel = telegram
-    ? t("connectFlow.telegram.token")
+  const keyLabel = ownToken
+    ? t(`connectFlow.${ownToken}.token`)
     : gitHost
       ? t("connectFlow.git.token")
       : t("connectors.apiKey");
-  const keyHelp = telegram
-    ? t("connectFlow.telegram.steps")
+  const keyHelp = ownToken
+    ? t(`connectFlow.${ownToken}.steps`)
     : gitHost
       ? t(`connectFlow.git.tokenHelp.${gitHost}`)
       : null;

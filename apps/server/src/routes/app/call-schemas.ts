@@ -47,6 +47,16 @@ export const CallStart = z
 
 export const CallJoined = z.object({ call: CallView, join: CallJoin }).openapi("CallJoined");
 
+export const CallPresence = z
+  .object({
+    kind: Who,
+    id: z.string().max(64),
+    channelId: z.uuid().nullable().openapi({
+      description: "The call's channel, when the person reads it or may join it. Null for a DM or a private channel.",
+    }),
+  })
+  .openapi("CallPresence");
+
 export const CallsAvailable = z
   .object({
     available: z.boolean().openapi({
@@ -98,7 +108,7 @@ export const CallRecapCard = z
       .array(z.object({ title: z.string().max(200), text: z.string().max(4000), atMs: z.number().int().nullable() }))
       .max(30),
     words: z.number().int(),
-    state: z.enum(["posted", "tasks_made"]),
+    state: z.enum(["writing", "posted", "tasks_made", "failed"]),
   })
   .openapi("CallRecapCard");
 

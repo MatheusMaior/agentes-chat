@@ -10,6 +10,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { frameClock } from "@/agent/clock";
 import { WorkspaceRowData } from "@/features/chat/row-data";
 import { RowEnvProvider } from "@/features/chat/row-env";
+import { HomeWidgetWork } from "@/features/home-widgets/HomeWidgetWork";
 import { PickerHost } from "@/features/shared/PickerSheet";
 import { afterLaunch } from "@/lib/after-launch";
 import { createApi, refreshCookieOnRefusal } from "@/lib/api";
@@ -134,6 +135,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
                           <RowEnvProvider>
                             <AppTextSize>
                               <RealtimeProvider>
+                                <HomeWidgetWork />
                                 <PushProvider>
                                   <ToastHost>
                                     {children}

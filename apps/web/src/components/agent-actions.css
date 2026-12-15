@@ -24,6 +24,10 @@
   flex-direction: column;
   gap: 6px;
 }
+/* One bubble for all the changes, keeping the same room by the clock as the agent's words. */
+[data-look="bubbles"] .ag-rcs--changes {
+  max-width: var(--bubble-w);
+}
 /* The same room on both sides (its icon's glyph and its action's words 12px in) and the kit's gap after the icon. */
 .ag-rc {
   display: flex;
@@ -178,7 +182,6 @@ html:not([data-pointer]) .ag-rc__btn:focus-visible {
 
 /* B: several changes */
 .ag-rcg {
-  margin-top: 8px;
   overflow: hidden;
 }
 .ag-rcg__hd {

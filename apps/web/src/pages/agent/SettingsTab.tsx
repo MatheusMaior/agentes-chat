@@ -77,7 +77,7 @@ const SECTION_ICON: Record<AgentSection, IconName> = {
   editors: "edit",
   channels: "channel",
   computer: "computer",
-  danger: "archive",
+  danger: "archiveBox",
 };
 
 /** A section of Configurações: a card with its head and, when changed, the outline. */
@@ -463,7 +463,7 @@ export function SettingsTab({
                   <b>{t("agentPage.archive.action", g)}</b>
                   <span>{t("agentPage.archive.help")}</span>
                 </span>
-                <Button icon="archive" onClick={onArchive}>
+                <Button icon="archiveBox" onClick={onArchive}>
                   {t("agentPage.archive.button")}
                 </Button>
               </div>

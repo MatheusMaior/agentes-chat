@@ -67,7 +67,7 @@ import {
 import { type Agent, getAgent } from "./agents";
 import { agentOwnerIds } from "./audience";
 import { caches } from "./cache";
-import { decryptCredential, loadListedModels, usableCredentialRow } from "./credentials";
+import { decryptCredential, loadListedModels, modelInfoFor, usableCredentialRow } from "./credentials";
 import { loadEndpointModels } from "./endpoints";
 import { BudgetExceededError, MissingCredentialError, NotFoundError, ValidationError } from "./errors";
 import { publishUserEvent } from "./events";
@@ -545,8 +545,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
    */
   async function infoFor(orgId: string, model: string, key: Key): Promise<ModelInfo> {
     if (isCustomModel(model)) {
-      await loadEndpointModels(db, orgId);
-      const own = customModelOf(orgId, model);
+      const own = await modelInfoFor(db, model, orgId);
       if (own) return own;
       throw new ValidationError(
         "This model was removed from its endpoint. Pick another model in the agent's settings.",
@@ -620,13 +619,15 @@ export function createModelGateway(deps: ModelGatewayDeps) {
     const at = limitKey(key, model);
     // Also for a model its row knows: a refusal may have said the row is wrong for this key.
     await loadLimit(at, key, model);
-    if (!info.maxOutputTokens && !learnedLimits.has(at) && provider.outputLimit) {
+    if (!info.endpointListed && !info.maxOutputTokens && !learnedLimits.has(at) && provider.outputLimit) {
       const told = await provider
         .outputLimit(model, { apiKey: key.apiKey, ...(key.endpoint ? { endpoint: key.endpoint } : {}) })
         .catch(() => null);
       await learnLimit(at, key, model, told);
     }
-    return Math.min(maxTokens, info.maxOutputTokens ?? maxTokens, learnedLimits.get(at) ?? maxTokens);
+    const fallback =
+      info.endpointListed && info.contextWindow ? Math.max(1, Math.floor(info.contextWindow / 4)) : maxTokens;
+    return Math.min(maxTokens, info.maxOutputTokens ?? fallback, learnedLimits.get(at) ?? maxTokens);
   }
 
   /**

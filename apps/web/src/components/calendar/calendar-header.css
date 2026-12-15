@@ -1,0 +1,23 @@
+/* Keep the switcher still when the action changes between Create and New routine. */
+.cal-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: center;
+  container-type: inline-size;
+}
+.cal-heading__views {
+  min-width: 0;
+}
+.cal-heading__action {
+  justify-self: end;
+}
+@container (max-width: 760px) {
+  .cal-heading__views {
+    grid-area: 2 / 1 / auto / -1;
+    width: 100%;
+  }
+  .cal-heading__action {
+    grid-area: 1 / 2 / auto / -1;
+  }
+}

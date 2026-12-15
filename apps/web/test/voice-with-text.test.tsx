@@ -3,11 +3,11 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import { type ApiClient, ApiError } from "@agenteschat/client";
+import { type ApiClient, ApiError, type Message } from "@agenteschat/client";
 import { ptBR } from "@agenteschat/i18n";
 import { fakeMicrophone } from "@agenteschat/ui/testing";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
-import { createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
+import { createFakeApi, ENG_ID, ORG_ID, seedState, withChatPrefs } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
 let restore = () => {};
@@ -277,9 +277,8 @@ describe("a voice note with typed text and files", () => {
     const typed = within(message).getByText("olha a tela");
     expect(typed.compareDocumentPosition(player) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(player.compareDocumentPosition(tile) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // The player's one line: the spoken words, never the typed text again.
-    const words = within(player).getByRole("button", { name: "Ver texto" });
-    expect(words.textContent).toBe("o deploy das nove quebrou o login");
+    // The player's words, whole under its wave: the spoken words, never the typed text again.
+    expect(player.querySelector(".ac-voice__words")?.textContent).toBe("o deploy das nove quebrou o login");
 
     // Copy text copies what was typed, never the words.
     await act(async () => fireEvent.contextMenu(message, { clientX: 40, clientY: 60 }));
@@ -306,12 +305,52 @@ describe("a voice note with typed text and files", () => {
     await open(state);
     const message = row("m-voice");
     expect(message.textContent?.split("o deploy das nove quebrou o login")).toHaveLength(2);
-    expect(
-      within(message.querySelector(".ac-voice") as HTMLElement).getByRole("button", { name: "Ver texto" }),
-    ).toBeTruthy();
+    expect(message.querySelector(".ac-voice .ac-voice__words")?.textContent).toBe("o deploy das nove quebrou o login");
     await act(async () => fireEvent.contextMenu(message, { clientX: 40, clientY: 60 }));
     await settle(2);
     const menu = screen().getByRole("menu", { name: "Ações" });
     expect(within(menu).queryByRole("menuitem", { name: "Copiar texto" })).toBeNull();
+  });
+});
+
+describe("a voice message in each look", () => {
+  const voiced = (id: string, who: string, minutes: number) =>
+    ({
+      id,
+      channelId: ENG_ID,
+      threadId: null,
+      author: { type: "person", id: who },
+      body: "o deploy das nove quebrou o login",
+      mentionedAgentIds: [],
+      agentRunId: null,
+      meta: { voice: { clipId: `clip-${id}`, durationMs: 4000, peaks: [0.2, 0.6, 0.4] } },
+      createdAt: new Date(Date.now() - minutes * 60_000).toISOString(),
+    }) as Message;
+
+  test("in Bolhas every voice is its bubble, in Confortável mine is, elsewhere it is a card: its words whole in each", async () => {
+    const looks = [
+      ["bubbles", ["m-joao", "m-walter"]],
+      ["comfortable", ["m-walter"]],
+      ["left", []],
+      ["compact", []],
+    ] as const;
+    for (const [style, bubbled] of looks) {
+      const messages = [voiced("m-joao", "u-joao", 20), voiced("m-walter", "u-walter", 10)];
+      await open(withChatPrefs(seedState({ media: { voiceAvailable: true }, messages }), { channelStyle: style }));
+      for (const id of ["m-joao", "m-walter"]) {
+        const inBubble = (bubbled as readonly string[]).includes(id);
+        const voice = row(id).querySelector(".ac-voice") as HTMLElement;
+        expect({ style, id, bubble: voice.classList.contains("ac-voice--bubble") }).toEqual({
+          style,
+          id,
+          bubble: inBubble,
+        });
+        // In a bubble the bubble is its card (the message's words' place): never a card inside it.
+        expect(voice.closest(".ac-msg__text") !== null).toBe(inBubble);
+        expect(voice.querySelector(".ac-msgcard") === null).toBe(inBubble);
+        expect(voice.querySelector(".ac-voice__words")?.textContent).toBe("o deploy das nove quebrou o login");
+      }
+      cleanup();
+    }
   });
 });

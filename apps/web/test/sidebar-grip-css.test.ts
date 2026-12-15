@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { atRule, builtCss, declarations, topLevel } from "./built-css";
+import { atRule, builtCss, declarations, rules, topLevel } from "./built-css";
 
 const last = (sheet: string, selector: string, property: string) =>
   declarations(sheet, selector)
@@ -8,14 +8,26 @@ const last = (sheet: string, selector: string, property: string) =>
 
 test("the rail keeps no room for the row's buttons it hides: a mark stays centred on its plate, hovered or chosen", async () => {
   const shipped = topLevel(await builtCss());
-  // Each rule that makes that room, the one hiding what the buttons replace, the two keeping a list row's width
-  // (its end hidden under the buttons) and the room a two-line row's last message makes for them are for the full
-  // list alone.
-  const rules = [...shipped.matchAll(/([^{}]*\.sidebar__row\[data-acts\][^{}]*)\{([^{}]*)\}/g)].filter(
-    ([, , body]) => body?.includes("padding-right") || body?.includes("visibility"),
-  );
-  expect(rules.length).toBe(6);
-  for (const [, selector] of rules) expect(selector?.replace(/"/g, "")).toContain(".sidebar:not([data-rail=true])");
+  // The minifier can group hover and focus together but keep :has() separate. Check every selector
+  // that makes room or hides what the buttons replace, including those after a comma.
+  const actions = rules(shipped)
+    .filter((rule) => rule.declarations.some(([p]) => p === "padding-right" || p === "visibility"))
+    .flatMap((rule) => rule.selectors)
+    .filter((selector) => selector.includes(".sidebar__row[data-acts]"));
+  for (const selector of actions) expect(selector).toContain(".sidebar:not([data-rail=true])");
+  expect(actions.some((selector) => selector.includes("[data-status=active]"))).toBe(true);
+  for (const state of [":hover", ":focus-within", "[data-state=open]"]) {
+    const shown = actions.filter((selector) => selector.includes(state));
+    expect(shown.some((selector) => selector.endsWith(">.sidebar__item"))).toBe(true);
+    for (const part of [
+      ".sidebar__item-meta",
+      ".sidebar__item--line",
+      ".sidebar__item .sidebar__unread",
+      ".sidebar__lines-sub",
+    ]) {
+      expect(shown.some((selector) => selector.includes(part))).toBe(true);
+    }
+  }
   expect(last(shipped, ".sidebar[data-rail=true] .sidebar__row-acts", "display")).toBe("none");
   // The plate is a centring box of the rail's own size, its face (--sidebar-rail-face, 28px: sidebar-css.test.ts)
   // inside with room for the status mark.

@@ -40,6 +40,11 @@ and `dm_agents` in a DM. An agent that isn't in the channel joins it only for so
 403 `call.agent_not_member`). The service answers whether the agent is in or will join in a moment (its machines'
 live limit); the apps never say a call is full. Each agent gets one voice for every language, picked by the service
 the first time it joins (`agents.voice_id`), and a look for its face (`agents.call_look`: calm, natural, expressive).
+The server tells the service how the name reads (`voiceHint`: `feminine` or `masculine`, the same reading as the apps'
+grammar, `isFeminineName`) and who picked the voice it has (`voiceSource`). The service picks a voice of that kind
+while it has one free. A voice it picked (`agents.voice_source` `auto`, or null on older rows) that doesn't match the
+name is picked again on the next join; one a person chose in the agent's settings (`chosen`) never changes. An older
+service ignores both fields and answers the voice the agent has.
 
 **Talking.** When an agent is addressed, the service asks the server for its answer (`POST /api/voice/v1/reply`),
 which goes through the Model Gateway on the workspace's small model, streamed back as NDJSON and recorded as usage

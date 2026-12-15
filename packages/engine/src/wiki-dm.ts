@@ -7,7 +7,7 @@ const { channels, messages } = schema;
 
 /** What the channel's run is told in place of the page: never its title or text. */
 export const RESTRICTED_HERE =
-  "Part of what was asked is restricted: not everyone in this conversation may see it, so its text isn't available to you here. You are answering the person who asked in your DM with them, right away. Say here, in one short line, that it's restricted and that you're answering by DM, and answer here only what you can without it. Don't guess what it says.";
+  "Part of what was asked is restricted: not everyone in this conversation may see it, so its text isn't available to you here. The person who asked gets the whole answer in your DM with them, right away, and is notified there. Here, answer only what you can without it, and don't say that it's restricted or that you're answering by DM. If nothing is left to answer here, pass. Don't guess what it says.";
 
 export interface HeldRun {
   orgId: string;

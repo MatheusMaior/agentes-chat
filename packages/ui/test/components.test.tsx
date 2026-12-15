@@ -125,14 +125,14 @@ describe("Button", () => {
     expect(close.textContent).toBe("");
   });
 
-  test("a tinted place: its main action filled with the color, its other words quiet, icon buttons as they are", () => {
+  test("a tinted place: its main action filled with the color, its other words on the card's well, their words alone, icon buttons as they are", () => {
     render(
       <>
         <Button variant="primary" tint="rgb(20, 60, 120)">
           Compartilhar
         </Button>
         <ButtonTint color="rgb(90, 30, 60)">
-          <Button variant="primary" size="sm">
+          <Button variant="primary" size="sm" icon="check">
             Aprovar
           </Button>
           <Button size="sm">Recusar</Button>
@@ -151,9 +151,12 @@ describe("Button", () => {
     expect(button("Compartilhar").style.getPropertyValue("--btn-tint")).toBe("rgb(20, 60, 120)");
     expect(button("Aprovar").className).toBe("ac-btn ac-btn--primary ac-btn--tint ac-btn--sm");
     expect(button("Aprovar").style.getPropertyValue("--btn-tint")).toBe("rgb(90, 30, 60)");
-    expect(button("Recusar").className).toBe("ac-btn ac-btn--quiet ac-btn--sm");
-    expect(button("Pular").className).toBe("ac-btn ac-btn--quiet ac-btn--sm");
+    // A decision's buttons side by side are their words alone: an icon would make one wrap before the other.
+    expect(button("Aprovar").querySelector("svg")).toBeNull();
+    expect(button("Recusar").className).toBe("ac-btn ac-btn--well ac-btn--sm");
+    expect(button("Pular").className).toBe("ac-btn ac-btn--well ac-btn--sm");
     expect(button("Mais").className).toBe("ac-btn ac-btn--ghost ac-btn--sm ac-btn--icon");
+    expect(button("Mais").querySelector("svg")).not.toBeNull();
     expect(button("Enviar").className).toBe("ac-btn ac-btn--primary");
   });
 
@@ -693,9 +696,14 @@ describe("boxes as tall as their text", () => {
       }
       render(<Chat />);
       const box = body().getByRole("textbox", { name: "Mensagem" });
+      expect(box.getAttribute("rows")).toBe("1");
+      expect(box.style.height).toBe("");
+      await type(box, "um");
       expect(box.style.height).toBe("44px");
       await type(box, "um\ndois");
       expect(box.style.height).toBe("66px");
+      await type(box, "");
+      expect(box.style.height).toBe("");
     }));
 
   test("typing at the end never lets the box go to auto: the page around it isn't laid out twice per key", () =>
@@ -1383,6 +1391,15 @@ describe("Message aside and foot", () => {
     expect(value("html:not([data-pointer]) .ac-msg:focus-within .ac-msg__actions", "transform")).toBe(
       "translateY(-50%)",
     );
+    const clock = ".ac-msg__bubble-head .ac-msg__time";
+    expect(value(`.ac-msg[data-bubble-face] ${clock}`, "opacity")).toBe("0");
+    for (const state of [":hover", ":focus-within", '[data-menu-open="true"]', "[data-live]"]) {
+      expect(value(`.ac-msg[data-bubble-face]${state} ${clock}`, "opacity")).toBe("1");
+    }
+    expect(value(".ac-msg:focus-within > .ac-msg__bubble-time", "opacity")).toBe("1");
+    expect(value(".ac-msg:focus-within .ac-msg__bubble-check", "pointer-events")).toBe("auto");
+    expect(value('article.ac-msg--own[data-look="bubbles"]', "container")).toBe("ac-bubble / inline-size");
+    expect(value('article.ac-msg[data-look="bubbles"]', "container")).toBeUndefined();
     expect(bodies(bar)).not.toMatch(/(^|;)\s*(bottom|translate):/);
     // Its middle on the row's top edge, grouped or not: half of it in the gap above, never over the first line.
     expect(value(bar, "top")).toBe("0");

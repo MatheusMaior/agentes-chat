@@ -7,7 +7,7 @@ import { placeTip } from "../floating";
 import { useHoverCard } from "../hooks/useHoverCard";
 
 /** How long a mouse or a pen rests on a message's time before its details open. */
-export const TIP_OPEN_MS = 250;
+export const TIP_OPEN_MS = 150;
 /** How long a finger rests on a button before its tip opens (`button`): that press then doesn't act. */
 export const TIP_HOLD_MS = 500;
 /** How far a finger may move during that press (px): farther is a scroll. */

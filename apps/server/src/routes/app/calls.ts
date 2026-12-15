@@ -3,6 +3,7 @@ import {
   ConflictError,
   callActivity,
   callFor,
+  callPresence,
   callsAvailable,
   callToken,
   callTranscript,
@@ -24,6 +25,7 @@ import {
   CallAgentInvite,
   CallJoin,
   CallJoined,
+  CallPresence,
   CallRecapCard,
   CallStart,
   CallsAvailable,
@@ -115,6 +117,27 @@ export function callRoutes(deps: AppDeps) {
       if (!calls) return c.json([], 200);
       await requireMember(user.id, orgId);
       return c.json(await liveCalls(calls, user.id, orgId), 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "get",
+      path: "/organizations/{orgId}/calls/presence",
+      tags,
+      security,
+      summary: 'Who is in a live call now (the members\' "In a call" line), naming only calls the person may see',
+      request: { params: OrgParams },
+      responses: { 200: json(z.array(CallPresence).max(2000)), ...errors, ...tooMany },
+    }),
+    async (c) => {
+      const { orgId } = c.req.valid("param");
+      const user = c.get("user");
+      if (!(await allowed("read", user.id, READS))) return slow(c);
+      const calls = deps.extras?.calls;
+      if (!calls) return c.json([], 200);
+      await requireMember(user.id, orgId);
+      return c.json(await callPresence(calls, user.id, orgId), 200);
     },
   );
 

@@ -9,6 +9,23 @@ describe("team checks (ADR 0064)", () => {
     expect(teamChecksOf(undefined)).toEqual([]);
   });
 
+  test("one where the agent only found its own earlier action is not shown to people", () => {
+    const at = "2026-12-01T10:00:00.000Z";
+    const match = (agentId: string | null) => ({
+      agentId,
+      agentName: null,
+      channelId: null,
+      channelName: null,
+      summary: null,
+      at,
+    });
+    const own = { id: "c1", tool: "open_pull_request", targets: ["acme/app@fix/a"], matches: [match("ada")] };
+    const theirs = { id: "c2", tool: "open_pull_request", targets: ["acme/app@fix/b"], matches: [match("theo")] };
+    const someone = { id: "c3", tool: "open_pull_request", targets: ["acme/app@fix/c"], matches: [match(null)] };
+    expect(teamChecksOf({ teamChecks: [own, theirs, someone] }, "ada")).toEqual([theirs, someone]);
+    expect(teamChecksOf({ teamChecks: [own] })).toEqual([own]);
+  });
+
   test("what a target is, for its icon", () => {
     expect(targetKind("ana@acme.com")).toBe("email");
     expect(targetKind("+551140028922")).toBe("phone");

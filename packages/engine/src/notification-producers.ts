@@ -32,7 +32,7 @@ import {
 import { maySql, type RolePermission } from "./permissions";
 import { replyThreadOf } from "./runs";
 import { secretLabelOf } from "./secrets";
-import { stretchCardOf } from "./stretch";
+import { stretchCardOf, stretchPausedGroup } from "./stretch";
 import { adminChannelSql, fileConversationReaderSql, taskReadersAmong } from "./task-access";
 
 /**
@@ -258,8 +258,12 @@ export async function notifyMessage(deps: NotificationDeps, orgId: string, messa
       orgId,
       userIds: [asker],
       kind: "agent_reply",
-      groupKey:
-        typeof workEnd === "string" ? `work_end:${workEnd}` : agentReplyGroup(message.channelId, message.threadId),
+      // A pause card is a row of its own, so it pushes even while the conversation's earlier answers sit unread.
+      groupKey: card
+        ? stretchPausedGroup(card.stretchId)
+        : typeof workEnd === "string"
+          ? `work_end:${workEnd}`
+          : agentReplyGroup(message.channelId, message.threadId),
       actor,
       source: { ...where, ...(label ? { label } : {}) },
       latest,

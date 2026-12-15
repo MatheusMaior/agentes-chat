@@ -426,30 +426,6 @@ export async function buildTeamWeek(db: Database, w: Window): Promise<BuiltCard 
       where org_id = ${w.orgId} and created_at >= ${monthStart}::timestamptz`),
   );
 
-  // Funcionou: the agents that did the most where this person can read, and tasks agents closed.
-  const busiest = rowsOf<{ agent_id: string; channel_id: string; n: number | string }>(
-    await db.execute(sql`select r.agent_id, r.channel_id, count(*) as n from agent_runs r
-      join channels c on c.id = r.channel_id and c.kind = 'channel' and c.archived_at is null
-      where ${teamRuns} and r.status = 'done' and ${visible}
-      group by r.agent_id, r.channel_id order by n desc limit 2`),
-  );
-  const closed = rowsOf<{ agent_id: string; n: number | string }>(
-    // A task closed counts for each agent that has it.
-    await db.execute(sql`select ia.assignee_id as agent_id, count(*) as n from issues
-      join issue_assignees ia on ia.issue_id = issues.id and ia.assignee_type = 'agent'
-      where issues.org_id = ${w.orgId} and ${closedByAgentSql("issues", start, end)}
-        and ${taskSeenSql("issues", sql`${w.userId}::text`)}
-      group by ia.assignee_id order by n desc limit 1`),
-  );
-  const worked: TeamWeekHighlight[] = [
-    ...busiest
-      .filter((b) => Number(b.n) >= 3)
-      .map((b) => ({ kind: "runs" as const, agentId: b.agent_id, channelId: b.channel_id, count: Number(b.n) })),
-    ...closed
-      .filter((c) => teamIds.has(c.agent_id) && Number(c.n) >= 2)
-      .map((c) => ({ kind: "tasks" as const, agentId: c.agent_id, count: Number(c.n) })),
-  ];
-
   const rows: TeamWeekRow[] = [];
   const proposalIds: string[] = [];
 
@@ -573,12 +549,16 @@ export async function buildTeamWeek(db: Database, w: Window): Promise<BuiltCard 
     budgetNanoUsd: admin ? team.reduce((sum, a) => sum + budgetOf(a.budget), budgetOf(lodi?.budget)) : 0,
   };
   const kpis = wanted("kpi") ? kpiRows(w.kpis) : [];
-  if (stats.done === 0 && stats.stuck === 0 && rows.length === 0 && kpis.length === 0) return null;
-  // What only an administrator decides, and only their card offers. Asked after the card is known to go out: a
-  // suggestion rides a card, it never posts one, and no proposal is made for a card nobody gets.
+  const quality = wanted("quality") ? await qualityRows(db, w) : [];
+  const something = rows.length > 0 || kpis.length > 0 || quality.length > 0;
+  // A dormant week posts nothing, and no proposal is made for a card nobody gets.
+  if (!something && stats.done === 0 && stats.stuck === 0) return null;
+  // What only an administrator decides, and only their card offers.
   const suggested = admin ? await suggestions(db, w, team, lately, wanted) : [];
+  // Work that only got done asks nothing of the reader: a week with nothing to decide, fix or read posts no card.
+  if (!something && suggested.length === 0) return null;
   proposalIds.push(...suggested.map((r) => r.proposalId));
-  const moreRows: TeamWeekMoreRow[] = [...kpis, ...suggested, ...(wanted("quality") ? await qualityRows(db, w) : [])];
+  const moreRows: TeamWeekMoreRow[] = [...kpis, ...suggested, ...quality];
   return {
     kind: TEAM_WEEK_CARD,
     forUserId: w.userId,
@@ -586,7 +566,8 @@ export async function buildTeamWeek(db: Database, w: Window): Promise<BuiltCard 
     to: localDate(new Date(w.end.getTime() - 1), w.timezone),
     timezone: w.timezone,
     stats,
-    worked,
+    // Counts of work done ask nothing of the reader: no card lists them (older cards' are not drawn either).
+    worked: [],
     rows: rows.slice(0, MAX_ROWS),
     ...(moreRows.length ? { moreRows } : {}),
     proposalIds,
@@ -604,8 +585,8 @@ const teamRunsSql = (w: Window, start: Date, end: Date) => sql`r.org_id = ${w.or
     and r.agent_id in (select id from agents where org_id = ${w.orgId} and builtin is null)`;
 
 /**
- * The team's runs that finished and failed between two moments, and the tasks agents closed there: the whole team's
- * for an administrator, else only where this person reads.
+ * The team's runs that finished and failed between two moments: the whole team's for an administrator, else only where
+ * this person reads.
  */
 async function runCounts(db: Database, w: Window, start: Date, end: Date) {
   const admin = w.admin !== false;
@@ -615,12 +596,7 @@ async function runCounts(db: Database, w: Window, start: Date, end: Date) {
       ${admin ? sql`` : sql`join channels c on c.id = r.channel_id`}
       where ${teamRunsSql(w, start, end)} ${admin ? sql`` : sql`and ${visibleSql(w)}`}`),
   );
-  const [tasks] = rowsOf<{ n: number | string }>(
-    await db.execute(sql`select count(*) as n from issues where issues.org_id = ${w.orgId}
-      and ${closedByAgentSql("issues", start.toISOString(), end.toISOString())}
-      and ${taskSeenSql("issues", sql`${w.userId}::text`)}`),
-  );
-  return { done: Number(runs?.done ?? 0), failed: Number(runs?.failed ?? 0), tasksClosed: Number(tasks?.n ?? 0) };
+  return { done: Number(runs?.done ?? 0), failed: Number(runs?.failed ?? 0) };
 }
 
 interface TeamAgent {
@@ -744,19 +720,6 @@ async function suggestions(
   }
   return out;
 }
-
-/**
- * A task (`alias`) an agent moved to done between two moments: its last change of status in them is an agent's, to
- * done. Not when it was last touched: a person closing it, or a comment on a closed task, is no agent's work.
- */
-const closedByAgentSql = (alias: string, start: string, end: string) => {
-  const t = sql.raw(alias);
-  return sql`(${t}.status = 'done' and ${t}.updated_at >= ${start}::timestamptz
-    and (select e.author_type = 'agent' and e.data->>'to' = 'done' from issue_activity e
-      where e.issue_id = ${t}.id and e.event = 'status_changed'
-        and e.created_at >= ${start}::timestamptz and e.created_at < ${end}::timestamptz
-      order by e.created_at desc limit 1))`;
-};
 
 const oldest = (list: { createdAt: string }[]) => list.map((a) => a.createdAt).sort()[0] ?? "";
 
@@ -1408,7 +1371,11 @@ export async function postTeamWeek(
     if (week && deps.writeLead) week.lead = (await weekLead(deps, w, week)) ?? undefined;
     built = week && { card: week, push: true };
   }
-  if (!built) return null;
+  if (!built) {
+    // A week that posts no card (work only got done) still asks which numbers matter: they are what replaces counts.
+    if (period === "week") await askKpisOnce(deps, orgId, userId, admin, lodi);
+    return null;
+  }
   const card: TeamWeekCard = { ...built.card, period, slot: slot.toISOString(), done: {}, dismissedAt: null };
   if (!card.lead) delete card.lead;
   const [settings] = await db
@@ -1437,9 +1404,9 @@ export async function postTeamWeek(
 export const KPI_ASK_BODY = "kpi_ask";
 
 /**
- * Asks, once ever, which two or three numbers tell this person their week went well, right after their first weekly
- * card while they have named none and the workspace has something a number could come from. Never asked again, answered
- * or not. Its reply chip sends "Help me pick" as their own message, and the right hand takes it from there (`track_kpi`).
+ * Asks, once ever, which two or three numbers tell this person their week went well, at their first weekly card (or
+ * the week's slot when no card posts) while they have named none and the workspace has something a number could come
+ * from. Never asked again, answered or not. Its reply chip sends "Help me pick" as their own message, and the right hand takes it from there (`track_kpi`).
  */
 async function askKpisOnce(
   deps: { db: Database; pubsub?: PubSub },
@@ -1611,18 +1578,9 @@ async function weekLead(
       : [],
   );
   const facts: WeekFacts = {
-    thisWeek: {
-      runsFinished: now.done,
-      runsFailed: now.failed,
-      tasksClosed: now.tasksClosed,
-      waitingOnYou: week.stats.waiting,
-    },
-    lastWeek: { runsFinished: last.done, runsFailed: last.failed, tasksClosed: last.tasksClosed },
-    change: {
-      runsFinished: now.done - last.done,
-      runsFailed: now.failed - last.failed,
-      tasksClosed: now.tasksClosed - last.tasksClosed,
-    },
+    thisWeek: { runsFailed: now.failed, waitingOnYou: week.stats.waiting },
+    lastWeek: { runsFailed: last.failed },
+    change: { runsFailed: now.failed - last.failed },
     ...(kpis.length
       ? {
           kpis: kpis.map((k) => ({

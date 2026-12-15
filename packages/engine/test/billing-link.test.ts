@@ -31,6 +31,7 @@ import {
 import { openRoutineRoom } from "../src/routine-room";
 import { addMember, addUser, type Fixture, setup } from "./fixtures";
 import offerVector from "./fixtures/billing-offer.v1.json";
+import { pairMachine } from "./machine-fixtures";
 
 let f: Fixture;
 beforeEach(async () => {
@@ -278,6 +279,31 @@ describe("mintBillingLink", () => {
     expect((await testStorage(f.storage, f.owner.id, f.org.id, bucket)).ok).toBe(true);
     await saveStorage(f.storage, f.owner.id, f.org.id, { kind: "s3", s3: bucket });
     expect(claimsOf((await mint(f.owner.id)).url).usage.storageBytes).toBeNull();
+  });
+
+  test("usage says what the workspace's Cloud computer holds on its disk, as its runner measured it; none before", async () => {
+    expect(claimsOf((await mint(f.owner.id)).url).usage.computerBytes).toBeUndefined();
+    const paired = await pairMachine({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, { name: "Cloud" });
+    const load = {
+      loadAvg: 0,
+      loadPeak: 0,
+      memoryAvg: 0,
+      memoryPeak: 0,
+      hours: 1,
+      diskFreeGb: 150,
+      diskUse: 2 / 7,
+      at: "",
+    };
+    await f.db.update(schema.machines).set({ load }).where(eq(schema.machines.id, paired.machineId));
+    // A computer the workspace paired is no Cloud computer: it counts against nothing.
+    expect(claimsOf((await mint(f.owner.id)).url).usage.computerBytes).toBeUndefined();
+    await f.db.update(schema.machines).set({ kind: "managed" }).where(eq(schema.machines.id, paired.machineId));
+    expect(claimsOf((await mint(f.owner.id)).url).usage.computerBytes).toBe(60 * 1024 ** 3);
+    await f.db
+      .update(schema.machines)
+      .set({ load: { ...load, diskGb: 210 } })
+      .where(eq(schema.machines.id, paired.machineId));
+    expect(claimsOf((await mint(f.owner.id)).url).usage.computerBytes).toBe(60 * 1024 ** 3);
   });
 
   test("usage counts what people can read, live: messages, named channels, Drive files, wiki pages, tasks", async () => {

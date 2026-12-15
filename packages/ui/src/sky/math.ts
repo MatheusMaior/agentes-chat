@@ -188,6 +188,8 @@ export interface SkyFrame {
   tones: number[];
   /** Held still (reduced motion, or nobody looking): what it draws from a clock of its own draws one fixed moment. */
   still: boolean;
+  /** The pointer in this sky's pixels, and the seconds since it last moved (Infinity before it ever does). */
+  pointer?: { x: number; y: number; idle: number };
 }
 
 /** Whether a pixel agent at (x, y), `k` sky pixels per sprite pixel, comes within `pad` sky pixels of any box. */

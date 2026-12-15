@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Approval, Message } from "@agenteschat/client";
 import { buildTimeline, mergeTimeline, upsertMessage } from "@agenteschat/client/lib/timeline";
 import { tokenizeBody } from "@/chat/body";
+import { firstTimelineRow } from "@/chat/reading";
 
 const msg = (id: string, minute: number, author: Message["author"], threadId: string | null = null): Message => ({
   id,
@@ -15,6 +16,22 @@ const msg = (id: string, minute: number, author: Message["author"], threadId: st
 });
 const joao = { type: "person" as const, id: "joao" };
 const ada = { type: "agent" as const, id: "ada" };
+
+test("opening at the end prioritizes the newest screen, with room for folded answers and day markers", () => {
+  const items = buildTimeline(
+    Array.from({ length: 40 }, (_, i) => msg(String(i), i, joao)),
+    [],
+    [],
+  );
+  expect(firstTimelineRow(items)).toBe(items.length - 20);
+  const multi = (lines: number) => ({ ...msg("reply", 41, ada), body: "a\n".repeat(lines) });
+  const reply = buildTimeline([multi(9)], [], []);
+  expect(firstTimelineRow([...items, ...reply])).toBe(items.length + reply.length - 17);
+  const long = buildTimeline([multi(10_000)], [], []);
+  expect(firstTimelineRow([...items, ...long])).toBe(items.length + long.length - 12);
+  expect(firstTimelineRow([...long, ...items])).toBe(items.length + long.length - 20);
+  expect(firstTimelineRow(long)).toBe(0);
+});
 
 describe("message body", () => {
   test("mentions, inline code and code blocks; emails are not mentions", () => {

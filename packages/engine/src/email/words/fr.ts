@@ -170,7 +170,7 @@ export const words: EmailWords = {
       `${used} utilisés sur ${size} sur ${computer} (${org}). Une fois plein, les agents ne peuvent plus rien enregistrer.`,
     fills:
       "Ce qui le remplit d’habitude : les fichiers et projets des agents, les caches des gestionnaires de paquets, des navigateurs et des outils de build, les dossiers node_modules et les images de conteneurs. Demandez à un agent de vider les caches et les fichiers temporaires et d’effacer ce que plus personne n’utilise.",
-    bigger: (gb) => `Une autre offre inclut un disque de ${gb}.`,
+    bigger: (gb) => `Une autre offre inclut ${gb} de stockage.`,
     button: "Voir ce qui prend la place",
     why: (org) => `Vous recevez cet e-mail parce que vous êtes propriétaire ou admin de ${org}.`,
   },

@@ -191,6 +191,10 @@ export interface DashboardList {
   dashboards: DashboardSummary[];
   /** The board Início shows instead of my own home (one of `dashboards`, "Use on Home"); null = my own. */
   homeDashboardId: string | null;
+  /** A board shared with everyone. Older servers have no workspace default. */
+  defaultDashboardId?: string | null;
+  /** False for an explicit choice, including My Home. */
+  followsDefault?: boolean;
 }
 
 export interface WidgetFailure {

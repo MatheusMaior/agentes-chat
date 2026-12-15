@@ -41,6 +41,13 @@ test("calendar API: create an event, see it in the range, RSVP", async () => {
   expect(await rsvp.json()).toMatchObject({
     rsvp: expect.arrayContaining([expect.objectContaining({ status: "declined" })]),
   });
+  // Removing the agent in the editor keeps the organizer's answer, even when the list is empty.
+  const edited = await api(`/calendar/events/${event.id}`, { method: "PATCH", json: { participants: [] } });
+  expect(edited.status).toBe(200);
+  expect(await edited.json()).toMatchObject({
+    participants: [{ type: "person" }],
+    rsvp: [{ type: "person", status: "declined" }],
+  });
   expect((await api("/calendar?from=2026-10-20T00:00:00Z&to=2026-10-19T00:00:00Z")).status).toBe(400);
 });
 

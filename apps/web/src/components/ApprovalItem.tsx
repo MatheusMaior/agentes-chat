@@ -17,7 +17,7 @@ import {
 } from "@agenteschat/client/lib/approval-words";
 import { formatTime, nextLabel, whenAt } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { Button, cx, Icon, MenuItem, MoreMenu, Tip } from "@agenteschat/ui";
+import { Button, cx, Icon, MenuItem, MoreMenu } from "@agenteschat/ui";
 import { useNavigate } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
 import { useContext, useRef } from "react";
@@ -66,8 +66,7 @@ export function decisionLabel(
 }
 
 /**
- * The ⋯ at the end of a request's one row of buttons, or (`inline`) the same two as quiet buttons in its details:
- * "Aprovar sempre" ("Aprovar sempre leituras" for a SQL tool's
+ * The ⋯ at the end of a request's one row of buttons: "Aprovar sempre" ("Aprovar sempre leituras" for a SQL tool's
  * reads) where the request offers it, saying under its name exactly what it covers and where to undo it, and "Mudar
  * quando perguntar" with the agent's choice now, for who may set it. Nothing when neither applies.
  *
@@ -80,14 +79,12 @@ export function ApprovalMore({
   also = [],
   always = true,
   when = true,
-  inline = false,
 }: {
   approval: Approval;
   agent: Agent | undefined;
   also?: string[];
   always?: boolean;
   when?: boolean;
-  inline?: boolean;
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
@@ -149,34 +146,6 @@ export function ApprovalMore({
       () => {},
     );
   };
-  const busy = decide.isPending || others.isPending || choice.saving;
-  if (inline)
-    return (
-      <span ref={spot} className="ap-more ac-acts">
-        {offered && (
-          <Tip tip={approveAlwaysHint(t, approval, g.name)} look="ac-hint__bubble ac-glass" align="center" button>
-            <Button
-              size="sm"
-              variant="ghost"
-              icon="check"
-              disabled={busy}
-              loading={decide.isPending}
-              onClick={approveAlways}
-            >
-              {approveAlwaysLabel(t, approval)}
-            </Button>
-          </Tip>
-        )}
-        {changes && (
-          <Tip tip={choice.value} look="ac-hint__bubble ac-glass" align="center" button>
-            <Button size="sm" variant="ghost" icon="shield" disabled={busy} onClick={choice.open}>
-              {t("approvalsLevel.change")}
-            </Button>
-          </Tip>
-        )}
-        {changes && choice.dialog}
-      </span>
-    );
   return (
     <span ref={spot} className="ap-more">
       <MoreMenu disabled={decide.isPending || others.isPending || choice.saving} loading={decide.isPending}>

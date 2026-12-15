@@ -37,18 +37,19 @@ import {
   teamWeekRowPlace,
   teamWeekRowState,
   teamWeekRowText,
-  teamWeekShowsCounts,
+  teamWeekSectionKey,
   teamWeekTitleKey,
 } from "@agenteschat/client/lib/team-week";
-import { Button, Checkbox, Icon, type IconName, Popover } from "@agenteschat/ui";
+import { Button, Checkbox, cx, Icon, type IconName, MessageLookContext, Popover } from "@agenteschat/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useContext, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { isReviewing, ProposalAction, proposalOutcome } from "@/components/ChatCards";
 import { useOrg } from "@/components/org-context";
 import { WaitMark } from "@/components/RequestCard";
+import { RequestDockProvider } from "@/components/RequestDock";
 import { CardApproval } from "@/components/RightHandApprovalsCard";
 import { TeamWeekSchedule } from "@/components/TeamWeekSchedule";
 import { useDirectory } from "@/hooks/useDirectory";
@@ -76,7 +77,7 @@ export function useTeamWeekNames(): TeamWeekNames {
 }
 
 /**
- * Lodi's weekly card (ADR 0137 §9) in the admin's DM: four numbers and what worked, then its rows. A row that opens a
+ * Lodi's weekly card (ADR 0137 §9) in the admin's DM. A row that opens a
  * place (approvals, what waits on its reader, an agent that stopped) is one tap with a chevron. A fix to an agent's
  * settings is the agents' own to weigh and apply (ADR 0219): its row says how it ended, with Undo. Every other row is a
  * suggestion, marked as the card shows and grouped under its agent's face; the footer's one button applies the marked
@@ -86,6 +87,7 @@ export function useTeamWeekNames(): TeamWeekNames {
 export function TeamWeekCardView({ message, card }: { message: Message; card: TeamWeekCard }) {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
+  const bubbles = useContext(MessageLookContext)?.style === "bubbles";
   const dir = useDirectory(org.id);
   const names = useTeamWeekNames();
   const proposals = useCardProposals(org.id, card.proposalIds);
@@ -148,13 +150,13 @@ export function TeamWeekCardView({ message, card }: { message: Message; card: Te
   const less = (row: TeamWeekRow) =>
     act.mutateAsync({ messageId: message.id, act: { rowId: row.id, ...teamWeekLessOf(row).act } }).catch(failed);
   const ended = (row: TeamWeekRow, state: TeamWeekRowState) => t(teamWeekEndedKey(card, row, state));
-  const { stats } = card;
   const dismissed = !!card.dismissedAt;
   // The reader's own numbers lead the card, above its counts, and stay when the rest is put away.
   const kpis = card.rows.filter((row) => row.kind === "kpi");
   const rows = card.rows.filter((row) => row.kind !== "kpi");
+  const sectionKey = teamWeekSectionKey(card);
   const placeRow = (row: TeamWeekRow) => {
-    const text = teamWeekRowText(t, locale, row, names);
+    const text = teamWeekRowText(t, locale, row, names, waiting.data?.items);
     const place = teamWeekRowPlace(row);
     return (
       <PlaceRow
@@ -175,144 +177,102 @@ export function TeamWeekCardView({ message, card }: { message: Message; card: Te
     );
   };
   return (
-    // Its week ("How the team's week went, Oct 28 to Nov 3") is the message's text, above.
-    <div className="tw">
-      {/* biome-ignore lint/a11y/useSemanticElements: a labelled group inside a message, not a fieldset */}
-      <div className="rq tw__card" role="group" aria-label={t(teamWeekTitleKey(card))}>
-        <div className="rq__head">
-          <span className="rq__kind">{t(teamWeekTitleKey(card))}</span>
-          {suggested.length > 0 && !dismissed && (
-            <span className="rq__state">
-              <WaitMark />
-              {t("teamWeek.suggestions", { count: suggested.length })}
-            </span>
-          )}
-        </div>
-        {card.lead && <p className="tw__lead">{card.lead}</p>}
-        {kpis.length > 0 && <div className="tw__list tw__kpis">{kpis.map(placeRow)}</div>}
-        {teamWeekShowsCounts(card) && (
-          <div className="tw__stats">
-            <Stat value={String(stats.done)} label={t("teamWeek.stat.done")} />
-            <Stat value={String(stats.stuck)} label={t("teamWeek.stat.stuck")} warn={stats.stuck > 0} />
-            <Stat value={String(stats.waiting)} label={t("teamWeek.stat.waiting")} warn={stats.waiting > 0} />
-            {/* The workspace's money: only on an administrator's card. */}
-            {stats.budgetNanoUsd > 0 && (
-              <Stat
-                value={names.usd(stats.spentNanoUsd)}
-                label={t("teamWeek.stat.budget", { budget: names.usd(stats.budgetNanoUsd) })}
-              />
-            )}
-          </div>
-        )}
-        {teamWeekShowsCounts(card) && card.worked.length > 0 && (
-          <section className="tw__sec">
-            <h4 className="tw__sec-t">{t("teamWeek.worked")}</h4>
-            <ul className="waitcard__lines tw__worked">
-              {card.worked.map((w) => (
-                <li key={`${w.kind}:${w.agentId}`} className="ac-iconline">
-                  <Icon name="check" size={14} />
-                  <span>
-                    {w.kind === "runs"
-                      ? t("teamWeek.workedRuns", {
-                          name: names.agent(w.agentId),
-                          count: w.count,
-                          channel: names.channel(w.channelId),
-                        })
-                      : t("teamWeek.workedTasks", { name: names.agent(w.agentId), count: w.count })}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-        {dismissed ? (
-          <p className="tw__dismissed">{t("teamWeek.dismissed")}</p>
-        ) : (
-          rows.length > 0 && (
-            <section className="tw__sec">
-              <h4 className="tw__sec-t">{t(card.period === "day" ? "teamWeek.needsYou" : "teamWeek.improve")}</h4>
-              <div className="tw__list">
-                {rows.filter(opensPlace).map(placeRow)}
-                {teamWeekGroups(rows).map((group) => (
-                  <MarkGroup
-                    key={group.agentId ?? group.rows[0]?.id}
-                    agentId={group.agentId}
-                    title={teamWeekGroupTitle(t, group, names)}
-                  >
-                    {group.rows.map((row) => {
-                      const text = teamWeekItemText(t, locale, row, names);
-                      const item = (
-                        <MarkRow
-                          key={row.id}
-                          message={message}
-                          state={stateOf(row)}
-                          title={text.title}
-                          line={text.line}
-                          marked={isMarked(row)}
-                          onMark={(on) => setMarks((m) => ({ ...m, [row.id]: on }))}
-                          change={isChange(row)}
-                          proposal={proposals.find((p) => "proposalId" in row && p.id === row.proposalId)}
-                          doneText={doneText(row)}
-                          endedText={ended(row, stateOf(row))}
-                          onSkip={skipsAlone(row) ? () => skip(row) : undefined}
-                          onLess={() => less(row)}
-                          applying={applying}
-                          busy={applying || act.isPending}
-                        />
-                      );
-                      // A row about no agent has no face over it: the kind's icon in the face's place.
-                      return group.agentId ? (
-                        item
-                      ) : (
-                        <div key={row.id} className="tw__alone">
-                          <KindIcon row={row} />
-                          {item}
-                        </div>
-                      );
-                    })}
-                  </MarkGroup>
-                ))}
-              </div>
-            </section>
-          )
-        )}
-        <div className="rq__foot ac-tailrow">
-          {!dismissed && marked.length > 0 && (
-            <Button
-              size="sm"
-              variant="primary"
-              loading={applying}
-              disabled={act.isPending}
-              onClick={() => void applyMarked()}
-            >
-              {teamWeekApplyLabel(t, marked)}
-            </Button>
-          )}
-          {!dismissed && open.length > 0 && (
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={applying}
-              loading={act.isPending}
-              onClick={() => act.mutate({ messageId: message.id, act: { dismiss: true } }, { onError: failed })}
-            >
-              {t("teamWeek.notNow")}
-            </Button>
-          )}
-          <span className="rq__end ac-tail tw__when">
-            <TeamWeekWhen period={card.period ?? "week"} />
+    // A direct sibling of the message's words so the chat joins their corners and sizes the card.
+    // biome-ignore lint/a11y/useSemanticElements: a labelled group inside a message, not a fieldset
+    <div
+      className={cx("tw rq ac-msgcard", bubbles && "rq--bubble ac-msgcard--bubble")}
+      role="group"
+      aria-label={t(teamWeekTitleKey(card))}
+    >
+      <div className="rq__head">
+        <span className="rq__top-words">{t(teamWeekTitleKey(card))}</span>
+        {suggested.length > 0 && !dismissed && (
+          <span className="rq__state">
+            <WaitMark />
+            {t("teamWeek.suggestions", { count: suggested.length })}
           </span>
-        </div>
+        )}
       </div>
-    </div>
-  );
-}
-
-function Stat({ value, label, warn = false }: { value: string; label: string; warn?: boolean }) {
-  return (
-    <div className="tw__stat" data-warn={warn || undefined}>
-      <b>{value}</b>
-      <span>{label}</span>
+      {card.lead && <p className="tw__lead">{card.lead}</p>}
+      {kpis.length > 0 && <div className="tw__list tw__kpis">{kpis.map(placeRow)}</div>}
+      {dismissed ? (
+        <p className="tw__dismissed">{t("teamWeek.dismissed")}</p>
+      ) : (
+        rows.length > 0 && (
+          <section className="tw__sec">
+            {sectionKey && <h4 className="tw__sec-t">{t(sectionKey)}</h4>}
+            <div className="tw__list">
+              {rows.filter(opensPlace).map(placeRow)}
+              {teamWeekGroups(rows).map((group) => (
+                <MarkGroup
+                  key={group.agentId ?? group.rows[0]?.id}
+                  agentId={group.agentId}
+                  title={teamWeekGroupTitle(t, group, names)}
+                >
+                  {group.rows.map((row) => {
+                    const text = teamWeekItemText(t, locale, row, names);
+                    const item = (
+                      <MarkRow
+                        key={row.id}
+                        message={message}
+                        state={stateOf(row)}
+                        title={text.title}
+                        line={text.line}
+                        marked={isMarked(row)}
+                        onMark={(on) => setMarks((m) => ({ ...m, [row.id]: on }))}
+                        change={isChange(row)}
+                        proposal={proposals.find((p) => "proposalId" in row && p.id === row.proposalId)}
+                        doneText={doneText(row)}
+                        endedText={ended(row, stateOf(row))}
+                        onSkip={skipsAlone(row) ? () => skip(row) : undefined}
+                        onLess={() => less(row)}
+                        applying={applying}
+                        busy={applying || act.isPending}
+                      />
+                    );
+                    // A row about no agent has no face over it: the kind's icon in the face's place.
+                    return group.agentId ? (
+                      item
+                    ) : (
+                      <div key={row.id} className="tw__alone">
+                        <KindIcon row={row} />
+                        {item}
+                      </div>
+                    );
+                  })}
+                </MarkGroup>
+              ))}
+            </div>
+          </section>
+        )
+      )}
+      <div className="rq__foot ac-tailrow">
+        {!dismissed && marked.length > 0 && (
+          <Button
+            size="sm"
+            variant="primary"
+            loading={applying}
+            disabled={act.isPending}
+            onClick={() => void applyMarked()}
+          >
+            {teamWeekApplyLabel(t, marked)}
+          </Button>
+        )}
+        {!dismissed && open.length > 0 && (
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={applying}
+            loading={act.isPending}
+            onClick={() => act.mutate({ messageId: message.id, act: { dismiss: true } }, { onError: failed })}
+          >
+            {t("teamWeek.notNow")}
+          </Button>
+        )}
+        <span className="rq__end ac-tail tw__when">
+          <TeamWeekWhen period={card.period ?? "week"} />
+        </span>
+      </div>
     </div>
   );
 }
@@ -399,8 +359,8 @@ function PlaceRow({
   return (
     <>
       <div className="tw__place">
-        <button
-          type="button"
+        <Button
+          variant="bare"
           className="tw__go"
           aria-expanded={asks ? showing : undefined}
           aria-controls={asks && showing ? list : undefined}
@@ -412,17 +372,20 @@ function PlaceRow({
             <span className="tw__line">{line}</span>
           </span>
           <Icon name="chevronRight" size={16} className="tw__chev" />
-        </button>
+        </Button>
         <span className="tw__ends">
           <LessButton onLess={onLess} busy={busy} label={lessLabel} />
         </span>
       </div>
       {asks && showing && (
-        <div id={list} className="tw__approvals">
-          {asks.map((id) => (
-            <CardApproval key={id} id={id} />
-          ))}
-        </div>
+        // Opened under the row that counts them, in the week's summary: none of them docks over the composer.
+        <RequestDockProvider value={null}>
+          <div id={list} className="tw__approvals">
+            {asks.map((id) => (
+              <CardApproval key={id} id={id} />
+            ))}
+          </div>
+        </RequestDockProvider>
       )}
     </>
   );
@@ -616,6 +579,7 @@ function LessButton({ onLess, busy, label }: { onLess: () => Promise<unknown>; b
   return (
     <Button
       variant="link"
+      wrap
       loading={going}
       disabled={busy}
       onClick={() => {
@@ -651,9 +615,9 @@ export function TeamWeekWhen({ period }: { period: TeamWeekPeriod }) {
         side="top"
         align="end"
         trigger={
-          <button type="button" className="ac-link tw__change">
+          <Button variant="link" className="tw__change">
             {t("teamWeek.change")}
-          </button>
+          </Button>
         }
       >
         <div className="tw__schedule">

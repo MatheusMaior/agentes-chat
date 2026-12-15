@@ -8,6 +8,7 @@ import { AGENT_ACTION_KINDS, keys } from "@agenteschat/client";
 import { en, ptBR } from "@agenteschat/i18n";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { RECEIPT_ICONS } from "@/components/AgentActions";
+import { workConversation } from "../stories/chat/background-work";
 import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, type FakeState, ORG_ID, seedDm, seedState } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
@@ -117,6 +118,25 @@ const click = async (el: HTMLElement) => {
 };
 
 describe("receipts under the agent's reply", () => {
+  test("the reply's changes form one bubble, with the agent's face at its foot", async () => {
+    await open(withActions([action(), memory()]));
+    expect(article().querySelector(".ac-msg__text + .ac-msgcard--bubble")).toBe(receipts());
+    expect(article().querySelectorAll(".ac-msg__bubble-face")).toHaveLength(1);
+    expect(article().querySelector(".ag-rcs + .ac-msg__bubble-end > .ac-msg__bubble-face")).toBeTruthy();
+  });
+
+  test("a work update after the changes keeps the only face, above the reactions", async () => {
+    const state = workConversation(seedState());
+    const message = state.messages.find((m) => m.id === "import");
+    if (!message) throw new Error("Missing work update");
+    message.actions = [action({ messageId: message.id }), page({ messageId: message.id })];
+    await open(state);
+    const turn = document.querySelector('article[data-message-id="import"]') as HTMLElement;
+    expect(turn.querySelector(".ac-msg__text + .ag-rcg.ac-msgcard--bubble + .work-card")).toBeTruthy();
+    expect(turn.querySelectorAll(".ac-msg__bubble-face")).toHaveLength(1);
+    expect(turn.querySelector(".work-card + .ac-msg__bubble-end + .ac-reacts")).toBeTruthy();
+  });
+
   test("one change: a quiet row, its words whole with no tip repeating them, the target links to the issue, nothing else", async () => {
     // Who sees the task is the task's own: the receipt says nothing of it.
     await open(withActions([action({ params: { ...action().params, audience: "everyone" } })]));
@@ -299,6 +319,8 @@ describe("receipts under the agent's reply", () => {
     );
     expect(within(article()).queryByRole("group", { name: "Mudanças de Ada" })).toBeNull();
     expect(article().textContent).not.toContain("Guardei");
+    expect(article().querySelector(".ac-msg__text > .ac-msg__bubble-face")).toBeTruthy();
+    expect(article().querySelector(".ac-msg__bubble-end")).toBeNull();
   });
 
   test("one undone before stays as history: struck through, 'Desfeito por …', nothing to press", async () => {

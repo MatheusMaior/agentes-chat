@@ -8708,6 +8708,19 @@
         },
         "required": ["routineId", "trusted"]
       },
+      "OperatorRoutinePaused": {
+        "type": "object",
+        "properties": {
+          "routineId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "paused": {
+            "type": "boolean"
+          }
+        },
+        "required": ["routineId", "paused"]
+      },
       "OperatorNotificationPage": {
         "type": "object",
         "properties": {
@@ -9905,6 +9918,146 @@
           }
         },
         "required": ["name"]
+      },
+      "OperatorDbHealth": {
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": "string",
+            "description": "When it was read."
+          },
+          "sessions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "pid": {
+                  "type": "integer"
+                },
+                "application": {
+                  "type": "string",
+                  "description": "Its `application_name`; empty for none."
+                },
+                "state": {
+                  "type": ["string", "null"]
+                },
+                "waitEventType": {
+                  "type": ["string", "null"]
+                },
+                "waitEvent": {
+                  "type": ["string", "null"]
+                },
+                "querySeconds": {
+                  "type": ["number", "null"],
+                  "description": "Since its statement started."
+                },
+                "xactSeconds": {
+                  "type": ["number", "null"],
+                  "description": "Since its transaction started; null outside one."
+                },
+                "blockedBy": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  },
+                  "description": "The sessions it waits for (`pg_blocking_pids`)."
+                },
+                "fingerprint": {
+                  "type": ["string", "null"],
+                  "description": "Its statement with every string and number a `?` and every comment gone, 500 characters at most; null where it can't be read so (a comment inside another) or the role may not see it."
+                }
+              },
+              "required": [
+                "pid",
+                "application",
+                "state",
+                "waitEventType",
+                "waitEvent",
+                "querySeconds",
+                "xactSeconds",
+                "blockedBy",
+                "fingerprint"
+              ]
+            },
+            "description": "This database's client sessions that are not idle, the one open longest first, 100 at most."
+          },
+          "locks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "pid": {
+                  "type": "integer"
+                },
+                "blockedBy": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  },
+                  "description": "The sessions it waits for (`pg_blocking_pids`)."
+                },
+                "lockType": {
+                  "type": "string"
+                },
+                "mode": {
+                  "type": "string"
+                },
+                "relation": {
+                  "type": ["string", "null"],
+                  "description": "The table's or index's name, for a lock on one."
+                },
+                "waitSeconds": {
+                  "type": ["number", "null"]
+                }
+              },
+              "required": ["pid", "blockedBy", "lockType", "mode", "relation", "waitSeconds"]
+            },
+            "description": "Each lock not granted, the longest waiting first, 100 at most."
+          },
+          "connections": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "application": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": ["string", "null"]
+                },
+                "count": {
+                  "type": "integer"
+                }
+              },
+              "required": ["application", "state", "count"]
+            },
+            "description": "This database's client connections by application and state, the most first."
+          },
+          "replication": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "application": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": ["string", "null"]
+                },
+                "lagBytes": {
+                  "type": ["number", "null"],
+                  "description": "WAL not yet replayed there; null on a standby."
+                },
+                "replayLagSeconds": {
+                  "type": ["number", "null"]
+                }
+              },
+              "required": ["application", "state", "lagBytes", "replayLagSeconds"]
+            },
+            "description": "Each replica streaming from this database; empty with none."
+          }
+        },
+        "required": ["at", "sessions", "locks", "connections", "replication"]
       }
     },
     "parameters": {}
@@ -15714,6 +15867,91 @@
         }
       }
     },
+    "/orgs/{orgId}/routines/{routineId}/paused": {
+      "put": {
+        "tags": ["Operator"],
+        "summary": "Pause or resume a routine",
+        "description": "As a person does on the routine's page: paused, it has no next run, its work in progress stops and what was approved ahead for it is withdrawn; resumed, it runs from its next slot and why it paused itself is cleared. For an outage, or a routine that harms its workspace. Recorded in the workspace's audit log as `operator.routine_paused_changed` when it changes. 404: no routine with this id in this workspace.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "orgId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "routineId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "paused": {
+                    "type": "boolean"
+                  }
+                },
+                "required": ["paused"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorRoutinePaused"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/orgs/{orgId}/notifications": {
       "get": {
         "tags": ["Operator"],
@@ -17039,6 +17277,35 @@
           },
           "404": {
             "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/db-health": {
+      "get": {
+        "tags": ["Operator"],
+        "summary": "What this server's database is doing",
+        "description": "Its sessions, lock waits, connections and replicas, from Postgres' statistics views alone: never a table's rows, and never a statement with its values. Postgres shows the server's role the state and statement of its own sessions alone, unless the role holds pg_read_all_stats.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorDbHealth"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong token",
             "content": {
               "application/json": {
                 "schema": {

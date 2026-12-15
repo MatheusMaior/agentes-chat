@@ -2,45 +2,17 @@ import { type DriveLinkTarget, useDriveLink } from "@agenteschat/client";
 import { errorText, knownErrorText } from "@agenteschat/client/lib/errors";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
-import {
-  Button,
-  GroupedFooter,
-  GroupedHeader,
-  IconButton,
-  Locked,
-  SheetBar,
-  SheetScreen,
-  SkeletonList,
-  Text,
-  Toggle,
-  useToast,
-} from "@/ui";
+import { Button, GroupedFooter, GroupedHeader, IconButton, Locked, SkeletonList, Text, Toggle, useToast } from "@/ui";
 import { LoadFailed } from "../shared/FirstUse";
 import { useOrgId } from "../shared/hooks";
 import { copyText, successHaptic } from "../shared/parts";
 
-export function ShareDriveSheet({
-  folder,
-  onClose,
-}: {
-  folder: { name: string; id: string } | null;
-  onClose: () => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <SheetScreen>
-      <SheetBar inset title={t("share.title", { name: folder?.name ?? t("drive.title") })} onClose={onClose} />
-      <PublicLink target={folder ? { folderId: folder.id } : {}} />
-    </SheetScreen>
-  );
-}
-
-export function PublicLink({ target }: { target: DriveLinkTarget }) {
+export function PublicLink({ artifactId }: DriveLinkTarget) {
   const { t, i18n } = useTranslation();
   const toast = useToast();
   const { inspection, pending, publicUrl, neverExpires, setNeverExpires, publish, renew, revoke } = useDriveLink(
     useOrgId(),
-    target,
+    { artifactId },
     {
       onSuccess: (event) => {
         successHaptic();
@@ -62,10 +34,8 @@ export function PublicLink({ target }: { target: DriveLinkTarget }) {
   return (
     <Locked style={styles.fields} when={pending !== null}>
       <GroupedHeader>{t("publicLink.title")}</GroupedHeader>
-      <GroupedFooter>{t(target.artifactId ? "publicLink.file" : "publicLink.files")}</GroupedFooter>
-      {(link || data.count > 0) && (
-        <Toggle label={t("publicLink.never")} value={neverExpires} onChange={setNeverExpires} />
-      )}
+      <GroupedFooter>{t("publicLink.file")}</GroupedFooter>
+      <Toggle label={t("publicLink.never")} value={neverExpires} onChange={setNeverExpires} />
       {link ? (
         <>
           {link.expiresAt && (
@@ -101,14 +71,6 @@ export function PublicLink({ target }: { target: DriveLinkTarget }) {
               }}
             />
           </View>
-        </>
-      ) : !target.artifactId ? (
-        <GroupedFooter>
-          {data.count ? t("publicLink.countLabel", { total: data.count }) : t("publicLink.empty")}
-        </GroupedFooter>
-      ) : null}
-      {link ? (
-        <>
           {!neverExpires && (
             <Button
               variant="secondary"
@@ -128,7 +90,7 @@ export function PublicLink({ target }: { target: DriveLinkTarget }) {
             onPress={revoke}
           />
         </>
-      ) : data.count > 0 ? (
+      ) : (
         <Button
           variant="secondary"
           wide
@@ -137,7 +99,7 @@ export function PublicLink({ target }: { target: DriveLinkTarget }) {
           label={t(neverExpires ? "publicLink.create" : "publicLink.createDay")}
           onPress={publish}
         />
-      ) : null}
+      )}
     </Locked>
   );
 }

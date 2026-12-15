@@ -8,6 +8,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -82,6 +83,8 @@ export const dashboards = pgTable(
     editRoleIds: uuid().array().notNull().default(sql`'{}'::uuid[]`),
     /** Shown first in the list (its owner or an admin sets it). */
     pinned: boolean().notNull().default(false),
+    /** The board Home shows to members without a personal choice (ADR 0135 §24). Only for the whole workspace. */
+    workspaceDefault: boolean().notNull().default(false),
     /** Order in the list among the pinned or the rest, lowest first. */
     position: doublePrecision().notNull().default(0),
     /** A home board's fixed tiles ("Waiting on you", "Working now") and where they sit; empty for a board. */
@@ -96,6 +99,7 @@ export const dashboards = pgTable(
   (t) => [
     index("dashboards_org_audience").on(t.orgId, t.audience).where(sql`${t.deletedAt} is null`),
     index("dashboards_org_owner").on(t.orgId, t.ownerUserId).where(sql`${t.deletedAt} is null`),
+    uniqueIndex("dashboards_one_default").on(t.orgId).where(sql`${t.workspaceDefault}`),
     // One home board per person and workspace.
     uniqueIndex("dashboards_one_home")
       .on(t.orgId, t.ownerUserId)
@@ -208,6 +212,46 @@ export const dashboardWidgetUpdates = pgTable(
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("dashboard_widget_updates_widget").on(t.widgetId, t.createdAt)],
+);
+
+/** A field of a successful read (ADR 0308). A text template has one literal {value} slot. */
+export type WidgetReadField =
+  | { kind: "column"; name: string }
+  | { kind: "json"; path: string[] }
+  | { kind: "text"; line: string; decimal: "." | "," };
+
+/**
+ * Private to the engine. Reference the original tool_call instead of copying its arguments. An erased run leaves
+ * no usable read: the next scheduled refresh goes back to the agent. The fingerprint binds the call, its field
+ * and the widget's instructions, so changing sources also starts a fresh series.
+ */
+export const dashboardWidgetRecipes = pgTable("dashboard_widget_recipes", {
+  widgetId: uuid()
+    .primaryKey()
+    .references(() => dashboardWidgets.id, { onDelete: "cascade" }),
+  orgId: uuid()
+    .notNull()
+    .references(() => organizations.id, { onDelete: "cascade" }),
+  stepId: uuid().notNull(),
+  field: jsonb().$type<WidgetReadField>().notNull(),
+  fingerprint: text().notNull(),
+  reviewedAt: timestamp({ withTimezone: true }).notNull(),
+  /** The alert condition and recipient that already heard about the current incident, hashed. */
+  activeAlert: text(),
+});
+
+/** One good reading per half-hour slot, for comparing like periods beyond the short history on the card. */
+export const dashboardWidgetSamples = pgTable(
+  "dashboard_widget_samples",
+  {
+    widgetId: uuid()
+      .notNull()
+      .references(() => dashboardWidgetRecipes.widgetId, { onDelete: "cascade" }),
+    orgId: uuid().notNull(),
+    at: timestamp({ withTimezone: true }).notNull(),
+    value: doublePrecision().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.widgetId, t.at] })],
 );
 
 /**

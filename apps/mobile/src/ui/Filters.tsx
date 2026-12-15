@@ -1,6 +1,7 @@
 import { type ReactNode, useCallback, useContext, useEffect, useRef } from "react";
 import { Platform, Pressable, Text as RNText, ScrollView, type ScrollViewInstance, View } from "react-native";
 import { Count } from "./Count";
+import { filterSurface } from "./field-surface";
 import { FILTER_CHIP as CHIP, revealFilter } from "./filter-layout";
 import { haptics } from "./haptics";
 import { Icon } from "./Icon";
@@ -42,7 +43,7 @@ export interface FiltersProps {
  * Android they are Material's filter chips: outlined, the chosen one in the tonal fill with a check.
  */
 export function Filters({ items, value, onChange }: FiltersProps) {
-  const { colors, reducedMotion } = useTheme();
+  const { colors, reducedMotion, fieldEdges } = useTheme();
   const inSheet = useContext(InSectionSheet);
   const row = useRef<ScrollViewInstance>(null);
   const boxes = useRef(new Map<string, { x: number; width: number }>());
@@ -112,9 +113,7 @@ export function Filters({ items, value, onChange }: FiltersProps) {
                   paddingHorizontal: (on ? CHIP.checkSide : CHIP.side) - CHIP.outline,
                   borderRadius: CHIP_RADIUS,
                   borderWidth: CHIP.outline,
-                  // Off: the separator's outline (Material's outline variant) on nothing; on: the tonal fill.
-                  borderColor: on ? "transparent" : colors.separator,
-                  backgroundColor: on ? colors.tonal : "transparent",
+                  ...filterSurface(colors, fieldEdges, "android", on),
                   flexDirection: "row",
                   alignItems: "center",
                   gap: CHIP.gap,
@@ -153,8 +152,7 @@ export function Filters({ items, value, onChange }: FiltersProps) {
                 justifyContent: "center",
                 paddingHorizontal: 14,
                 borderRadius: CHIP_RADIUS,
-                // Off, the search field's fill: `sunken` is darker than the dark page, and the pill vanished.
-                backgroundColor: on ? colors.ink : colors.plate,
+                ...filterSurface(colors, fieldEdges, "ios", on),
                 flexDirection: "row",
                 alignItems: "center",
                 gap: 6,

@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { type ComponentProps, useId, useState } from "react";
 import { fn } from "storybook/test";
 import { Avatar } from "../src/components/Avatar";
 import { Disclosure } from "../src/components/Disclosure";
@@ -21,10 +22,36 @@ const meta = {
 } satisfies Meta<typeof Disclosure>;
 
 export default meta;
-type Story = StoryObj<typeof meta>;
+// Storybook otherwise requires the external trigger's controls on the self-contained folds as well.
+type Story = StoryObj<Partial<ComponentProps<typeof Disclosure>>>;
 
 export const Closed: Story = {};
 export const Open: Story = { args: { defaultOpen: true } };
+
+function CardSection() {
+  const [open, setOpen] = useState(true);
+  const id = useId();
+  return (
+    <section className="ac-card wg wg--fixed">
+      <div className="wg__head">
+        <h2 className="wg__title">
+          <Disclosure
+            className="wg__toggle"
+            summary="Recent conversations"
+            controls={id}
+            open={open}
+            onOpenChange={setOpen}
+          />
+        </h2>
+        <a href="#conversations">View all</a>
+      </div>
+      <div id={id} hidden={!open} style={{ padding: "var(--space-4)" }}>
+        The team meeting moved to Friday.
+      </div>
+    </section>
+  );
+}
+export const SeparateBody: Story = { render: () => <CardSection /> };
 export const WithReset: Story = {
   name: "With back to defaults",
   args: { defaultOpen: true, reset: { label: "Back to defaults", onReset: fn() } },

@@ -1,8 +1,10 @@
 import { useChannels } from "@agenteschat/client";
 import { WORK_TICK_MS } from "@agenteschat/client/lib/agent-work";
+import { inCallWords } from "@agenteschat/client/lib/call-card";
 import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/providers/org";
+import { useCallPresence } from "../calls/queries";
 import { useDirectory, useNow, useOrgId, useOwnerRoles, useWhen } from "../shared/hooks";
 import { useConversations, useWorkingNow } from "../shared/queries";
 import { usePresenceOf } from "../status/hooks";
@@ -52,6 +54,7 @@ export function useRowFacts(): (row: ConversationRow, agent?: AgentRowState) => 
   // Who works now, the list the rows' conversations are built with: a channel's agents at work wear their aura in its
   // face (ADR 0084 §26).
   const work = useWorkingNow();
+  const inCalls = useCallPresence();
   const ctx = useMemo<RowContext>(() => {
     const names = new Map((channels ?? []).map((c) => [c.id, c.name]));
     const roleNames = new Map((roles ?? []).map((r) => [r.id, r.name]));
@@ -72,8 +75,12 @@ export function useRowFacts(): (row: ConversationRow, agent?: AgentRowState) => 
       roleName: (id) => roleNames.get(id),
       org,
       short: when.short,
+      inCall: (id) => {
+        const where = inCalls.get(`agent:${id}`);
+        return where ? inCallWords(t, where, where.channelId ? names.get(where.channelId) : undefined) : null;
+      },
     };
-  }, [t, i18n.language, now, dir, presence, channels, roles, work, org, when]);
+  }, [t, i18n.language, now, dir, presence, channels, roles, work, org, when, inCalls]);
   const [read] = useState(createRowReader);
   return useMemo(() => read(ctx), [read, ctx]);
 }

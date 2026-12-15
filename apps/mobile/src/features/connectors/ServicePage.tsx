@@ -8,7 +8,18 @@ import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Button, EmptyState, GroupedHeader, GroupedList, GroupedRow, Icon, SkeletonList, Text, useTheme } from "@/ui";
+import {
+  Button,
+  EmptyState,
+  FacePile,
+  GroupedHeader,
+  GroupedList,
+  GroupedRow,
+  Icon,
+  SkeletonList,
+  Text,
+  useTheme,
+} from "@/ui";
 import { CoverBarBackdrop, CoverParallax, useCoverScroll } from "@/ui/cover";
 import { AgentFace } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
@@ -145,13 +156,11 @@ function Page({ def, g }: { def: ConnectorDef; g: ReturnType<typeof useGallery> 
                   </View>
                   {users.length > 0 ? (
                     <View style={styles.users}>
-                      <View style={styles.faces}>
-                        {users.slice(0, 3).map((a, i) => (
-                          <View key={a} style={i > 0 ? [styles.over, { borderColor: c.grouped }] : null}>
-                            <AgentFace agentId={a} size={18} live={false} />
-                          </View>
+                      <FacePile size={18} ground={c.grouped}>
+                        {users.slice(0, 3).map((a) => (
+                          <AgentFace key={a} agentId={a} size={18} live={false} />
                         ))}
-                      </View>
+                      </FacePile>
                       <Text variant="footnote" tone="muted" numberOfLines={1}>
                         {t("mobile.connectors.usedBy", {
                           count: users.length,
@@ -256,8 +265,6 @@ const styles = StyleSheet.create({
   button: { alignSelf: "stretch", marginTop: 8 },
   connected: { flexDirection: "row", alignItems: "center", gap: 5 },
   users: { flexDirection: "row", alignItems: "center", gap: 6 },
-  faces: { flexDirection: "row", alignItems: "center" },
-  over: { marginLeft: -5, borderWidth: 1.5, borderRadius: 6 },
   bold: { fontWeight: "600" },
   // The grouped lists at the screen's sides, under the hero.
   groups: { paddingHorizontal: 16, paddingTop: 10 },

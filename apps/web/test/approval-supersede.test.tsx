@@ -72,7 +72,7 @@ describe("an approval the agent asked for again", () => {
     expect(fresh.textContent).not.toContain("Email id");
     // The message as it goes out, in what "Detalhes" opens.
     expect(fresh.querySelector(".rq-mail")).toBeNull();
-    await act(async () => fireEvent.click(within(fresh).getByRole("button", { name: "Detalhes do pedido" })));
+    await act(async () => fireEvent.click(within(fresh).getByRole("button", { name: "Ver detalhes" })));
     await settle(2);
     const letter = fresh.querySelector(".rq-mail") as HTMLElement;
     expect(letter.querySelector(".rq-mail__subject")?.textContent).toBe("Re: Feedback de Rita");
@@ -102,7 +102,7 @@ describe("an approval the agent asked for again", () => {
     await settle(4);
     await act(async () => r.sockets.last().open());
     const card = screen().getByRole("group", { name: "Pedido de aprovação" });
-    await act(async () => fireEvent.click(within(card).getByRole("button", { name: "Detalhes do pedido" })));
+    await act(async () => fireEvent.click(within(card).getByRole("button", { name: "Ver detalhes" })));
     await settle(2);
     const preview = card.querySelector(".rq-mail") as HTMLElement;
     expect(preview.querySelector(".rq-mail__to")?.textContent).toStartWith("Para maximiliano.");

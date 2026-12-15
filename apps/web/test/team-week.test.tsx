@@ -15,6 +15,7 @@ import {
   ORG_ID,
   seedDm,
   seedState,
+  withChatPrefs,
   withRightHand,
 } from "./fake-api";
 import { notification } from "./fakes/notifications";
@@ -100,7 +101,7 @@ function lodiWeek(c: TeamWeekCard, extra: Partial<Message> = {}) {
     mentionedAgentIds: [],
     agentRunId: null,
     createdAt: new Date().toISOString(),
-    meta: { bodyCode: "team_week", bodyParams: { from: c.from, to: c.to }, actionCard: c },
+    meta: { bodyCode: "team_week", bodyParams: { from: c.from, to: c.to, period: c.period }, actionCard: c },
     ...extra,
   } as Message);
   return s;
@@ -115,20 +116,22 @@ const click = async (el: HTMLElement) => {
 
 const checked = (el: HTMLElement) => el.getAttribute("aria-checked") === "true";
 
-test("the week's card: its numbers, what worked, the suggestions marked under their agent's face, and the schedule", async () => {
+test("the week's card: no counts of work done, the suggestions marked under their agent's face, and the schedule", async () => {
   const s = lodiWeek(card());
   await renderApp(`/org/${ORG_ID}/dm/agent/${LODI_ID}`, { api: createFakeApi(s) });
   await settle(8);
   const group = screen.getByRole("group", { name: "Semana da equipe" });
-  expect(group.textContent).toContain("46");
-  expect(group.textContent).toContain("execuções concluídas");
+  // A card that still holds counts (one from before) draws none of them: they ask nothing of the reader.
+  expect(group.querySelector(".tw__stats")).toBeNull();
+  expect(group.textContent).not.toContain("46");
+  expect(group.textContent).not.toContain("Funcionou");
   expect(group.textContent).toContain("2 sugestões");
-  expect(group.textContent).toContain("trabalhos em #");
   expect(group.textContent).toContain("Os passos #12, #13 e #14 estão parados há 4 h esperando o #11.");
   expect(group.textContent).toContain("Toda sexta às 17:00");
   // Its week is the message's words, in a bubble in a DM, with the card under them: never a line of the card's own.
   const week = screen.getAllByRole("article").find((a) => a.contains(group)) as HTMLElement;
   expect(week.querySelector(".ac-msg__text")?.textContent).toContain("Como foi a semana do time");
+  expect(week.querySelector(".ac-msg__body > .ac-msg__text + .ac-msgcard")).toBe(group);
   expect(group.textContent).not.toContain("Como foi a semana do time");
   // Both rows are Ada's: one face over them, then a round check each, marked from the start, its title without her
   // name (the face says it).
@@ -150,7 +153,7 @@ test("the week's card: its numbers, what worked, the suggestions marked under th
   expect(freed.text).toContain("#12, #13 e #14");
 });
 
-test("applied rows read how they ended, and a card put away keeps only its numbers", async () => {
+test("applied rows read how they ended, and a card can be put away", async () => {
   const at = new Date().toISOString();
   const s = lodiWeek(
     card({ done: { "routine:ada": { byUserId: "u-walter", at, routineId: "r1" } }, dismissedAt: null }),
@@ -190,9 +193,11 @@ test("the day's card: what is stuck opens where it is from a row with a chevron;
       ],
     }),
   );
+  withChatPrefs(s, { dmStyle: "compact" });
   const { router } = await renderApp(`/org/${ORG_ID}/dm/agent/${LODI_ID}`, { api: createFakeApi(s) });
   await settle(8);
   const group = screen.getByRole("group", { name: "Resumo do dia" });
+  expect(group.matches(".ac-msg__body > .ac-msgcard:not(.ac-msgcard--bubble)")).toBe(true);
   expect(group.textContent).toContain("Precisa de você");
   expect(group.textContent).toContain("O plano chegou ao limite.");
   // Nothing here is a suggestion to mark: no check, no count of them, no "Apply", and no money on a day's card.
@@ -201,9 +206,9 @@ test("the day's card: what is stuck opens where it is from a row with a chevron;
   expect(within(group).queryByRole("button", { name: /Aplicar/ })).toBeNull();
   expect(group.textContent).not.toContain("no mês");
   // What waited is answered by now (the inbox holds nothing): the ok check and the done line, nothing left to open.
-  expect(within(group).queryByRole("button", { name: /coisa espera você/ })).toBeNull();
+  expect(within(group).queryByRole("button", { name: /pendência/ })).toBeNull();
   const answered = group.querySelector(".tw__go[data-ended]") as HTMLElement;
-  expect(answered.textContent).toContain("1 coisa espera você");
+  expect(answered.textContent).toContain("1 pendência");
   expect(answered.querySelector(".tw__line[data-ok] svg")).toBeTruthy();
   expect(answered.querySelector(".tw__line[data-ok]")?.textContent).toBe("Nada mais esperando");
   expect(answered.querySelector(".tw__chev")).toBeNull();
@@ -227,11 +232,25 @@ test("what still waits on the person is a row with the agent's face and a chevro
       ],
     }),
   );
-  s.notifications = [notification({ id: "n-1", kind: "join_request", waiting: true })];
+  s.notifications = [
+    notification({
+      id: "n-1",
+      kind: "agent_question",
+      actors: [{ type: "agent", id: ADA_ID }],
+      latest: { text: "Quando envio o relatório?" },
+      waiting: true,
+    }),
+  ];
   const { router } = await renderApp(`/org/${ORG_ID}/dm/agent/${LODI_ID}`, { api: createFakeApi(s) });
   await settle(8);
   const group = screen.getByRole("group", { name: "Resumo do dia" });
-  const waits = within(group).getByRole("button", { name: /1 coisa espera você/ });
+  expect(group.matches(".ac-msg__body > .ac-msg__text + .rq.ac-msgcard.ac-msgcard--bubble")).toBe(true);
+  expect(group.previousElementSibling?.textContent).toContain("Como foi o dia do time");
+  expect(group.textContent).not.toContain("Precisa de você");
+  expect(group.textContent).not.toContain("Quando envio o relatório?");
+  expect(within(group).getByRole("button", { name: "Menos disso" })).toBeTruthy();
+  expect(group.textContent).toContain("Todo dia às 9:00");
+  const waits = within(group).getByRole("button", { name: /Ada espera uma resposta/ });
   expect(waits.querySelector(".ac-avatar")).toBeTruthy();
   expect(waits.querySelector(".tw__chev")).toBeTruthy();
   expect(waits.hasAttribute("aria-expanded")).toBe(false);
@@ -546,9 +565,9 @@ test("the numbers the reader named lead the week's card, open where they come fr
   const group = screen.getByRole("group", { name: "Semana da equipe" });
   const row = within(group).getByRole("button", { name: /Vendas: R\$ 18\.400/ });
   expect(row.textContent).toContain("15% acima da semana passada");
-  // Above the week's counts, and never one of the suggestions to mark.
-  const stats = group.querySelector(".tw__stats") as HTMLElement;
-  expect(row.compareDocumentPosition(stats) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  // Above the week's rows, and never one of the suggestions to mark.
+  const first = within(group).getByRole("checkbox", { name: "Rotina todo dia às 18:00" });
+  expect(row.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(within(group).queryByRole("checkbox", { name: /Vendas/ })).toBeNull();
   await click(within(group).getByRole("button", { name: "Parar de acompanhar" }));
   expect(s.calls.filter((c) => c.method === "orgs.actOnTeamWeek").map((c) => c.args[2])).toEqual([

@@ -59,7 +59,7 @@ describe("a workspace's limits (ADR 0079)", () => {
     });
     const card = billingCard();
     expect(card.textContent).toContain("Pessoas3 de 10");
-    expect(card.textContent).toContain("Arquivos40 GB de 50 GB");
+    expect(card.textContent).toContain("Armazenamento40 GB de 50 GB");
     expect(within(card).getAllByRole("meter")).toHaveLength(2);
     cleanup();
     // X's month once it was used, as a share alone; nothing before.
@@ -74,7 +74,7 @@ describe("a workspace's limits (ADR 0079)", () => {
     await go("settings/billing", { storage: { usedBytes: GB, limitBytes: 50 * GB, ownStorage: true } });
     const own = billingCard();
     expect(own.textContent).toContain("PessoasSem limite");
-    expect(own.textContent).toContain("ArquivosNo seu próprio bucket, sem limite nosso");
+    expect(own.textContent).toContain("ArmazenamentoNo seu próprio bucket, sem limite nosso");
     expect(within(own).queryAllByRole("meter")).toHaveLength(0);
     cleanup();
     // Against the plan's top, with the seats paid for under it; no such line when they are the same.

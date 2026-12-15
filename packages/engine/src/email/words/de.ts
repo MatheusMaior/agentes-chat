@@ -168,7 +168,7 @@ export const words: EmailWords = {
       `${used} von ${size} belegt auf ${computer} (${org}). Ist sie voll, können Agenten nichts mehr speichern.`,
     fills:
       "Was sie meist füllt: Dateien und Projekte der Agenten, Caches von Paketmanagern, Browsern und Build-Tools, node_modules-Ordner und Container-Images. Bitte einen Agenten, Caches und temporäre Dateien zu leeren und zu löschen, was niemand mehr nutzt.",
-    bigger: (gb) => `Ein anderer Plan hat eine Festplatte mit ${gb}.`,
+    bigger: (gb) => `Ein anderer Plan hat ${gb} Speicher.`,
     button: "Ansehen, was Platz braucht",
     why: (org) => `Du bekommst diese E-Mail, weil du Inhaber oder Admin von ${org} bist.`,
   },

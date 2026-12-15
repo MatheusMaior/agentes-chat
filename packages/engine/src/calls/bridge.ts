@@ -294,7 +294,8 @@ export async function voiceContext(deps: BridgeDeps, callId: string, agentId: st
 /**
  * An agent's spoken answer, through the Model Gateway on the server's model for calls, else the workspace's small
  * model: recorded as `voice` usage with the workspace and the agent, never held to the agent's budget. `onDelta` gets
- * the words as they come.
+ * the words as they come. `notes`: what changes from turn to turn (why it speaks now, what its work is doing), read
+ * after the conversation so the system and the transcript before it stay one cached prefix through the call.
  */
 export async function voiceReply(
   deps: BridgeDeps,
@@ -303,6 +304,7 @@ export async function voiceReply(
     agentId: string;
     system: string;
     messages: { role: "user" | "assistant"; content: string }[];
+    notes?: string;
     maxTokens: number;
     signal?: AbortSignal;
   },
@@ -323,7 +325,18 @@ export async function voiceReply(
     // A spoken answer starts speaking only once thinking ends: the least the model allows.
     effort: "none",
     system: input.system,
-    messages: input.messages,
+    // Next turn sends this same conversation with the reply and new words after it: a cache point on its end.
+    messages: input.messages.map((m, i, all) =>
+      i < all.length - 1
+        ? m
+        : {
+            role: m.role,
+            content: [
+              { type: "text" as const, text: m.content, cache: true },
+              ...(input.notes ? [{ type: "text" as const, text: input.notes }] : []),
+            ],
+          },
+    ),
     maxTokens: input.maxTokens,
     onDelta,
     ...(input.signal ? { signal: input.signal } : {}),

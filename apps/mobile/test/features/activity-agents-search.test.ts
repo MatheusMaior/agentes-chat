@@ -273,7 +273,7 @@ describe("Atividade", () => {
     );
   });
 
-  test("an approval asked while nobody watched says who asked before the action", async () => {
+  test("an approval asked while nobody watched says who asked before the agent's why", async () => {
     const say = await sayer();
     const approval = (origin: AppNotification["latest"]["origin"]) =>
       subtitleOf(
@@ -286,11 +286,13 @@ describe("Atividade", () => {
         say,
       );
     expect(approval({ kind: "routine", routineId: "rt1", routineName: "Revisar PRs" })).toBe(
-      "Pedido pela rotina «Revisar PRs» enquanto ninguém acompanhava · Fazer merge do PR #42",
+      "Pedido pela rotina «Revisar PRs» enquanto ninguém acompanhava · Os testes passaram e a correção é pequena.",
     );
-    expect(approval({ kind: "unattended" })).toBe("Pedido enquanto ninguém acompanhava · Fazer merge do PR #42");
-    // A person was there: only the action.
-    expect(approval(undefined)).toBe("Fazer merge do PR #42");
+    expect(approval({ kind: "unattended" })).toBe(
+      "Pedido enquanto ninguém acompanhava · Os testes passaram e a correção é pequena.",
+    );
+    // A person was there: only the agent's why, never the server's title.
+    expect(approval(undefined)).toBe("Os testes passaram e a correção é pequena.");
   });
 });
 

@@ -124,6 +124,29 @@ export const SELF_REPORT_NOTICES: readonly NoticeKind[] = [
   "talker_reply",
 ];
 
+/**
+ * Notices that wake an agent on a timer it set itself (its follow-up). No other agent is in that loop: the run one
+ * starts goes on at the depth of the run that set it, hop 2 at least (`wakeHop`) and is no run agents started on their own in
+ * its stretch (`stretchStop`), whose run limit is there to stop agents waking each other. Its spend still counts,
+ * and so do its timer runs, against `STRETCH.selfWakes`.
+ */
+export const SELF_WAKE_NOTICES: readonly NoticeKind[] = ["follow_up"];
+
+/** Whether `message` is a timer `agentId` set for itself (`SELF_WAKE_NOTICES`), written as that agent. */
+export const isSelfWake = (
+  message: { authorAgentId: string | null; meta?: Record<string, unknown> | null },
+  agentId: string,
+) =>
+  message.authorAgentId === agentId &&
+  SELF_WAKE_NOTICES.includes((message.meta?.notice as { kind?: unknown } | undefined)?.kind as NoticeKind);
+
+/** The same, in SQL, on a message row `m` for the agent `agentId` (`sql\`r.agent_id\``). */
+export const selfWakeSql = (m: SQL, agentId: SQL): SQL =>
+  sql`(${m}.author_agent_id = ${agentId} and coalesce(${m}.meta->'notice'->>'kind', '') in (${sql.join(
+    SELF_WAKE_NOTICES.map((k) => sql`${k}`),
+    sql`, `,
+  )}))`;
+
 /** Agent-only or quiet, in SQL, on a message's `meta`: left out of previews, unread counts and thread activity. */
 export const quietNoticeSql = (meta: SQL): SQL =>
   sql`(${agentOnlyNoticeSql(meta)} or coalesce(${meta}->'notice'->>'kind', '') in (${sql.join(

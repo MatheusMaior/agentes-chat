@@ -1079,7 +1079,7 @@ export function createSandboxToolSource(
           // The same obvious harm a brain's own command is refused for (ADR 0053 §3), unless a person approved this call.
           const bad = ctx.approved ? null : badActorCode(str(input.code), lang);
           if (bad) {
-            const refusal = badActorRefusal(bad);
+            const refusal = badActorRefusal(bad, str(input.code));
             return { content: `Not run: ${refusal.message}`, isError: true, data: { refusal: refusal.code } };
           }
           const file = `.agentes/run-${Date.now()}.${runner.ext}`;

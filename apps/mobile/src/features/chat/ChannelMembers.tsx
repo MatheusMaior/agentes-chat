@@ -13,19 +13,13 @@ import {
 } from "@agenteschat/client";
 import { WORK_TICK_MS, workForConversation, workLine, workLineText } from "@agenteschat/client/lib/agent-work";
 import { managesAgent, opensDetails } from "@agenteschat/client/lib/audience";
+import { inCallWords } from "@agenteschat/client/lib/call-card";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { useHeldWhile } from "@agenteschat/client/lib/hold";
 import { isConnected, sheetGroups } from "@agenteschat/client/lib/member-groups";
 import { can, leavesChannel, makesAgents, managesChannel, setsAutoReply } from "@agenteschat/client/lib/permissions";
-import {
-  type AgentStatusIcon,
-  agentMemberLine,
-  agentStatusShort,
-  agentWhyKey,
-  isAgentOff,
-  liveLine,
-} from "@agenteschat/client/lib/presence";
+import { agentMemberLine, agentStatusShort, agentWhyKey, isAgentOff, liveLine } from "@agenteschat/client/lib/presence";
 import { joinsChannels } from "@agenteschat/client/lib/right-hand";
 import { leadTakesRoom, picksForMe, replyAloneKey } from "@agenteschat/client/lib/routing";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -42,6 +36,7 @@ import {
   GroupedHeader,
   GroupedList,
   GroupedRow,
+  type IconName,
   Locked,
   RefreshControl,
   SCREEN_X,
@@ -50,6 +45,7 @@ import {
   useToast,
 } from "@/ui";
 import { router } from "@/ui/navigation";
+import { useCallPresence } from "../calls/queries";
 import { chooseAction, confirmAction, Gap, SettingsPage } from "../settings/parts";
 import { AgentFace, Face, OpensAgent } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
@@ -184,6 +180,14 @@ export function ChannelMembersScreen({ channelId }: { channelId: string }) {
     );
     return line ? workLineText(line) : null;
   };
+  // In a call, that is what the line says (the web's members column): which one only where I may see it.
+  const inCalls = useCallPresence();
+  const inCallText = (w: Pick<Who, "kind" | "id">) => {
+    const where = inCalls.get(`${w.kind}:${w.id}`);
+    return where
+      ? inCallWords(t, where, where.channelId ? channelsById.get(where.channelId)?.name : undefined, channelId)
+      : null;
+  };
   const editable = managesChannel(channel, meId, org);
   const [q, setQ] = useState("");
   const all: Who[] = (roster.data ?? []).map((m: RosterMember) => ({
@@ -229,6 +233,8 @@ export function ChannelMembersScreen({ channelId }: { channelId: string }) {
    * (it waits for its @, or it is the channel's responsible one).
    */
   const subtitleOf = (w: Who) => {
+    const call = inCallText(w);
+    if (call) return call;
     if (w.kind === "person") return (nameCount.get(w.name) ?? 0) > 1 ? lineOf(t, w, routing) : "";
     const offNow = offLine(w.id);
     const lead = w.id === channel?.leadAgentId;
@@ -238,7 +244,8 @@ export function ChannelMembersScreen({ channelId }: { channelId: string }) {
     return under?.work ?? (under?.line ? under.line.text : t(`presence.agentWhy.${why}`));
   };
   /** Our icon before an agent's own line (never an emoji), when its line is what shows under its name. */
-  const subIconOf = (w: Who) => (w.kind === "agent" ? (offLine(w.id)?.under?.line?.icon ?? null) : null);
+  const subIconOf = (w: Who): IconName | null =>
+    inCallText(w) ? "call" : w.kind === "agent" ? (offLine(w.id)?.under?.line?.icon ?? null) : null;
 
   /**
    * What a row opens: an agent whose answers here can be set, or who can be taken out, its own screen; a person who can
@@ -379,7 +386,7 @@ const RosterRow = memo(function RosterRow({
   name: string;
   label: string;
   sub: string;
-  subIcon: AgentStatusIcon | null;
+  subIcon: IconName | null;
   faint: boolean;
   /** An agent at work: its face wears its aura in place of the "working" badge. */
   working: boolean;

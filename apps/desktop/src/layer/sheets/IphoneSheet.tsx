@@ -6,6 +6,7 @@
  * in the App Store, a QR beside the steps opens the same steps on the iPhone. The tip and the way out are the sheet's
  * footer.
  */
+
 import type { ControlIphoneSetup } from "@agenteschat/adapters/runner-control";
 import {
   DDIS_UPDATE,
@@ -35,6 +36,7 @@ import {
   iphoneStepsUrl,
 } from "../../control/devices";
 import { pairedHomes } from "../../control/store";
+import { visibleInterval } from "../../control/visible-interval";
 import { useLocalServer, useWifiIphones } from "../../hooks";
 import { hintFor } from "../../ui/settings";
 import { useToast } from "../../ui/Toast";
@@ -74,10 +76,10 @@ export function IphoneSheet({ onClose }: { onClose: () => void }) {
         });
     };
     ask();
-    const timer = setInterval(ask, ASK_MS);
+    const stop = visibleInterval(ask, ASK_MS);
     return () => {
       live = false;
-      clearInterval(timer);
+      stop();
     };
   }, [store, homeId]);
 

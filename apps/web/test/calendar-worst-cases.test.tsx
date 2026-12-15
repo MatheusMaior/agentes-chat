@@ -169,12 +169,9 @@ const go = async (view?: "Dia" | "Mês" | "Agenda") => {
       ],
     };
   };
-  await renderApp(`/org/${ORG_ID}/calendar`, { api });
+  const mode = view === "Dia" ? "day" : view === "Mês" ? "month" : view === "Agenda" ? "agenda" : "week";
+  await renderApp(`/org/${ORG_ID}/calendar?view=${mode}`, { api });
   await settle(8);
-  if (view) {
-    await act(async () => fireEvent.click(screen().getByRole("radio", { name: view })));
-    await settle(4);
-  }
 };
 const col = (day: number) =>
   document.querySelector(`.cal-week__col[data-day="${toYmd(addDays(monday, day))}"]`) as HTMLElement;

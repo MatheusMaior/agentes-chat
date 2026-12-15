@@ -13,6 +13,28 @@ export interface GroupFaceMembers {
   count: number;
 }
 
+/** The four places in one picture. The server can send four ids of each kind and a larger total. */
+export const GROUP_FACE_LIMIT = 4;
+
+/** Only the members without a place in the picture count towards the badge. */
+export function groupOverflow(agents: number, people: number, total: number) {
+  const available = agents + people;
+  if (!available) return 0;
+  return Math.max(total, available) - Math.min(GROUP_FACE_LIMIT, available);
+}
+
+/** The order in both the picture and the list behind its count. The reader is already absent from personIds. */
+export function groupPortrait(agentIds: readonly string[], personIds: readonly string[] = [], count = 0) {
+  const shown = [
+    ...agentIds.slice(0, GROUP_FACE_LIMIT).map((id) => ({ type: "agent" as const, id })),
+    ...personIds
+      .slice(0, Math.max(0, GROUP_FACE_LIMIT - agentIds.length))
+      .map((id) => ({ type: "person" as const, id })),
+  ];
+  const more = groupOverflow(agentIds.length, personIds.length, count);
+  return { shown, more, badge: more ? (more > 99 ? "99+" : `+${more}`) : null };
+}
+
 /**
  * Who a channel shows as its face (ADR 0159, amendments of 2026-11-26 and 2026-11-29): its first agents, then its
  * first people other than me, and how many in all; null from an older server, which doesn't list its agents. A server

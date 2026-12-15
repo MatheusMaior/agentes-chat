@@ -157,7 +157,7 @@ describe("the tools on top", () => {
     expect(rows()).not.toContain("Painéis");
     expect(listed()).toEqual(["Threads", "Tarefas", "Drive", "Equipe"]);
     const more = await openMore();
-    expect(inMore(more)).toEqual(["Wiki", "Rotinas", "Calendário", "Skills", "Painéis", "Gerenciador de tarefas"]);
+    expect(inMore(more)).toEqual(["Wiki", "Calendário", "Skills", "Painéis", "Gerenciador de tarefas"]);
     expect(
       within(more)
         .getByRole("link", { name: /Painéis/ })
@@ -189,6 +189,7 @@ describe("the tools on top", () => {
     // Approvals is no longer a tool (ADR 0218): the inbox lists them.
     expect(within(dialog).queryByRole("radiogroup", { name: "Aprovações" })).toBeNull();
     expect(offered("Wiki")).toEqual(["Sempre", "Em Mais"]);
+    expect(offered("Rotinas")).toEqual(["Sempre", "Calendário"]);
     const reset = within(dialog).getByRole("button", { name: "Restaurar o padrão" }) as HTMLButtonElement;
     expect(reset.disabled).toBe(true);
 

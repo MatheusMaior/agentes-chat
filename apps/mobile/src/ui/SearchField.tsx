@@ -12,6 +12,7 @@ import {
 } from "react-native";
 import { KeyboardController } from "react-native-keyboard-controller";
 import Animated, { FadeInRight, FadeOutRight, LinearTransition } from "react-native-reanimated";
+import { searchBarSurface } from "./field-surface";
 import { Icon, type IconName } from "./Icon";
 import { controlRadius } from "./radius";
 import { TOUCH } from "./rhythm";
@@ -94,7 +95,7 @@ export function SearchField({
   onBlur,
   ...rest
 }: SearchFieldProps) {
-  const { colors, reducedMotion } = useTheme();
+  const { colors, reducedMotion, fieldEdges } = useTheme();
   const { t } = useTranslation();
   const input = useRef<TextInputInstance | null>(null);
   useImperativeHandle(ref, () => input.current as TextInputInstance, []);
@@ -161,7 +162,9 @@ export function SearchField({
             minHeight: SEARCH_BAR.height,
             paddingHorizontal: SEARCH_BAR.side,
           },
-          bare ? null : { borderRadius: SEARCH_RADIUS, backgroundColor: raised ? colors.raised : colors.tonal },
+          bare
+            ? null
+            : { borderRadius: SEARCH_RADIUS, ...searchBarSurface(colors, fieldEdges, raised ? "raised" : "bar") },
         ]}
       >
         {/* The leading icon in ink (Material's on-surface), the trailing one muted (on-surface variant). */}
@@ -193,7 +196,7 @@ export function SearchField({
           borderRadius: SEARCH_RADIUS,
           // The system's fill (a gray at 10%) on white; white with a hairline on the grouped gray.
           backgroundColor: raised ? colors.raised : colors.plate,
-          ...(raised ? { boxShadow: `0px 0px 0px 0.5px ${colors.line2}` } : {}),
+          ...(fieldEdges?.shadow ?? (raised ? { boxShadow: `0px 0px 0px 0.5px ${colors.line2}` } : null)),
         }}
       >
         {recipientLabel ? (

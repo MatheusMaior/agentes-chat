@@ -194,10 +194,23 @@ export function occurrences(e: SeriesFields, from: Date, to: Date) {
 }
 
 /** Expands rows (series, single events and edited occurrences) into what the calendar shows. */
-function expand(rows: EventRow[], from: Date, to: Date) {
-  const edited = new Set(
-    rows.filter((r) => r.overrideOf && r.originalStart).map((r) => `${r.overrideOf}|${r.originalStart?.toISOString()}`),
-  );
+async function expand(db: Database, orgId: string, rows: EventRow[], from: Date, to: Date) {
+  // An edited occurrence can be outside this range or have different guests. Its original slot is still taken
+  // out of the series. Only read the keys of these exceptions, never show event details to a removed guest.
+  const series = rows.filter((r) => !r.overrideOf && storedRule(r)).map((r) => r.id);
+  const edits = series.length
+    ? await db
+        .select({ series: calendarEvents.overrideOf, at: calendarEvents.originalStart })
+        .from(calendarEvents)
+        .where(
+          and(
+            eq(calendarEvents.orgId, orgId),
+            inArray(calendarEvents.overrideOf, series),
+            isNull(calendarEvents.deletedAt),
+          ),
+        )
+    : [];
+  const edited = new Set(edits.map((e) => `${e.series}|${e.at?.toISOString()}`));
   return rows.flatMap((r) => {
     if (r.overrideOf) {
       const start = r.startAt;
@@ -278,7 +291,7 @@ const proposalView = (p: ProposalRow): CalendarProposalView => ({
   rule: (p.rule as EventRule | null) ?? null,
 });
 
-async function checkParticipants(db: Database, orgId: string, participants: CalendarActor[]) {
+async function checkParticipants(db: Executor, orgId: string, participants: CalendarActor[]) {
   const people = participants.filter((p) => p.type === "person").map((p) => p.id);
   const bots = participants.filter((p) => p.type === "agent").map((p) => p.id);
   if (people.length > 0) {
@@ -525,6 +538,7 @@ export interface CalendarEventPatch {
   startDate?: string;
   endDate?: string;
   timezone?: string;
+  participants?: CalendarActor[];
   recurrence?: Recurrence;
   rule?: EventRule | null;
   location?: string | null;
@@ -545,12 +559,55 @@ async function requireEventEditor(db: Database, userId: string, orgId: string, e
 }
 
 async function copyAttendees(tx: Executor, orgId: string, fromId: string, toId: string) {
-  const rows = await tx.select().from(calendarAttendees).where(eq(calendarAttendees.eventId, fromId));
+  const rows = await tx
+    .select()
+    .from(calendarAttendees)
+    .where(and(eq(calendarAttendees.orgId, orgId), eq(calendarAttendees.eventId, fromId)));
   if (rows.length === 0) return;
   await tx
     .insert(calendarAttendees)
     .values(rows.map(({ id: _id, eventId: _e, ...a }) => ({ ...a, orgId, eventId: toId })))
     .onConflictDoNothing();
+}
+
+/** Apply a guest list to the saved event or occurrence. Kept guests keep their RSVP and response time. */
+async function changeGuests(tx: Executor, event: EventRow, participants: CalendarActor[]) {
+  const { orgId, id: eventId } = event;
+  const here = and(eq(calendarAttendees.orgId, orgId), eq(calendarAttendees.eventId, eventId));
+  const current = await tx.select().from(calendarAttendees).where(here);
+  const guests = uniqueActors(participants);
+  const same = (row: (typeof current)[number], actor: CalendarActor) =>
+    row.attendeeType === actor.type && row.attendeeId === actor.id;
+  const remove = current.filter(
+    (r) =>
+      !(r.attendeeType === event.createdByType && r.attendeeId === event.createdById) &&
+      !guests.some((p) => same(r, p)),
+  );
+  const add = guests.filter((p) => !current.some((r) => same(r, p)));
+  await checkParticipants(tx, orgId, add);
+  if (remove.length) {
+    await tx.delete(calendarAttendees).where(
+      and(
+        here,
+        inArray(
+          calendarAttendees.id,
+          remove.map((r) => r.id),
+        ),
+      ),
+    );
+  }
+  if (add.length) {
+    await tx.insert(calendarAttendees).values(
+      add.map((p) => ({
+        orgId,
+        eventId,
+        attendeeType: p.type,
+        attendeeId: p.id,
+        status: "needs_action",
+      })),
+    );
+  }
+  return add.filter((p) => p.type === "person").map((p) => p.id);
 }
 
 /** The occurrence an "only this one / this and following" refers to, checked against the series. */
@@ -609,7 +666,11 @@ export async function updateCalendarEvent(
   const row = await requireEventEditor(db, userId, orgId, eventId);
   const scope = patch.scope ?? "all";
   const repeating = !row.overrideOf && storedRule(row) !== null;
-  const result = await db.transaction(async (tx) => {
+  const { result, invited } = await db.transaction(async (tx) => {
+    const finish = async (result: EventRow) => ({
+      result,
+      invited: patch.participants ? await changeGuests(tx, result, patch.participants) : [],
+    });
     // An edited occurrence, or a single event: change it in place.
     if (row.overrideOf || !repeating) {
       const fields = patched(row, patch, { start: row.startAt, end: row.endAt });
@@ -630,7 +691,7 @@ export async function updateCalendarEvent(
         })
         .where(eq(calendarEvents.id, row.id))
         .returning();
-      return updated ?? row;
+      return finish(updated ?? row);
     }
     const duration = row.endAt.getTime() - row.startAt.getTime();
     if (scope === "this") {
@@ -652,7 +713,7 @@ export async function updateCalendarEvent(
           .set({ ...fields, updatedAt: new Date() })
           .where(eq(calendarEvents.id, existing.id))
           .returning();
-        return updated ?? existing;
+        return finish(updated ?? existing);
       }
       const { id: _id, createdAt: _c, updatedAt: _u, ...copy } = row;
       const [override] = await tx
@@ -670,7 +731,7 @@ export async function updateCalendarEvent(
         .returning();
       if (!override) throw new Error("override insert returned nothing");
       await copyAttendees(tx, orgId, row.id, override.id);
-      return override;
+      return finish(override);
     }
     if (scope === "following") {
       const at = occurrenceOf(row, patch.occurrenceStart);
@@ -684,12 +745,12 @@ export async function updateCalendarEvent(
         );
         const { id: _id, createdAt: _c, updatedAt: _u, ...copy } = row;
         const fields = patched(row, patch, { start: at, end: new Date(at.getTime() + duration) });
-        let nextRule: EventRule | null =
-          patch.rule !== undefined || patch.recurrence !== undefined
-            ? (patch.rule ?? LEGACY_RULES[patch.recurrence ?? "none"] ?? null)
-            : stored;
-        if (nextRule?.count) {
-          // The new series gets the occurrences the old one had left.
+        const keepRule = patch.rule === undefined && patch.recurrence === undefined;
+        let nextRule: EventRule | null = keepRule
+          ? stored
+          : (patch.rule ?? LEGACY_RULES[patch.recurrence ?? "none"] ?? null);
+        if (keepRule && nextRule?.count) {
+          // Only an inherited rule counts occurrences before the split.
           const before = occurrences({ ...row, exdates: [] }, row.startAt, at).length;
           nextRule = { ...nextRule, count: Math.max(1, nextRule.count - before) };
         }
@@ -722,7 +783,7 @@ export async function updateCalendarEvent(
           .update(calendarEvents)
           .set({ overrideOf: next.id })
           .where(and(eq(calendarEvents.overrideOf, row.id), gte(calendarEvents.originalStart, at)));
-        return next;
+        return finish(next);
       }
       // "This and following" from the first one is the whole series.
     }
@@ -757,8 +818,9 @@ export async function updateCalendarEvent(
         .set({ originalStart: sql`${calendarEvents.originalStart} + ${`${shift} milliseconds`}::interval` })
         .where(eq(calendarEvents.overrideOf, row.id));
     }
-    return updated ?? row;
+    return finish(updated ?? row);
   });
+  await notifyInvited(deps, result, userId, invited);
   const out = view(result, await attendeesOf(db, [result.id]));
   if (result.channelId) {
     await publishChannelEvent(deps.pubsub, { type: "calendar.event_updated", channelId: result.channelId, event: out });
@@ -924,7 +986,7 @@ export async function calendarRange(deps: CalendarDeps, userId: string, orgId: s
     db,
     rows.map((r) => r.id),
   );
-  const events = expand(rows, from, to)
+  const events = (await expand(db, orgId, rows, from, to))
     .map((o) => view(o.row, attendees, o))
     .sort((a, b) => a.start.localeCompare(b.start));
 
@@ -1023,6 +1085,8 @@ async function busy(db: Database, orgId: string, who: CalendarActor[], from: Dat
       ),
     );
   return expand(
+    db,
+    orgId,
     rows.map((r) => r.event),
     from,
     to,
@@ -1302,5 +1366,5 @@ export async function agentEvents(
     db,
     rows.map((r) => r.id),
   );
-  return expand(rows, from, to).map((o) => view(o.row, attendees, o));
+  return (await expand(db, orgId, rows, from, to)).map((o) => view(o.row, attendees, o));
 }

@@ -394,15 +394,20 @@ export function connectedDetail(
   t: TFunction,
   item: Pick<ConnectedItem, "def" | "server" | "toolsError" | "ownerUserId">,
   routine: { agent: string; name: string; later?: boolean } | null,
+  /** Who can use it, when connecting asked (`whoCanUseText`). */
+  who?: string,
 ): string {
   // In the first run its first delivery is its first run: it was made, nothing started.
   if (routine?.later) return t("connectFlow.routine.created", { name: routine.name });
-  if (routine) return t("connectorUse.routineStarted", routine);
+  if (routine) {
+    const started = t("connectorUse.routineStarted", routine);
+    return who ? t("common.joinSentences", { a: who, b: started }) : started;
+  }
   if (item.toolsError) return t("connectors.noToolsNow");
   if (item.ownerUserId) {
     return t(isGitHostConnector(item.def?.id) ? "connectors.personal.githubDone" : "connectors.personal.done");
   }
-  return connectedSummary(t, item);
+  return connectedSummary(t, item, who);
 }
 
 /** i18n key of an id (`cloudflare-bindings` → `cloudflare_bindings`). */

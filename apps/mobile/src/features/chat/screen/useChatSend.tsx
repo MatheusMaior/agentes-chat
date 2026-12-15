@@ -635,6 +635,8 @@ export function useChatSend({
         channelId,
         ...(threadId ? { threadId } : {}),
       });
+      // The row switches from the upload to the delivered file with its version and dimensions already known.
+      qc.setQueryData(keys.artifact(orgId, saved.id), saved);
       return { id: saved.id, version: saved.version, title: saved.title };
     } catch (error) {
       // A file this phone couldn't read or hand over; the server's refusals and the network's are no bug here.

@@ -712,6 +712,20 @@ describe("approval flow (end to end)", () => {
     // The turns before its step, never the one after it.
     const detail = await getApproval(f.db, f.owner.id, f.org.id, ran?.id ?? "");
     expect(detail.trail?.map((s) => s.text)).toEqual(["Let me look at the PR.", "Tests pass, merging."]);
+    // The message its run answers, to open in its conversation; a list reads no messages for it.
+    expect(detail.trigger).toMatchObject({
+      channelId: f.general.id,
+      threadId: null,
+      author: { type: "person", id: f.owner.id },
+      text: "@dev merge PR 42 if the tests pass",
+    });
+    expect(listed.filter((query) => query.includes("trigger_message_id"))).toEqual([]);
+    // A long one is quoted by its start.
+    await f.db
+      .update(schema.messages)
+      .set({ body: "x".repeat(400) })
+      .where(eq(schema.messages.body, "@dev merge PR 42 if the tests pass"));
+    expect((await getApproval(f.db, f.owner.id, f.org.id, ran?.id ?? "")).trigger?.text).toBe(`${"x".repeat(280)}…`);
   });
 
   test("refused: the model is told why, nothing is merged", async () => {

@@ -8,9 +8,10 @@
   gap: var(--space-3);
   margin: var(--space-3) var(--space-4) 0;
   padding: var(--space-3);
-  border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   background: var(--surface-raised);
+  /* Over the conversation: the floating elevation, whose ring is its edge. */
+  box-shadow: var(--e2);
 }
 
 .call-stage__status {
@@ -36,21 +37,25 @@
   aspect-ratio: 16 / 9;
 }
 
-.call-tile-slot__sky {
-  height: 100%;
-}
-
 .call-captions {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--space-2);
+  /* About four lines, the newest at the bottom: older ones scroll up, the tiles and the bar keep their place. */
+  max-height: calc(var(--space-8) * 4);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   font-size: var(--text-md);
 }
 
 .call-captions__line {
   margin: 0;
-  overflow-wrap: anywhere;
   color: var(--ink2);
+}
+
+.call-captions__words {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .call-captions__line[data-final] {
@@ -67,9 +72,11 @@
   gap: var(--space-2);
   margin: var(--space-3) var(--space-4) 0;
   padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--line);
   border-radius: var(--radius-md);
   background: var(--surface-raised);
+  box-shadow: var(--e2);
+  /* The faces' rings are cut out of this floating card, not the page under it. */
+  --stack-ring: var(--surface-raised);
 }
 
 .call-notice p {
@@ -84,11 +91,6 @@
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
-}
-
-.call-strip__faces {
-  display: inline-flex;
-  gap: var(--space-2);
 }
 
 .call-strip__acts,
@@ -116,7 +118,6 @@
   width: 280px;
   max-width: calc(100vw - 2 * var(--space-4));
   padding: var(--space-2);
-  border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   background: var(--surface-raised);
   box-shadow: var(--e2);
@@ -130,32 +131,142 @@
   overflow-wrap: anywhere;
 }
 
+/* A call ringing me: the caller's face, rings going out from it, then who and where, centred. */
 .call-ring {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: var(--space-4);
+  /* Room around the face for the rings, which grow past it. */
+  padding: var(--space-8) var(--dialog-pad) var(--space-2);
+  text-align: center;
+}
+
+/* The xl face's size and a face tile's corners (30%), so the rings follow a person's photo and an agent's sky alike. */
+.call-ring__face {
+  position: relative;
+  display: grid;
+  width: 112px;
+  height: 112px;
+  border-radius: 30%;
+}
+
+.call-ring__face[data-agent] > * {
+  border-radius: inherit;
+  overflow: hidden;
+}
+
+.call-ring__face::before,
+.call-ring__face::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--line-strong);
+  border-radius: inherit;
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .call-ring__face::before,
+  .call-ring__face::after {
+    animation: call-ring-out 2s cubic-bezier(0.2, 0.6, 0.3, 1) infinite;
+  }
+
+  .call-ring__face::after {
+    animation-delay: 0.6s;
+  }
+
+  .call-ring__face {
+    animation: call-ring-nudge 3s ease-in-out infinite;
+  }
+}
+
+@keyframes call-ring-out {
+  0% {
+    opacity: 0.7;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.45);
+  }
+}
+
+/* A small shake with each ring, then still: the face asks, it doesn't bounce. */
+@keyframes call-ring-nudge {
+  0%,
+  18%,
+  100% {
+    rotate: 0deg;
+  }
+  4%,
+  12% {
+    rotate: -4deg;
+  }
+  8% {
+    rotate: 4deg;
+  }
+}
+
+.call-ring__words {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.call-ring__words b {
+  font-size: var(--text-lg);
+  line-height: 1.3;
+}
+
+.call-ring__words span {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+/*
+ * Decline on the left and Answer on the right share the row, halves of it: one row at 320 too, and on a phone too, where
+ * a dialog's foot would stack its buttons (a phone's own call screen keeps the two sides). Its own row, at a dialog
+ * foot's insets.
+ */
+.call-ring__acts {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--dialog-part-end) var(--dialog-pad) var(--dialog-pad);
+}
+
+.call-ring__acts > * {
+  flex: 1 1 0;
+  min-width: 0;
 }
 
 .voice-roster {
   margin: 0;
-  padding: 0 0 var(--space-1) var(--space-6);
+  /* Apart from its channel's row above and the next row below, indented under the channel's name. */
+  padding: var(--space-2) 0 var(--space-2) var(--space-6);
   list-style: none;
 }
 
 .voice-roster__row {
   gap: var(--space-2);
-  min-height: var(--control-h-sm);
+  /* Browsers without the lh unit: about 32 tall on the sidebar's line. */
+  padding-block: var(--space-1);
   color: var(--ink2);
   font-size: var(--text-sm);
 }
 
-.voice-roster__face,
-.call-face {
-  display: inline-flex;
-  flex-shrink: 0;
+/* 32 tall on one line, the name in its middle: the face rides the first line (`.ac-iconline`). */
+@supports (top: 1lh) {
+  .voice-roster__row {
+    padding-block: calc((var(--control-h-sm) - 1lh) / 2);
+  }
 }
 
+.voice-roster__face,
 .voice-roster__row[data-joining] {
   color: var(--muted);
 }
@@ -175,6 +286,12 @@
   gap: var(--space-3);
   max-width: var(--msg-card-w);
   margin-top: var(--space-2);
+}
+
+/* "Writing the recap" and "couldn't be written": one quiet line where the items will be. */
+.call-recap__state {
+  margin: 0;
+  color: var(--muted);
 }
 
 .call-recap__sec {
@@ -199,26 +316,19 @@
   list-style: none;
 }
 
-.call-recap__item {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-
-.call-recap__facts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
+/* The task's number and its due date: quiet facts beside the item's words, in the facts' size. */
+.call-recap__num {
+  margin-inline-end: var(--space-1);
   color: var(--muted);
   font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
 }
 
-.call-recap__owner {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-width: 0;
-  overflow-wrap: anywhere;
+.call-recap__due {
+  margin-inline-start: var(--space-2);
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: var(--text-sm);
 }
 
 .call-recap__part p,
@@ -251,8 +361,10 @@
   gap: var(--space-2);
 }
 
+/* Invite an agent: the kit's `MediaRowButton`s, their plates reaching out by their padding so the faces line up with
+   the search field over them. Their padding alone keeps them apart: one plate shows at a time. */
 .call-invite {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  margin-inline: calc(-1 * var(--space-3));
 }

@@ -494,7 +494,12 @@ html:not([data-pointer]) .issue-card:focus-visible {
 .issue-faces .ac-avatar-stack > .ac-avatar + .ac-avatar {
   margin-inline-start: -6px;
 }
-.issue-faces .ac-avatar-stack > .ac-avatar[data-kind="person"]:not(:has(img)) + .ac-avatar {
+/* Initials and drawn portraits keep their full width. Watching for img here made WebKit recalculate styles
+   across all open conversations whenever a link's icon changed, even with the board closed. */
+.issue-faces
+  .ac-avatar-stack
+  > .ac-avatar[data-kind="person"]:has(> :is(.ac-avatar__initials, .ac-portrait))
+  + .ac-avatar {
   margin-inline-start: 0;
 }
 /* Each face is cut out of what it stands on: the card's own face, a field's. */
@@ -1175,7 +1180,7 @@ body.issues-dragging
   border: 0;
   border-radius: var(--control-r-sm);
   background: var(--field-bg);
-  box-shadow: inset 0 0 0 1px var(--field-line);
+  box-shadow: var(--field-inset);
   color: var(--ink2);
   font: inherit;
   font-size: 13px;
@@ -1818,7 +1823,9 @@ html:not([data-pointer]) .issue-ask__other:focus-visible {
   padding: 12px 14px;
   border-radius: var(--radius-md);
   background: var(--field-bg, var(--surface-raised));
-  box-shadow: 0 0 0 1px var(--field-line, var(--line));
+  box-shadow:
+    0 0 0 1px var(--field-line),
+    var(--field-top);
 }
 .issue-new__editor:focus-within {
   box-shadow: var(--focus-ring);

@@ -358,6 +358,9 @@
     "headerAgent": "{{who}}。打开资料",
     "headerChannel": "{{who}}。选项",
     "headerMembers": "{{who}}。查看成员",
+    "inPortrait": "群头像中的成员",
+    "otherParticipants": "其他成员（{{count}} 人）",
+    "seeParticipants": "查看所有成员（{{count}} 人）",
     "switchHint": "长按以切换对话",
     "switchTitle": "切换对话",
     "switchSearch": "搜索对话",
@@ -2649,7 +2652,16 @@
       "routine": "它的例行工作",
       "title": "标题",
       "titlePlaceholder": "小组件的简短名称",
-      "titleSaved": "标题已保存"
+      "titleSaved": "标题已保存",
+      "screenAdd": "添加到主屏幕",
+      "screenTitle": "主屏幕小组件",
+      "screenPrivacy": "此小组件将出现在手机的小组件库中。任何能看到主屏幕的人都能读到其中的数据。",
+      "screenAllow": "允许此小组件",
+      "screenStop": "停止显示数据",
+      "screenIos": "长按主屏幕上的空白处。轻点“编辑”，然后轻点“添加小组件”，或轻点“+”。搜索 agentes 并添加小组件。",
+      "screenChoose": "如需选择显示的内容，请长按小组件，然后轻点“编辑小组件”。",
+      "screenLatest": "此 iPhone 会显示你最近允许的小组件。",
+      "screenAndroid": "长按主屏幕上的空白处。点按“小组件”，搜索 agentes，然后选择你的小组件。"
     },
     "example": {
       "stats1": "访客",
@@ -3210,7 +3222,6 @@
     "ringing": "来电",
     "ringingIn": "{{place}} 中的通话",
     "decline": "拒绝",
-    "reply": "消息",
     "answer": "接听",
     "endedTitle": "通话已结束",
     "endedIdle": "安静了一段时间后，通话已结束。",
@@ -3239,7 +3250,10 @@
       "tabRecap": "纪要",
       "tabTranscript": "文字记录",
       "noTranscript": "此通话没有文字记录",
-      "missing": "请从聊天中的消息打开纪要"
+      "missing": "请从聊天中的消息打开纪要",
+      "writing": "正在撰写总结",
+      "failed": "无法撰写总结",
+      "readTranscript": "阅读文字记录"
     },
     "voice": {
       "title": "语音与通话",

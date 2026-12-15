@@ -9,11 +9,10 @@ import {
   changeState,
   proposalSections,
   proposalTarget,
-  proposerOf,
   removalOf,
   reviewWords,
 } from "@agenteschat/client/lib/proposals";
-import { actionTone, Button, ButtonTint, cx, diffLines } from "@agenteschat/ui";
+import { Button, cx, diffLines } from "@agenteschat/ui";
 import type { TFunction } from "i18next";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -23,7 +22,6 @@ import { inlineWords } from "@/lib/markdown";
 import { useOrg } from "./org-context";
 import { ProseDiff } from "./ProseDiff";
 import { RequestMore } from "./RequestCard";
-import { colorOf } from "./Sky";
 import "./agent-actions.css";
 import "./change-in-chat.css";
 
@@ -192,18 +190,16 @@ function ChangeBubble({ rows }: { rows: Proposal[] }) {
         </ul>
       )}
       <div className="ag-chg__foot ac-acts">
-        {/* The agent asking a person, as every request: its one button in the agent's deep tone. */}
+        {/* The agent asking a person, as every request: its one button the kit's own, the bubble's one strong button. */}
         {asking && (
-          <ButtonTint color={actionTone(colorOf(dir.anyAgent(proposerOf(rows[0] as Proposal))))}>
-            <Button
-              size="sm"
-              variant="primary"
-              loading={decide.isPending}
-              onClick={() => decide.mutate({ accept: rows.map((p) => p.id) })}
-            >
-              {t(deleting ? "rightHand.remove.deleteNow" : "proposals.makeChange")}
-            </Button>
-          </ButtonTint>
+          <Button
+            size="sm"
+            variant="primary"
+            loading={decide.isPending}
+            onClick={() => decide.mutate({ accept: rows.map((p) => p.id) })}
+          >
+            {t(deleting ? "rightHand.remove.deleteNow" : "proposals.makeChange")}
+          </Button>
         )}
         {!each && said[0] && <span className="ag-chg__state">{said[0]}</span>}
         {texts.length > 0 && (

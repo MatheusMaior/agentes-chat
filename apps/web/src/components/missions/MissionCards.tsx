@@ -51,6 +51,7 @@ import {
 } from "@agenteschat/client/lib/missions";
 import { edit, patchIn } from "@agenteschat/client/lib/optimistic";
 import {
+  AvatarStack,
   Button,
   Checkbox,
   Chip,
@@ -1036,7 +1037,10 @@ export function MissionDeliveryCard({ message }: { message: Message }) {
                   />
                   <label htmlFor={`dl-${d.id}-${c.id}`}>{c.text}</label>
                   {others.length > 0 && (
-                    <span className="mi-delivery__by" title={others.map((u) => dir.memberById.get(u)?.name).join(", ")}>
+                    <AvatarStack
+                      className="mi-delivery__by"
+                      title={others.map((u) => dir.memberById.get(u)?.name).join(", ")}
+                    >
                       {others.slice(0, 3).map((u) => (
                         <ActorAvatar
                           key={u}
@@ -1045,7 +1049,7 @@ export function MissionDeliveryCard({ message }: { message: Message }) {
                           size="xs"
                         />
                       ))}
-                    </span>
+                    </AvatarStack>
                   )}
                 </li>
               );

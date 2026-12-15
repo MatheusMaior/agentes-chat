@@ -13,17 +13,19 @@ import {
 import { type Level, type LevelState, levelIn, resourcesOf, saveLevels } from "@agenteschat/client/lib/access-levels";
 import { canEditAudience, managesAgent } from "@agenteschat/client/lib/audience";
 import { type ConnectedItem, connectedItems, itemName } from "@agenteschat/client/lib/connected";
-import { levelChoices, topLevel } from "@agenteschat/client/lib/connector-use";
+import { connectChosen, levelChoices, topLevel } from "@agenteschat/client/lib/connector-use";
 import { githubDisconnectNote } from "@agenteschat/client/lib/github-app";
 import { connectorBrand } from "@agenteschat/client/lib/scopes";
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useNavigation } from "expo-router";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
 import {
   Button,
   EmptyState,
+  FacePile,
   GroupedFooter,
   GroupedList,
   GroupedRow,
@@ -42,7 +44,7 @@ import { SheetTitle } from "../shared/PromptForm";
 import { errorHaptic, goBack, successHaptic } from "../shared/parts";
 import { useSheet } from "../shared/SheetHost";
 import { ConnectionCover } from "./ConnectionCover";
-import { openWhoPick } from "./connect";
+import { openWhoPick, useSayConnected } from "./connect";
 import {
   agentsMatching,
   agentUseLine,
@@ -83,13 +85,11 @@ export function AgentFaces({
 }) {
   if (agents.length === 0) return null;
   return (
-    <View style={styles.faces} accessible={false}>
-      {agents.slice(0, max).map((a, i) => (
-        <View key={a.id} style={i > 0 ? [styles.over, { borderColor: ground, borderRadius: size / 3 }] : null}>
-          <AgentFace agentId={a.id} size={size} live={false} />
-        </View>
+    <FacePile size={size} ground={ground}>
+      {agents.slice(0, max).map((a) => (
+        <AgentFace key={a.id} agentId={a.id} size={size} live={false} />
       ))}
-    </View>
+    </FacePile>
   );
 }
 
@@ -180,7 +180,21 @@ export function useWhoAccess(item: ConnectedItem) {
         topLevel(levels),
       ),
     );
-  return { list, level, levels, set, setLevel, all, busy, loading: dir.loading || access.loading };
+  // An agent's access doesn't list the connection yet (no tools read from it): no check would say what it gives.
+  const known = tree !== undefined && resourcesOf(tree).some((r) => r.id === resourceId);
+  return {
+    list,
+    agents: dir.agents,
+    level,
+    levels,
+    set,
+    setLevel,
+    all,
+    busy,
+    known,
+    loading: dir.loading || access.loading,
+    fetching: access.fetching,
+  };
 }
 
 /** An agent's check (on "Pick agents", or alone): its face, its name, and the part it has or its role under them. */
@@ -366,19 +380,22 @@ function WhoChoices({ item }: { item: ConnectedItem }) {
  * only, as every picker of the app: a row has one tap, so an agent's level is picked on "Who uses it", in its row
  * there, and only an agent with part of it says so here.
  */
-export function WhoPickScreen({ connectionId }: { connectionId: string }) {
+export function WhoPickScreen({ connectionId, fresh = false }: { connectionId: string; fresh?: boolean }) {
   const { t } = useTranslation();
   const { item, loading, failed, retry } = useConnectionItem(connectionId);
+  // Connecting's last step says it connected; its screen's line, who uses it.
+  const title = fresh && item ? t("connectFlow.done.title", { name: itemName(t, item) }) : t("connectorUse.who.pick");
+  const subtitle = fresh ? t("connectors.who") : item ? itemName(t, item) : undefined;
   return (
     <SettingsPage
-      title={t("connectorUse.who.pick")}
-      {...(item ? { subtitle: itemName(t, item) } : {})}
+      title={title}
+      {...(subtitle ? { subtitle } : {})}
       {...(Platform.OS === "android"
         ? {}
         : { action: { label: t("mobile.common.done"), onPress: () => goBack("/connectors") } })}
     >
       {item ? (
-        <WhoPickList item={item} />
+        <WhoPickList item={item} fresh={fresh} />
       ) : loading ? (
         <SkeletonList rows={3} />
       ) : failed ? (
@@ -390,12 +407,49 @@ export function WhoPickScreen({ connectionId }: { connectionId: string }) {
   );
 }
 
-function WhoPickList({ item }: { item: ConnectedItem }) {
+/**
+ * The checks. As connecting's last step (`fresh`) the agents' access is read again first (trees cached from before
+ * don't list the new connection), and leaving, by "Done" or back, says it connected and who uses it
+ * (`useSayConnected`); with nobody to choose, or a connection their access doesn't list yet, it leaves at once.
+ */
+function WhoPickList({ item, fresh }: { item: ConnectedItem; fresh: boolean }) {
   const { t } = useTranslation();
+  const qc = useQueryClient();
+  const orgId = useOrgId();
   const who = useWhoAccess(item);
+  const say = useSayConnected();
   const [query, setQuery] = useState("");
-  if (who.loading) return <SkeletonList rows={3} />;
-  if (who.list.length === 0) return <EmptyState size="inline" title={t("connectors.usedByNone")} />;
+  // Only the first read is waited for: each check reads the agents' access again too, and the list stays up meanwhile.
+  const [read, setRead] = useState(!fresh);
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    if (fresh) void qc.invalidateQueries({ queryKey: keys.access(orgId) }).finally(() => setRead(true));
+  }, [fresh, qc, orgId]);
+  if (!ready && read && !who.loading && !(fresh && who.fetching)) setReady(true);
+  const leave = useRef(() => {});
+  leave.current = () =>
+    void say(
+      item.id,
+      {},
+      ready && who.known ? connectChosen(who.agents, who.list, (id) => who.level(id) !== "none") : null,
+    );
+  const navigation = useNavigation();
+  // Once the screen is gone (Done, back, a swipe): its unsubscribing waits a microtask, as `removed` comes after cleanup.
+  useEffect(() => {
+    if (!fresh) return;
+    const off = navigation.addListener("removed", () => leave.current());
+    return () => queueMicrotask(off);
+  }, [fresh, navigation]);
+  const nothing = ready && (who.list.length === 0 || (fresh && !who.known));
+  useEffect(() => {
+    if (fresh && nothing) goBack("/connectors");
+  }, [fresh, nothing]);
+  if (!ready || nothing)
+    return who.list.length === 0 && ready ? (
+      <EmptyState size="inline" title={t("connectors.usedByNone")} />
+    ) : (
+      <SkeletonList rows={3} />
+    );
   const q = query.trim();
   const shown = agentsMatching(who.list, q);
   const allOn = shown.every((a) => who.level(a.id) !== "none");
@@ -416,10 +470,11 @@ function WhoPickList({ item }: { item: ConnectedItem }) {
       {shown.length > 0 ? (
         <GroupedList>
           {/* Every agent shown (the search's, while one is typed) on, or all of them off once they all are. */}
-          {shown.length > 1 && (
+          {shown.length > 1 ? (
             <GroupedRow
               label={t("connectorUse.who.all")}
               checked={allOn}
+              many
               disabled={who.busy}
               onPress={() =>
                 void who.set(
@@ -428,7 +483,7 @@ function WhoPickList({ item }: { item: ConnectedItem }) {
                 )
               }
             />
-          )}
+          ) : null}
           {shown.map((a) => {
             const l = who.level(a.id);
             return (
@@ -528,8 +583,5 @@ export function DisconnectSheet({
 const styles = StyleSheet.create({
   center: { textAlign: "center" },
   search: { paddingTop: 4, paddingBottom: 4 },
-  faces: { flexDirection: "row", alignItems: "center" },
-  // Each face over the one before it, cut out of it by a ring of the color under them.
-  over: { marginLeft: -4, borderWidth: 1.5 },
   sheet: { gap: 12 },
 });

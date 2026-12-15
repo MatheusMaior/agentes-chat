@@ -15,6 +15,7 @@ import {
   MisconfiguredError,
   OrgDeletingError,
   orgStanding,
+  type RoutineDeps,
   type RoutineHookConfig,
   type RoutineHookDeps,
   requireAgentDetails,
@@ -71,6 +72,16 @@ export const routineConnectorDeps = (deps: AppDeps): ConnectorTriggerDeps => {
     composio,
   };
 };
+
+/** What a routine's changes need from the server, as its page's route passes them. */
+export const routineDepsOf = (deps: AppDeps): RoutineDeps => ({
+  db: deps.db,
+  pubsub: deps.adapters.pubsub,
+  context: deps.extras?.context,
+  mail: deps.adapters.mail,
+  hooks: hookConfig(deps.config),
+  connectors: routineConnectorDeps(deps),
+});
 
 /** What the right hand's catalog actions need from the server, as each screen's route passes it (`ActionServices`). */
 export const actionServices = (deps: AppDeps): ActionServices => {

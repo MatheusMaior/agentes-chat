@@ -28,8 +28,8 @@ const CONTROL =
   'button,a,[role="button"],[role="tab"],[role="menuitem"],[role="option"],[role="radio"],[role="checkbox"],[role="switch"],[role="slider"]';
 
 /**
- * Watching the agent's screen or page in the computer dialog: a click, a tap, a key or a paste asks "Quer assumir o
- * controle?" and sends nothing there. The question stays through more clicks and keys, so the person knows they aren't
+ * Watching the agent's screen or page in the computer dialog: a click, a tap (on the picture, not the stage's ground
+ * round it), a key or a paste asks "Quer assumir o controle?" and sends nothing there. The question stays through more clicks and keys, so the person knows they aren't
  * in control; only Cancelar, Esc or taking control close it, and the next try asks again. Keys and pastes count with
  * the focus anywhere in the stage's dialog but a field (a control keeps its Enter, Space and arrows), and shortcuts
  * stay the browser's (`aimsAtScreen`). `offer`: watching, live, and nothing else in the way. `take`: the agent is idle,
@@ -93,7 +93,9 @@ export function useAskControl(offer: boolean, take?: (() => void) | false) {
         ref,
         tabIndex: 0,
         onPointerDownCapture: (e: PointerEvent<HTMLElement>) => {
-          if (own(e.target)) return;
+          // The stage's own ground round the picture (a full screen's night, ADR 0058 §19) is not the computer: a press
+          // there asks nothing.
+          if (own(e.target) || e.target === e.currentTarget) return;
           if (e.pointerType === "touch") {
             tapAt.current = { x: e.clientX, y: e.clientY };
             return;

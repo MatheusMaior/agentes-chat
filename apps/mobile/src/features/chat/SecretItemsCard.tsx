@@ -15,7 +15,7 @@ import { StyleSheet, TextInput, View } from "react-native";
 import { Button, fieldText, Locked, Text } from "@/ui";
 import { useColors, useOrgId, useWhen } from "../shared/hooks";
 import { successHaptic } from "../shared/parts";
-import { type AskAnswer, AskButtons, AskCard, AskFoot, useAskStore, useAskTint, useExpired } from "./asks";
+import { type AskAnswer, AskButtons, AskCard, AskFoot, useAskStore, useExpired } from "./asks";
 import { AskChoices } from "./cards";
 import { useRowDirectory, useRowMeId } from "./row-data";
 
@@ -34,7 +34,6 @@ export function SecretItemsCard({ request }: { request: SecretRequest }) {
   const when = useWhen();
   const c = useColors();
   const asks = useAskStore();
-  const tint = useAskTint(request.agentId);
   const [answered, setAnswered] = useState<SecretRequest | null>(null);
   const r = answered ?? request;
   const expired = useExpired(r.expiresAt);
@@ -187,6 +186,8 @@ export function SecretItemsCard({ request }: { request: SecretRequest }) {
                   picked={picked}
                   busy={busy !== null}
                   onPick={(i) => void share(i)}
+                  // Their last line, as the web's: typing another one instead, until its field is open.
+                  other={another ? null : { label: t("vault.card.another"), onPress: () => setAnother(true) }}
                 />
               </>
             ) : null}
@@ -254,67 +255,58 @@ export function SecretItemsCard({ request }: { request: SecretRequest }) {
       foot={
         <AskFoot>
           {mine && pending && item ? (
-            <>
-              <AskButtons
-                request
-                primary={
-                  item.state || typing ? (
-                    <Button
-                      variant="primary"
-                      size="ask"
-                      tint={tint}
-                      label={t(item.state ? "secret.items.next" : "secret.items.save")}
-                      loading={busy === "save"}
-                      disabled={busy !== null || looking}
-                      onPress={save}
-                    />
-                  ) : (
-                    <Button
-                      variant="text"
-                      size="ask"
-                      muted
-                      label={t("vault.card.another")}
-                      disabled={busy !== null}
-                      onPress={() => setAnother(true)}
-                    />
-                  )
-                }
-                secondary={
-                  item.state ? undefined : (
-                    <Button
-                      variant="ghost"
-                      size="ask"
-                      muted
-                      label={t("secret.items.skip")}
-                      loading={busy === "skip"}
-                      disabled={busy !== null}
-                      onPress={() => void answer({ skip: true })}
-                    />
-                  )
-                }
-              />
-              <View style={styles.row}>
-                {step > 0 ? (
+            // The request cards' decision, as the web's: "Save" (or "Next" once this one is done), the card's one
+            // strong button, then Skip, Back and Decline (Stop once one is answered), two to a line.
+            <AskButtons
+              request
+              primary={
+                item.state || typing ? (
                   <Button
-                    variant="text"
-                    size="card"
+                    variant="primary"
+                    size="ask"
+                    label={t(item.state ? "secret.items.next" : "secret.items.save")}
+                    loading={busy === "save"}
+                    disabled={busy !== null || looking}
+                    onPress={save}
+                  />
+                ) : null
+              }
+              secondary={[
+                item.state ? null : (
+                  <Button
+                    key="skip"
+                    variant="ghost"
+                    size="ask"
+                    muted
+                    label={t("secret.items.skip")}
+                    loading={busy === "skip"}
+                    disabled={busy !== null}
+                    onPress={() => void answer({ skip: true })}
+                  />
+                ),
+                step > 0 ? (
+                  <Button
+                    key="back"
+                    variant="ghost"
+                    size="ask"
                     muted
                     label={t("secret.items.back")}
                     disabled={busy !== null}
                     onPress={() => goTo(r, step - 1)}
                   />
-                ) : null}
+                ) : null,
                 <Button
-                  variant="text"
-                  size="card"
+                  key="decline"
+                  variant="ghost"
+                  size="ask"
                   muted
                   label={t(someAnswered ? "secret.items.stop" : "secret.decline")}
                   loading={busy === "decline"}
                   disabled={busy !== null}
                   onPress={() => void decline()}
-                />
-              </View>
-            </>
+                />,
+              ]}
+            />
           ) : (
             <Text variant="small" tone="muted">
               {t("secret.waitingFor", { person })}
@@ -337,5 +329,4 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   input: { ...fieldText("body"), paddingVertical: 8 },
-  row: { flexDirection: "row", gap: 16 },
 });

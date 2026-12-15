@@ -27,3 +27,9 @@ Most models an agent thinks with read up to a million tokens. Every turn resends
 - A long conversation on a smaller limit compacts sooner: cheaper and faster turns, less of the early conversation kept word for word.
 - The API brain's 500K cap no longer applies to an agent that chose a limit; agents left on "Automático" keep it.
 - The model catalog's windows now reach the apps (`contextWindow` on `GET …/models` and on each brain's model choices). *Amended 2026-10-31:* a coding plan's models are not among a brain's model choices, so the web reads a plan model's window from its catalog id: 1M where it ends in Claude Code's `[1m]` (`contextChoices` in `packages/client/src/lib/context-limits.ts`).
+
+## Addendum (2026-12-15) · Saved limits and discovered windows
+
+A model's advertised window (ADR 0146) determines the available presets. An agent with an older limit outside those presets, such as 120K, still runs under that limit. The settings response and both apps now show it so the owner can clear it or pick a supported size. Only the current presets can be newly set or copied. Discovering a larger window never overwrites a saved choice.
+
+The existing automatic input caps stay in place, 500K on the API and 200K on Claude Code and Codex. A coding plan's advertised window bounds what Claude Code receives when the runner supports that size. A 1M window includes output and safety margin. For instance, reserving 128K output and 5% margin leaves up to 822K input with the explicit 1M setting.

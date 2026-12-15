@@ -580,6 +580,24 @@ export const CONNECTOR_CATALOG: Record<string, ConnectorDefinition> = {
       },
     },
   },
+  clarity: {
+    id: "clarity",
+    category: "data",
+    label: "Microsoft Clarity",
+    description: "A Clarity project's traffic, engagement and frustration signals for the last 3 days.",
+    serverUrl: "https://www.clarity.ms/export-data/api/v1",
+    auth: ["api_key"],
+    native: true,
+    scopes: {
+      "insights.read": s(
+        "Read the dashboard",
+        "Read the project's figures for the last 1 to 3 days, by browser, device, country, source, campaign or page. Clarity allows 10 reads a day per project.",
+      ),
+    },
+    tools: {
+      live_insights: { scope: "insights.read", ours: true },
+    },
+  },
 };
 
 /** Our scope string for a connector scope, as stored in `agent_scopes`: `github:pr.merge`. */

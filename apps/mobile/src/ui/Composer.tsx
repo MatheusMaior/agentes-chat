@@ -26,7 +26,6 @@ import {
   type TextStyle,
   useWindowDimensions,
   View,
-  type ViewStyle,
 } from "react-native";
 import {
   GestureDetector,
@@ -59,13 +58,14 @@ import { readValueSync, STORED, writeValueSync } from "@/lib/storage";
 import { TINT_TEXT } from "./Button";
 import { composerLayout } from "./composer-layout";
 import { FADE_OUT, RISE_IN } from "./entrances";
+import { composerSurface } from "./field-surface";
 import { haptics } from "./haptics";
 import { Icon } from "./Icon";
 import { PRESS_IN, PRESS_OUT, PressScale } from "./PressScale";
-import { type AppColors, withAlpha } from "./palette";
+import { withAlpha } from "./palette";
 import { TOUCH } from "./rhythm";
 import { rippleOf } from "./ripple";
-import { systemText } from "./Text";
+import { os, systemText } from "./Text";
 import { useToast } from "./Toast";
 import { useTheme } from "./theme";
 import { CHROME_MAX_SCALE, weights } from "./type-scale";
@@ -126,7 +126,7 @@ export interface ComposerProps {
   onPlus?: () => void;
   /**
    * The send button's own fill under white glyphs: in a conversation with an agent, its color for actions
-   * (`actionTone`, as its requests' main button). The ink when left out.
+   * (`actionTone`). The ink when left out.
    */
   accent?: string | undefined;
   /** The "+" as the attachment panel's anchor (`PlusAnchor`). */
@@ -249,20 +249,6 @@ export const FIELD_COLUMNS = { inset: INSET, button: SEND, gap: FIELD_GAP } as c
  * it there, so the box takes the button's slop too, and the capsule's height reaches the button.
  */
 const BOX_SLOP = ANDROID ? INSET : undefined;
-/**
- * The capsule's edge on iOS: a hairline ring in the system's separator, so its edge reads on any ground, and a soft
- * shadow under it that lifts it off the conversation. A voice take's bar wears the same.
- */
-const FIELD_SHADOW = (line: string) => `0px 0px 0px 0.5px ${line}, 0px 8px 22px -12px rgba(0, 0, 0, 0.28)`;
-/**
- * The surface of the capsule and of a voice take's bar: raised (white in light) on both systems, the same in a wide
- * window. iOS: its ring and soft shadow (`FIELD_SHADOW`). Android: Material's outlined text field, a 1dp outline in
- * the separator's tone and no elevation, drawn outside the box (`outline*`) so the capsule keeps its 52.
- */
-const fieldSurface = (colors: AppColors): ViewStyle =>
-  ANDROID
-    ? { backgroundColor: colors.raised, outlineWidth: 1, outlineColor: colors.separator, outlineStyle: "solid" }
-    : { backgroundColor: colors.raised, boxShadow: FIELD_SHADOW(colors.separator) };
 
 /** Words left in a conversation's field, by `draftKey`, while the app runs. */
 const DRAFTS = new Map<string, string>();
@@ -409,7 +395,7 @@ function useShake(count: number, reduced: boolean) {
  * into an agent's work with a tap, a toast says so, once: a line under the field came and went with the send button
  * and moved the conversation each time.
  *
- * The capsule is white and raised on every system and in every window (`fieldSurface`): 50 tall on iOS with its round
+ * The capsule is raised on every system and in every window (`composerSurface`): 50 tall on iOS with its round
  * buttons 34; on Android Material's outlined text field, 52 tall, its buttons Material's 40dp icon buttons with 24dp
  * glyphs. With nothing typed, the mic at its end is the filled circle (`ComposerProps.voice`), send takes its place.
  */
@@ -440,7 +426,8 @@ export function Composer({
   media,
   voice,
 }: ComposerProps) {
-  const { colors, shadows, reducedMotion } = useTheme();
+  const { colors, shadows, fieldEdges, reducedMotion } = useTheme();
+  const surface = composerSurface(colors, fieldEdges, os);
   const { t, i18n } = useTranslation();
   // An empty field is one line high on iOS (`oneLineIos`): emptied from code right after typing, a multiline field
   // kept the height of the words that had gone (its height is measured from the text the native side last reported,
@@ -734,7 +721,7 @@ export function Composer({
         <Animated.View
           entering={reducedMotion ? undefined : RISE_IN}
           exiting={reducedMotion ? undefined : FADE_OUT}
-          style={[styles.bar, fieldSurface(colors)]}
+          style={[styles.bar, surface]}
         >
           {voice.bar}
         </Animated.View>
@@ -742,7 +729,7 @@ export function Composer({
       <Animated.View
         style={[
           styles.field,
-          fieldSurface(colors),
+          surface,
           { paddingLeft: onPlus ? INSET : 16, paddingRight: button || mediaButton || mic ? INSET : 14 },
           shakeStyle,
         ]}

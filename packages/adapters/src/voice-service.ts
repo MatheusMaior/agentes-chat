@@ -19,6 +19,10 @@ export type VoiceAgentJoin = {
   role: string;
   /** Null: the service picks one, not in `takenVoiceIds`, and answers it. */
   voiceId: string | null;
+  /** Who picked `voiceId`: an `auto` one may be picked again once to match `voiceHint`, a `chosen` one never. */
+  voiceSource: "auto" | "chosen";
+  /** How the name reads, as the apps' grammar reads it ("she" for Ada): the service picks a voice that matches. */
+  voiceHint: "feminine" | "masculine";
   takenVoiceIds: string[];
   look: CallLook;
   locale: string;

@@ -282,7 +282,14 @@ describe("the collapsed sidebar", () => {
     const tokens = await read("packages/ui/src/styles/tokens.css");
     const item = px(tokens.match(/--control-h-md:\s*([\d.]+)px/)?.[1] ?? "");
     const ring = await focusRing();
-    const rail = { width: px(value(layout, RAIL, "width")), padding: sides(value(layout, RAIL, "padding")) };
+    // The floating sidebar leaves the same space beside the page as the collapsed rail takes.
+    const width = value(layout, RAIL, "width");
+    expect(value(layout, '.sidebar[data-float="true"] ~ .shell__work', "margin-left")).toBe(width);
+    const token = /^var\((--[\w-]+)\)$/.exec(width)?.[1];
+    const rail = {
+      width: px(token ? value(layout, ":root", token) : width),
+      padding: sides(value(layout, RAIL, "padding")),
+    };
     const list = `${RAIL} .sidebar__scroll`;
     const column = px(value(layout, list, "grid-template-columns"));
     const padding = sides(value(layout, list, "padding"));
@@ -342,7 +349,8 @@ describe("columns that scroll on their own", () => {
   /** The work area's columns: each one scrolls by itself, its thumb shows only while the pointer is on it. */
   const COLUMNS = [
     ".sidebar__scroll",
-    ".shell__main",
+    ".shell__main:not(.shell__main--chat)",
+    ".channel__messages",
     ".shell__main .page-split>*",
     ".issues-col>.issues-col__cards",
     ".side-col__scroll",

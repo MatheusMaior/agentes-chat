@@ -125,6 +125,47 @@ describe("repeating events", () => {
     );
   });
 
+  test("a guest change respects the occurrence scope, including for someone removed from just one day", async () => {
+    f = await setup();
+    const guest = await addMember(f.db, f.org.id, "member", "bia");
+    const created = await series();
+    const edit = (scope: "all" | "this" | "following", day: string, invited: boolean) =>
+      updateCalendarEvent(deps(), f.owner.id, f.org.id, created.id, {
+        scope,
+        occurrenceStart: `${day}T13:00:00Z`,
+        participants: invited ? [{ type: "person", id: guest.id }] : [],
+      });
+    const guestDays = async () =>
+      (await calendarRange(deps(), guest.id, f.org.id, "2026-10-01T00:00:00Z", "2026-11-01T00:00:00Z")).events.map(
+        (e) => e.start.slice(0, 10),
+      );
+    await edit("all", "2026-10-12", true);
+    expect(await guestDays()).toEqual(["2026-10-12", "2026-10-14", "2026-10-26", "2026-10-28"]);
+    await edit("this", "2026-10-14", false);
+    expect(await guestDays()).toEqual(["2026-10-12", "2026-10-26", "2026-10-28"]);
+    await edit("following", "2026-10-26", false);
+    expect(await guestDays()).toEqual(["2026-10-12"]);
+    expect((await range()).filter((e) => e.start.startsWith("2026-10-"))).toHaveLength(4);
+  });
+
+  test("a new repeat count starts at the selected occurrence and a later split keeps the remainder", async () => {
+    f = await setup();
+    const created = await series();
+    const next = await updateCalendarEvent(deps(), f.owner.id, f.org.id, created.id, {
+      scope: "following",
+      occurrenceStart: "2026-10-26T13:00:00Z",
+      rule: { freq: "daily", count: 3 },
+    });
+    const days = async (id: string) => (await range()).filter((e) => e.id === id).map((e) => e.start.slice(0, 10));
+    expect(await days(next.id)).toEqual(["2026-10-26", "2026-10-27", "2026-10-28"]);
+    const rest = await updateCalendarEvent(deps(), f.owner.id, f.org.id, next.id, {
+      scope: "following",
+      occurrenceStart: "2026-10-27T13:00:00Z",
+      title: "Standup",
+    });
+    expect(await days(rest.id)).toEqual(["2026-10-27", "2026-10-28"]);
+  });
+
   test('"todos" moves every occurrence when the time changes', async () => {
     f = await setup();
     const created = await series();

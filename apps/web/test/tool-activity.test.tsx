@@ -111,7 +111,10 @@ describe("what agents did under each reply (a person's own setting, off by defau
 
   test("on: the reply shows its tools, the secret request still without its raw line", async () => {
     await openChannel(true);
-    expect(document.querySelector(".ac-tools")?.textContent).toContain("Usou 2 ferramentas");
+    // Quiet on the reply's name line: what it did, how many tools in what a screen reader hears of it.
+    const via = document.querySelector(".ac-msg__head .ac-tools__via") as HTMLElement;
+    expect(via.textContent).toBe("O que ela fez");
+    expect(via.getAttribute("aria-description")).toContain("Usou 2 ferramentas");
     expect(document.querySelectorAll(".brw-trail").length).toBe(2);
     expect(screen().getByRole("group", { name: "Pedido de segredo de Ada" })).toBeTruthy();
     expect(document.body.textContent).not.toContain("pediu uma chave");

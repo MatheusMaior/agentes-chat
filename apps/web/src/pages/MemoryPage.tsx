@@ -38,6 +38,7 @@ import { useDirectory } from "@/hooks/useDirectory";
 import { useTextLimit } from "@/hooks/useTextLimit";
 import { useLandOn } from "@/lib/land-on";
 import { lookOf } from "@/lib/look";
+import { usePageTitle } from "@/lib/page-title";
 import { AgentNotFound } from "./agent/pieces";
 import "./memory.css";
 
@@ -190,6 +191,7 @@ function MemoryView({ agent, item }: { agent: Agent; item?: string }) {
   const memory = useMemory(org.id, agent.id);
   const action = useMemoryAction(org.id, agent.id);
   const g = agentGrammar(agent.name);
+  usePageTitle([t("memory.title", g)]);
   const [picked, setTab] = useState<MemoryTab | null>(null);
   const [q, setQ] = useState("");
   const [editing, setEditing] = useState<Memory | null>(null);

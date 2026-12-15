@@ -29,13 +29,16 @@ export function OptionTile({
   label: string;
   style?: StyleProp<ViewStyle>;
 }) {
-  const { colors, shadows } = useTheme();
+  const { colors, shadows, fieldEdges } = useTheme();
   const face = pressed
     ? {
         backgroundColor: colors.sunken,
         boxShadow: `inset 0px 2px 5px rgba(0, 0, 0, 0.16), inset 0px 1px 1.5px rgba(0, 0, 0, 0.12), inset 0px 0px 0px 1px ${colors.line}`,
       }
-    : { backgroundColor: colors.raised, boxShadow: `${shadows.e1}, ${shadows.top}` };
+    : {
+        backgroundColor: colors.raised,
+        ...(fieldEdges?.[ANDROID ? "border" : "shadow"] ?? { boxShadow: `${shadows.e1}, ${shadows.top}` }),
+      };
   return (
     <Pressable
       onPress={() => {

@@ -34,6 +34,7 @@ const COVERED: Record<string, string> = {
   "PUT /agents/:agentId/scopes": "agent_access.connections",
   // agent_lifecycle
   "DELETE /agents/:agentId": "agent_lifecycle.archive",
+  "POST /agents/:agentId/archive": "agent_lifecycle.archive",
   "POST /agents/:agentId/usage-queue/cancel": "agent_lifecycle.cancel_usage_queue",
   "PATCH /agents/:agentId/setup": "agent_lifecycle.close_setup",
   "POST /runs/:runId/continue": "agent_lifecycle.continue_run",
@@ -632,6 +633,7 @@ const APP_ONLY: Record<string, string> = {
   "POST /dashboards/:dashboardId/widgets": GAP_DASHBOARDS,
   "POST /dashboards/:dashboardId/widgets/pin": GAP_DASHBOARDS,
   "POST /dashboards/:dashboardId/widgets/test": GAP_DASHBOARDS,
+  "PUT /dashboards/default": GAP_DASHBOARDS,
   "PUT /dashboards/home-choice": GAP_DASHBOARDS,
   "DELETE /widgets/:widgetId": GAP_DASHBOARDS,
   "PATCH /widgets/:widgetId": GAP_DASHBOARDS,

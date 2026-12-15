@@ -386,6 +386,9 @@
     "headerAgent": "{{who}}. Abrir el perfil",
     "headerChannel": "{{who}}. Opciones",
     "headerMembers": "{{who}}. Ver quién está aquí",
+    "inPortrait": "En el mosaico",
+    "otherParticipants": "Otros participantes ({{count}})",
+    "seeParticipants": "Ver todos los participantes ({{count}})",
     "switchHint": "Mantén presionado para cambiar de conversación",
     "switchTitle": "Cambiar de conversación",
     "switchSearch": "Buscar conversaciones",
@@ -2873,7 +2876,16 @@
       "routine": "Su rutina",
       "title": "Título",
       "titlePlaceholder": "Un nombre corto para el widget",
-      "titleSaved": "Título guardado"
+      "titleSaved": "Título guardado",
+      "screenAdd": "Añadir a la pantalla de inicio",
+      "screenTitle": "Widget de la pantalla de inicio",
+      "screenPrivacy": "Este widget aparecerá en la galería de widgets del teléfono. Quien vea tu pantalla de inicio podrá leer sus datos.",
+      "screenAllow": "Permitir este widget",
+      "screenStop": "Dejar de mostrar los datos",
+      "screenIos": "Mantén pulsado un espacio vacío en la pantalla de inicio. Toca Editar y luego Añadir widget, o toca +. Busca agentes y añade el widget.",
+      "screenChoose": "Para elegir qué muestra, mantén pulsado el widget y toca Editar widget.",
+      "screenLatest": "Este iPhone muestra el último widget que has permitido.",
+      "screenAndroid": "Mantén pulsado un espacio vacío en la pantalla de inicio. Toca Widgets, busca agentes y elige tu widget."
     },
     "example": {
       "stats1": "Visitantes",
@@ -3468,7 +3480,6 @@
     "ringing": "Te está llamando",
     "ringingIn": "Una llamada en {{place}}",
     "decline": "Rechazar",
-    "reply": "Mensaje",
     "answer": "Contestar",
     "endedTitle": "Llamada terminada",
     "endedIdle": "La llamada terminó tras un rato en silencio.",
@@ -3503,7 +3514,10 @@
       "tabRecap": "Resumen",
       "tabTranscript": "Transcripción",
       "noTranscript": "Esta llamada no tiene transcripción",
-      "missing": "Abre el resumen desde su mensaje en el chat"
+      "missing": "Abre el resumen desde su mensaje en el chat",
+      "writing": "Escribiendo el resumen",
+      "failed": "No se pudo escribir el resumen",
+      "readTranscript": "Leer la transcripción"
     },
     "voice": {
       "title": "Voz y llamadas",

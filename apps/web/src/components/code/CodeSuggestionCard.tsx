@@ -7,7 +7,7 @@ import {
 import { errorText } from "@agenteschat/client/lib/errors";
 import { whenAt } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { Button, Icon } from "@agenteschat/ui";
+import { Button } from "@agenteschat/ui";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -18,11 +18,11 @@ import "./code-suggestion.css";
 
 /**
  * A code session an agent suggested under its reply (ADR 0215 §11): the request card of the chat, kind `code`, read as
- * an approval is (ADR 0273): what it opens as the title, then the project and whose computer it runs on after the code
- * mark, "Ver o pedido" opening the person's words it starts with, and the decision: "Abrir sessão" (the session opens
- * with those words, and the page goes to it) or "Fazer aqui". Only the person who asked decides; anyone else reads who
- * it waits for, where the buttons would be. Decided, it folds to what it opened and how it ended, with the way to the
- * session it opened.
+ * an approval is (ADR 0273): what it opens as the title, then the project and whose computer it runs on, "Ver o
+ * pedido" opening the person's words it starts with, and the decision: "Abrir sessão" (the session opens with those
+ * words, and the page goes to it) or "Fazer aqui". Only the person who asked decides; anyone else reads who it waits
+ * for at the first line's end (addendum of 2026-12-14). Decided, it folds to what it opened and how it ended, with the
+ * way to the session it opened.
  */
 export function CodeSuggestionCard({ message, suggestion }: { message: Message; suggestion: CodeSuggestion }) {
   const { t, i18n } = useTranslation();
@@ -81,8 +81,8 @@ export function CodeSuggestionCard({ message, suggestion }: { message: Message; 
       what={suggestion.title}
       heading={{
         title: suggestion.title,
+        // No mark of its own: the card's first line already leads with the code mark.
         where: t("codeSessions.suggestion.detail", { repo: suggestion.repo, ...agentGrammar(name) }),
-        mark: <Icon name="code" size={14} />,
       }}
       more={t("codeSessions.suggestion.more")}
       details={<p className="code-suggest__request">{suggestion.request}</p>}

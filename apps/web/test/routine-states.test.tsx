@@ -704,7 +704,8 @@ describe("Rotinas: the form's two plain questions", () => {
     expect(empty.querySelector(".ac-empty__title")?.textContent).toBe("Deixe o trabalho repetido com os agentes");
     expect(within(empty).getByRole("button", { name: "Nova rotina" })).toBeTruthy();
     expect(screen().getAllByRole("button", { name: "Nova rotina" })).toHaveLength(1);
-    expect(document.querySelector(".ac-pagehead")?.querySelectorAll("p")).toHaveLength(1);
+    expect(screen().getByRole("heading", { name: "Calendário" })).toBeTruthy();
+    expect(screen().getByRole("radio", { name: "Rotinas" }).getAttribute("aria-checked")).toBe("true");
   });
 
   test("Quando posta, sent with the routine; no access choice", async () => {
@@ -753,7 +754,7 @@ describe("Approval cards: why, and asked while nobody watched", () => {
     await settle(6);
     const group = screen().getByRole("group", { name: "Pedido de aprovação" });
     // Where it came from is with the rest of the action, behind "Detalhes".
-    await act(async () => fireEvent.click(within(group).getByRole("button", { name: "Detalhes do pedido" })));
+    await act(async () => fireEvent.click(within(group).getByRole("button", { name: "Ver detalhes" })));
     const text = group.textContent ?? "";
     // The action it asks for first, then the agent's why, then the routine that asked.
     const action = text.indexOf("Fazer um merge");
@@ -807,7 +808,10 @@ describe("Chat: what a routine found", () => {
     const row = screen()
       .getAllByRole("article")
       .find((a) => a.textContent?.includes("Achei 3 erros novos")) as HTMLElement;
-    const tag = within(row).getByRole("link", { name: "Sentry diário" });
+    // As on the phone, the routine and its report belong beside the author. The bubble holds just the reply.
+    const byline = row.querySelector(".ac-msg__bubble-head") as HTMLElement;
+    const tag = within(byline).getByRole("link", { name: "Sentry diário" });
+    expect(row.querySelector(".ac-msg__text")?.textContent).not.toContain("Sentry diário");
     // A new tab still lands on Rotinas with the routine open; a click opens it here, over the conversation.
     expect(tag.getAttribute("href")).toContain("open=rt-s");
     await click(tag);
@@ -824,7 +828,7 @@ describe("Chat: what a routine found", () => {
         .some((a) => a === row),
     ).toBe(true);
     expect(row.textContent).not.toContain("Relatório: 3 erros novos");
-    await click(within(row).getByRole("button", { name: "Ver relatório" }));
+    await click(within(byline).getByRole("button", { name: "Ver relatório" }));
     expect(row.textContent).toContain("Relatório: 3 erros novos no checkout desde ontem.");
   });
 
@@ -854,7 +858,9 @@ describe("Chat: what a routine found", () => {
     const { api } = withRoutines([routine({ id: "rt-bd", name: "Resumo da manhã" })], runs, state);
     const { router } = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
     await settle(6);
-    await click(screen().getByRole("link", { name: "Resumo da manhã" }));
+    const tag = screen().getByRole("link", { name: "Resumo da manhã" });
+    expect(tag.closest(".ac-msg__bubble-head")).toBeTruthy();
+    await click(tag);
     await settle(4);
     const dialog = screen().getByRole("dialog", { name: "Resumo da manhã" });
     await runsTab(dialog);

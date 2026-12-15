@@ -8,7 +8,7 @@ import { onlyItsConversation } from "@agenteschat/client/lib/drive";
 import { filePath, parseFileLink } from "@agenteschat/client/lib/message-links";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, GENERAL_ID, ORG_ID, seedState } from "./fake-api";
-import { renderApp, screen, settle } from "./render";
+import { moreItems, renderApp, screen, settle } from "./render";
 
 const copied: string[] = [];
 beforeAll(() => {
@@ -129,18 +129,36 @@ describe("Compartilhar (ADR 0157, 0202)", () => {
     expect(copied[0]).not.toContain("/api/");
   });
 
-  test("a Drive too large to share explains the limit and offers a retry without publishing", async () => {
+  test("the owner sees no public sharing action on the Drive or inside a folder", async () => {
+    const api = createFakeApi(seedState());
+    await api.artifacts.createFolder(ORG_ID, { name: "Relatórios", parentId: null });
+    await renderApp(`/org/${ORG_ID}/drive`, { api });
+    await settle(8);
+    const checkHeader = async (title: string) => {
+      const header = document.querySelector(".ac-pagehead") as HTMLElement;
+      expect(within(header).getByRole("heading", { name: title })).toBeTruthy();
+      expect(within(header).queryByRole("button", { name: "Compartilhar" })).toBeNull();
+      const actions = (await moreItems(header)).map((item) => item.name);
+      expect(actions).toContain("Lixeira");
+      expect(actions).not.toContain("Compartilhar");
+    };
+    await checkHeader("Drive");
+    await click(screen().getByRole("button", { name: "Relatórios" }));
+    await settle(6);
+    await checkHeader("Relatórios");
+  });
+
+  test("a file whose link could not be checked offers a retry without publishing", async () => {
     const { api, state } = await drive();
     const inspect = api.artifacts.inspectLink;
     api.artifacts.inspectLink = async () => {
-      throw new ApiError(400, "drive.too_many_files", "Share a smaller folder", { limit: 5000 });
+      throw new ApiError(500, "internal", "Server fallback");
     };
-    await pick(document.querySelector(".ac-pagehead") as HTMLElement, "Mais opções", "Compartilhar");
-    await settle(4);
-    const dialog = within(shareDialog("Drive"));
+    await fromDetails("Manual do time", "Compartilhar");
+    const dialog = within(shareDialog("Manual do time"));
     const alert = dialog.getByRole("alert");
-    expect(alert.textContent).toContain("até 5000 arquivos");
-    expect(alert.textContent).not.toContain("Share a smaller folder");
+    expect(alert.textContent).toContain("Não foi possível verificar o link");
+    expect(alert.textContent).not.toContain("Server fallback");
     expect(dialog.queryByRole("button", { name: /Criar link/ })).toBeNull();
     api.artifacts.inspectLink = inspect;
     await click(within(alert).getByRole("button"));
@@ -150,7 +168,7 @@ describe("Compartilhar (ADR 0157, 0202)", () => {
   });
 
   test("publishing and renewing use 24 hours and keep the same public viewer, separate from workspace access", async () => {
-    const { state } = await drive();
+    const { state, manual } = await drive();
     await fromDetails("Manual do time", "Compartilhar");
     const dialog = shareDialog("Manual do time");
     const button = (name: string) => within(dialog).getByRole("button", { name });
@@ -160,7 +178,11 @@ describe("Compartilhar (ADR 0157, 0202)", () => {
     expect(dialog.querySelector(".public-link [role=combobox]")).toBeNull();
     await click(button("Criar link por 24 h"));
     await settle(5);
-    expect(state.calls.find((c) => c.method === "artifacts.publishLink")?.args.at(-1)).toMatchObject({ minutes: 1440 });
+    expect(state.calls.find((c) => c.method === "artifacts.publishLink")?.args.at(-1)).toEqual({
+      artifactId: manual.id,
+      snapshot: "reviewed",
+      minutes: 1440,
+    });
     await click(button("Copiar link público"));
     expect(copied[0]).toMatch(/^https:\/\/example\.com\/api\/public-drive\/[A-Za-z0-9_-]{22}\/view$/);
     expect(within(dialog).getByRole("status").textContent).toBe("Link público copiado");

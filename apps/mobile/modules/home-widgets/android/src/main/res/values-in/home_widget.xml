@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="home_widget_name">Widget dasbor</string>
+  <string name="home_widget_choose">Pilih widget</string>
+  <string name="home_widget_description">Lihat data terbaru dari dasbor.</string>
+  <string name="home_widget_empty">Buka widget di agentes dan tambahkan ke layar utama.</string>
+</resources>

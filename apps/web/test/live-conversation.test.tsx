@@ -405,7 +405,7 @@ describe("a live file opened from a conversation", () => {
     );
     expect(aside.querySelector(".lf-talk-inline")).toBeNull();
     // The channel keeps the window's title.
-    expect(document.title).not.toBe("Orçamento");
+    expect(document.title).toBe("#general · Acme");
     await click(within(aside).getByRole("button", { name: "Fechar" }));
     await settle(4);
     expect(side()).toBeNull();

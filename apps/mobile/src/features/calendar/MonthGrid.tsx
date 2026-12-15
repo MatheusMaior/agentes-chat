@@ -162,15 +162,17 @@ const MonthPage = memo(function MonthPage({
   );
 });
 
-/** A day of the grid: its number in the 34 circle and its dot; the system's own press. */
+/** The week shows its weekday above each number. The month has one row of letters for the whole grid. */
 export function DayCell({
   day,
+  letter,
   isToday,
   chosen,
   busy,
   onDay,
 }: {
   day: Date;
+  letter?: (typeof LETTERS)[number];
   isToday: boolean;
   chosen: boolean;
   busy: boolean;
@@ -179,6 +181,8 @@ export function DayCell({
   const { t, i18n } = useTranslation();
   const { colors: c } = useTheme();
   const said = dateFormat(i18n.language, { weekday: "long", day: "numeric", month: "long" }).format(day);
+  // Android can flatten an unpainted view. Send its radius with the fill when selection or busy days change.
+  const fill = isToday ? c.ink : chosen ? c.plate : null;
   return (
     <PressScale
       haptic={false}
@@ -188,9 +192,14 @@ export function DayCell({
       accessibilityLabel={isToday ? `${t("calendar.today")}, ${said}` : said}
       accessibilityState={{ selected: chosen }}
       style={styles.cell}
-      contentStyle={styles.cellIn}
+      contentStyle={letter ? [styles.cellIn, styles.weekCell] : styles.cellIn}
     >
-      <View style={[styles.num, isToday ? { backgroundColor: c.ink } : chosen ? { backgroundColor: c.plate } : null]}>
+      {letter && (
+        <Text variant="caption" tone="faint" style={styles.weekLetter}>
+          {t(`recurrence.wd.${letter}.short`)}
+        </Text>
+      )}
+      <View style={[styles.num, fill && { backgroundColor: fill, borderRadius: DAY / 2 }]}>
         {/* Grown only as far as the fixed circle and the week's row hold it, as the weekday letters are. */}
         <Text
           variant="body"
@@ -203,7 +212,7 @@ export function DayCell({
           {day.getDate()}
         </Text>
       </View>
-      <View style={[styles.dot, busy ? { backgroundColor: c.label3 } : null]} />
+      <View style={[styles.dot, busy && { backgroundColor: c.label3, borderRadius: DOT / 2 }]} />
     </PressScale>
   );
 }
@@ -216,8 +225,10 @@ const styles = StyleSheet.create({
   cell: { flex: 1 },
   // The column's target, a finger's 44 at least (the screen's seventh is wider on every phone).
   cellIn: { alignItems: "center", gap: 2, minHeight: 44 },
-  num: { width: DAY, height: DAY, borderRadius: DAY / 2, alignItems: "center", justifyContent: "center" },
+  weekCell: { minHeight: 62 },
+  weekLetter: { fontWeight: weights.semibold },
+  num: { width: DAY, height: DAY, alignItems: "center", justifyContent: "center" },
   // Centred in its circle on Android too: no extra font padding under the digits (the kit's `countBadge`).
   digits: { fontVariant: ["tabular-nums"], includeFontPadding: false, textAlignVertical: "center" },
-  dot: { width: DOT, height: DOT, borderRadius: DOT / 2 },
+  dot: { width: DOT, height: DOT },
 });

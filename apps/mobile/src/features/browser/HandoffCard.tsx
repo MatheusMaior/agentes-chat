@@ -15,8 +15,8 @@ import { useTranslation } from "react-i18next";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
 import { Button, LineIcon, PressScale, Text, useToast } from "@/ui";
-import { AskButtons, AskCard, AskFoot, useAskStore, useAskTint } from "../chat/asks";
-import { useMessageCardFrame } from "../chat/look";
+import { AskButtons, AskCard, AskFoot, useAskStore } from "../chat/asks";
+import { useCardWell, useMessageCardFrame } from "../chat/look";
 import { openComputer } from "../computer/AgentComputerRow";
 import { IconTile } from "../connectors/ConnectorIcon";
 import { useColors, useDirectory, useMeId, useOrgId, useWhen } from "../shared/hooks";
@@ -242,7 +242,6 @@ function HandoffAsk({
   }, [claim, opensScreen, mine, h.id, h.status]);
 
   const notNow = useNotNow(h, () => asks?.settle(h.id));
-  const tint = useAskTint(h.agentId);
 
   return (
     <AskCard
@@ -267,9 +266,7 @@ function HandoffAsk({
           {mine ? (
             <AskButtons
               request
-              primary={
-                <Button variant="primary" size="ask" tint={tint} label={t("mobile.browser.card.open")} onPress={take} />
-              }
+              primary={<Button variant="primary" size="ask" label={t("mobile.browser.card.open")} onPress={take} />}
               secondary={<Button variant="ghost" size="ask" muted label={t("approval.notNow")} onPress={notNow} />}
             />
           ) : null}
@@ -284,8 +281,10 @@ function ScreenPeek({ agentId, name, color }: { agentId: string; name: string; c
   const c = useColors();
   // A small look before taking it: a frame a second is enough (ADR 0040 §7.1).
   const live = useLiveConnection(agentId, true, BROWSER_FPS.preview);
+  // Until its first frame, a well of the card it sits on.
+  const well = useCardWell();
   return (
-    <View style={[styles.peek, { backgroundColor: c.sunken }]}>
+    <View style={[styles.peek, { backgroundColor: well }]}>
       {live.frame ? (
         <FrameView
           frame={live.frame}

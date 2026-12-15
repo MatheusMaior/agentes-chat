@@ -618,12 +618,3 @@ describe("ghost buttons on a dark or agent-colored surface", () => {
     expect(value(touch, tapped, "opacity")).toBe("0");
   });
 });
-
-describe("a routine's head", () => {
-  test("its tile stays on the name's line, without a chevron", async () => {
-    const css = await sheet("apps/web/src/layout.css");
-    expect(css).not.toContain("msg-head__chevron");
-    expect(value(css, ".msg-head", "gap")).toBe("8px");
-    expect(value(css, ".msg-head .msg-head__tile", "margin-top")).toBeUndefined();
-  });
-});

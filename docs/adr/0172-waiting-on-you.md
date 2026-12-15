@@ -63,3 +63,17 @@ decide shows in "Esperando você" as its own card and is decided there or in Apr
   until answered or expired.
 - A question asked of "anyone here" waits on the person behind the run, as its inbox row does, not on every member.
 - One more statement before the model call on turns with tools (`budget-queries.test.ts`).
+
+## Addendum (2026-12-15): the line says what waits, and "See" opens it where it is
+
+"1 waiting on you here" said nothing of what waited, and its "See" opened an approval on the Approvals page, away from
+the work it belongs to.
+
+- **Who asks what.** For an agent's approval, question, secret or browser request whose card isn't on screen, the line
+  above the composer says it as for a card out of view ("Sol is waiting for your approval · Post the Reel", `+N` with
+  more), from the waiting item (`waitingBarOf`, `@agenteschat/client/lib/waiting`). Anything else is still counted.
+  A loaded card scrolled out of view keeps its line as it was, who asks and never what: the card says it, and "See"
+  brings it back.
+- **"See" opens the request.** In one of this conversation's threads the web opens that thread beside it at the card;
+  anywhere else, and on the phone, a request whose card is a message opens at that message, in its thread or its
+  conversation (`waitingOpen`), never on its kind's own page.

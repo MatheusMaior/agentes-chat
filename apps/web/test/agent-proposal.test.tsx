@@ -153,7 +153,7 @@ describe("an agent's proposal of a new agent, in the chat", () => {
     expect(after.classList.contains("rq--ended")).toBe(true);
     expect(after.querySelector(".rq__wt b")?.textContent).toBe("Nina");
     expect(after.querySelector(".rq__result-text")?.textContent).toBe("Recusado por você");
-    expect(after.querySelector(".rq__result-mark[data-done]")).toBeNull();
+    expect(after.querySelector(".rq__result-mark")).toBeNull();
     expect(within(after).queryByRole("button", { name: "Recusar" })).toBeNull();
     expect(document.querySelector('[data-ask-id="p-1"]')).toBeNull();
   });
@@ -204,7 +204,8 @@ describe("an agent's proposal of a new agent, in the chat", () => {
     expect(within(open as HTMLElement).queryByRole("button", { name: "Recusar" })).toBeNull();
     const [made] = cardOf("Otto");
     expect(made?.textContent).toContain("Criado");
-    expect(made?.querySelector(".rq__result-mark[data-done]")).not.toBeNull();
+    expect(made?.querySelector(".rq__result")?.getAttribute("data-tone")).toBe("ok");
+    expect(made?.querySelector(".rq__result-mark")).toBeNull();
     // The draft and the way to the agent stay on the card.
     expect(made?.textContent).toContain("Otto");
     await openLines(made as HTMLElement);
@@ -216,7 +217,7 @@ describe("an agent's proposal of a new agent, in the chat", () => {
     ).toBe(`/org/${ORG_ID}/agents/${ATLAS_ID}`);
     const [old] = cardOf("Vera");
     expect(old?.textContent).toContain("Expirou");
-    expect(old?.querySelector(".rq__result-mark[data-done]")).toBeNull();
+    expect(old?.querySelector(".rq__result-mark")).toBeNull();
     // Refused or expired there is no agent to go to.
     expect(old?.textContent).toContain("Vera");
     expect(within(old as HTMLElement).queryByRole("link", { name: "Abrir perfil" })).toBeNull();

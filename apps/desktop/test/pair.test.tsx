@@ -93,6 +93,42 @@ const pairLink = (code: string) => `agenteschat://pair?server=${encodeURICompone
 const pairedWith = (store: DesktopStore, orgId: string) =>
   pairedHomes(store.getSnapshot()).some((h) => h.status?.org?.id === orgId);
 
+test("a hidden web view signals only committed content, even when animation frames are paused", async () => {
+  const frames = globalThis.requestAnimationFrame;
+  const painted: { seq: number; content: boolean }[] = [];
+  const target: PairTarget = { server: FAKE_SERVER, orgId: "o-norte", name: "Estúdio Norte", logo: null };
+  globalThis.requestAnimationFrame = () => 0;
+  try {
+    await mount(
+      { screen: "pairOffer", target },
+      layer,
+      async (_, host) => {
+        await until(() => painted.length > 0);
+        expect(painted).toEqual([{ seq: host.layer.seq, content: true }]);
+        await act(async () => host.showLayer(SETTINGS));
+        await until(() => painted.length > 1);
+        expect(painted[1]).toEqual({ seq: host.layer.seq, content: true });
+        await act(async () => host.hideLayer());
+        expect(document.body.dataset.mode).toBe("hidden");
+        expect(painted).toHaveLength(2);
+      },
+      {
+        host(host) {
+          host.layerPainted = async (seq) => {
+            const content =
+              host.layer.route?.screen === "pairOffer"
+                ? !!button(document, "Get it ready")
+                : !!document.querySelector(".dk-sx .dk-page");
+            painted.push({ seq, content });
+          };
+        },
+      },
+    );
+  } finally {
+    globalThis.requestAnimationFrame = frames;
+  }
+});
+
 describe("pairing from the app", () => {
   test("a pair link as Rust hands it over: the server and the stored code", () => {
     expect(parsePairLink(pairLink("ABCDEFGH"))).toEqual({ server: FAKE_SERVER, code: "ABCDEFGH" });

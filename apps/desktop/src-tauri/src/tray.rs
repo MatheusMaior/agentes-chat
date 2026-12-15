@@ -33,7 +33,7 @@ static ATTENTION: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool:
 
 /// The tooltip: the app's name, or what needs the person in the app's language (the popover's labels).
 fn tooltip(app: &AppHandle, attention: bool) -> String {
-    let said = attention.then(|| crate::menus::labels(app).get("trayAttention").cloned()).flatten();
+    let said = attention.then(|| crate::menus::label(app, "trayAttention")).flatten();
     tooltip_text(said)
 }
 
@@ -89,9 +89,10 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
 #[cfg(not(target_os = "macos"))]
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
     use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
+    let agents = agents_work_here(app);
     let mut builder = tauri::tray::TrayIconBuilder::with_id(TRAY_ID)
         .tooltip("agentes.chat")
-        .menu(&menu(app)?)
+        .menu(&menu(app, agents)?)
         // Windows: a left click opens the app, as Windows' own tray icons do. Linux: its menu on any click.
         .show_menu_on_left_click(cfg!(not(target_os = "windows")))
         .on_tray_icon_event(|tray, event| {
@@ -103,12 +104,13 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         builder = builder.icon(icon.clone());
     }
     builder.build(app)?;
+    BUILT_WITH_AGENTS.store(u8::from(agents), std::sync::atomic::Ordering::Relaxed);
     Ok(())
 }
 
 /// Windows and Linux: the tray's menu, with the labels the popover sent (each key until then).
 #[cfg(not(target_os = "macos"))]
-fn menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+fn menu(app: &AppHandle, agents: bool) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
     use tauri::menu::{Menu, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
     let labels = crate::menus::labels(app);
     let l = |key: &str| labels.get(key).cloned().unwrap_or_else(|| key.to_string());
@@ -122,7 +124,7 @@ fn menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
     menu.append(&item("open", "trayOpen")?)?;
     menu.append(&crate::menus::servers_menu(app, &l)?)?;
     // Agents work here (Linux): pause them for the whole computer, or resume.
-    if agents_work_here(app) {
+    if agents {
         let pause = SubmenuBuilder::new(app, l("trayPause"))
             .item(&item("pause1h", "trayPause1h")?)
             .item(&item("pauseTomorrow", "trayPauseTomorrow")?)
@@ -164,43 +166,84 @@ fn agents_work_here(app: &AppHandle) -> bool {
 #[cfg(not(target_os = "macos"))]
 static BUILT_WITH_AGENTS: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(2);
 
+/// Use the same pairing state for the menu and its comparison on the next update.
+#[cfg(not(target_os = "macos"))]
+fn refresh_menu(app: &AppHandle, agents: bool) {
+    let Some(tray) = app.tray_by_id(TRAY_ID) else { return };
+    if menu(app, agents).and_then(|menu| tray.set_menu(Some(menu))).is_ok() {
+        BUILT_WITH_AGENTS.store(u8::from(agents), std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 /// The tray's menu again (Windows, Linux): the labels or the servers changed. The tooltip too (its words are labels).
 pub fn refresh(app: &AppHandle) {
     if let Some(tray) = app.tray_by_id(TRAY_ID) {
         let _ = tray.set_tooltip(Some(tooltip(app, ATTENTION.load(std::sync::atomic::Ordering::Relaxed))));
     }
     #[cfg(not(target_os = "macos"))]
-    if let (Some(tray), Ok(menu)) = (app.tray_by_id(TRAY_ID), menu(app)) {
-        BUILT_WITH_AGENTS.store(u8::from(agents_work_here(app)), std::sync::atomic::Ordering::Relaxed);
-        let _ = tray.set_menu(Some(menu));
-    }
+    refresh_menu(app, agents_work_here(app));
     // The Mac's menu bar has the server here's state and Stop or Start (menus.rs `here_menu`).
     #[cfg(target_os = "macos")]
     crate::menus::here_changed(app);
 }
 
+#[cfg(target_os = "macos")]
+fn cached_icon(index: usize) -> Result<tauri::image::Image<'static>, String> {
+    use std::sync::OnceLock;
+    use tauri::image::Image;
+    static CACHE: [OnceLock<(Vec<u8>, u32, u32)>; 8] = [
+        OnceLock::new(),
+        OnceLock::new(),
+        OnceLock::new(),
+        OnceLock::new(),
+        OnceLock::new(),
+        OnceLock::new(),
+        OnceLock::new(),
+        OnceLock::new(),
+    ];
+    let slot = CACHE.get(index).ok_or("no image")?;
+    let (rgba, w, h) = if let Some(cached) = slot.get() {
+        cached
+    } else {
+        let bytes = bytes_for(STATES[index]).ok_or("no image")?;
+        let decoded = Image::from_bytes(bytes).map_err(|e| e.to_string())?;
+        let entry = (decoded.rgba().to_vec(), decoded.width(), decoded.height());
+        slot.get_or_init(|| entry)
+    };
+    Ok(Image::new(rgba.as_slice(), *w, *h))
+}
+
+/// Last icon state applied on macOS (`usize::MAX` = none yet), so unchanged states skip AppKit updates.
+#[cfg(target_os = "macos")]
+static LAST_STATE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(usize::MAX);
+
 pub fn set_state(app: &AppHandle, state: &str) -> Result<(), String> {
-    if !STATES.contains(&state) {
-        return Err(format!("unknown tray state: {state}"));
-    }
+    let index = STATES.iter().position(|s| *s == state).ok_or_else(|| format!("unknown tray state: {state}"))?;
     // Into or out of `attention`: the tooltip says it, and on Windows and Linux the menu's first line.
     let attention = state == "attention";
-    if ATTENTION.swap(attention, std::sync::atomic::Ordering::Relaxed) != attention {
+    let changed = ATTENTION.swap(attention, std::sync::atomic::Ordering::Relaxed) != attention;
+    if changed {
         refresh(app);
     }
     #[cfg(target_os = "macos")]
     {
-        let bytes = bytes_for(state).ok_or("no image")?;
-        let tray = app.tray_by_id(TRAY_ID).ok_or("no tray icon")?;
-        let image = tauri::image::Image::from_bytes(bytes).map_err(|e| e.to_string())?;
-        tray.set_icon(Some(image)).map_err(|e| e.to_string())?;
-        tray.set_icon_as_template(true).map_err(|e| e.to_string())?;
+        if LAST_STATE.load(std::sync::atomic::Ordering::Relaxed) != index {
+            let tray = app.tray_by_id(TRAY_ID).ok_or("no tray icon")?;
+            let image = cached_icon(index)?;
+            tray.set_icon(Some(image)).map_err(|e| e.to_string())?;
+            tray.set_icon_as_template(true).map_err(|e| e.to_string())?;
+            LAST_STATE.store(index, std::sync::atomic::Ordering::Relaxed);
+        }
     }
     // Windows and Linux keep the app's own icon (template images are a Mac's); the menu follows whether
     // agents work here, which changes along with the state.
     #[cfg(not(target_os = "macos"))]
-    if BUILT_WITH_AGENTS.load(std::sync::atomic::Ordering::Relaxed) != u8::from(agents_work_here(app)) {
-        refresh(app);
+    if !changed {
+        let _ = index;
+        let agents = agents_work_here(app);
+        if BUILT_WITH_AGENTS.load(std::sync::atomic::Ordering::Relaxed) != u8::from(agents) {
+            refresh_menu(app, agents);
+        }
     }
     Ok(())
 }

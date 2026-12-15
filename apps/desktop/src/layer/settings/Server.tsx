@@ -8,6 +8,7 @@
  * copy elsewhere). What is done rarely and stops it (Stop, Stop running it here, Erase and start over) is in the menu
  * beside Restart, each asking first. Its versions and Jev's key live in App settings › About.
  */
+
 import { heldWhole } from "@agenteschat/client/lib/format";
 import {
   Alert,
@@ -27,6 +28,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useHost } from "../../app";
 import type { LocalServerStatus, PhoneLink } from "../../control/local-server";
+import { visibleInterval } from "../../control/visible-interval";
 import { useLocalServer, useNoPassword, usePending } from "../../hooks";
 import { CopyDetails } from "../../ui/here";
 import { hintFor, PageHead } from "../../ui/settings";
@@ -502,12 +504,10 @@ function PhoneRow({ address }: { address: boolean }) {
           setWhy(e === "signed_out" ? "signed_out" : "not_served");
         });
     ask();
-    const timer = setInterval(() => {
-      if (!document.hidden) ask();
-    }, PHONE_LINK_EVERY_MS);
+    const stop = visibleInterval(ask, PHONE_LINK_EVERY_MS);
     return () => {
       live = false;
-      clearInterval(timer);
+      stop();
     };
   }, [host]);
   return (

@@ -13,8 +13,8 @@ use crate::main_window;
 
 #[derive(Default)]
 pub struct Dock {
-    /// What the badge showed last: `waiting` going up bounces the icon.
-    last_waiting: Mutex<u32>,
+    /// What the badge showed last: `(waiting, unread)`, `None` before first set.
+    last: Mutex<Option<(u32, u32)>>,
 }
 
 /// What the badge says: the count (99+ past 99), a dot for unread only, nothing otherwise.
@@ -28,27 +28,43 @@ pub fn label(waiting: u32, unread: u32) -> Option<String> {
     }
 }
 
-/// The taskbar's overlay on Windows: a dot (16 × 16), drawn here.
+/// The taskbar's overlay on Windows: a dot (16 × 16), rasterized once and reused.
 // ponytail: a dot, not the number; digit overlays (one image per count, 9+) when people ask for the count.
 #[cfg(target_os = "windows")]
 fn dot() -> tauri::image::Image<'static> {
+    use std::sync::OnceLock;
     const N: u32 = 16;
-    let mut rgba = vec![0u8; (N * N * 4) as usize];
-    for y in 0..N {
-        for x in 0..N {
-            let (dx, dy) = (x as f32 - 7.5, y as f32 - 7.5);
-            if dx * dx + dy * dy <= 49.0 {
-                let i = ((y * N + x) * 4) as usize;
-                rgba[i..i + 4].copy_from_slice(&[214, 52, 52, 255]);
+    static RGBA: OnceLock<Vec<u8>> = OnceLock::new();
+    let rgba = RGBA.get_or_init(|| {
+        let mut rgba = vec![0u8; (N * N * 4) as usize];
+        for y in 0..N {
+            for x in 0..N {
+                let (dx, dy) = (x as f32 - 7.5, y as f32 - 7.5);
+                if dx * dx + dy * dy <= 49.0 {
+                    let i = ((y * N + x) * 4) as usize;
+                    rgba[i..i + 4].copy_from_slice(&[214, 52, 52, 255]);
+                }
             }
         }
-    }
-    tauri::image::Image::new_owned(rgba, N, N)
+        rgba
+    });
+    tauri::image::Image::new(rgba.as_slice(), N, N)
 }
 
 /// The site's counts (`this_mac` `badge`): the badge, a bounce when more waits than before, and the popover's
 /// "3 waiting for you".
 pub fn set_badge(app: &AppHandle, waiting: u32, unread: u32) {
+    let more = {
+        // The state outlives the lock (a temporary `State` would be dropped while still borrowed).
+        let dock = app.state::<Dock>();
+        let mut last = dock.last.lock().unwrap_or_else(|e| e.into_inner());
+        if *last == Some((waiting, unread)) {
+            return;
+        }
+        let prev_waiting = last.map_or(0, |(w, _)| w);
+        *last = Some((waiting, unread));
+        waiting > prev_waiting
+    };
     let _ = app.emit_to("popover", "badge://counts", json!({ "waiting": waiting, "unread": unread }));
     let Some(window) = app.get_window(main_window::LABEL).or_else(|| app.get_window("popover")) else { return };
     #[cfg(target_os = "macos")]
@@ -57,14 +73,6 @@ pub fn set_badge(app: &AppHandle, waiting: u32, unread: u32) {
     let _ = window.set_badge_count((waiting > 0).then_some(i64::from(waiting)));
     #[cfg(target_os = "windows")]
     let _ = window.set_overlay_icon(label(waiting, unread).map(|_| dot()));
-    let more = {
-        // The state outlives the lock (a temporary `State` would be dropped while still borrowed).
-        let dock = app.state::<Dock>();
-        let mut last = dock.last_waiting.lock().unwrap_or_else(|e| e.into_inner());
-        let more = waiting > *last;
-        *last = waiting;
-        more
-    };
     let in_front = app
         .get_window(main_window::LABEL)
         .and_then(|w| w.is_focused().ok())

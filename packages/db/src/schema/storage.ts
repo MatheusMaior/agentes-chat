@@ -459,7 +459,7 @@ export const blockStates = pgTable(
   (t) => [primaryKey({ columns: [t.artifactId, t.version] }), index().on(t.orgId)],
 );
 
-/** One revocable address per target. Both references null means the shared Drive itself. */
+/** One revocable address per file. Legacy root and folder rows are invalid, including during a rolling deploy. */
 export const drivePublicLinks = pgTable(
   "drive_public_links",
   {
@@ -487,7 +487,7 @@ export const drivePublicLinks = pgTable(
   ],
 );
 
-/** A public list is a snapshot of specific saved versions. Its opaque item ids are independent of workspace ids. */
+/** The saved file version behind a public link. Its opaque item id is independent of the workspace ids. */
 export const drivePublicItems = pgTable(
   "drive_public_items",
   {

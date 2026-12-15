@@ -6,7 +6,7 @@ import type {
   BetaTextBlockParam,
   BetaTool,
 } from "@anthropic-ai/sdk/resources/beta/messages/messages";
-import { effortWithin, MODEL_CATALOG } from "./catalog";
+import { effortWithin, listedEffort, MODEL_CATALOG } from "./catalog";
 import {
   type ContentBlock,
   deniedError,
@@ -73,8 +73,8 @@ const INTERRUPTED_NOTE = "This part of the response was interrupted before it fi
  * (each caches prompt prefixes by itself), fallbacks, eager input
  * streaming, `countTokens` and `output_config.format`. Structured output is a
  * `structured_output` tool, forced where `tool_choice: any` is honored, and
- * its input comes back as the reply's JSON text. Medium effort is sent as
- * `high`: Kimi and GLM take only low, high and max. Tool results' images are left out too, unless `compat.images`
+ * its input comes back as the reply's JSON text. An endpoint's listed effort levels take precedence. Otherwise
+ * medium goes as `high` for Kimi and GLM. Tool results' images are left out too, unless `compat.images`
  * says the model reads them (Claude served by Amazon Bedrock), or pictures alone where the model's row says `images`.
  */
 export function createAnthropicProvider(
@@ -82,7 +82,7 @@ export function createAnthropicProvider(
     /** The provider's id in `PROVIDERS`. */
     id?: string;
     baseURL?: string;
-    compat?: { toolChoiceAny: boolean; images?: boolean };
+    compat?: { toolChoiceAny: boolean; images?: boolean; efforts?: readonly string[] };
     maxRetries?: number;
     /**
      * Ask models that hide their notes between tool calls for them (`thinking.display: "updates"`), sent to `onNote`.
@@ -132,9 +132,13 @@ export function createAnthropicProvider(
       // endpoint gets no effort: MiniMax takes one only on the model that always thinks. A forced tool is refused
       // while the model thinks, so that answer goes without thinking, or unforced on a model that always thinks.
       const thinkingOff = (request.effort === "none" || forced) && info?.leastThinking === "off";
-      const asked =
-        thinkingOff && compat ? undefined : request.effort === "none" ? "low" : effortWithin(request.effort, info);
-      const effort = compat && asked === "medium" ? "high" : asked;
+      const asked = thinkingOff && compat ? undefined : request.effort === "none" ? "low" : request.effort;
+      const effort =
+        compat?.efforts && asked
+          ? listedEffort(asked, compat.efforts)
+          : compat && asked === "medium"
+            ? "high"
+            : effortWithin(asked, info);
       const partial: PartialUsage = {
         inputTokens: null,
         cacheReadTokens: 0,

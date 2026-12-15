@@ -152,8 +152,12 @@ export const mayTakeFocus = () => {
 
 /** Focus a text box with the caret after its text, the page left where it is (a jump to a message stays put). */
 export const focusAtEnd = (box: HTMLTextAreaElement | HTMLInputElement) => {
-  box.focus({ preventScroll: true });
-  box.setSelectionRange(box.value.length, box.value.length);
+  if (document.activeElement !== box) box.focus({ preventScroll: true });
+  // An empty field already has its caret at the end. Reading scrollHeight after focus forces
+  // WebKit to lay out the newly visible conversation again.
+  const end = box.value.length;
+  if (!end) return;
+  box.setSelectionRange(end, end);
   // A draft taller than the box: its end in view, where the caret is (not every browser scrolls to it).
   box.scrollTop = box.scrollHeight;
 };

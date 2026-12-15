@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="home_widget_name">Dashboard widget</string>
+  <string name="home_widget_choose">Choose a widget</string>
+  <string name="home_widget_description">See the latest data from a dashboard.</string>
+  <string name="home_widget_empty">Open a widget in agentes and add it to your Home Screen.</string>
+  <string name="home_widget_brand" translatable="false">agentes.chat</string>
+  <color name="home_widget_surface">#FFFFFF</color>
+  <color name="home_widget_ink">#101010</color>
+  <color name="home_widget_muted">#48484D</color>
+  <color name="home_widget_up">#1F7A45</color>
+  <color name="home_widget_down">#B42A20</color>
+  <dimen name="home_widget_radius">20dp</dimen>
+  <style name="HomeWidgetChooser" parent="@android:style/Theme.DeviceDefault.Light.Dialog.NoActionBar" />
+  <style name="HomeWidgetLightChart">
+    <item name="android:visibility">visible</item>
+  </style>
+  <style name="HomeWidgetDarkChart">
+    <item name="android:visibility">gone</item>
+  </style>
+  <style name="HomeWidgetChange">
+    <item name="android:layout_width">match_parent</item>
+    <item name="android:layout_height">wrap_content</item>
+    <item name="android:layout_marginStart">16dp</item>
+    <item name="android:layout_marginEnd">16dp</item>
+    <item name="android:layout_marginTop">4dp</item>
+    <item name="android:fontFamily">sans-serif-medium</item>
+    <item name="android:textSize">14sp</item>
+    <item name="android:includeFontPadding">false</item>
+    <item name="android:maxLines">1</item>
+    <item name="android:ellipsize">end</item>
+    <item name="android:visibility">gone</item>
+  </style>
+</resources>

@@ -5,7 +5,7 @@ setupDom();
 
 import type { CustomServer, Message } from "@agenteschat/client";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
-import { connectionLine, openStore, pick, rowMenu, toasts } from "./catalog";
+import { connectionLine, finishWho, openStore, pick, rowMenu, toasts } from "./catalog";
 import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, fakeMailOf, NOW, ORG_ID, seedState } from "./fake-api";
 import { MAIL_PROVIDERS } from "./fakes/mail";
 import { renderApp, screen, settle } from "./render";
@@ -137,8 +137,9 @@ describe("Aplicativos: Equipe | Pessoal", () => {
         unknown
       >;
     };
-    // The team's: nothing more is sent than before.
+    // The team's: nothing more is sent than before; it ends on who uses it.
     expect("personal" in (await connect())).toBe(false);
+    await finishWho();
     expect(await connect("Só eu")).toMatchObject({ personal: true });
   });
 

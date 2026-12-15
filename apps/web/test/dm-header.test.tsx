@@ -150,8 +150,8 @@ describe("the DM's search is the channel's, held to the DM", () => {
       router.navigate({ to: "/org/$orgId/dm/person/$userId", params: { orgId: ORG_ID, userId: "u-joao" } }),
     );
     await settle(8);
-    const header = document.querySelector(".channel__header") as HTMLElement;
-    const box = headerSearchBox(header);
+    const box = headerSearchBox();
+    expect(box.getAttribute("placeholder")).toBe("Buscar nesta conversa");
     await act(async () => fireEvent.change(box, { target: { value: "zebra" } }));
     await act(async () => fireEvent.keyDown(box, { key: "Enter" }));
     await act(() => new Promise((r) => setTimeout(r, 300)));

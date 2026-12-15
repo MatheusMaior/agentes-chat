@@ -134,7 +134,7 @@ describe("Rotinas: reminders and one-offs from the chat", () => {
 });
 
 describe("reminder messages and activity", () => {
-  test("a plain reminder opens with its head: 'Lembrete', whom it is for, its words without the mention", async () => {
+  test("a plain reminder says so on its name's line: 'Lembrete', whom it is for, its words without the mention", async () => {
     const state = seedState();
     state.messages.push({
       id: "m-rem",
@@ -153,16 +153,15 @@ describe("reminder messages and activity", () => {
       .getAllByRole("article")
       .find((a) => a.textContent?.includes("ligar para o fornecedor")) as HTMLElement;
     expect(row.textContent).toContain("Ada");
-    // Its head, as a routine's: "Lembrete" and whom it is for; it opens the routine behind it, in place. The small
-    // label is for Compacta's one line.
-    const head = row.querySelector(".msg-head") as HTMLElement;
-    expect(head.querySelector(".msg-head__name")?.textContent).toBe("Lembrete");
-    expect(head.querySelector(".msg-head__kind")?.textContent).toBe("Para você");
+    // On its name's line, as a routine is: "Lembrete", opening the routine behind it in place, and whom it is for.
+    // Nothing of it in the words' place.
+    const line = row.querySelector(".ac-msg__author") as HTMLElement;
+    expect([...line.querySelectorAll(".msg-reminder")].map((el) => el.textContent)).toEqual(["Lembrete", "Para você"]);
+    expect(within(line).getByRole("link", { name: "Lembrete" }).getAttribute("href")).toContain("open=r-dm");
+    expect(row.querySelector(".ac-msg__text .msg-reminder")).toBeNull();
     // "For you" says it: no mention's tint behind it, though its words name the viewer.
     expect(row.classList.contains("ac-msg--mentions-me")).toBe(false);
-    expect(within(head).getByRole("link", { name: "Lembrete" }).getAttribute("href")).toContain("open=r-dm");
-    expect(row.querySelector(".msg-reminder")).toBeNull();
-    // Its words lose the mention they open with: the head says whom it is for.
+    // Its words lose the mention they open with: its name's line says whom it is for.
     expect(row.querySelector('.ac-msg__text [class*="ac-mention"]')).toBeNull();
     expect(row.textContent).toContain("ligar para o fornecedor");
     // The server's English prefix gives way to the translated label (older messages said "Lembrete: …").

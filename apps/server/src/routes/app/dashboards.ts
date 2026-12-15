@@ -16,6 +16,7 @@ import {
   refreshWidgetNow,
   removeWidget,
   saveDashboardLayout,
+  setDefaultDashboard,
   setHomeDashboard,
   shareDashboard,
   testWidget,
@@ -41,11 +42,13 @@ import {
   CreateDashboardBody,
   CreateWidgetBody,
   Dashboard,
+  DashboardDefault,
   DashboardLayoutBody,
   DashboardList,
   DashboardParams,
   DashboardProposalBody,
   HomeChoice,
+  HomeChoiceBody,
   PinnableBlock,
   PinnableQuery,
   PinWidgetBody,
@@ -134,8 +137,8 @@ export function dashboardRoutes(deps: AppDeps) {
       path: "/organizations/{orgId}/dashboards/home-choice",
       tags,
       security,
-      summary: "Use a board on Início instead of my own home board (null: my own again), for me only",
-      request: { params: OrgParams, body: body(HomeChoice) },
+      summary: "Choose what I see on Home or follow the workspace default",
+      request: { params: OrgParams, body: body(HomeChoiceBody) },
       responses: { 200: json(HomeChoice), ...errors },
     }),
     async (c) =>
@@ -145,6 +148,28 @@ export function dashboardRoutes(deps: AppDeps) {
           c.get("user").id,
           c.req.valid("param").orgId,
           c.req.valid("json").homeDashboardId,
+        ),
+        200,
+      ),
+  );
+
+  app.openapi(
+    createRoute({
+      method: "put",
+      path: "/organizations/{orgId}/dashboards/default",
+      tags,
+      security,
+      summary: "Set or clear the workspace's default dashboard (administrators only)",
+      request: { params: OrgParams, body: body(DashboardDefault) },
+      responses: { 200: json(DashboardDefault), ...errors },
+    }),
+    async (c) =>
+      c.json(
+        await setDefaultDashboard(
+          boards,
+          c.get("user").id,
+          c.req.valid("param").orgId,
+          c.req.valid("json").defaultDashboardId,
         ),
         200,
       ),

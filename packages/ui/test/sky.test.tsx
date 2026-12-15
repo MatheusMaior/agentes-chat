@@ -18,6 +18,7 @@ import {
   pixelOf,
   redrawSkies,
   SKY_TONES,
+  type SkyFrame,
   SkyGlow,
   type SkyOptions,
   SPRITE,
@@ -242,6 +243,34 @@ describe("the sky's loop", () => {
         page.frames(100);
         page.close();
       }
+    }
+  });
+
+  test("what it draws over hears where the pointer is, in its own pixels, and how long since it moved", async () => {
+    await new Promise((r) => setTimeout(r, 100));
+    const page = canvasPage({ width: 300, height: 150, reduced: false });
+    const seen: NonNullable<SkyFrame["pointer"]>[] = [];
+    const stop = startSky(page.canvas, () => ({
+      palette: SKY_TONES,
+      pixel: 3,
+      base: () => 0.2,
+      after: (f) => {
+        if (f.pointer) seen.push(f.pointer);
+      },
+    }));
+    try {
+      page.frames(100);
+      window.dispatchEvent(new MouseEvent("pointermove", { clientX: 150, clientY: 60 }));
+      page.frames(500);
+      const last = seen.at(-1);
+      expect(last?.x).toBe(50);
+      expect(last?.y).toBe(20);
+      expect(last?.idle).toBeGreaterThan(0.4);
+      expect(last?.idle).toBeLessThan(0.6);
+    } finally {
+      stop();
+      page.frames(100);
+      page.close();
     }
   });
 

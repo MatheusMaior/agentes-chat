@@ -2,7 +2,8 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { fn } from "storybook/test";
 import { Avatar } from "../src/components/Avatar";
 import { Chip } from "../src/components/Chip";
-import { List, ListRow } from "../src/components/Surfaces";
+import { Locked } from "../src/components/Field";
+import { List, ListRow, MediaRowButton } from "../src/components/Surfaces";
 import { Icon } from "../src/icons/Icon";
 
 /** A list's row as the apps write it: a MediaRow (face, name and role on one line, facts under them). */
@@ -41,7 +42,7 @@ function Row({
 const meta = {
   title: "Kit/Surfaces/List",
   component: List,
-  subcomponents: { ListRow },
+  subcomponents: { ListRow, MediaRowButton },
   decorators: [
     (Story) => (
       <div style={{ maxWidth: 420 }}>
@@ -92,5 +93,38 @@ export const LongText: Story = {
       trailing={<Chip>Working</Chip>}
       onClick={fn()}
     />
+  ),
+};
+
+/**
+ * `MediaRowButton`: a row that is one action (invite this agent). While Maximiliano's runs, every row is off and his
+ * shows the loader at the end of his name's line, in room every row keeps, however far his long role wraps.
+ */
+export const ActionRows: Story = {
+  name: "Action rows",
+  render: () => (
+    <Locked when>
+      <div style={{ display: "grid", gap: 2 }}>
+        <MediaRowButton face={<Avatar kind="agent" name="Ada" size="sm" />} name="Ada" meta="Support" />
+        <MediaRowButton face={<Avatar kind="agent" name="Bea" size="sm" />} name="Bea" meta="Sales" />
+        <MediaRowButton
+          face={<Avatar kind="agent" name="Maximiliano Bartholomew Fitzgerald" size="sm" />}
+          name="Maximiliano Bartholomew Fitzgerald"
+          meta="Customer support for the enterprise accounts in Europe and Asia"
+          busy
+        />
+      </div>
+    </Locked>
+  ),
+};
+
+/** `MediaRowButton` at rest: the soft plate comes under the pointer. */
+export const ActionRowsIdle: Story = {
+  name: "Action rows at rest",
+  render: () => (
+    <div style={{ display: "grid", gap: 2 }}>
+      <MediaRowButton face={<Avatar kind="agent" name="Ada" size="sm" />} name="Ada" meta="Support" onClick={fn()} />
+      <MediaRowButton face={<Avatar kind="agent" name="Bea" size="sm" />} name="Bea" onClick={fn()} />
+    </div>
   ),
 };

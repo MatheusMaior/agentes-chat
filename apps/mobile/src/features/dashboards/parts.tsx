@@ -170,7 +170,7 @@ export function useBoardAudience() {
 }
 
 /**
- * A board in the Dashboards list: its thumbnail, its name (a line under it only for the one on Home), and the
+ * A board in the Dashboards list: its thumbnail, its name, its status on Home and in the workspace, and the
  * chevron (who sees it is its group's header), on a grouped row's measures (`GROUPED_ROW`). Its own row because the thumbnail is wider than a row's
  * leading column; it lights a beat after the finger lands, as the grouped rows do. On iOS, as a grouped row of two
  * lines, nothing stands on the middle of the name and who made it: the thumbnail's top is with the name's line and the
@@ -202,7 +202,7 @@ export function BoardRow({
           {title}
         </Text>
         {sub ? (
-          <Text variant="footnote" tone="faint" numberOfLines={1}>
+          <Text variant="footnote" tone="faint">
             {sub}
           </Text>
         ) : null}

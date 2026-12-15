@@ -204,6 +204,7 @@ html:not([data-pointer]) .tp-chip:focus-visible {
   font: inherit;
   text-align: start;
   cursor: pointer;
+  --stack-ring: var(--raised);
 }
 .tp-gallery__item[aria-pressed="true"] {
   box-shadow: 0 0 0 2px var(--ink);
@@ -217,7 +218,6 @@ html:not([data-pointer]) .tp-gallery__item:focus-visible {
   flex: none;
   align-items: center;
   justify-content: center;
-  gap: 2px;
   min-width: 72px;
   color: var(--muted);
 }

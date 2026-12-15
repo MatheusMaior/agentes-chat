@@ -22,6 +22,7 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
+import { queryVisible } from "@/lib/activity-dom";
 import { usePlanOffer } from "@/lib/plan-offer";
 import { type SceneAgent, TeamScene } from "./TeamScene";
 import "./arrival.css";
@@ -190,6 +191,18 @@ export function PaidDialog({
   );
 }
 
+// Only a mounted confirmation needs to know about the composer. A document-wide :has() made every
+// message restyle the app, including when no payment was pending. Ignore hidden conversations too.
+function keepAboveComposer(card: HTMLElement | null) {
+  const pages = document.querySelector(".shell__pages");
+  if (!card || !pages) return;
+  const sync = () => card.toggleAttribute("data-composer", Boolean(queryVisible(".ac-composer", pages)));
+  sync();
+  const watch = new MutationObserver(sync);
+  watch.observe(pages, { childList: true, subtree: true });
+  return () => watch.disconnect();
+}
+
 /**
  * The moment's lighter form, for a plan that turned on after the person left the page the return landed on: a card in
  * the window's corner that leaves the page as it is, with the team waking on its band, the plan in force, the computer
@@ -218,7 +231,7 @@ export function PaidCard({
   // Over the page, outside the shell's own layers, and under every dialog (`--z-docked`), one already open included.
   return createPortal(
     // Polite: read out as it comes, never over what is being read.
-    <section className="paid-card" aria-labelledby={titleId} aria-live="polite">
+    <section ref={keepAboveComposer} className="paid-card" aria-labelledby={titleId} aria-live="polite">
       <div className="paid-card__band">
         <PaidScene agents={dir.agents} name={me.user.name} computer={facts.computer} />
         <CloseButton glass className="arrival-hero__close" onClick={onClose} />

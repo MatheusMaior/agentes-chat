@@ -27,6 +27,7 @@ import { namesComputers } from "@agenteschat/client/lib/machines";
 import { around, endSentence } from "@agenteschat/client/lib/text";
 import { isPersonal, modeKey } from "@agenteschat/client/lib/workspace-mode";
 import {
+  AvatarStack,
   Button,
   Card,
   Chip,
@@ -317,11 +318,11 @@ export function WorkspaceComputerCard({ view }: { view: SetupView }) {
       <Egress machine={machine} />
       {machine && machine.agents.length > 0 && (
         <span className="row" style={{ gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-          <span className="row" style={{ gap: 4 }}>
+          <AvatarStack>
             {machine.agents.slice(0, 8).map((a) => (
               <AgentAvatar key={a.id} agentId={a.id} size="sm" name={a.name} />
             ))}
-          </span>
+          </AvatarStack>
           <span className="small muted">
             {t("machines.usedBy", {
               names: joinNames(
@@ -377,11 +378,11 @@ export function ComputerSetupNotice() {
           <b>{t(modeKey(org, setupNoticeTitleKey(view)), { org: org.name })}</b>
           {line && <span>{line}</span>}
         </span>
-        <span className="outage__crew">
+        <AvatarStack className="outage__crew">
           {waiting.slice(0, 4).map((a) => (
             <AgentAvatar key={a.id} agentId={a.id} name={a.name} size="sm" state="idle" labelled />
           ))}
-        </span>
+        </AvatarStack>
         <span className="outage__acts">
           <Button asChild variant="ghost" size="sm">
             <Link to="/org/$orgId/settings/$section" params={{ orgId: org.id, section: "devices" }}>

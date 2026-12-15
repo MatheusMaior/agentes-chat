@@ -15,10 +15,11 @@ import type {
 import { actionCardOf, agentProposalOf, costlyProposalOf, stretchCardOf } from "@agenteschat/client/lib/action-cards";
 import { type ActivityEntry, barEntries, type barWords, markedPieces, markInk } from "@agenteschat/client/lib/activity";
 import { splitChannelRefs } from "@agenteschat/client/lib/channel-refs";
-import type { RunPosition } from "@agenteschat/client/lib/chat";
+import { type RunPosition, runPosition } from "@agenteschat/client/lib/chat";
 import type { ChatStyle, ChatTextSize, ChatTone } from "@agenteschat/client/lib/chat-look";
 import type { ConsultPairItem } from "@agenteschat/client/lib/consult-group";
 import { agentsByAnyHandle } from "@agenteschat/client/lib/directory";
+import { capitalize } from "@agenteschat/client/lib/format";
 import { loneIdRef, splitIdRefs } from "@agenteschat/client/lib/id-refs";
 import { issueWorkOf } from "@agenteschat/client/lib/issues";
 import { detailsAt, MENTION, type TableAlign, tableAt } from "@agenteschat/client/lib/markdown";
@@ -37,8 +38,10 @@ import {
 import { splitPhones } from "@agenteschat/client/lib/phones";
 import { CLOSE_QUOTE, OPEN_QUOTE, splitQuoted, wholeQuote } from "@agenteschat/client/lib/quoted-words";
 import { replyOf } from "@agenteschat/client/lib/reply";
+import { routineRunsOf } from "@agenteschat/client/lib/routine-run-line";
 import { isRoutineCall, routineReplyOf } from "@agenteschat/client/lib/routines";
 import { secretRequestOf } from "@agenteschat/client/lib/secret-requests";
+import { shownReceipts } from "@agenteschat/client/lib/shown-receipts";
 import type { TableColumnKind } from "@agenteschat/client/lib/table";
 import type { TalkNotice } from "@agenteschat/client/lib/talk-line";
 import { usagePauseCardOf } from "@agenteschat/client/lib/usage-pause";
@@ -50,6 +53,7 @@ import { WALLPAPER_LIFT } from "@agenteschat/ui/sky/wallpaper";
 import type { TFunction } from "i18next";
 import type { AppColors, Scheme } from "@/ui/palette";
 import { agentLook, previewOf } from "../shared/logic";
+import type { AskKind } from "./ask-store";
 import { continuesReply } from "./media";
 
 /**
@@ -64,17 +68,48 @@ import { continuesReply } from "./media";
 export const MSG_INSET = 14;
 export const MSG_AVATAR = 34;
 export const MSG_GAP = 12;
-/** Where a message's words start: event lines, receipts and what hangs under a message line up there. */
+/** Where a message's words start: receipts and what hangs under a message line up there. */
 export const MSG_TEXT = MSG_INSET + MSG_AVATAR + MSG_GAP;
 /** A group leaves the same space beside every incoming bubble, even before its turn ends. */
 export const BUBBLES_EDGE = 16;
 export const BUBBLE_FACE_SIZE = 28;
 export const BUBBLE_LEAD = BUBBLE_FACE_SIZE + space[2];
+/** A message may draw several bubbles. Only its first and last can touch the neighbouring messages. */
+export function bubbleAt(run: RunPosition, index: number, count: number): RunPosition {
+  return runPosition(
+    index > 0 || run === "mid" || run === "end",
+    index + 1 < count || run === "start" || run === "mid",
+  );
+}
+
 /** Use the speaker's turn, not the joined corners: a reaction can break the join without changing speakers. */
 export function bubbleFaceAt(run: RunPosition, hasBubble: boolean) {
   if (!hasBubble && run === "solo") return "heading";
   return run === "solo" || run === "end" ? "base" : "space";
 }
+
+/** In display order after the words. All visible changes share one card, even when the agent made several. */
+export function replyCards(m: Message, requests: number, summary = false) {
+  const agent = m.author.type === "agent";
+  const receipts = agent && m.actions?.length ? shownReceipts(m) : [];
+  const work = agent && m.longWork;
+  const routines = agent && !m.local && m.meta?.routineRuns ? routineRunsOf(m.meta) : [];
+  const workIndex = Number(receipts.length > 0);
+  const routineIndex = workIndex + Number(Boolean(work));
+  const summaryIndex = routineIndex + routines.length;
+  const requestIndex = summaryIndex + Number(summary);
+  return {
+    receipts,
+    work,
+    routines,
+    workIndex,
+    routineIndex,
+    summaryIndex,
+    requestIndex,
+    cardCount: requestIndex + requests,
+  };
+}
+
 /**
  * Where someone else's bubbles stop at the right: air beside them, and room for the times a pull shows. 40, not 60: at
  * 60 a long reply read in a column of about 40 letters, its text 32 from the left edge and 76 from the right (ADR 0259).
@@ -109,7 +144,7 @@ export function rowBodyInset({ style, faces }: InsetLook) {
 }
 
 /**
- * Where a quiet row starts (an event pill, a receipt's line, a stopped task, the browser's card): on the messages'
+ * Where a quiet row starts (a receipt's line, the browser's card): on the messages'
  * words, or where the rows show no face, at their bodies' start, as the web's `--thread-indent`.
  */
 export const quietInset = (look: InsetLook) =>
@@ -135,17 +170,33 @@ export const CHAT_TEXT: Record<ChatTextSize, { fontSize: number; lineHeight: num
  */
 export const CHAT_TEXT_MAX_SCALE = 2;
 export type ChatText = (typeof CHAT_TEXT)[ChatTextSize];
-/** The name over the words: two points under them (14 on 20 at the default), never under 12, so it reads as a label. */
-export const chatNameOf = (text: ChatText) => ({
-  fontSize: Math.max(12, text.fontSize - 2),
-  lineHeight: text.lineHeight - 3,
-});
+/** Over a bubble the name stands alone (13 on 16). Beside the clock it heads a longer line (14 on 20). */
+export const chatNameOf = (text: ChatText, bubbled = false) =>
+  bubbled
+    ? { fontSize: Math.max(12, text.fontSize - 3), lineHeight: Math.max(16, text.lineHeight - 7) }
+    : { fontSize: Math.max(12, text.fontSize - 2), lineHeight: text.lineHeight - 3 };
 /**
  * The time beside the name, on its line: three points under the words (13 at the default, the size of the tags beside
  * it), never under 11, so always under the name.
  */
 export const chatTimeOf = (text: ChatText) => ({
   fontSize: Math.max(11, text.fontSize - 3),
+  lineHeight: text.lineHeight - 3,
+});
+/**
+ * A request's title in a conversation (ADR 0273, addendum of 2026-12-14, the second round): the words' size on a line
+ * two points tighter (16 on 21 at the default), its one strong type.
+ */
+export const chatTitleOf = (text: ChatText) => ({ fontSize: text.fontSize, lineHeight: text.lineHeight - 2 });
+/** Keep the Stop target inside the card and centre it on the first line, even when the title wraps. */
+export function workCardTop(lineHeight: number, pad: number, target: number) {
+  const middle = Math.max(target / 2, pad + lineHeight / 2);
+  return { title: middle - lineHeight / 2, stop: middle - target / 2 };
+}
+
+/** What a request says quietly under its title (where it acts, the agent's why): a point under the words (15 on 20). */
+export const chatQuietOf = (text: ChatText) => ({
+  fontSize: text.fontSize - 1,
   lineHeight: text.lineHeight - 3,
 });
 /** Code, inline or in its card: the mono face runs wide, so two points under the words (14 on 22 at the default). */
@@ -188,6 +239,13 @@ export const rowFrame = (block: number, gap: number) => ({
   paddingVertical: block,
   marginTop: gap - block,
   marginBottom: -block,
+});
+
+/** A standalone event shares the date divider's centre, with no column reserved for a speaker's avatar. */
+export const eventRowFrame = (gap: number, kind: EventLineView["kind"] = "notice") => ({
+  paddingHorizontal: space[4],
+  // Two outlined cards need more separation than joined bubbles or unframed text.
+  marginTop: kind === "card" ? Math.max(space[2], gap) : gap,
 });
 
 // ── Timeline ─────────────────────────────────────────────────────────────────
@@ -402,11 +460,18 @@ export type ChatRow =
 /** A row's key: an optimistic message keeps it when the server copy (same `clientId`) replaces it. */
 export const messageKey = (m: Pick<Message, "id" | "clientId">) => (m.clientId ? `c:${m.clientId}` : m.id);
 
-/** A message that stands on its own (cards, consultations): nothing groups under it and it never groups. */
-export function standsAlone(m: Message) {
+/**
+ * The looks whose messages hold no time of their own (bubbles, and compact, whose column of times took a line's
+ * width on a phone): a pull to the left shows each message's time at the screen's edge, and a line says when the
+ * conversation picks up after a pause.
+ */
+export const timesOnPull = (style: ChatStyle) => style === "bubbles" || style === "compact";
+
+/** In bubbles a request is the speaker's message. Other looks give each request its own header. */
+export function standsAlone(m: Message, style: ChatStyle = "left") {
   const meta = m.meta ?? {};
   return Boolean(
-    meta.approvalId ||
+    (style !== "bubbles" && (meta.approvalId || questionOf(meta) || secretRequestOf(meta))) ||
       meta.missionPlan ||
       meta.missionReview ||
       meta.missionDecision ||
@@ -416,8 +481,6 @@ export function standsAlone(m: Message) {
       meta.threadStart ||
       meta.issueWork ||
       meta.issueTaken ||
-      questionOf(meta) ||
-      secretRequestOf(meta) ||
       consultationsOf(meta).length > 0 ||
       routineReplyOf(m) ||
       isEventLine(meta),
@@ -429,14 +492,15 @@ export function standsAlone(m: Message) {
  * found, told by its agent, stands alone with its own header; the report it answers folds into it, and a
  * routine's call written as its creator is left out, like the web's `buildTimeline`. The sticker or GIF an agent
  * adds right after its own reply (ADR 0091) always groups under that reply, whatever the reply carries.
- * `times` (bubbles, whose messages show no time): each day's line says the time too, and a message after a pause
+ * Where a pull shows the times (bubbles and compact), each day's line says the time too, and a message after a pause
  * (`PAUSE_MS`) gets a line of its own ("Today 15:35").
  */
 export function buildRows(
   messages: Message[],
   hidden: (m: Message) => boolean = () => false,
-  times = false,
+  style: ChatStyle = "left",
 ): ChatRow[] {
+  const times = timesOnPull(style);
   const rows: ChatRow[] = [];
   let lastDay = "";
   let lastAt = 0;
@@ -467,7 +531,7 @@ export function buildRows(
     }
     // A fast reply while its task works keeps its header ("enquanto trabalha"), and a reply to a message starts its
     // own block under its quote, as on the web.
-    const alone = standsAlone(m);
+    const alone = standsAlone(m, style);
     const grouped =
       !replyOf(m.meta) &&
       (continuesReply(prev, m) ||
@@ -532,11 +596,14 @@ export function sameItems<T>(prev: readonly T[], next: readonly T[]): readonly T
  * what "Show" opens. A talker reply is never one: it shows as the agent's message (`noticeOf` leaves it out).
  */
 export interface EventLineView extends NoticeView {
-  kind: "notice";
-  icon: "clock" | "agent" | "chat" | "check" | "bell" | "info";
+  /** GitHub events with a comment to open or a reply to request keep their buttons inside a card. */
+  kind: "notice" | "card";
+  icon: "clock" | "agent" | "chat" | "check" | "bell" | "info" | "github";
 }
 
 const NOTICE_ICON: Record<string, EventLineView["icon"]> = {
+  github_event: "github",
+  github_check: "github",
   routine_handoff: "clock",
   consult_reply: "agent",
   agent_note: "chat",
@@ -549,8 +616,10 @@ export function eventLineOf(
   names: Parameters<typeof noticeView>[1],
 ): EventLineView | null {
   const view = noticeView(m, names);
-  const kind = noticeOf(m.meta)?.kind ?? "";
-  return view ? { ...view, kind: "notice", icon: NOTICE_ICON[kind] ?? "bell" } : null;
+  if (!view) return null;
+  const icon = NOTICE_ICON[noticeOf(m.meta)?.kind ?? ""] ?? "bell";
+  const card = icon === "github" && (view.answer || view.detail);
+  return { ...view, kind: card ? "card" : "notice", icon };
 }
 
 // ── What a message carries ───────────────────────────────────────────────────
@@ -612,9 +681,16 @@ export function workStepsOf(meta: Message["meta"]): number | null {
 }
 
 /** `meta.artifacts`: the files on a message. */
-export function artifactsOf(
-  meta: Message["meta"],
-): { id: string; title: string; deleted: boolean; width?: number; height?: number }[] {
+export function artifactsOf(meta: Message["meta"]): {
+  id: string;
+  title: string;
+  deleted: boolean;
+  name?: string;
+  contentType?: string;
+  size?: number;
+  width?: number;
+  height?: number;
+}[] {
   const list = meta?.artifacts;
   if (!Array.isArray(list)) return [];
   return list.flatMap((r) => {
@@ -624,8 +700,11 @@ export function artifactsOf(
       {
         // No version: a file in a message is the file as it is now (older ones open from Versões).
         id: str(o.id),
-        title: str(o.title),
+        title: str(o.title) || str(o.name),
         deleted: o.deleted === true,
+        ...(str(o.name) ? { name: str(o.name) } : {}),
+        ...(str(o.contentType) ? { contentType: str(o.contentType) } : {}),
+        ...(typeof o.size === "number" ? { size: o.size } : {}),
         // A picture's size (when the server read it): its box has its shape before it loads.
         ...(typeof o.width === "number" && typeof o.height === "number" ? { width: o.width, height: o.height } : {}),
       },
@@ -903,6 +982,102 @@ export const showBubbleAuthor = (names: boolean, helping: boolean) => names || h
 /** A flat, opaque surface, including over wallpaper and behind clipped words. */
 export const incomingFill = (colors: Pick<AppColors, "raised2" | "sunken">, scheme: Scheme, wallpaper?: boolean) =>
   wallpaper ? WALLPAPER_LIFT[scheme] : scheme === "dark" ? colors.raised2 : colors.sunken;
+
+/**
+ * Where a card stands, for its material (`cardMaterial`): in a message of a conversation of bubbles, in a message of
+ * the looks without bubbles (Comfortable, left, Compact), or away from a message (a mission's screen, the inbox).
+ */
+export type CardPlace = "bubbles" | "lines" | "away";
+
+/**
+ * The material of a card (ADR 0259 and ADR 0273, addenda of 2026-12-14, the second round). In a conversation of
+ * bubbles, the bubbles' own: someone else's bubble's gray with no line, so the words, a file, a request and the work of
+ * one turn read as one stack of the same frames, what sits inside it (a detail, an option, a field, a file's tile) a
+ * well of the page's color. In the looks without bubbles there is no bubble to join: a white card with the cards' ring
+ * (`line`), every corner round, what it holds on the plate's gray, so it reads as an object under the words. Away from
+ * a message (a mission's screen, the inbox) the app's raised card with its line, its wells the sunken gray.
+ */
+export function cardMaterial(
+  place: CardPlace,
+  colors: Pick<AppColors, "bg" | "raised" | "raised2" | "sunken" | "plate">,
+  scheme: Scheme,
+  wallpaper?: boolean,
+): { fill: string; well: string; line: boolean } {
+  if (place === "bubbles") return { fill: incomingFill(colors, scheme, wallpaper), well: colors.bg, line: false };
+  if (place === "lines") return { fill: colors.raised2, well: colors.plate, line: true };
+  return { fill: colors.raised, well: colors.sunken, line: true };
+}
+
+/**
+ * What a request's second button, its options and its field stand on (ADR 0273, addendum of 2026-12-14, the second
+ * round): on the agent's bubble a key, white and lifted a step off the gray in light (a lighter plate in dark, where no
+ * shadow reads), the web's `--msg-key`; on a white card or away from a message, the plate's gray, flat. Android's
+ * lift keeps its shadow and drops the ring, as its elevations do.
+ */
+export function askKey(
+  place: CardPlace,
+  colors: Pick<AppColors, "msgKey" | "plate">,
+  scheme: Scheme,
+  os: "ios" | "android" = "ios",
+): { fill: string; lift: string | null } {
+  if (place !== "bubbles") return { fill: colors.plate, lift: null };
+  if (scheme === "dark") return { fill: colors.msgKey, lift: null };
+  return { fill: colors.msgKey, lift: os === "android" ? KEY_SHADOW : `${KEY_SHADOW}, ${KEY_RING}` };
+}
+
+/** A key's lift on the bubble's gray in light: a soft shadow under it and, on iOS, the hairline ring of its edge. */
+const KEY_SHADOW = "0px 1px 2px 0px rgba(0, 0, 0, 0.08)";
+const KEY_RING = "0px 0px 0px 0.5px rgba(60, 60, 67, 0.12)";
+
+/**
+ * The kinds where an agent asks a person for something: with no heading of its own (a question, the browser it needs
+ * you in), its words are what it asks, the card's title. The others (a proposal, a new agent, a team, a first task)
+ * offer a change: their kind is the title and the agent's words are said under it.
+ */
+const ASKING: ReadonlySet<AskKind> = new Set<AskKind>([
+  "approval",
+  "secret",
+  "question",
+  "location",
+  "browser",
+  "desktop",
+  "code",
+]);
+
+/**
+ * What titles a request's card in a conversation (ADR 0273, addendum of 2026-12-14, the second round), its one strong
+ * line with no mark before it: what it asks for (`heading`: an action, a secret's label), else the agent's own words
+ * when they are what it asks (a question), else the kind's words ("Change proposal"), nothing for a card whose words
+ * already say what happened (`headless`).
+ */
+export function askTitleOf(card: {
+  kind: AskKind;
+  heading: boolean;
+  lead: string;
+  headless: boolean;
+}): "heading" | "lead" | "kind" | null {
+  if (card.heading) return "heading";
+  if (ASKING.has(card.kind) && card.lead) return "lead";
+  return card.headless ? null : "kind";
+}
+
+/** Other approvers belong on their own line. A decision or my own actions already say whose turn it is. */
+export function askWaitingLine(waitsFor: string | null, ended: boolean) {
+  return !ended && waitsFor && waitsFor !== "you" ? capitalize(waitsFor) : null;
+}
+
+/**
+ * Where a done reply's work says itself in its row (ADR 0273, addendum of 2026-12-14, the second round), as the web's
+ * `WorkPlace`: on the name's line, right after the name in Bolhas (`"name"`, where the time shows only on a pull) and
+ * after the time in the other looks (`"time"`); a line of its own where that line would be, before the words, in a row
+ * with none (`"line"`: a grouped row, a DM's bubbles); after the words and their cards in Compact, whose name's line
+ * holds the words (`"after"`). Opened, its lines are a card under that line: before the words, after them in Compact.
+ */
+export function workPlaceOf(style: ChatStyle, nameLine: boolean): "name" | "time" | "line" | "after" {
+  if (style === "compact") return "after";
+  if (!nameLine) return "line";
+  return style === "bubbles" ? "name" : "time";
+}
 
 const NAME_INK_CACHE = new Map<string, string>();
 

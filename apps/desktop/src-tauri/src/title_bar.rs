@@ -74,7 +74,16 @@ pub fn system_bar(app: &AppHandle) -> bool {
     OWN_BAR && lock(app).system_bar
 }
 
-/// Tells each web view how the window is now, when that changed since it was last told.
+/// Whether a view of `VIEWS` is currently on screen (hidden overlays skip `eval` and catch up when shown).
+pub fn view_visible(app: &AppHandle, label: &str) -> bool {
+    match label {
+        cover::LABEL => cover::covering(app),
+        app_layer::LABEL => app_layer::shown(app),
+        _ => true,
+    }
+}
+
+/// Tells each visible web view how the window is now, when that changed since it was last told.
 pub fn tell(app: &AppHandle) {
     if !OWN_BAR {
         return;
@@ -84,6 +93,10 @@ pub fn tell(app: &AppHandle) {
     let mut state = lock(app);
     let look = Look { maximized, inactive: state.inactive, system_bar: state.system_bar };
     for (told, label) in state.told.iter_mut().zip(VIEWS) {
+        if !view_visible(app, label) {
+            *told = None;
+            continue;
+        }
         if *told == Some(look) {
             continue;
         }

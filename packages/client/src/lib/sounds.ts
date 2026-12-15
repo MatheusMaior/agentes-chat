@@ -16,7 +16,58 @@ export type SoundName =
   | "stop"
   | "mention"
   | "discard"
-  | "record";
+  | "record"
+  | "ring"
+  | "ringBack"
+  | "callStart"
+  | "callEnd"
+  | "mute"
+  | "unmute"
+  | "personJoin"
+  | "personLeave"
+  | "agentJoin"
+  | "agentLeave";
+
+/** What a person turns on or off in Settings: a kind of sound. `messages` is every sound that isn't a call's. */
+export const SOUND_GROUPS = ["messages", "ringing", "calls", "people", "mic"] as const;
+export type SoundGroup = (typeof SOUND_GROUPS)[number];
+
+const GROUP_OF: Partial<Record<SoundName, SoundGroup>> = {
+  ring: "ringing",
+  ringBack: "ringing",
+  callStart: "calls",
+  callEnd: "calls",
+  personJoin: "people",
+  personLeave: "people",
+  agentJoin: "people",
+  agentLeave: "people",
+  mute: "mic",
+  unmute: "mic",
+};
+
+/** What a group sounds like, played when the person turns it on. */
+export const SOUND_GROUP_SAMPLE: Record<SoundGroup, SoundName> = {
+  messages: "mention",
+  ringing: "ring",
+  calls: "callStart",
+  people: "personJoin",
+  mic: "unmute",
+};
+
+export const soundGroupOf = (name: SoundName): SoundGroup => GROUP_OF[name] ?? "messages";
+
+const isSoundGroup = (v: unknown): v is SoundGroup => (SOUND_GROUPS as readonly unknown[]).includes(v);
+
+/** The groups turned off, as each device keeps them ("ringing,mic"); words it doesn't know are dropped. */
+export const soundsOffOf = (saved: string | null | undefined): SoundGroup[] =>
+  (saved ?? "").split(",").filter(isSoundGroup);
+
+/** How loud the app's sounds play, against each app's own base level. */
+export const SOUND_VOLUMES = ["quiet", "normal", "loud"] as const;
+export type SoundVolume = (typeof SOUND_VOLUMES)[number];
+export const DEFAULT_SOUND_VOLUME: SoundVolume = "normal";
+export const SOUND_VOLUME_GAIN: Record<SoundVolume, number> = { quiet: 0.5, normal: 1, loud: 1.6 };
+export const isSoundVolume = (v: unknown): v is SoundVolume => (SOUND_VOLUMES as readonly unknown[]).includes(v);
 
 let player: ((name: SoundName) => void) | null = null;
 

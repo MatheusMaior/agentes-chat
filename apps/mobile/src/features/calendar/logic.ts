@@ -2,21 +2,22 @@ import type { Actor, CalendarEvent, CalendarProposal, CalendarRange, SeriesScope
 import {
   addDays,
   type CalItem,
-  type DayEntry,
-  dayEntries,
-  onDay,
-  sameDay,
+  type DayRow,
+  isAllDayEntry,
+  rowsOn,
   startOfDay,
   toItems,
 } from "@agenteschat/client/lib/calendar";
 import { dateFormat, toYmd, upperFirst } from "@agenteschat/client/lib/format";
 import type { TFunction } from "i18next";
-import type { RulePreset } from "../routines/rule";
+import { type RecurrenceRule, ruleSentence } from "../routines/rule";
+
+export { busyDays, type DayRow, dayRows, isAllDayEntry, proposalsOn, rowsOn } from "@agenteschat/client/lib/calendar";
 
 /**
  * Calendário on the phone (the month and the day, the approved direction): the month as the large title, its grid
  * with a dot under each day that has something, and the chosen day's items under it, one line each: events, reminders,
- * tasks due and the times agents propose (routines stay on their own page, ADR 0053's 2026-11-27 addendum). The grid
+ * tasks due and the times agents propose. Routine forecasts stay separate from the day's commitments (ADR 0053). The grid
  * folds into the week strip. Everything here is pure (no React Native), so `bun test` runs it; the item model itself is
  * the web's (`@agenteschat/client/lib/calendar`: `toItems`, `dayEntries`).
  */
@@ -87,7 +88,7 @@ export function dayOfYmd(ymd: unknown): Date | null {
   if (typeof ymd !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return null;
   const [y, m, d] = ymd.split("-").map(Number);
   const day = new Date(y ?? 2000, (m ?? 1) - 1, d ?? 1);
-  return Number.isNaN(day.getTime()) ? null : day;
+  return toYmd(day) === ymd ? day : null;
 }
 
 /** "sexta-feira": a day's name in the reader's language. */
@@ -101,19 +102,11 @@ export const shortWeekday = (locale: string, d: Date) =>
 export const shortDate = (locale: string, d: Date) =>
   dateFormat(locale, { weekday: "short", day: "numeric", month: "short" }).format(d).replace(/\./g, "");
 
-/** How an event repeats, in the words the form offers ("Não repete", "Todo dia", …; a rule of its own "Do seu jeito"). */
-export const repeatWord = (t: TFunction, preset: RulePreset) =>
-  preset === "once"
-    ? t("mobile.calendar.noRepeat")
-    : preset === "daily"
-      ? t("recurrence.s.daily", { count: 1 })
-      : preset === "business"
-        ? t("recurrence.s.businessDays")
-        : preset === "weekly"
-          ? t("recurrence.s.weekly", { count: 1 })
-          : preset === "monthly"
-            ? t("recurrence.s.monthly", { count: 1 })
-            : t("mobile.routines.when.custom");
+/** Leave out the time and zone, which have their own rows in the form. */
+export const repeatWord = (t: TFunction, locale: string, rule: RecurrenceRule) =>
+  rule.freq === "once"
+    ? t("calendar.form.noRepeat")
+    : ruleSentence(t, locale, { ...rule, times: [] }, new Date(), false);
 
 /** The large title: the month ("Novembro"), with its year when it isn't this year's ("Janeiro de 2028"). */
 export const monthTitle = (locale: string, month: Date, today: Date) =>
@@ -133,59 +126,6 @@ export const isOver = (item: CalItem, now: Date) => (item.kind === "reminder" ? 
 
 /** On now: started and not ended yet (a reminder is a moment, never on). */
 export const isOn = (item: CalItem, now: Date) => item.kind !== "reminder" && item.start <= now && item.end > now;
-
-/** An all-day row of a day (a task due, an all-day event): first in its day, with no time of its own. */
-export const isAllDayEntry = (e: DayEntry) => e.item.allDay;
-
-/** The agents' proposals still waiting for an answer that fall on `day`, by their start. */
-export const proposalsOn = (proposals: readonly CalendarProposal[], day: Date) =>
-  proposals
-    .filter((p) => p.status === "pending" && sameDay(new Date(p.start), day))
-    .sort((a, b) => a.start.localeCompare(b.start));
-
-/** One row of a day in the order it shows: an item, or an agent's proposed time placed at its start. */
-export type DayRow = { kind: "entry"; entry: DayEntry } | { kind: "proposal"; proposal: CalendarProposal };
-
-/** A day's rows with its proposals among them, by time (all day first). */
-export function dayRows(entries: readonly DayEntry[], proposals: readonly CalendarProposal[]): DayRow[] {
-  const rows: (DayRow & { at: number; allDay: boolean })[] = [
-    ...entries.map((entry) => ({
-      kind: "entry" as const,
-      entry,
-      at: entry.at.getTime(),
-      allDay: isAllDayEntry(entry),
-    })),
-    ...proposals.map((proposal) => ({
-      kind: "proposal" as const,
-      proposal,
-      at: new Date(proposal.start).getTime(),
-      allDay: false,
-    })),
-  ];
-  return rows
-    .sort((a, b) => Number(b.allDay) - Number(a.allDay) || a.at - b.at)
-    .map(({ at: _at, allDay: _allDay, ...row }) => row as DayRow);
-}
-
-/** The rows of one day of a range. */
-export const rowsOn = (items: CalItem[], proposals: readonly CalendarProposal[], day: Date) =>
-  dayRows(dayEntries(items, day), proposalsOn(proposals, day));
-
-/**
- * The days of a range that have something (an item that falls on them, all its days for one that spans several, or a
- * proposal waiting), by `YYYY-MM-DD`: one quiet dot each on the grid and the strip.
- */
-export function busyDays(
-  items: readonly CalItem[],
-  proposals: readonly CalendarProposal[],
-  from: Date,
-  to: Date,
-): Set<string> {
-  const out = new Set<string>();
-  for (let d = startOfDay(from); d < to; d = addDays(d, 1)) if (items.some((it) => onDay(it, d))) out.add(toYmd(d));
-  for (const p of proposals) if (p.status === "pending") out.add(toYmd(new Date(p.start)));
-  return out;
-}
 
 /** After an empty day: the next day with something within the range read, and its first row ("Depois"). */
 export function nextAfter(

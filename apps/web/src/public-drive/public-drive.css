@@ -23,8 +23,7 @@
   overflow-wrap: anywhere;
   margin: 0;
 }
-.public-drive__label > span,
-.public-drive__item > span {
+.public-drive__label > span {
   color: var(--muted);
   font-size: var(--text-sm);
 }
@@ -36,29 +35,11 @@
   overflow: auto;
   border: 0;
 }
-.public-drive__text,
-.public-drive__list {
+.public-drive__text {
   width: min(100%, 920px);
   margin: 0 auto;
   padding: var(--space-6) var(--page-x);
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.public-drive__item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  width: 100%;
-  padding: var(--space-4) var(--space-3);
-  border-radius: var(--radius-md);
-  text-align: start;
-}
-.public-drive__item:hover {
-  background: var(--side-hover);
-}
-.public-drive__item strong {
-  flex: 1;
-  min-width: 0;
   overflow-wrap: anywhere;
 }
 .public-drive__media,

@@ -4,10 +4,12 @@
     "lib": ["ES2023"],
     "module": "ESNext",
     "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
     "types": ["node"],
     "strict": true,
     "skipLibCheck": true,
     "noEmit": true,
+    "incremental": true,
     "verbatimModuleSyntax": true
   },
   "include": ["vite.config.ts", "vite-locale-preload.ts"]

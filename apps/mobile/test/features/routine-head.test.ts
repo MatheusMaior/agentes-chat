@@ -2,78 +2,53 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { leadingMention, reminderOf, reminderWords } from "@agenteschat/client/lib/routines";
-import { routineTileSize } from "../../src/features/chat/routine-head";
-import { variantMetrics } from "../../src/ui/type-scale";
 
 const src = (file: string) => readFileSync(join(import.meta.dir, "../../src", file), "utf8");
-const line = (os: "ios" | "android", variant: "cardTitle", k = 1) => {
-  const { fontSize = 0, lineHeight = 0 } = variantMetrics(os, variant);
-  return { fontSize: fontSize * k, lineHeight: lineHeight * k };
-};
 
-describe("a routine's message opens with its head", () => {
-  test("the tile is as tall as the name's line, beside it alone", () => {
-    // iOS: the name 15/20; Android: title small 14/20.
-    expect(routineTileSize(line("ios", "cardTitle"))).toBe(20);
-    expect(routineTileSize(line("android", "cardTitle"))).toBe(20);
-    // It grows with the text size, as the line does.
-    expect(routineTileSize(line("ios", "cardTitle", 1.3))).toBe(26);
-  });
-
-  test("its name and its kind are one line each, no chevron, a hairline over the words", () => {
-    const head = src("features/chat/RoutineHead.tsx");
-    expect(head.match(/numberOfLines=\{1\}/g)?.length).toBe(3);
-    expect(head).toContain('<IconTile icon={routine ? "clock" : "bell"} size={tile} />');
-    expect(head).toContain('head: { flexDirection: "row", alignItems: "flex-start", gap: 8 },');
-    expect(head).not.toContain("chevron");
-    expect(head).toContain("line: { height: StyleSheet.hairlineWidth, marginVertical: 12 },");
-    // "Ver relatório" unfolds the report by touch, and as an action of the whole head for a screen reader.
-    expect(head).toContain('accessibilityActions={report ? [{ name: "report", label: reportWord }] : undefined}');
-    // What it is, in the words the web's head says too.
-    expect(head).toContain('t("channel.routineKind")');
-  });
-
-  test("wherever its words stand in a column; compact's one line and a card alone keep the tag", () => {
+// What a routine left and a reminder say themselves on the name's line, quiet as a done reply's work there (ADR 0273,
+// addendum of 2026-12-14, the second round): no head of their own over the words any more.
+describe("a routine's message says itself on its name's line", () => {
+  test('its mark and name open the routine, and "Ver relatório" after them unfolds the report', () => {
     const row = src("features/chat/MessageRow.tsx");
-    expect(row).toContain("const headed = Boolean(routine || reminding) && !compact && Boolean(inBubble || words);");
-    expect(row).toContain("{routine && !headed ? (");
-    expect(row).toContain("{routine && report && !headed ? (");
-    // The byline is above the bubble. The routine leads the bubble and stays under the name in the other looks.
-    expect(row).toMatch(/\{askAlone \? null : speaker\}[\s\S]+?<ThreadBubbleVeil [^>]+>\s+\{routineHead\}/);
-    expect(row).toMatch(/\{nameLine && !bubbled \? who\(false\) : null\}\s+\{routineHead\}/);
-    // A head of its own is no tag: a DM's bubble with nothing else to say opens with no name line.
-    expect(row).toContain("((reminder || routine) && !headed)");
+    expect(row).not.toContain("RoutineHead");
+    expect(row).toContain('<Tag icon="clock" label={name} onPress={onOpen} hint={t("channel.routineTagTip")} />');
+    expect(row).toContain('t(report.open ? "channel.routineReportHide" : "channel.routineReport")');
+    expect(row).toContain("accessibilityState={{ expanded: report.open }}");
+    expect(row).toContain("report={report ? { open: reportOpen, onToggle: toggleReport } : null}");
+  });
+
+  test("in every look: a DM's bubbles, which name nobody, show the name's line for it", () => {
+    const row = src("features/chat/MessageRow.tsx");
+    expect(row).toMatch(/const tagged = Boolean\([^;]*\breminder \|\| routine\b/);
+    expect(row).toContain("const nameLine = !grouped && !(bubbled && !look.names && !tagged);");
+    // Every note on that line is quiet: faint, regular words and no plate, the words on the name's baseline and the
+    // icon on their line's middle.
+    expect(row).toContain('<Text variant="footnote" tone="faint" numberOfLines={1} style={styles.tagWords}>');
+    expect(row).toContain('tag: { flexDirection: "row", alignItems: "center", gap: SPACE[1], flexShrink: 1 },');
+    expect(row).toContain('tagWords: { flexShrink: 1, alignSelf: "baseline" },');
+    expect(row).toContain('notes: { flexDirection: "row", alignItems: "baseline", gap: SPACE[1], flexShrink: 1 },');
+    expect(row).toContain('tagPress: { flexShrink: 1, maxWidth: "100%" },');
   });
 });
 
-describe("a reminder's message opens with the same head", () => {
-  test("its kind and whom it is for, the bell's tile, a tap opens it in Routines", () => {
-    const head = src("features/chat/RoutineHead.tsx");
-    // Its routine is named with its own words: the head says what it is and whom it is for instead.
-    expect(head).toContain('const title = routine ? of.name : t("channel.reminder");');
-    expect(head).toContain('t("channel.reminderFor", { name: of.forName })');
-    expect(head).toContain('t("channel.reminderForYou")');
-    expect(head).toContain('t(routine ? "channel.routineTagTip" : "channel.reminderTip")');
-    // With no routine to open, nothing to press.
-    expect(head).toContain("disabled={!onOpen}");
+describe("a reminder says itself on the same line", () => {
+  test('"Lembrete", opening its routine when it has one, then whom it is for', () => {
     const row = src("features/chat/MessageRow.tsx");
-    expect(row).toContain('{reminder && !headed ? <Tag icon="bell" label={t("channel.reminder")} /> : null}');
+    expect(row).toContain("onOpen={reminderRoutine ? () => router.push(routineHref(reminderRoutine)) : null}");
     expect(row).toContain(
-      'forName: remindsMe ? null : reminds || leadingMention(rowBody) || t("channel.unknownPerson"),',
+      'forName={remindsMe ? null : reminds || leadingMention(rowBody) || t("channel.unknownPerson")}',
     );
-    expect(row).toContain("const headRoutine = routine?.id ?? reminding?.routineId ?? null;");
+    expect(row).toContain('forName ? t("channel.reminderFor", { name: forName }) : t("channel.reminderForYou")');
   });
 
-  test("its words lose the mentions they open with, but on compact's one line, where it keeps its tag", () => {
+  test("its words lose the mentions they open with, in every look", () => {
     expect(reminderWords("@ana Sexta: vence o boleto do aluguel")).toBe("Sexta: vence o boleto do aluguel");
     expect(reminderWords("@ana @bruno.lima Revisar a página de preços")).toBe("Revisar a página de preços");
     // A mention inside the words stays; words that are only a mention stay whole.
     expect(reminderWords("Pedir para @ana revisar")).toBe("Pedir para @ana revisar");
     expect(reminderWords("@ana")).toBe("@ana");
     const row = src("features/chat/MessageRow.tsx");
-    expect(row).toContain(
-      'const body = reminding && look.style !== "compact" && rowBody ? reminderWords(rowBody) : rowBody;',
-    );
+    expect(row).toContain("const body = reminding && rowBody ? reminderWords(rowBody) : rowBody;");
   });
 
   test("the routine it comes from and whom it reminds, from the message", () => {

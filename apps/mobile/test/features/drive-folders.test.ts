@@ -39,14 +39,6 @@ describe("the phone's Drive folders", () => {
     expect(screen).toContain("useDriveUpload(list.refetch, folderId)");
   });
 
-  test("sharing stays beside the create menu at the root and in a loaded folder", () => {
-    const screen = read("src/features/drive/DriveScreen.tsx");
-    expect(screen).toContain('can(org, "administrator") && (!folderId || here)');
-    expect(screen).toContain("<ShareDriveSheet folder={here} onClose={sheet.close} />");
-    expect(screen).toContain("actions={add ? [...share, add] : share}");
-    expect(screen).toContain("actions={add ? [...share, add] : [...share, ...header.actions]}");
-  });
-
   test("a long press on a file or a folder opens its actions, as the web's right click", () => {
     const screen = read("src/features/drive/DriveScreen.tsx");
     expect(screen).toContain("onPress: () => arrange.newFolder(folderId)");

@@ -2,8 +2,16 @@ import { fileURLToPath } from "node:url";
 import babel from "@rolldown/plugin-babel";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
-import { preloadLocale } from "./vite-locale-preload";
+import { defineConfig, normalizePath } from "vite";
+import { preloadLocale } from "./vite-locale-preload.ts";
+import { workspaceChunks } from "./vite-workspace-chunks.ts";
+
+const page = (file: string) => normalizePath(fileURLToPath(new URL(file, import.meta.url)));
+const standalone = {
+  publicDrive: page("./public-drive.html"),
+  screen: page("./screen.html"),
+  terminal: page("./terminal.html"),
+};
 
 // In development the web app runs on Vite (port 5173) and proxies /api,
 // including the WebSocket at /api/ws, to the server (port 3000). In
@@ -41,24 +49,14 @@ export default defineConfig({
   build: {
     outDir: "dist",
     sourcemap: true,
+    // Keep small font subsets out of the initial CSS so unicode-range can defer them until their glyphs are used.
+    assetsInlineLimit: (file) => (file.endsWith(".woff2") ? false : undefined),
     rollupOptions: {
-      input: {
-        main: fileURLToPath(new URL("./index.html", import.meta.url)),
-        publicDrive: fileURLToPath(new URL("./public-drive.html", import.meta.url)),
-        screen: fileURLToPath(new URL("./screen.html", import.meta.url)),
-        terminal: fileURLToPath(new URL("./terminal.html", import.meta.url)),
-      },
+      input: { main: page("./index.html"), ...standalone },
       output: {
         codeSplitting: {
-          // Share one preload list across the conversation routes. The split page components
-          // have a query suffix and stay lazy, along with their dependencies.
-          groups: [
-            {
-              name: "conversation-routes",
-              test: /\/src\/routes\/org\.\$orgId\.(?:c|dm|threads)\.[^/?]+\.tsx$/,
-              includeDependenciesRecursively: false,
-            },
-          ],
+          // Route declarations share their preload lists and no longer each cost a request on cold starts.
+          groups: workspaceChunks(Object.values(standalone)),
         },
       },
     },

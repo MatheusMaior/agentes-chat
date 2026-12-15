@@ -967,6 +967,7 @@ beforeAll(async () => {
   const paths = [
     "/openapi.json",
     "/health",
+    "/db-health",
     "/vitals",
     "/storage",
     "/orgs?limit=200",

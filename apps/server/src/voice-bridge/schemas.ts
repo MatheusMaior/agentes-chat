@@ -77,6 +77,7 @@ export const VoiceReply = z
       .array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().min(1).max(8000) }))
       .min(1)
       .max(40),
+    notes: z.string().max(8000).optional(),
     maxTokens: z.number().int().min(1).max(300),
   })
   .openapi("VoiceReply");

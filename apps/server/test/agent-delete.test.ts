@@ -59,3 +59,27 @@ test("an archived agent comes back from Equipe (who manages agents): in the team
   expect((await owner(`${agent}?purge=true`, { method: "DELETE" })).status).toBe(204);
   expect((await owner(`${agent}/unarchive`, { json: {} })).status).toBe(404);
 });
+
+test("the archive dialog reads what depends on an agent, then archives it handing that to another agent", async () => {
+  t = await createTestServer();
+  const owner = browser(t);
+  await signUp(owner, "owner@example.com");
+  const { orgId, agentId } = await seedOrg(owner);
+  const member = await joinByInvitation(t, owner, orgId, "bia@example.com");
+  const org = `/api/app/organizations/${orgId}`;
+  const agent = `${org}/agents/${agentId}`;
+  const made = (await (await owner(`${org}/agents`, { json: { name: "Atlas", handle: "atlas" } })).json()) as {
+    id: string;
+  };
+
+  expect((await member(`${agent}/archive-impact`)).status).toBe(403);
+  const impact = (await (await owner(`${agent}/archive-impact`)).json()) as { successors: string[] };
+  expect(impact.successors).toContain(made.id);
+  expect(impact.successors).not.toContain(agentId);
+
+  expect((await member(`${agent}/archive`, { json: { tasks: made.id } })).status).toBe(403);
+  const done = await owner(`${agent}/archive`, { json: { routines: made.id, tasks: made.id } });
+  expect(done.status).toBe(200);
+  expect(await done.json()).toEqual({ routines: 0, routinesKept: 0, tasks: 0, channels: 0 });
+  expect((await owner(`${agent}/unarchive`, { json: {} })).status).toBe(204);
+});

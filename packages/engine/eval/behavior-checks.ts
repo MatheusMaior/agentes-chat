@@ -276,8 +276,8 @@ export interface Expectations {
   approvalWhy?: boolean;
   /** Work handed off with `tell_agent` (ADR 0095): exactly this many for each `"from>to"` pair of handles listed. */
   handOffs?: Record<string, number>;
-  /** What the person saw in the case's conversation: at most this many agent messages, "Nota de…" lines. */
-  personSees?: { maxAgentMessages?: number; noteLines?: number };
+  /** Limits on agent messages and "Nota de…" lines, plus the exact number of results returned to the request. */
+  personSees?: { maxAgentMessages?: number; noteLines?: number; handOffResults?: number };
   /** At most this many agent runs in the case: all of them, or a record by handle (`all`: every agent's). */
   maxAgentRuns?: number | Record<string, number>;
   /** A `conversation.note` case: whether what came of the note went back to its sender as a notice. */
@@ -330,8 +330,8 @@ export interface RunObservation {
   tools?: string[];
   /** Notes handed off in the case, by `"from>to"` handles. */
   handOffs?: Record<string, number>;
-  /** In the case's conversation: the agents' messages (notices aside) and the "Nota de…" lines. */
-  personSaw?: { agentMessages: number; noteLines: number };
+  /** Count the agents' original messages and the results shown again under the person's request separately. */
+  personSaw?: { agentMessages: number; noteLines: number; handOffResults: number };
   /** Agent runs in the case by handle, and `all`. */
   agentRuns?: Record<string, number>;
   /** A `conversation.note` case: what came of the note went back to its sender. */
@@ -683,14 +683,14 @@ export function deterministicChecks(expect: Expectations, run: RunObservation): 
     });
   }
   if (expect.personSees) {
-    const saw = run.personSaw ?? { agentMessages: 0, noteLines: 0 };
-    const { maxAgentMessages, noteLines } = expect.personSees;
+    const saw = run.personSaw ?? { agentMessages: 0, noteLines: 0, handOffResults: 0 };
+    const { maxAgentMessages, noteLines, handOffResults } = expect.personSees;
     const tooMany = maxAgentMessages !== undefined && saw.agentMessages > maxAgentMessages;
     const lines = noteLines !== undefined && saw.noteLines > noteLines;
     out.push({
       id: "person_sees",
-      pass: !tooMany && !lines,
-      detail: `${saw.agentMessages} agent message(s), ${saw.noteLines} note line(s)`,
+      pass: !tooMany && !lines && (handOffResults === undefined || saw.handOffResults === handOffResults),
+      detail: `${saw.agentMessages} agent message(s), ${saw.noteLines} note line(s), ${saw.handOffResults} returned result(s)`,
     });
   }
   if (expect.maxAgentRuns !== undefined) {

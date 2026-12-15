@@ -29,6 +29,7 @@ import { useOrg } from "@/components/org-context";
 import { InstallSkillDialog } from "@/components/Skills";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useRightHandLook } from "@/hooks/useRightHandLook";
+import { usePageTitle } from "@/lib/page-title";
 import { STORAGE_KEYS, sessionStore } from "@/lib/storage";
 import { useToast } from "@/lib/toast";
 import { SkillFaces, SkillMark, skillLine, skillTitle } from "./common";
@@ -70,6 +71,7 @@ export function SkillsPage({
   const navigate = useNavigate();
   const toast = useToast();
   const admin = can(org, "manage_agents");
+  usePageTitle([t("skills.title")]);
   const dir = useDirectory(org.id);
   const skills = useSkills(org.id);
   const settings = useSkillSettings(org.id, admin);

@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
+import { usePageTitle } from "@/lib/page-title";
 import { CodeHomeAgent } from "./CodeHomeAgent";
 import { CodeHomeSky } from "./CodeSky";
 import { takeCodeKey, useCodeKey } from "./shortcuts";
@@ -35,6 +36,7 @@ function saveLastPick(orgId: string, pick: { agentId: string; repo: string }) {
 export function CodeHome() {
   const { t } = useTranslation();
   const { org } = useOrg();
+  usePageTitle([t("codeSessions.title")]);
   const dir = useDirectory(org.id);
   const navigate = useNavigate();
   const start = useCodeStart(org.id);

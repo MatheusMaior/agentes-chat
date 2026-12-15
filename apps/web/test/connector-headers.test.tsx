@@ -6,7 +6,16 @@ setupDom();
 import { ApiError } from "@agenteschat/client";
 import { MAX_HEADER_NAME, MAX_REQUEST_HEADERS } from "@agenteschat/client/lib/request-headers";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
-import { backToList, connectorDialog, openConnection, openMenu, openService, openStore, toasts } from "./catalog";
+import {
+  backToList,
+  connectorDialog,
+  finishWho,
+  openConnection,
+  openMenu,
+  openService,
+  openStore,
+  toasts,
+} from "./catalog";
 import { createFakeApi, ORG_ID, seedState } from "./fake-api";
 import { renderApp, screen, settle, showIn } from "./render";
 
@@ -124,7 +133,8 @@ describe("request headers for a server by address", () => {
         ],
       }),
     ]);
-    // Connected: the form closes and one notice says it.
+    // Connected: the form closes, who uses it is asked, then one notice says it.
+    await finishWho();
     expect(screen().queryAllByRole("dialog")).toEqual([]);
     expect(toasts().at(-1)).toStartWith("Suporte conectado.");
   });

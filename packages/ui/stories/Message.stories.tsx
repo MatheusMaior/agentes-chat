@@ -2,7 +2,18 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { ReactNode } from "react";
 import { Avatar } from "../src/components/Avatar";
 import { Mention } from "../src/components/Mention";
-import { DayDivider, Message, type MessageLook, MessageLookContext, MessageText } from "../src/components/Message";
+import {
+  DayDivider,
+  Message,
+  MessageBubbleEnd,
+  type MessageLook,
+  MessageLookContext,
+  type MessageProps,
+  MessageText,
+} from "../src/components/Message";
+import { Card } from "../src/components/Surfaces";
+import { VoicePlayer, type VoicePlayerLabels } from "../src/components/VoicePlayer";
+import { Reaction, Reactions } from "../src/components/Work";
 import { Icon } from "../src/icons/Icon";
 
 const walter = <Avatar name="Walter" />;
@@ -30,7 +41,7 @@ const inLook = (value: MessageLook) => (Story: () => ReactNode) => (
 const meta = {
   title: "Kit/Chat/Message",
   component: Message,
-  subcomponents: { MessageText, DayDivider, MessageLookContext },
+  subcomponents: { MessageText, MessageBubbleEnd, DayDivider, MessageLookContext },
   parameters: { layout: "padded" },
   decorators: [
     (Story) => (
@@ -232,6 +243,29 @@ export const GroupedBubbles: Story = {
     </>
   ),
 };
+export const CardInBubbles: Story = {
+  name: "A work update above reactions",
+  decorators: [inLook(look("bubbles", { tone: "ink" }))],
+  render: (args) => (
+    <Message {...args} agent avatar={ada} author="Ada" bubbleTail>
+      <MessageText>I’ll check the renewal numbers.</MessageText>
+      <Card
+        className="ac-msgcard--bubble"
+        style={{ padding: "var(--bubble-card-y) var(--bubble-x)", width: "var(--bubble-w)" }}
+      >
+        <strong>In the background</strong>
+        <div style={{ color: "var(--muted)" }}>Working · 2 min</div>
+      </Card>
+      <MessageBubbleEnd />
+      <Reactions label="Reactions">
+        <Reaction label="Eyes, one person" count={1}>
+          👀
+        </Reaction>
+      </Reactions>
+    </Message>
+  ),
+};
+
 export const LookBubblesStrong: Story = {
   name: "Look: bubbles, strong tone, no names or faces",
   decorators: [inLook(look("bubbles", { tone: "strong", names: false, faces: false }))],
@@ -240,6 +274,69 @@ export const LookBubblesStrong: Story = {
       <Message {...args} />
       <Message {...args} own time="9:45 AM">
         <MessageText>Thanks, Ada.</MessageText>
+      </Message>
+    </>
+  ),
+};
+const voiceLabels: VoicePlayerLabels = {
+  play: "Play",
+  pause: "Pause",
+  seek: "Position",
+  speed: (s) => `Speed ${s}`,
+  expired: "No longer available",
+  cantPlay: "The audio could not be played.",
+  retry: "Try again",
+};
+const peaks = Array.from({ length: 48 }, (_, i) => 0.15 + 0.8 * Math.abs(Math.sin(i * 0.7) * Math.cos(i * 0.23)));
+const voice = (words: string, durationMs: number) => (
+  <MessageText>
+    <VoicePlayer
+      src="/voice/walter.ogg"
+      peaks={peaks}
+      durationMs={durationMs}
+      words={words}
+      labels={voiceLabels}
+      bubble
+    />
+  </MessageText>
+);
+/** A voice message in its bubble: the player, then what it says, whole, as the bubble's words. */
+const voices = (args: MessageProps) => (
+  <>
+    <Message {...args} avatar={<Avatar name="João" />} author="João" time="9:41 AM">
+      {voice("The 401s stopped after the rollback, I am checking the logs now.", 9_000)}
+    </Message>
+    <Message {...args} own time="9:45 AM" aside={readMark}>
+      {voice("I will review the PR after lunch and let you know.", 12_000)}
+    </Message>
+    <Message {...args} own grouped time="9:46 AM" aside={readMark}>
+      <MessageText>
+        <div>Also this one, for the deploy.</div>
+        <VoicePlayer src="/voice/walter-2.ogg" peaks={peaks} durationMs={4_000} labels={voiceLabels} bubble />
+      </MessageText>
+    </Message>
+  </>
+);
+export const VoiceInBubbles: Story = {
+  name: "Look: bubbles, voice messages",
+  decorators: [inLook(look("bubbles", { tone: "ink" }))],
+  render: voices,
+};
+export const VoiceComfortable: Story = {
+  name: "Voice message of mine in a bubble",
+  render: (args) => (
+    <>
+      <Message {...args} avatar={<Avatar name="João" />} author="João" time="9:41 AM">
+        <VoicePlayer
+          src="/voice/joao.ogg"
+          peaks={peaks}
+          durationMs={9_000}
+          words="The 401s stopped after the rollback, I am checking the logs now."
+          labels={voiceLabels}
+        />
+      </Message>
+      <Message {...args} own time="9:45 AM">
+        {voice("I will review the PR after lunch and let you know.", 12_000)}
       </Message>
     </>
   ),

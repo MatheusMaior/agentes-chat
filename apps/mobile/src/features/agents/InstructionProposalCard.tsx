@@ -31,7 +31,7 @@ import { StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
 import { Button, Chip, DiffView, Icon, MESSAGE_CARD_X, RowAction, Text, useTheme } from "@/ui";
 import { boldRuns } from "../chat/actions";
-import { type AskAnswer, AskCard, useAskTint } from "../chat/asks";
+import { type AskAnswer, AskCard } from "../chat/asks";
 import { parseInline } from "../chat/logic";
 import { useCardTop, useMessageCardFrame } from "../chat/look";
 import { Spans } from "../chat/MessageSpans";
@@ -91,7 +91,6 @@ function ChangeBubble({ rows }: { rows: Proposal[] }) {
   const undo = useDecideProposals(orgId);
   const card = useMessageCardFrame();
   const top = useCardTop();
-  const tint = useAskTint(proposerOf(rows[0] as Proposal));
   const [open, setOpen] = useState(false);
   const agentName = (id: string) => dir.anyAgent(id)?.name || t("channel.unknownAgent");
   const {
@@ -191,7 +190,6 @@ function ChangeBubble({ rows }: { rows: Proposal[] }) {
               <Button
                 variant="primary"
                 size="ask"
-                tint={tint}
                 label={t(deleting ? "rightHand.remove.deleteNow" : "proposals.makeChange")}
                 loading={decide.isPending}
                 onPress={() => decide.mutate({ accept: rows.map((p) => p.id) }, { onError: failed })}

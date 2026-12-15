@@ -40,7 +40,7 @@ import {
   LANE_SLOW_FOR_MS,
   LANE_SLOW_MS,
   type Lane,
-  type LaneLimitsAt,
+  type LaneLimits,
   LOOP_LATE_MS,
   listenForRunCancels,
   type MachineCaller,
@@ -178,7 +178,7 @@ export interface WorkerDeps {
   outbox?: {
     maxInFlight: number;
     quickSlots: number;
-    limits?: LaneLimitsAt;
+    limits?: LaneLimits;
     memoryBytes?: number;
     skipKinds?: string[];
     startupRamp?: { perSecond: number; forMs: number };

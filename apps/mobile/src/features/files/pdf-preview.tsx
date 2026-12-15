@@ -2,7 +2,7 @@ import { type ArtifactDetail, useApi } from "@agenteschat/client";
 import { useQuery } from "@tanstack/react-query";
 import { type ComponentRef, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
-import { PdfUtil, PdfView } from "react-native-pdf-light";
+import { PdfView } from "react-native-pdf-light";
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { useReducedMotion } from "@/ui";
 import { useOrgId } from "../shared/hooks";
@@ -16,7 +16,7 @@ import { pdfCopy, pictureDrawn, pictureFade } from "./source";
  * reads (`usePdfCopy`), so a PDF previewed in a conversation opens at once.
  */
 
-/** A PDF's copy in the cache (downloaded once per version) and its pages' sizes; `enabled` false reads nothing. */
+/** Only the file is shared. A card needs the first page, so only the reader measures the whole document. */
 export function usePdfCopy(detail: ArtifactDetail | undefined, enabled = true) {
   const api = useApi();
   const orgId = useOrgId();
@@ -25,7 +25,7 @@ export function usePdfCopy(detail: ArtifactDetail | undefined, enabled = true) {
     queryFn: async () => {
       if (!detail) throw new Error("no PDF");
       const path = await pdfCopy(api, orgId, detail);
-      return { path, sizes: await PdfUtil.getPageSizes(path) };
+      return { path };
     },
     enabled: enabled && detail !== undefined,
     staleTime: Number.POSITIVE_INFINITY,
@@ -111,9 +111,9 @@ export function PdfCover({
   const allowed = pdfPreviewable(detail);
   const sight = useInSight(waitForSight && allowed);
   const copy = usePdfCopy(detail, allowed && sight.seen);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
   const key = `pdf:${detail.id}@${detail.shownVersion}`;
-  const path = allowed && !failed ? copy.data?.path : undefined;
+  const path = allowed && failed !== key ? copy.data?.path : undefined;
   const drawnBefore = path !== undefined && pictureFade(key) === 0;
   return (
     <View
@@ -124,7 +124,7 @@ export function PdfCover({
       importantForAccessibility="no-hide-descendants"
     >
       {drawnBefore ? <View style={[StyleSheet.absoluteFill, styles.paper]} /> : children}
-      {path ? <PdfFirstPage path={path} drawnKey={key} onFailed={() => setFailed(true)} /> : null}
+      {path ? <PdfFirstPage key={key} path={path} drawnKey={key} onFailed={() => setFailed(key)} /> : null}
     </View>
   );
 }
@@ -134,9 +134,9 @@ export function PdfCover({
  * file: nothing downloads. The box keeps what it shows if the file can't be drawn.
  */
 export function LocalPdfPage({ uri }: { uri: string }) {
-  const [failed, setFailed] = useState(false);
-  if (failed) return null;
-  return <PdfFirstPage path={localPdfPath(uri)} drawnKey={`pdf:${uri}`} onFailed={() => setFailed(true)} />;
+  const [failed, setFailed] = useState<string | null>(null);
+  if (failed === uri) return null;
+  return <PdfFirstPage key={uri} path={localPdfPath(uri)} drawnKey={`pdf:${uri}`} onFailed={() => setFailed(uri)} />;
 }
 
 const styles = StyleSheet.create({

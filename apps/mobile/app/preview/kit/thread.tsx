@@ -3,7 +3,7 @@ import { isAppLocale } from "@agenteschat/i18n/locale";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useLocalSearchParams } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
-import { type ComponentRef, useEffect, useRef, useState } from "react";
+import { type ComponentRef, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, ScrollView, StyleSheet, View } from "react-native";
 import { useSharedValue } from "react-native-reanimated";
@@ -25,9 +25,11 @@ import {
   PREVIEW_MEMBER,
   PREVIEW_ROLES,
 } from "@/features/preview/approval-states";
+import { previewRows } from "@/features/preview/message-rows";
 import {
   PREVIEW_HELPER_ROW,
   PREVIEW_THREAD_ANSWER,
+  PREVIEW_THREAD_BACKGROUND,
   PREVIEW_THREAD_CHANNEL,
   PREVIEW_THREAD_HANDED,
   PREVIEW_THREAD_QUESTION,
@@ -94,6 +96,10 @@ function Thread() {
   const { t } = useTranslation();
   const { colors } = useTheme();
   const look = useConversationLook(false, undefined, PREVIEW_CHANNEL);
+  const rows = useMemo(
+    () => previewRows([PREVIEW_THREAD_QUESTION, PREVIEW_THREAD_BACKGROUND, PREVIEW_THREAD_ANSWER], look.style),
+    [look.style],
+  );
   const headerHeight = useHeaderHeight();
   const safe = useSafeAreaInsets();
   const [asks] = useState(() => new AskStore());
@@ -139,15 +145,16 @@ function Thread() {
             automaticallyAdjustContentInsets={false}
             contentContainerStyle={{ paddingTop: headerHeight + 8, paddingBottom: safe.bottom + END_AIR }}
           >
-            <MessageRow message={PREVIEW_THREAD_QUESTION} grouped={false} meId={PREVIEW_ME} readOnly inThread />
-            <MessageRow
-              message={PREVIEW_THREAD_ANSWER}
-              grouped={false}
-              meId={PREVIEW_ME}
-              readOnly
-              inThread
-              works={WORKS}
-            />
+            {rows.map((row) => (
+              <MessageRow
+                key={row.message.id}
+                {...row}
+                meId={PREVIEW_ME}
+                readOnly
+                inThread
+                works={row.message.id === PREVIEW_THREAD_ANSWER.id ? WORKS : undefined}
+              />
+            ))}
           </ScrollView>
           {OPAQUE_BAR ? (
             <View

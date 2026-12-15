@@ -33,6 +33,10 @@ html[data-desktop-renderer="cpu"] *::after {
   /* biome-ignore lint/complexity/noImportantStyles: painting on the CPU must beat every component's own loop */
   animation-iteration-count: 1 !important;
 }
+html[data-desktop-renderer="cpu"] .shell {
+  /* biome-ignore lint/complexity/noImportantStyles: avoid full-viewport Gaussian blur on software WebKitGTK */
+  filter: none !important;
+}
 /* Nobody can see the app (`data-sight`, packages/ui/src/sight.ts, ADR 0228): an endless loop (typing dots, pulses,
    shimmers) ends its round and waits, here and in a browser tab. The desktop window keeps running its page out of
    sight, where each loop kept the GPU drawing for nobody. Only loops: what plays once (a message fading in) still
@@ -119,12 +123,12 @@ html[data-desktop] {
     height: 64px;
   }
   html[data-desktop] .shell .workspace-sky--side > .ac-sky,
-  :root:has(.sidebar[data-layout="column"][data-rail="true"]) .workspace-sky--bar > .ac-sky {
+  .titlebar[data-layout="column"] .workspace-sky--bar.workspace-sky--rail > .ac-sky {
     -webkit-mask-image: linear-gradient(to bottom, #000, transparent);
     mask-image: linear-gradient(to bottom, #000, transparent);
   }
   html[data-desktop] .shell .sidebar[data-layout="column"] .workspace-sky--side {
-    left: calc(-12px - 64px);
+    left: calc(-12px - var(--sidebar-tool-width));
   }
   html[data-desktop] .shell .sidebar[data-layout="column"] > .sidebar__col {
     z-index: 2;
@@ -140,14 +144,14 @@ html[data-desktop] {
 }
 /* Over the icon rail (68px, its hairline left free). */
 .workspace-sky--bar.workspace-sky--rail {
-  width: 67px;
+  width: calc(var(--sidebar-rail-width) - 1px);
 }
 /* A team's sidebar is its tool column and its list (ADR 0260): 320px, the column's 64 alone when collapsed. */
-:root:has(.sidebar[data-layout="column"]) .workspace-sky--bar {
+.titlebar[data-layout="column"] .workspace-sky--bar {
   width: 320px;
 }
-:root:has(.sidebar[data-layout="column"]) .workspace-sky--bar.workspace-sky--rail {
-  width: 63px;
+.titlebar[data-layout="column"] .workspace-sky--bar.workspace-sky--rail {
+  width: calc(var(--sidebar-tool-width) - 1px);
 }
 .titlebar__nav {
   display: flex;

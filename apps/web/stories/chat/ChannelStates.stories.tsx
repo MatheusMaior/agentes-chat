@@ -5,6 +5,7 @@ import { ADA_ID, ATLAS_ID, ENG_ID, GENERAL_ID, ORG_ID, screen } from "../app";
 import { onPage } from "../plays";
 import { said } from "./said";
 import { listStill } from "./still";
+import { stoppedReplies } from "./stopped";
 
 const meta = {
   title: "Web/Chat/Channel states",
@@ -254,5 +255,14 @@ export const MemberWaitingForPlan: StoryObj = screen(ENG, {
       await userEvent.click(details as HTMLElement);
     }
     await expect(await onPage(".members-side__line .status-line__icon")).toBeVisible();
+  },
+});
+
+/** Stopped replies: each one's line sits where its words would start, under the name and time or under its words. */
+export const StoppedReplies: StoryObj = screen(ENG, {
+  state: stoppedReplies,
+  play: async () => {
+    await expect((await page().findAllByText("You stopped Ada", {}, { timeout: 5000 }))[0]).toBeVisible();
+    await listStill();
   },
 });

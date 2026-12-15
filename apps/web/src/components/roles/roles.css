@@ -167,16 +167,6 @@ html:not([data-pointer]) .roles-row__open:focus-visible {
   line-height: 20px;
   color: var(--muted);
 }
-.roles-stack {
-  display: flex;
-}
-.roles-stack > .ac-avatar {
-  /* The card's own face (the kit's `--stack-ring`): inside the card `--raised` is a step up, a lighter ring in dark. */
-  box-shadow: 0 0 0 2px var(--stack-ring, var(--raised));
-}
-.roles-stack > .ac-avatar + .ac-avatar {
-  margin-left: -6px;
-}
 /* Beside the faces the count is a bare number, its words only for a screen reader. */
 .roles-row__words {
   position: absolute;

@@ -532,9 +532,6 @@ html:not([data-pointer]) .wiki-read:focus-visible {
   display: flex;
   flex: none;
 }
-.wiki-read__crew > * + * {
-  margin-left: -6px;
-}
 .wiki-read__t {
   flex: 1;
   min-width: 0;
@@ -913,9 +910,6 @@ html:not([data-pointer]) button.wiki-chip:focus-visible {
 }
 .wiki-chip__crew {
   display: inline-flex;
-}
-.wiki-chip__crew > * + * {
-  margin-left: -5px;
 }
 
 /* The text of a page */
@@ -1547,6 +1541,24 @@ p.wiki-rich__raw {
   height: calc(100vh - 220px);
   min-height: 420px;
 }
+/* Fitted, one finger still scrolls the page; two pinch the graph. Zoomed in, every touch is the graph's. */
+.wiki-graph__svg {
+  touch-action: pan-y;
+}
+.wiki-graph__svg[data-zoomed] {
+  cursor: grab;
+  touch-action: none;
+}
+.wiki-graph__svg[data-zoomed][data-panning] {
+  cursor: grabbing;
+}
+/* Pinch, Ctrl/⌘ + wheel or these zoom; the wheel or a drag moves around once zoomed in. A toolbar of 32 px buttons,
+   as tall as the legend beside it. */
+.wiki-graph__zoom {
+  margin-left: auto;
+  /* A hovered plate stands 8 in from the bar's sides; the glyphs then sit 16 in, as the legend's words do. */
+  padding: 0 calc(var(--ghost-plate) + var(--space-2));
+}
 .wiki-graph__edges line {
   stroke: var(--line2);
   stroke-width: 1.2;
@@ -1584,15 +1596,23 @@ p.wiki-rich__raw {
 .wiki-graph__node[data-dim] {
   opacity: 0.3;
 }
-.wiki-graph__node text {
-  font-size: 12px;
+/* A halo in the box's colour, so a line crossing a name never runs through its letters. */
+.wiki-graph__labels text {
   font-weight: 500;
   fill: var(--ink2);
+  stroke: var(--raised);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  paint-order: stroke;
   pointer-events: none;
+  transition: opacity 0.15s;
 }
-.wiki-graph__node[data-lit] text {
+.wiki-graph__labels text[data-lit] {
   fill: var(--ink);
   font-weight: 650;
+}
+.wiki-graph__labels text[data-dim] {
+  opacity: 0.3;
 }
 html:not([data-pointer]) .wiki-graph__node:focus-visible {
   outline: none;
@@ -1601,19 +1621,39 @@ html:not([data-pointer]) .wiki-graph__node:focus-visible {
   stroke: var(--ink);
   stroke-width: 3;
 }
-.wiki-graph__legend {
+/* The legend on the left, the zoom on the right; stacked when the box is too narrow for both. */
+.wiki-graph__foot {
   position: absolute;
-  left: 14px;
+  left: 12px;
+  right: 12px;
   bottom: 12px;
   display: flex;
-  gap: 14px;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-2);
+  pointer-events: none;
+}
+.wiki-graph__foot > * {
+  pointer-events: auto;
+}
+/* The legend and the zoom bar: one glass plate, one height (the kit's toolbar height and radius). */
+.wiki-graph__legend,
+.wiki-graph__zoom {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: var(--control-h-sm);
   margin: 0;
-  padding: 6px 12px;
-  border-radius: 999px;
+  border-radius: var(--control-r-sm);
   background: var(--glass);
   -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
   box-shadow: 0 0 0 1px var(--line);
+}
+.wiki-graph__legend {
+  gap: var(--space-3);
+  padding: 0 var(--space-4);
   color: var(--muted);
   font-size: 12px;
 }

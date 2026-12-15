@@ -47,7 +47,7 @@ import {
   normalizeBrainModel,
   withListed,
 } from "../src/brain-settings";
-import { contextFields, recordPlanUsage, speedFields } from "../src/brains/claude-code";
+import { accountFields, contextFields, recordPlanUsage, speedFields } from "../src/brains/claude-code";
 import { brainAccountFor, brainSpeedFor, planIsOwners } from "../src/brains/select";
 import { paysExtraUsage } from "../src/usage-pause";
 import { addMember, everyoneWithout, type Fixture, setup } from "./fixtures";
@@ -620,6 +620,32 @@ describe("context window (Configuração avançada)", () => {
       (await setAgentBrain(deps, fx.owner.id, fx.org.id, fx.agent.id, { contextTokens: null })).contextTokens,
     ).toBe(null);
     expect(await row()).toMatchObject({ contextTokens: null });
+  });
+
+  test("an agent with an older context cap reports it until the owner clears it", async () => {
+    const { fx, deps, row } = await world();
+    await fx.db.update(schema.agents).set({ contextTokens: 120_000 }).where(eq(schema.agents.id, fx.agent.id));
+    expect((await getAgentBrain(deps, fx.owner.id, fx.org.id, fx.agent.id)).contextTokens).toBe(120_000);
+    await setAgentBrain(deps, fx.owner.id, fx.org.id, fx.agent.id, { contextTokens: null });
+    expect((await row())?.contextTokens).toBeNull();
+  });
+
+  test("turns on a coding plan stay within the listed levels and window, keeping the program's Auto limit", () => {
+    const turn = { account: { id: "a", label: "Go", status: "active" as const, provider: "opencode" }, model: "flash" };
+    try {
+      learnPlanModels({
+        opencode: [{ id: "flash", label: "Flash", efforts: ["low", "high", "max"], contextWindow: 400_000 }],
+      });
+      expect(accountFields(undefined, { ...turn, effort: "medium" })).toEqual({ account: "a", effort: "high" });
+      expect(accountFields(undefined, { ...turn, effort: "max" })).toEqual({ account: "a", effort: "max" });
+      expect(accountFields(undefined, turn)).toEqual({ account: "a" });
+      expect(contextFields(undefined, turn, "claude_code")).toEqual({ contextTokens: 200_000 });
+      expect(contextFields(undefined, { ...turn, contextTokens: 1_000_000 }, "claude_code")).toEqual({
+        contextTokens: 400_000,
+      });
+    } finally {
+      learnPlanModels({ opencode: CODING_PLANS.opencode.claudeCode.models });
+    }
   });
 
   test("a computer turn carries it only to a runner that knows it (protocol 28)", () => {

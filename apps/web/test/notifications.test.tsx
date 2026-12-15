@@ -344,7 +344,7 @@ describe("Notificações", () => {
     expect(sidebarEntry().getAttribute("data-unread")).toBe("true");
     expect(sidebarEntry().querySelector(".ac-count")?.getAttribute("aria-label")).toBe("1 coisa esperando você");
     expect(screen().queryByLabelText(/notificações não lidas/)).toBeNull();
-    expect(document.title).toBe("(3) Caixa de entrada");
+    expect(document.title).toBe("(3) Caixa de entrada · Acme");
     // Open, an item says its words whole: my own @mention highlighted, and where a stopped run stopped.
     expect((await open("n-thread")).querySelector(".ib-read__say .ac-mention")?.textContent).toBe("@walter");
     expect((await open("n-routine")).textContent).toContain("Parou na etapa 4 de 5");

@@ -138,7 +138,7 @@ describe("voice gestures and wave", () => {
     expect(player).not.toContain("BarWave");
     expect(player).toContain("const WAVE = 24;");
     // Played in who said it (ink when nobody's color), each column's ends in a half tone, room around the handle.
-    expect(player).toContain("const played = tone ?? c.ink;");
+    expect(player).toContain("const played = tone ?? own?.ink ?? c.ink;");
     expect(player).toContain("tones={[played, withOpacity(played, ENDS)]}");
     expect(player).toContain("offEdge={withOpacity(off, ENDS)}");
     expect(player).toContain("room={HANDLE_ROOM}");
@@ -321,7 +321,11 @@ describe("a voice note with typed text and files", () => {
       "serverBody(t, listedText(m.body, meta), meta, language, names)",
     );
     expect(row).toContain("const { body: rowBody } = rowWordsOf(m, t, language, names);");
-    expect(row).toMatch(/\{lead\}\s*\{body \? player : null\}/);
+    // In my bubble: the typed words, then the player and the words said, the bubble's own lines.
+    expect(row).toMatch(
+      /\{body \? \(\s*<ClippedMessage[\s\S]*?<\/ClippedMessage>\s*\) : null\}\s*\{player\}\s*<\/View>/,
+    );
+    expect(row).toContain("under={Boolean(body || quote)}");
     expect(src("features/voice/VoiceMessage.tsx")).toContain(
       "const words = useMemo(() => spokenWords(message), [message]);",
     );

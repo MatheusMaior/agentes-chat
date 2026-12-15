@@ -49,6 +49,11 @@ pub fn labels(app: &AppHandle) -> HashMap<String, String> {
     app.state::<MenuParts>().labels.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+/// Looks up one label without cloning the entire map.
+pub fn label(app: &AppHandle, key: &str) -> Option<String> {
+    app.state::<MenuParts>().labels.lock().unwrap_or_else(|e| e.into_inner()).get(key).cloned()
+}
+
 /// An organization's name from the site's last list (the Go menu's).
 pub fn org_name(app: &AppHandle, id: &str) -> Option<String> {
     let parts = app.state::<MenuParts>();

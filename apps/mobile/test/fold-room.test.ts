@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { viewerToolbar } from "../src/features/files/logic";
 import {
   activeWindowFold,
   besideFold,
@@ -92,6 +93,14 @@ describe("what keeps clear of the fold (ADR 0212)", () => {
     expect(insetPastFold(leading, 0)).toEqual({ left: 0, right: 260 });
   });
 
+  test("the viewer fits navigation, discussion and sharing in the half clear of the fold and notch", () => {
+    const { left, right } = sidesPastFold({ left: 47, right: 47 }, trailing);
+    const width = WIDTH - left - right - 2 * 16;
+    const { counter, talk } = viewerToolbar(width, 48, "8 de 8", 1);
+    expect(talk).toBe("label");
+    expect(width - counter - 3 * 48 - 2 * 8).toBeGreaterThanOrEqual(120);
+  });
+
   test("the safe area's side insets and the fold's room: the larger on each side", () => {
     const insets = { left: 0, right: 0 };
     expect(sidesPastFold(insets, null)).toBe(insets);
@@ -179,9 +188,6 @@ describe("the fold in the app (ADR 0212)", () => {
           "[styles.dockAt, { bottom: lineRoom + DOCK_H + 8 }, beside]",
         ],
       ],
-      // A bar across the screen: its controls to the side past the fold.
-      ["src/features/live-files/talk/TalkLine.tsx", ["!bare && foldSide && padPastFold(foldSide, SCREEN_X)"]],
-      ["src/features/files/ImageViewer.tsx", ["foldSide ? padPastFold(foldSide, 0) : {}"]],
       [
         "src/features/live-files/slides/ShowScreen.tsx",
         [

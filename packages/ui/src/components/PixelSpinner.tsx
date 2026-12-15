@@ -1,7 +1,8 @@
 import { type CSSProperties, useEffect, useRef } from "react";
 import { bodyTones } from "../agent/engine.js";
 import { cx } from "../cx";
-import { outOfSight } from "../sight";
+import { onSight, outOfSight } from "../sight";
+import { onThemeChange } from "../theme";
 import type { AgentColor } from "./AgentLook";
 
 /**
@@ -52,23 +53,61 @@ const reduced = () =>
 const draws = new Set<(head: number) => void>();
 let timer: ReturnType<typeof setInterval> | null = null;
 let head = 0;
+let watched = false;
+/** Cached resolved text color per neutral spinner canvas, cleared whenever the theme switches. */
+let cachedInk = new WeakMap<HTMLCanvasElement, string>();
+
+function stopTimer() {
+  if (timer) {
+    clearInterval(timer);
+    timer = null;
+  }
+}
+
+function startTimer() {
+  if (timer || !draws.size || reduced() || outOfSight()) return;
+  timer = setInterval(() => {
+    if (outOfSight()) {
+      stopTimer();
+      return;
+    }
+    head = (head + 1) % ORBIT_RING.length;
+    for (const d of draws) d(head);
+  }, ORBIT_STEP_MS);
+}
+
+function watchGlobals() {
+  if (watched) return;
+  watched = true;
+  const sync = () => {
+    if (outOfSight()) stopTimer();
+    else startTimer();
+  };
+  onSight(sync);
+  if (typeof document !== "undefined") document.addEventListener("visibilitychange", sync);
+  onThemeChange(() => {
+    cachedInk = new WeakMap<HTMLCanvasElement, string>();
+    for (const d of draws) d(head);
+  });
+}
+
 function join(draw: (head: number) => void) {
   draws.add(draw);
+  watchGlobals();
   draw(head);
-  if (!timer && !reduced()) {
-    timer = setInterval(() => {
-      if (outOfSight()) return;
-      head = (head + 1) % ORBIT_RING.length;
-      for (const d of draws) d(head);
-    }, ORBIT_STEP_MS);
-  }
+  startTimer();
   return () => {
     draws.delete(draw);
-    if (draws.size === 0 && timer) {
-      clearInterval(timer);
-      timer = null;
-    }
+    if (draws.size === 0) stopTimer();
   };
+}
+
+function resolveInk(canvas: HTMLCanvasElement): string {
+  const hit = cachedInk.get(canvas);
+  if (hit) return hit;
+  const color = getComputedStyle(canvas).color || "#151514";
+  cachedInk.set(canvas, color);
+  return color;
 }
 
 function paint(canvas: HTMLCanvasElement, color: AgentColor | undefined, at: number) {
@@ -78,7 +117,7 @@ function paint(canvas: HTMLCanvasElement, color: AgentColor | undefined, at: num
   const cell = w / 3;
   const gap = Math.max(1, Math.round(cell * 0.14));
   const tones = color ? bodyTones(color) : null;
-  const ink = tones ? "" : getComputedStyle(canvas).color || "#151514";
+  const ink = tones ? "" : resolveInk(canvas);
   ctx.clearRect(0, 0, w, w);
   orbitShades(at).forEach((shade, i) => {
     const [x, y] = ORBIT_RING[i] ?? [0, 0];

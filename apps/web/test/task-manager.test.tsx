@@ -7,6 +7,7 @@ setupDom();
 
 import type {
   AiAccounts,
+  Approval,
   CanceledReturn,
   ComputerQueue,
   EndedTask,
@@ -581,7 +582,7 @@ describe("the task manager page", () => {
     expect(await menuItems(rowOf("Backups"))).not.toContain("Abrir na conversa");
     const row = rowOf("Corrigir o link de cancelar");
     // One button, its words on hover and, with the task's, for screen readers.
-    const acts = [...row.querySelectorAll(".tm-cell--act button")];
+    const acts = [...row.querySelectorAll(":scope > .tm-cell--act button")];
     expect(acts.map((b) => [b.getAttribute("title"), b.getAttribute("aria-label")])).toEqual([
       ["Mais ações", "Mais ações: Corrigir o link de cancelar"],
     ]);
@@ -1129,9 +1130,9 @@ describe("an agent's tasks beside its DM", () => {
     // How long, kept whole: a narrow line breaks between its facts, never between a number and its unit.
     expect(sub(1)).toMatch(/ · \d+ \S+$/);
     expect(sub(2)).toMatch(/^Rotina «Backups» · /);
-    // Parar is the square alone, named for screen readers.
+    // Parar says its word, named with its task for screen readers.
     expect(within(cards[0] as HTMLElement).getByRole("button", { name: "Parar: Revisar o PR #231" }).textContent).toBe(
-      "",
+      "Parar",
     );
     // Esc closes it, and stops nothing.
     await act(async () => fireEvent.keyDown(window, { key: "Escape" }));
@@ -1169,6 +1170,33 @@ describe("an agent's tasks beside its DM", () => {
     await click(within(ask).getByRole("button", { name: "Parar 2" }));
     await settle(4);
     expect(stopCalls(state).sort()).toEqual([["r-backup", why], ["r-link"], ["r-pr", why]]);
+  });
+
+  test("a task waiting on my ok shows the request with its decision; one waiting on my answer, Responder", async () => {
+    const state = withDm({ taskManager: busy() });
+    state.approvals[0] = { ...(state.approvals[0] as Approval), runId: "r-pr" };
+    await open(state, `dm/agent/${ADA_ID}`);
+    await click(screen().getByRole("button", { name: PILL }));
+    const panel = screen().getByRole("complementary", { name: "Tarefas de Ada" });
+    const pr = [...panel.querySelectorAll<HTMLElement>(".tm-taskcard")][0] as HTMLElement;
+    const ask = pr.querySelector<HTMLElement>(".tm-taskcard__ask") as HTMLElement;
+    expect(ask.textContent).toContain("Fazer um merge");
+    expect(within(ask).getByRole("button", { name: "Aprovar merge" })).toBeTruthy();
+    expect(within(ask).getByRole("button", { name: "Recusar" })).toBeTruthy();
+    expect(within(ask).getByRole("button", { name: /detalhes/i })).toBeTruthy();
+    // The request is right there: no button sending me away to it.
+    expect(within(pr).queryByRole("button", { name: "Abrir na conversa" })).toBeNull();
+    cleanup();
+
+    const view = busy();
+    view.tasks = view.tasks.map((x) => (x.runId === "r-pr" ? { ...x, status: "waiting_input" as const } : x));
+    const r = await open(withDm({ taskManager: view }), `dm/agent/${ADA_ID}`);
+    await click(screen().getByRole("button", { name: PILL }));
+    const card = [...document.querySelectorAll<HTMLElement>(".tm-agentpanel .tm-taskcard")][0] as HTMLElement;
+    expect(card.querySelector(".tm-taskcard__ask")).toBeNull();
+    await click(within(card).getByRole("button", { name: "Responder" }));
+    await settle(4);
+    expect(r.router.state.location.pathname).toBe(`/org/${ORG_ID}/c/${ENG_ID}`);
   });
 
   test("Abrir no gerenciador opens the page with her card chosen", async () => {
@@ -1877,6 +1905,7 @@ describe("the stopped notice in the conversation", () => {
     state.messages.push(notice({ byUserId: "u-walter", byName: "Walter" }));
     await open(state, `dm/agent/${ADA_ID}`);
     const line = document.querySelector(".cn-stopped") as HTMLElement;
+    expect(line.matches('.channel__messages > .cn-pill[data-message-id="m-stopped"]')).toBe(true);
     expect(line.textContent).toContain("Você parou a Ada");
     expect(line.textContent).not.toContain("Motivo");
     expect(within(line).queryByRole("button")).toBeNull();

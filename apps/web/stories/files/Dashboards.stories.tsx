@@ -22,6 +22,7 @@ const meta = {
         "pages/DashboardsPage.tsx",
         "pages/DashboardPage.tsx",
         "components/dashboards/parts.tsx",
+        "components/dashboards/DefaultDashboard.tsx",
         "components/dashboards/NewDashboardDialog.tsx",
         "components/dashboards/NewWidgetDialog.tsx",
         "components/dashboards/ShareDialog.tsx",
@@ -75,6 +76,7 @@ const prepareBoards = (api: ApiClient) => {
     owner: { kind: "person", id: "u-walter", name: "Walter" },
   });
   fake.addBoard({ id: "dash-mine", title: "My goals", audience: "private" });
+  fake.defaultDashboardId = BOARD;
   fake.addBoard({ id: "dash-empty", title: "Quarter plan", audience: "private" });
   WIDGETS.forEach(([title, kind, size], position) => {
     fake.addWidget(BOARD, {

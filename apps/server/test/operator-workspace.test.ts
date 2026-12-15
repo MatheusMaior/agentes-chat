@@ -1195,3 +1195,54 @@ test("an operator marks a webhook routine as the workspace's own, recorded in it
     { action: "operator.routine_trusted_changed", actorType: "system", details: { from: false, to: true } },
   ]);
 });
+
+test("an operator pauses and resumes a routine as a person would on its page, recorded in its audit log once each", async () => {
+  const id = routine(11);
+  await t.db.insert(schema.routines).values({
+    id,
+    orgId: LIA,
+    agentId: LIA_DEV,
+    name: "Morning digest",
+    prompt: "Sum up the night.",
+    target: { type: "channel", channelId: LIA_GENERAL },
+    triggerType: "schedule",
+    cron: "0 9 * * *",
+    timezone: "UTC",
+    nextRunAt: soon,
+    failuresInRow: 2,
+  });
+  const put = (path: string, body: unknown, token: string = TOKEN) =>
+    app.request(`/api/operator/v1${path}`, {
+      method: "PUT",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  const path = `/orgs/${LIA}/routines/${id}/paused`;
+  const stored = async () => {
+    const [row] = await t.db.select().from(schema.routines).where(sql`${schema.routines.id} = ${id}`);
+    return { active: row?.active, next: row?.nextRunAt !== null, failures: row?.failuresInRow };
+  };
+  expect(await refusal(await put(path, { paused: true }, READ))).toEqual([403, "forbidden"]);
+  expect(await ok(await put(path, { paused: true }))).toEqual({ routineId: id, paused: true });
+  expect(await stored()).toEqual({ active: false, next: false, failures: 2 });
+  // Already paused: nothing changes, and nothing more is recorded.
+  await ok(await put(path, { paused: true }));
+  expect(await ok(await put(path, { paused: false }))).toEqual({ routineId: id, paused: false });
+  expect(await stored()).toEqual({ active: true, next: true, failures: 0 });
+  // Another workspace's id, one no routine has, and a deleted routine are not found.
+  expect(await refusal(await put(`/orgs/${ADA}/routines/${id}/paused`, { paused: true }))).toEqual([404, "not_found"]);
+  expect(await refusal(await put(`/orgs/${LIA}/routines/${routine(99)}/paused`, { paused: true }))).toEqual([
+    404,
+    "not_found",
+  ]);
+  await t.db.update(schema.routines).set({ deletedAt: new Date() }).where(sql`${schema.routines.id} = ${id}`);
+  expect(await refusal(await put(path, { paused: true }))).toEqual([404, "not_found"]);
+  const audit = await t.db
+    .select({ action: schema.auditLog.action, actorType: schema.auditLog.actorType, details: schema.auditLog.details })
+    .from(schema.auditLog)
+    .where(sql`${schema.auditLog.targetId} = ${id}`);
+  expect(audit).toEqual([
+    { action: "operator.routine_paused_changed", actorType: "system", details: { from: false, to: true } },
+    { action: "operator.routine_paused_changed", actorType: "system", details: { from: true, to: false } },
+  ]);
+});

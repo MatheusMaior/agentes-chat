@@ -358,9 +358,10 @@ describe("what still reads a private task", () => {
 
     const inside = await week(f.owner.id);
     const outside = await week(other.id);
-    expect(inside?.worked.filter((h) => h.kind === "tasks")).toHaveLength(1);
+    // Closed tasks are counted for nobody (a count of work done asks nothing of the reader).
+    expect(inside?.worked).toEqual([]);
     expect(inside?.rows.filter((r) => r.kind === "stalled")).toHaveLength(1);
-    expect(outside?.worked.filter((h) => h.kind === "tasks") ?? []).toEqual([]);
+    expect(outside?.worked ?? []).toEqual([]);
     expect(outside?.rows.filter((r) => r.kind === "stalled") ?? []).toEqual([]);
   });
 });

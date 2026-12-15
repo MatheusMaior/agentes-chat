@@ -3,6 +3,7 @@ import {
   DM_SEARCH_OPS,
   dedupe,
   inDmOnly,
+  markTerms,
   parseSearch,
   SEARCH_OPS,
   type SearchChip,
@@ -162,6 +163,66 @@ export function hitResults(q: string, hits: SearchHit[]): HitResults {
     messages: words ? hits.filter((h) => h.kind === "message" && h.channelIds.length > 0).slice(0, 20) : [],
     files: words ? hits.filter((h) => h.kind === "file").slice(0, 20) : [],
   };
+}
+
+/** Keep the next section within reach. Opening a section shows the same results in the same order. */
+export function resultPage<T>(rows: T[], expanded: boolean) {
+  const limit = 3;
+  const folds = rows.length > limit;
+  return { shown: folds && !expanded ? rows.slice(0, limit) : rows, folds };
+}
+
+/** Aim for the whole phrase. Otherwise an early "de" can hide the "aprovação de compras" that matched. */
+export function searchPreview(text: string, terms: readonly string[]) {
+  const phrase = terms.join(" ");
+  const focus = terms.length > 1 && matches(phrase, text) ? [phrase] : terms;
+  const excerpt = excerptAroundMatch(text, focus);
+  // A pasted sentence may run past the cut. Its visible words should still light up.
+  return { text: excerpt, marks: focus !== terms && !matches(phrase, excerpt) ? terms : focus };
+}
+
+/** Put the longest match near the start of the two lines. With filters alone or no literal match, keep the start. */
+function excerptAroundMatch(text: string, marks: readonly string[]) {
+  const max = 80;
+  const context = 18;
+  const firstLine = 28;
+  // Count code points so neither cut leaves half an emoji.
+  const chars = [...text];
+  if (chars.length <= firstLine) return text;
+  let start = 0;
+  if (marks.length) {
+    let match = "";
+    for (const part of markTerms(text, marks)) {
+      if (part.mark && part.text.length > match.length) match = part.text;
+    }
+    const at = match ? [...text.slice(0, text.indexOf(match))].length : 0;
+    if (at > firstLine) {
+      // Keep the start of the sentence when it's nearby, otherwise start at a whole word.
+      const sentence = chars
+        .slice(at - firstLine, at)
+        .join("")
+        .match(/.*[.!?…] (.*)$/)?.[1];
+      start = at - (sentence === undefined ? context : [...sentence].length);
+      if (chars[start - 1] !== " ") {
+        const space = chars.indexOf(" ", start);
+        if (space >= start && space < at) start = space + 1;
+      }
+    }
+  }
+  // Mark a cut through a sentence. A complete sentence can start right at the text column.
+  const prefix = start && !/[.!?…]/.test(chars[start - 2] ?? "") ? "… " : "";
+  const limit = start + max - prefix.length;
+  if (chars.length <= limit) return prefix + chars.slice(start).join("");
+  const space = chars.lastIndexOf(" ", limit - 1);
+  const end = space >= limit - context ? space : limit - 1;
+  // Avoid keeping just the first word or two of the following sentence.
+  const preview =
+    prefix +
+    chars
+      .slice(start, end)
+      .join("")
+      .replace(/([.!?…]) [^.!?…]{1,14}$/u, "$1");
+  return /[.!?…]$/.test(preview) ? preview : `${preview}…`;
 }
 
 /** How many results each chip has ("Tudo" counts every group but the actions; people go with the conversations). */

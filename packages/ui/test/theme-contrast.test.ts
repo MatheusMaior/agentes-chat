@@ -2,9 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { contrastRatio, opaque } from "../src/sky/math";
 
 /**
- * The themes' colours, measured as WCAG contrast from the stylesheets: words 4.5:1 and a control's edge 3:1 on every
- * surface they sit on, in both themes. Dark also keeps its hairlines and its fields' edges visible, since no shadow
- * reads on its near-black page.
+ * The themes' colours, measured from the stylesheets: words 4.5:1 and strong edges and keyboard focus 3:1 on every
+ * surface. Dark fields have a soft rim by default and a strong one when the person asks for more contrast.
  */
 
 const sheets = await Promise.all(
@@ -20,10 +19,13 @@ const MATCHES: Record<Theme, Record<string, number>> = {
   dark: { ":root": 1, "[data-theme]": 1, '[data-theme="dark"]': 1 },
 };
 
-function variables(theme: Theme): Map<string, string> {
+function variables(theme: Theme, moreContrast = false): Map<string, string> {
   const won = new Map<string, { value: string; weight: number }>();
   for (const sheet of sheets) {
-    const css = sheet.replace(/\/\*[\s\S]*?\*\//g, "");
+    // Only include the theme overrides inside this media query when measuring the higher contrast palette.
+    const css = sheet
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/@media\s*\(prefers-contrast:\s*more\)\s*\{((?:[^{}]|\{[^{}]*\})*)\}/g, moreContrast ? "$1" : "");
     for (const [, selectors = "", body = ""] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
       const weight = Math.max(
         0,
@@ -140,7 +142,7 @@ describe.each(["light", "dark"] as const)("the %s theme", (theme) => {
     expect(short(pairs, 4.5)).toEqual([]);
   });
 
-  test("a control's edge and the focus ring keep 3:1 on every surface and on a hover plate", () => {
+  test("strong edges and the focus ring keep 3:1 on every surface and on a hover plate", () => {
     const pairs = ["line-strong", "focus-color"].flatMap((edge): Pair[] =>
       [...SURFACES.map(ground), ...hovered].map(
         (bg, i): Pair => [`${edge} on ${SURFACES[i] ?? "a hover plate"}`, over(token(edge), bg, vars), bg],
@@ -152,10 +154,24 @@ describe.each(["light", "dark"] as const)("the %s theme", (theme) => {
   if (theme === "dark") {
     const pages = ["bg", "pane", "side", "raised", "raised-2", "glass-solid"];
 
-    test("a field's edge keeps 3:1 against its own face and the surface around it", () => {
-      const edge = over(token("field-line"), ground("field-bg"), vars);
+    test("a field has a soft rim, a lighter top and a darker shadow", () => {
+      const face = ground("field-bg");
+      const edge = over(token("field-line"), face, vars);
+      const highlight = over(token("field-highlight"), face, vars);
+      const shade = over(token("field-shade"), face, vars);
+      const brightness = (color: string) => contrastRatio(color, "#000000");
+      expect(brightness(shade)).toBeLessThan(brightness(face));
+      expect(brightness(highlight)).toBeGreaterThan(brightness(face));
+      expect(brightness(edge)).toBeGreaterThan(brightness(highlight));
+      expect(contrastRatio(edge, face)).toBeGreaterThanOrEqual(1.15);
+      expect(contrastRatio(edge, face)).toBeLessThan(contrastRatio(over(token("line"), face, vars), face));
+    });
+
+    test("with more contrast a field's edge keeps 3:1 against its own face and the surface around it", () => {
+      const strong = variables(theme, true);
+      const edge = over(token("field-line"), token("field-bg"), strong);
       const pairs = ["field-bg", "bg", "pane", "raised", "raised-2", "glass-solid"].map(
-        (bg): Pair => [`field edge on ${bg}`, edge, ground(bg)],
+        (bg): Pair => [`field edge on ${bg}`, edge, over(token(bg), "#000000", strong)],
       );
       expect(short(pairs, 3)).toEqual([]);
     });

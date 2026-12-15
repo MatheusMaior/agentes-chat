@@ -1,23 +1,67 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { contrastRatio } from "../../src/lib/nav";
+import { composerSurface, fieldEdges } from "../../src/ui/field-surface";
+import { appColors, sheetColors } from "../../src/ui/palette";
 
 const src = (path: string) => readFileSync(join(import.meta.dir, "../../src", path), "utf8");
 
-describe("the message field is one white capsule on every system, never the system's glass", () => {
-  test("the field, a voice take's bar and the formatting bar stand on the raised surface", () => {
+describe("the message field is one raised capsule on both systems", () => {
+  test("light keeps the iOS hairline and the Android outline", () => {
+    const ios = appColors("light");
+    const android = appColors("light", "android");
+    const edges = fieldEdges("light");
+    expect(edges).toBeNull();
+    expect(composerSurface(ios, edges, "ios").boxShadow).toContain(ios.separator);
+    expect(composerSurface(android, edges, "android")).toEqual({
+      backgroundColor: android.raised,
+      outlineColor: android.separator,
+      outlineStyle: "solid",
+      outlineWidth: 1,
+    });
+  });
+
+  test("dark fields draw one rim, with a highlight inside and shade underneath, on a page or sheet", () => {
+    const edges = fieldEdges("dark");
+    if (!edges) throw new Error("Missing dark field edges");
+    const { border: bordered, shadow: floating } = edges;
+    for (const os of ["ios", "android"] as const) {
+      const colors = appColors("dark", os);
+      expect(bordered).toMatchObject({ borderColor: colors.fieldLine });
+      expect(bordered.boxShadow).not.toContain(colors.fieldLine);
+      expect(floating.boxShadow).toContain(colors.fieldLine);
+      expect(floating.boxShadow).toContain(bordered.boxShadow);
+      expect(bordered.boxShadow).toContain(colors.fieldHighlight);
+      expect(bordered.boxShadow).toContain(colors.fieldShade);
+      for (const page of [colors, sheetColors(colors, "dark")]) {
+        const surface = composerSurface(page, edges, os);
+        expect(surface.backgroundColor).toBe(page.raised);
+        expect(surface.boxShadow).toContain(floating.boxShadow);
+        expect(surface.outlineWidth).toBeUndefined();
+      }
+    }
+  });
+
+  test("increased contrast strengthens the rim on the field, the page and a sheet", () => {
+    const edges = fieldEdges("dark", true);
+    if (!edges) throw new Error("Missing high-contrast field edges");
+    const line = edges.border.borderColor;
+    for (const os of ["ios", "android"] as const) {
+      const page = appColors("dark", os);
+      for (const colors of [page, sheetColors(page, "dark")]) {
+        expect(contrastRatio(line, colors.bg)).toBeGreaterThanOrEqual(3);
+        expect(contrastRatio(line, colors.raised)).toBeGreaterThanOrEqual(3);
+        expect(composerSurface(colors, edges, os).boxShadow).toContain(line);
+      }
+    }
+  });
+
+  test("the formatting bar floats over the opaque field", () => {
     const composer = src("ui/Composer.tsx");
     // The glass read through the words passing behind and lost the field's edge on a busy background: gone, with
     // the blur that went under it and the hook that switched it on.
     expect(composer).not.toMatch(/useFieldGlass|FieldGlass|liquidHere|BlurView|<Glass\b/);
-    // iOS: raised, its ring and a soft shadow; Android: Material's outlined field, 1dp in the separator's color.
-    expect(composer).toContain(
-      '? { backgroundColor: colors.raised, outlineWidth: 1, outlineColor: colors.separator, outlineStyle: "solid" }',
-    );
-    expect(composer).toContain(": { backgroundColor: colors.raised, boxShadow: FIELD_SHADOW(colors.separator) };");
-    // The capsule and a take's bar share it; the formatting bar floats over the field with the kit's shadow.
-    expect(composer.match(/fieldSurface\(colors\)/g)).toHaveLength(2);
-    expect(composer).toContain("style={[styles.bar, fieldSurface(colors)]}");
     expect(composer).toContain(
       // biome-ignore lint/suspicious/noTemplateCurlyInString: the component's source, as written
       "style={[styles.format, { backgroundColor: colors.raised, boxShadow: `${shadows.e1}, ${shadows.top}` }]}",
@@ -73,12 +117,8 @@ describe("the message field is one white capsule on every system, never the syst
     expect(strip).toContain("{ width: tileWidth(f), backgroundColor: c.sunken, borderColor: c.line2 },");
     expect(strip.match(/<FileTile ext=\{extLabel\(extensionOf\(f\.name\)\)\} \/>/g)).toHaveLength(2);
     expect(strip).toContain("hitSlop={X_SLOP}");
-    // The widget screen's ask for a change is a conversation's field there: raised, a plain send until it acts.
+    // A plain send until it acts.
     const widget = src("features/dashboards/WidgetScreen.tsx");
-    expect(widget).toContain(
-      // biome-ignore lint/suspicious/noTemplateCurlyInString: the component's source, as written
-      "<View style={[styles.field, { backgroundColor: c.raised, boxShadow: `${shadows.e1}, ${shadows.top}` }]}>",
-    );
     expect(widget).toContain("style={[styles.send, { backgroundColor: ready ? c.ink : c.plate }]}");
     expect(widget).toContain('accessibilityLabel={t("widgets.panel.send")}');
     for (const file of [

@@ -6,9 +6,33 @@ setupDom();
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { Composer, type ComposerSuggestion } from "../src/components/Composer";
-import { composes, trackInput } from "../src/device";
+import { composes, focusAtEnd, trackInput } from "../src/device";
 
 afterEach(() => cleanup());
+
+test("an empty composer takes focus without reading layout, a tall draft scrolls to its caret", () => {
+  const box = document.body.appendChild(document.createElement("textarea"));
+  let measured = 0;
+  Object.defineProperty(box, "scrollHeight", {
+    get: () => {
+      measured++;
+      return 400;
+    },
+  });
+  try {
+    focusAtEnd(box);
+    expect(document.activeElement).toBe(box);
+    expect(measured).toBe(0);
+    box.value = "Meu rascunho";
+    box.setSelectionRange(0, 0);
+    focusAtEnd(box);
+    expect(box.selectionStart).toBe(box.value.length);
+    expect(box.scrollTop).toBe(400);
+    expect(measured).toBe(1);
+  } finally {
+    box.remove();
+  }
+});
 
 const PEOPLE: ComposerSuggestion[] = [
   { key: "helga", insert: "helga", label: "Helga" },

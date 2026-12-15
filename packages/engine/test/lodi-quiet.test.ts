@@ -257,9 +257,9 @@ describe("learning from what the person does with the cards", () => {
 
 describe("one weekly message, its numbers from the server", () => {
   const facts: WeekFacts = {
-    thisWeek: { runsFinished: 120, runsFailed: 3, tasksClosed: 4, waitingOnYou: 2 },
-    lastWeek: { runsFinished: 100, runsFailed: 5, tasksClosed: 4 },
-    change: { runsFinished: 20, runsFailed: -2, tasksClosed: 0 },
+    thisWeek: { runsFailed: 120, waitingOnYou: 2 },
+    lastWeek: { runsFailed: 100 },
+    change: { runsFailed: 20 },
     rows: [{ kind: "budget", agent: "Nina2", stops: 2, fromUsd: 50, toUsd: 75 }],
   };
 
@@ -318,7 +318,9 @@ describe("one weekly message, its numbers from the server", () => {
     const card = await cardOf(f, id as string);
     expect(card.lead).toBe("Radar is in no channel, so nobody talks to it.");
     expect(sheets).toHaveLength(1);
-    expect(sheets[0]?.lastWeek).toEqual({ runsFinished: 0, runsFailed: 0, tasksClosed: 0 });
+    // Never how much work got done: only what failed, and what waits.
+    expect(sheets[0]?.lastWeek).toEqual({ runsFailed: 0 });
+    expect(JSON.stringify(sheets[0])).not.toContain("runsFinished");
     expect(sheets[0]?.rows).toEqual([expect.objectContaining({ kind: "channel", agent: "Radar", channel: "general" })]);
     expect(JSON.stringify(sheets[0])).not.toContain(f.org.id);
   });

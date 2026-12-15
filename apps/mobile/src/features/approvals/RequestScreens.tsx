@@ -1,6 +1,6 @@
 import { ApiError, type Approval, useApproval, useChannels } from "@agenteschat/client";
 import { approvalOriginWords } from "@agenteschat/client/lib/approval-origin";
-import { approvalDetail } from "@agenteschat/client/lib/approval-review";
+import { approvalCommand, approvalDetail, approvalSaidKeys } from "@agenteschat/client/lib/approval-review";
 import { approvalWaitsFor, requesterDecidesLine } from "@agenteschat/client/lib/approval-words";
 import { upcomingAt, whenAt } from "@agenteschat/client/lib/format";
 import { sentLine } from "@agenteschat/client/lib/text";
@@ -83,9 +83,14 @@ function RequestDetails({ approval: a }: { approval: Approval }) {
   const name = agent?.name ?? t("channel.unknownAgent");
   const channel = channels.data?.find((x) => x.id === a.channelId);
   const pending = a.status === "pending" && new Date(a.expiresAt).getTime() > now;
-  // Through which service, then the values it runs with, whole; a built-in tool's action in words.
-  const facts = approvalTable(a, Number.POSITIVE_INFINITY, nameOf, true);
-  const detail = !a.connector && !a.email ? approvalDetail(a, { t }) : null;
+  // Through which service, then the values it runs with, whole; a built-in tool's action in words. A command reads as
+  // one block of code under them, and the agent's why is already the request's own words.
+  const command = approvalCommand(a);
+  const said = new Set([...(command?.keys ?? []), ...approvalSaidKeys(a)]);
+  const params = Object.fromEntries(Object.entries(a.params ?? {}).filter(([key]) => !said.has(key)));
+  const facts = approvalTable({ ...a, params }, Number.POSITIVE_INFINITY, nameOf, true);
+  const detail = !a.connector && !a.email && !command ? approvalDetail(a, { t }) : null;
+
   const call = sentLine(`${a.tool}(${Object.keys(a.params ?? {}).join(", ")})`);
   // Who may decide: the people it names, else the owner it was asked under or its agent's (a person, or a role: ADR
   // 0085, addendum of 2026-11-21), and who administers.
@@ -127,6 +132,16 @@ function RequestDetails({ approval: a }: { approval: Approval }) {
             })}
           </GroupedList>
           {/* The exact call between backticks: drawn as code. */}
+          {command ? null : <GroupedFooter>{t("mobile.approval.details.exact", { call })}</GroupedFooter>}
+        </View>
+      ) : null}
+      {command ? (
+        <View>
+          <GroupedHeader>
+            {command.language ? t("approval.commandIn", { language: command.language }) : t("approval.command")}
+          </GroupedHeader>
+          {/* As the conversation draws code: one block in the code font, its lines as written. */}
+          <MessageText body={`\`\`\`${command.language}\n${command.code}\n\`\`\``} card />
           <GroupedFooter>{t("mobile.approval.details.exact", { call })}</GroupedFooter>
         </View>
       ) : null}

@@ -1,6 +1,7 @@
 # 0100. Voice messages
 
-- Status: Accepted
+- Status: Accepted. Amended 2026-12-14: its words whole under the wave, and in a bubble the bubble is its card
+  (addendum).
 - Date: 2026-10-31
 - Code: `packages/adapters/src/speech.ts`, `packages/engine/src/speech-settings.ts`, `packages/engine/src/voice.ts`, `packages/db/src/schema/voice.ts`, `apps/server/src/routes/app/voice.ts`, `deploy/speech/server.py`
 
@@ -195,3 +196,17 @@ While the session records, iOS mutes haptics and system sounds unless the app al
 - **Never lost on the phone.** The outbox file already kept a take through a failure on the server's side, tried again with a growing wait. A refusal now stays too: the take keeps its file and its row, marked refused with the server's answer, and waits for "Tentar de novo" or "Apagar gravação" (its typed text and the files it carried back to the field) instead of being deleted with only its text given back. A 5xx is said by its answer, not as "HTTP 500", and reported once per take. Only the plan's refusal still shows a toast, for where the plan is chosen.
 - **What it is about.** In a live file's conversation (ADR 0199) the upload takes `liveRef` (JSON of a typed message's `{ artifactId, selection? }`), checked before anything is stored (`message.live_ref`) and kept on `voice_clips.live_ref`, then posted as the message's `meta.liveRef`. From the thread panel it takes `openThread` (`voice_clips.open_thread`), as a typed reply does. The selection's chip over the composer goes once the take is sent, on the web and the phone; a GIF or a sticker carries it too.
 - **One sound, every copy.** A voice message or an audio file shown twice at once (in its channel and in its open thread) plays in one element shared by its copies: a copy that opens while it plays shows it playing where it is, either copy pauses, seeks or changes the speed, and the last copy to leave stops it. A video's chat tile shown while another tile of the same file plays goes on from that moment and the first one stops, as the viewer does (closing gives the moment back, paused).
+
+## Addendum (2026-12-14): its words whole under the wave, and in a bubble the bubble is its card
+
+What a voice message says was one muted line to open ("Ver tudo" on the phone). It now reads whole under the wave, 4
+under it, in the message's own size, line and ink, on the card's words' edge (as far in as the card's other side).
+In a bubble the bubble is its card: the player and its words are the bubble's own lines, the play key and the speed's
+plate as far from the bubble's sides as from its top (8), the words on the bubble's words' edge, 4 under the words
+typed beside it or a quote. Every voice message stands in its bubble in Bubbles, and mine in every look where mine is a
+bubble, in my bubble's colors (its words' color on the key, the wave, the clock and the words).
+
+Code: ui `components/VoicePlayer.tsx` (`bubble`), `styles/components.css` (`.ac-voice--bubble`); web
+`chat/ChatVoice.tsx`; phone `apps/mobile/src/features/voice/VoiceMessage.tsx` (`bare`, `under`, `own`) and
+`features/chat/MessageRow.tsx`; tests `packages/ui/test/voice.test.tsx`, `apps/web/test/voice-with-text.test.tsx`,
+`apps/mobile/test/features/voice.test.ts`.

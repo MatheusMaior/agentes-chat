@@ -166,6 +166,7 @@ export function CollapsibleSection({
   collapsed,
   onToggle,
   menu,
+  picker,
   hold,
   mark,
   kept,
@@ -186,6 +187,8 @@ export function CollapsibleSection({
    * without knowing the long press.
    */
   menu?: { label: string; onPress: () => void };
+  /** The widgets' board switcher stays reachable with the section folded, outside the header's press and hold. */
+  picker?: { label: string; onPress: () => void } | undefined;
   /**
    * A menu found by holding the header only (no "…"): Conversas' own parts, to hide one or arrange them (Você ›
    * Personalizar Conversas). On iOS the system's menu over the lifted header, as a message's (`SystemMenu`); elsewhere
@@ -225,7 +228,7 @@ export function CollapsibleSection({
       accessibilityRole="button"
       accessibilityLabel={title}
       accessibilityState={{ expanded: !collapsed }}
-      style={({ pressed }) => [styles.head, pressed && styles.pressed]}
+      style={({ pressed }) => [styles.head, picker && styles.pickTitle, pressed && styles.pressed]}
     >
       {mark}
       <Text variant="title3" tone="ink" style={styles.title} accessibilityRole="header" numberOfLines={1}>
@@ -250,22 +253,32 @@ export function CollapsibleSection({
       </Animated.View>
     </Pressable>
   );
+  const header = system ? (
+    // The system lifts the header and shows the part's actions; a tap still collapses it.
+    <SystemMenu
+      actions={
+        <SystemMenuActions
+          groups={[system.actions.map((a) => ({ key: a.key, label: a.label, icon: a.symbol, onPress: a.onPress }))]}
+        />
+      }
+    >
+      {head}
+    </SystemMenu>
+  ) : (
+    head
+  );
   return (
     // The section travels when one above it closes or opens, instead of jumping there.
     <Animated.View layout={reduced ? undefined : LIST_MOVE}>
-      {system ? (
-        // The system lifts the header and shows the part's actions; a tap still collapses it.
-        <SystemMenu
-          actions={
-            <SystemMenuActions
-              groups={[system.actions.map((a) => ({ key: a.key, label: a.label, icon: a.symbol, onPress: a.onPress }))]}
-            />
-          }
-        >
-          {head}
-        </SystemMenu>
+      {picker ? (
+        <View style={styles.withPicker}>
+          <View style={styles.grow}>{header}</View>
+          <View style={styles.picker}>
+            <IconButton icon="swap" label={picker.label} onPress={picker.onPress} />
+          </View>
+        </View>
       ) : (
-        head
+        header
       )}
       {/* Opened while the list shows, its rows fade in; open when the list mounts, they just show. Closed, they fade
           out where they were while what is under the section comes up. */}
@@ -313,6 +326,9 @@ const styles = StyleSheet.create({
     paddingBottom: 10,
   },
   pressed: { opacity: 0.6 },
+  withPicker: { flexDirection: "row", alignItems: "center", gap: 8, paddingRight: SCREEN_X },
+  pickTitle: { paddingRight: 0 },
+  picker: { marginTop: 16 },
   title: { fontWeight: "600", flexShrink: 1 },
   // The toolbar's 32 over the title's 25-point line: the header keeps its height.
   menu: { marginVertical: -4 },

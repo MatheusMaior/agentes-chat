@@ -14,7 +14,7 @@ import { routeTree } from "@/routeTree.gen";
 import { closeAiSelect, openAiSelect } from "./ai-picker";
 import { createFakeApi, FAKE_VIEW_SESSION, type FakeState, seedState } from "./fake-api";
 import { fakeSockets } from "./fake-socket";
-import { makeServices, renderApp, screen, settle, showIn } from "./render";
+import { afterSealing, makeServices, renderApp, screen, settle, showIn } from "./render";
 import {
   CONNECT_AI,
   CONNECT_LINEAR,
@@ -561,9 +561,8 @@ test("a secret's page for an agent's request: sealed to its computer, kept in th
   ).toBe("true");
   await typeIn(field, "acme-Password-77");
   await click(screen().getByRole("button", { name: "Send" }));
-  await settle(6);
+  await afterSealing(() => expect(screen().getByRole("heading", { level: 1, name: "Sent to Ada" })).toBeTruthy());
   expect(calls(state, "views.answerSecret")).toEqual([[{ keep: true }]]);
-  expect(screen().getByRole("heading", { level: 1, name: "Sent to Ada" })).toBeTruthy();
   // The agent has it, but the Vault didn't keep it: the page says so.
   expect(text()).toContain("It wasn't saved in the Vault.");
 

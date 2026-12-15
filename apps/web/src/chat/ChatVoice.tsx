@@ -9,16 +9,16 @@ import { setVoiceSpeed, useVoiceSpeed } from "@/lib/voice-speed";
 
 /**
  * A voice message (ADR 0100): the recording's player, with its words alone (the text typed beside it shows above it,
- * as the message's text). Its words stay closed until opened there; one still on its way
- * plays from this device. An expired one says so, by its date or by the server's 410.
+ * as the message's text), whole under the wave. One still on its way plays from this device. An expired one says so,
+ * by its date or by the server's 410. `bubble`: it stands in its message's bubble, which is its card.
  */
-export function ChatVoice({ message, voice }: { message: Message; voice: MessageVoice }) {
+export function ChatVoice({ message, voice, bubble }: { message: Message; voice: MessageVoice; bubble?: boolean }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   // This tab's own copy while it has one, also once the server's message took the bubble's place: a take played as it
   // was sent goes on in the same element (one per `src`), where the server's address would start another.
   const own = voiceLocalUrl(message.clientId);
-  const url = own ?? (message.local ? undefined : voiceAudioUrl(org.id, voice.clipId));
+  const url = own ?? (voicePlays(message) ? voiceAudioUrl(org.id, voice.clipId) : undefined);
   const speed = useVoiceSpeed();
   const labels = useVoiceLabels();
   const isGone = useCallback(() => (url ? voiceAudioGone(url) : Promise.resolve(false)), [url]);
@@ -41,8 +41,14 @@ export function ChatVoice({ message, voice }: { message: Message; voice: Message
         ) : undefined
       }
       labels={labels}
+      bubble={bubble}
     />
   );
+}
+
+/** Whether this device has the recording to play: its own copy, or the server's once the message is there. */
+export function voicePlays(message: Message): boolean {
+  return Boolean(voiceLocalUrl(message.clientId)) || !message.local;
 }
 
 /** The voice-message player's words, shared by every player of a sound (a voice message, an audio file). */
@@ -54,8 +60,6 @@ export function useVoiceLabels(): VoicePlayerLabels {
     seek: t("voice.seek"),
     speed: (speed) => t("voice.speedAt", { speed }),
     expired: t("voice.expired"),
-    showText: t("voice.showText"),
-    hideText: t("voice.hideText"),
     cantPlay: t("voice.cantPlay"),
     retry: t("common.retry"),
   };

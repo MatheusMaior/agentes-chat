@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { WaitingItem } from "../src/api/types";
-import { waitingAway, waitingNotification } from "../src/lib/waiting";
+import { openTarget } from "../src/lib/notifications";
+import { waitingAway, waitingBarOf, waitingNotification, waitingOpen } from "../src/lib/waiting";
 
 const item = (id: string, source: WaitingItem["source"]): WaitingItem => ({
   id,
@@ -34,4 +35,31 @@ test("an item opens as its inbox row: same id, kind, asker and source", () => {
     actors: [{ type: "agent", id: "a1" }],
     source: { channelId: "c1", messageId: "m1", questionId: "q1" },
   });
+});
+
+test("the bar says who asks what for an agent's approval, question or secret; anything else is only counted", () => {
+  const approval: WaitingItem = {
+    ...item("a", { channelId: "c1", messageId: "m1", threadId: "t1" }),
+    kind: "approval",
+    question: "Postar  o Reel\n no Instagram",
+  };
+  expect(waitingBarOf(approval)).toEqual({ kind: "approval", agentId: "a1", what: "Postar o Reel no Instagram" });
+  expect(waitingBarOf(item("q", { channelId: "c1", messageId: "m2" }))?.kind).toBe("question");
+  expect(waitingBarOf({ ...approval, asker: null })).toBeNull();
+  expect(waitingBarOf({ ...approval, kind: "mention" })).toBeNull();
+});
+
+test("See opens a request's own message, in its thread, never the Approvals page", () => {
+  const approval: WaitingItem = {
+    ...item("a", { channelId: "c1", messageId: "m1", threadId: "t1", approvalId: "ap1" }),
+    kind: "approval",
+  };
+  expect(openTarget(waitingOpen(approval))).toMatchObject({
+    to: "/org/$orgId/threads/$threadId",
+    params: { threadId: "t1" },
+    search: { m: "m1" },
+  });
+  // Without its message, as its inbox row.
+  const bare: WaitingItem = { ...approval, source: { approvalId: "ap1" } };
+  expect(waitingOpen(bare).kind).toBe("approval");
 });

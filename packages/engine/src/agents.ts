@@ -23,9 +23,10 @@ import {
   parseCustomModel,
 } from "@agenteschat/providers";
 import { isIdHandle } from "@agenteschat/ui/names";
+import type { ArchiveChoices, ArchiveHandover } from "./agent-handover";
 import { type AgentAppearance, type AppearanceInput, setAgentAppearance } from "./appearance";
 import { dropAgentRules } from "./approval-rules";
-import { releaseUnasked } from "./approvals";
+import { cancelAgentApprovals, publishApproval, releaseUnasked } from "./approvals";
 import {
   ACCESS_COLUMNS,
   type AgentAccessFields,
@@ -754,7 +755,16 @@ export async function updateAgent(
   try {
     [agent] = await db
       .update(agents)
-      .set({ ...stored, ...(next ?? {}), ...level, ...handover, ...previous, ...editors, updatedAt: new Date() })
+      .set({
+        ...stored,
+        ...(stored.voiceId === undefined ? {} : { voiceSource: stored.voiceId ? ("chosen" as const) : null }),
+        ...(next ?? {}),
+        ...level,
+        ...handover,
+        ...previous,
+        ...editors,
+        updatedAt: new Date(),
+      })
       .where(and(eq(agents.id, agentId), eq(agents.orgId, orgId), isNull(agents.deletedAt)))
       .returning();
   } catch (error) {
@@ -916,6 +926,12 @@ function forgetAgentCaches(orgId: string, agentId: string) {
   caches.channelMembers.deletePrefix(`${orgId}:`);
 }
 
+/**
+ * Takes an agent out of the team (ADR 0082's archive). `choices` (the archive dialog): another agent takes its routines
+ * (with their widgets), its open tasks or its channels; what nobody takes stays as archiving always left it. The agent,
+ * the handover, its tasks and its waiting requests change in one transaction, audited as `agent.archived` with the
+ * tasks it left (its unarchive gives them back). Returns what was handed over; null when it was archived already.
+ */
 export async function archiveAgent(
   db: Database,
   actorId: string,
@@ -924,40 +940,79 @@ export async function archiveAgent(
   pubsub?: PubSub,
   /** The caller already checked who may (the right hand's Desfazer, ADR 0139: the person it created it for). */
   checked = false,
-) {
+  choices: ArchiveChoices = {},
+): Promise<ArchiveHandover | null> {
   if (!checked) await requireAgentManager(db, actorId, orgId, agentId);
   await refuseRightHand(db, orgId, agentId, "archived");
-  const [gone] = await db
-    .update(agents)
-    .set({ archivedAt: new Date() })
-    .where(and(eq(agents.id, agentId), eq(agents.orgId, orgId), isNull(agents.archivedAt)))
-    .returning({ name: agents.name, handle: agents.handle });
-  if (gone) {
-    await recordAudit(db, {
+  // Loaded here: these modules build on this one.
+  const handover = await import("./agent-handover");
+  const { handRoutinesTo } = await import("./routines");
+  if (choices.routines || choices.tasks || choices.channels) {
+    const membership = await requireActiveMembership(db, actorId, orgId);
+    const [from] = await db
+      .select()
+      .from(agents)
+      .where(and(eq(agents.id, agentId), eq(agents.orgId, orgId)));
+    if (from) await handover.requireSuccessors(db, actorId, membership, from, choices);
+  }
+  const events = holdEvents(pubsub);
+  const done = await db.transaction(async (raw) => {
+    const tx = raw as unknown as Database;
+    const [gone] = await tx
+      .update(agents)
+      .set({ archivedAt: new Date() })
+      .where(and(eq(agents.id, agentId), eq(agents.orgId, orgId), isNull(agents.archivedAt)))
+      .returning({ name: agents.name, handle: agents.handle });
+    if (!gone) return null;
+    const deps = { db: tx, pubsub: events.pubsub };
+    const routines = choices.routines ? await handRoutinesTo(deps, actorId, orgId, agentId, choices.routines) : 0;
+    const handed = choices.tasks ? await handover.handTasksTo(tx, orgId, agentId, choices.tasks) : [];
+    const channels = choices.channels
+      ? await handover.handChannelsTo(deps, actorId, orgId, agentId, choices.channels)
+      : 0;
+    // It leaves every task left (ADR 0188): an archived agent answers no task's conversation and starts no work.
+    const dropped = await handover.dropFromTasks(tx, orgId, agentId);
+    // What it asked and nobody decided never runs.
+    const canceled = await cancelAgentApprovals(tx, orgId, agentId, actorId);
+    await recordAudit(tx, {
       orgId,
       actor: { type: "person", id: actorId },
       action: "agent.archived",
       target: { type: "agent", id: agentId },
-      details: { name: gone.name, handle: gone.handle },
+      details: {
+        name: gone.name,
+        handle: gone.handle,
+        tasks: dropped,
+        handover: {
+          routines: choices.routines ?? null,
+          tasks: choices.tasks ?? null,
+          channels: choices.channels ?? null,
+        },
+      },
     });
-    // What waits on its plan or budget won't run: its notes say so now. Loaded here: the usage pause loads agents.
-    const { stopAgentUsageWaits } = await import("./usage-pause");
-    await stopAgentUsageWaits({ db, pubsub }, orgId, agentId).catch(() => null);
-    // It leaves every task it was on (ADR 0188): an archived agent answers no task's conversation and starts no work.
-    const { unassignGone } = await import("./issues");
-    await unassignGone({ db, pubsub }, orgId, { type: "agent", id: agentId }).catch(() => null);
-    // Its routines can't run: they read as paused now, and a person may still pause, edit or delete them.
-    const { pauseRoutinesOf } = await import("./routine-firing");
-    await pauseRoutinesOf({ db, pubsub }, orgId, { agentId }).catch(() => 0);
-  }
+    return { routines, tasks: [...handed, ...dropped.map((t) => t.id)], handed: handed.length, channels, canceled };
+  });
   // Its channel memberships stay: what runs read of a channel's members leaves it out from now on.
   forgetAgentCaches(orgId, agentId);
-  if (gone) await publishAgentsChanged(pubsub, orgId);
+  if (!done) return null;
+  await events.flush();
+  for (const row of done.canceled) await publishApproval({ db, pubsub }, row, "approval.decided").catch(() => {});
+  // What waits on its plan or budget won't run: its notes say so now.
+  const { stopAgentUsageWaits } = await import("./usage-pause");
+  await stopAgentUsageWaits({ db, pubsub }, orgId, agentId).catch(() => null);
+  const { announceTasks } = await import("./issues");
+  await announceTasks({ db, pubsub }, orgId, done.tasks).catch(() => null);
+  // The routines nobody took can't run: they read as paused now, and a person may still pause, edit or delete them.
+  const { pauseRoutinesOf } = await import("./routine-firing");
+  const kept = await pauseRoutinesOf({ db, pubsub }, orgId, { agentId }).catch(() => 0);
+  await publishAgentsChanged(pubsub, orgId);
+  return { routines: done.routines, routinesKept: kept, tasks: done.handed, channels: done.channels };
 }
 
 /**
  * Brings an archived agent back (an archive's Undo, ADR 0137): its handle was kept for it all along (`takenHandles`
- * holds archived agents'), so nothing else took it meanwhile. Not a deleted one.
+ * holds archived agents'), so nothing else took it meanwhile. Not a deleted one. Its paused routines and the tasks its
+ * archive took it off come back; what that archive handed to another agent stays there.
  */
 export async function unarchiveAgent(
   db: Database,
@@ -967,20 +1022,33 @@ export async function unarchiveAgent(
   options: { pubsub?: PubSub } = {},
 ) {
   await requireAgentManager(db, actorId, orgId, agentId);
-  const [back] = await db
-    .update(agents)
-    .set({ archivedAt: null, updatedAt: new Date() })
-    .where(and(eq(agents.id, agentId), eq(agents.orgId, orgId), isNull(agents.deletedAt)))
-    .returning({ name: agents.name, handle: agents.handle });
-  if (!back) throw new NotFoundError("Agent not found");
-  await recordAudit(db, {
-    orgId,
-    actor: { type: "person", id: actorId },
-    action: "agent.unarchived",
-    target: { type: "agent", id: agentId },
-    details: { name: back.name, handle: back.handle },
+  const { restoreTasks } = await import("./agent-handover");
+  const { back, tasks } = await db.transaction(async (raw) => {
+    const tx = raw as unknown as Database;
+    const [was] = await tx
+      .select({ archivedAt: agents.archivedAt })
+      .from(agents)
+      .where(and(eq(agents.id, agentId), eq(agents.orgId, orgId), isNull(agents.deletedAt)))
+      .for("update");
+    const [row] = await tx
+      .update(agents)
+      .set({ archivedAt: null, updatedAt: new Date() })
+      .where(and(eq(agents.id, agentId), eq(agents.orgId, orgId), isNull(agents.deletedAt)))
+      .returning({ name: agents.name, handle: agents.handle });
+    if (!row) return { back: null, tasks: [] };
+    await recordAudit(tx, {
+      orgId,
+      actor: { type: "person", id: actorId },
+      action: "agent.unarchived",
+      target: { type: "agent", id: agentId },
+      details: { name: row.name, handle: row.handle },
+    });
+    return { back: row, tasks: was?.archivedAt ? await restoreTasks(tx, orgId, agentId) : [] };
   });
+  if (!back) throw new NotFoundError("Agent not found");
   forgetAgentCaches(orgId, agentId);
+  const { announceTasks } = await import("./issues");
+  await announceTasks({ db, pubsub: options.pubsub }, orgId, tasks).catch(() => null);
   // Its archive paused its routines: they come back with it. Loaded here: routines builds on this module.
   const { resumeArchivedAgentRoutines } = await import("./routines");
   await resumeArchivedAgentRoutines({ db, pubsub: options.pubsub }, orgId, agentId, actorId).catch(() => 0);

@@ -186,8 +186,9 @@ export function RuleChoiceCardView({ message, card }: { message: Message; card: 
           <Button
             key={`${c.key}:${c.line}`}
             size="sm"
-            // Versions that disagree weigh the same: each is a main action.
-            variant={c.key === "just" ? "default" : "primary"}
+            // A rule for every agent is the card's one main action. Versions that disagree weigh the same: keys of one
+            // look, as a question's choices, none of them the one strong button (ADR 0273, addendum's second round).
+            variant={c.key === "all" ? "primary" : "default"}
             disabled={decide.isPending}
             onClick={() => decide.mutate(ruleChoiceDecision(card, c), { onError: failed })}
           >

@@ -526,7 +526,7 @@ describe("a widget's charts answer the pointer, a tap and the keys, as the chat'
 describe("a widget's states", () => {
   test("being built: the agent's dither wave alone; its balloon says it, with the face it was given (in its aura)", () => {
     const { container, getByRole } = card(null, { status: "building" });
-    expect(container.querySelector(".wk-build__dither")).toBeTruthy();
+    expect(container.querySelector(".wk-build > .wk-build__dither:only-child")).toBeTruthy();
     expect(container.querySelector(".wk-build p")).toBeNull();
     const article = getByRole("article", { name: "Vendas hoje" });
     expect(article.getAttribute("data-state")).toBe("building");

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="home_widget_name">Widżet pulpitu</string>
+  <string name="home_widget_choose">Wybierz widżet</string>
+  <string name="home_widget_description">Zobacz najnowsze dane z pulpitu.</string>
+  <string name="home_widget_empty">Otwórz widżet w agentes i dodaj go do ekranu początkowego.</string>
+</resources>

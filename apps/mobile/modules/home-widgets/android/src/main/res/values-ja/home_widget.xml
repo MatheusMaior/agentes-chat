@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="home_widget_name">ダッシュボードのウィジェット</string>
+  <string name="home_widget_choose">ウィジェットを選択</string>
+  <string name="home_widget_description">ダッシュボードの最新データを確認できます。</string>
+  <string name="home_widget_empty">agentes でウィジェットを開いてホーム画面に追加してください。</string>
+</resources>

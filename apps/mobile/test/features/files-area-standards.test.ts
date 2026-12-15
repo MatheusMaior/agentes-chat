@@ -29,8 +29,10 @@ describe("presses in the files, the blocks and the Drive are the kit's", () => {
     }
     const choices = src("features/blocks/ChoicesCard.tsx");
     expect(choices).toContain("<AskChoices");
-    // Back, Next and Close are words under the options, as a question's Skip.
-    for (const key of ["back", "next", "close"])
+    // Back and Next are the kit's buttons under the options, keys of the card as a question's Skip; Close is the ×
+    // at the card's first line, as the web's.
+    expect(choices).toContain('close={{ label: t("mobile.choices.close"), onPress: () => setClosed(true) }}');
+    for (const key of ["back", "next"])
       expect(choices).toMatch(
         new RegExp(
           `<Button\\s+variant="ghost"\\s+size="ask"\\s+muted\\s+label=\\{t\\("mobile\\.choices\\.${key}"\\)\\}`,
@@ -53,12 +55,6 @@ describe("presses in the files, the blocks and the Drive are the kit's", () => {
     const spec = src("features/blocks/SpecBlock.tsx");
     expect(spec).toContain("<TextArea");
     expect(spec).not.toContain("<TextInput");
-  });
-
-  test("a deck of pictures let go of settles on the app's snap", () => {
-    const stack = src("features/files/ImageStack.tsx");
-    expect(stack).toContain("const SETTLE = { ...motion.snap };");
-    expect(stack).not.toContain("stiffness: 190");
   });
 });
 

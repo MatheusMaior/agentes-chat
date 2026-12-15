@@ -10,7 +10,7 @@ import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
 import { Button, Text } from "@/ui";
-import { ASK_FACE, type AskAnswer, AskButtons, AskCard, AskFoot, useAskTint } from "../chat/asks";
+import { ASK_FACE, type AskAnswer, AskButtons, AskCard, AskFoot } from "../chat/asks";
 import { parseInline } from "../chat/logic";
 import { Spans } from "../chat/MessageSpans";
 import { useFailed } from "../routines/hooks";
@@ -31,7 +31,6 @@ export function RuleChoiceView({ message: m, card }: { message: Message; card: R
   const failed = useFailed();
   const rows = useCardProposals(orgId, card.proposalIds);
   const decide = useDecideProposals(orgId);
-  const tint = useAskTint(m.author.id ?? "");
   if (rows.length < card.proposalIds.length) return null;
   const nameOf = (id: string) => dir.anyAgent(id)?.name ?? t("channel.unknownAgent");
   const names = (ids: string[]) => joinNames(ids.map(nameOf), t);
@@ -80,23 +79,26 @@ export function RuleChoiceView({ message: m, card }: { message: Message; card: R
     };
   }
   const mine = card.forUserId === meId;
-  // Versions that disagree weigh the same: each is a main action.
+  // A rule for every agent is the card's one main action; versions that disagree weigh the same, keys of one look as a
+  // question's choices, none of them the one strong button (as the web's, ADR 0273, addendum's second round).
+  const button = (c: RuleChoiceCard["choices"][number]) => (
+    <Button
+      key={`${c.key}:${c.line}`}
+      variant={c.key === "all" ? "primary" : "ghost"}
+      size="ask"
+      muted
+      wrap
+      label={wordsOf(c)}
+      disabled={decide.isPending}
+      onPress={() => pick(c)}
+    />
+  );
+  const all = card.choices.find((c) => c.key === "all");
   const decision = mine ? (
     <AskButtons
       request
-      primary={card.choices.map((c) => (
-        <Button
-          key={`${c.key}:${c.line}`}
-          variant={c.key === "just" ? "ghost" : "primary"}
-          size="ask"
-          tint={tint}
-          muted
-          wrap
-          label={wordsOf(c)}
-          disabled={decide.isPending}
-          onPress={() => pick(c)}
-        />
-      ))}
+      primary={all ? button(all) : null}
+      secondary={card.choices.filter((c) => c !== all).map(button)}
     />
   ) : null;
   return (

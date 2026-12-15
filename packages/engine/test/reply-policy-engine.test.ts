@@ -402,7 +402,7 @@ describe("background runs", () => {
   });
 });
 
-test("sessionFor: a conversation never picks up a background or routine run's session; background starts fresh", async () => {
+test("sessionFor keeps separate sessions for the main timeline, each thread and background work", async () => {
   f = await setup();
   const paired = await pairMachine({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, {
     name: "MacBook",
@@ -421,10 +421,14 @@ test("sessionFor: a conversation never picks up a background or routine run's se
   const [agent] = await f.db.select().from(schema.agents).where(eq(schema.agents.id, f.agent.id));
   if (!agent) throw new Error("no agent");
   let at = Date.now() - 60_000;
-  const runWith = async (session: string | null, over: { background?: boolean; routine?: boolean } = {}) => {
+  const runWith = async (
+    session: string | null,
+    over: { background?: boolean; routine?: boolean; threadId?: string; replyInThread?: boolean } = {},
+  ) => {
     const m = await insertMessage(f.db, {
       orgId: f.org.id,
       channelId: f.general.id,
+      threadId: over.threadId,
       author: { type: "person", userId: f.owner.id },
       body: "x",
       ...(over.routine ? { meta: { routine: { id: "r1", name: "PRs" } } } : {}),
@@ -436,7 +440,8 @@ test("sessionFor: a conversation never picks up a background or routine run's se
         orgId: f.org.id,
         agentId: f.agent.id,
         channelId: f.general.id,
-        threadRootId: m.id,
+        threadRootId: over.threadId ?? m.id,
+        replyInThread: over.replyInThread ?? false,
         triggerMessageId: m.id,
         trigger: "mention",
         hop: 1,
@@ -450,15 +455,38 @@ test("sessionFor: a conversation never picks up a background or routine run's se
     if (!run) throw new Error("no run");
     return run;
   };
-  await runWith("s-conversation");
+  const main = await runWith("s-conversation");
   await runWith("s-background", { background: true });
   await runWith("s-routine", { routine: true });
   // A later conversation run shared the routine's session (the old bug): that session stays out too.
   await runWith("s-routine");
 
+  const root = await runWith("s-thread", { replyInThread: true });
+  await runWith("s-reply", { threadId: root.threadRootId });
+  // The old selection could give a main-timeline turn a session from a thread. Neither side can reuse it.
+  const mixed = await runWith("s-mixed", { replyInThread: true });
+  await runWith("s-mixed");
+
   const next = await runWith(null);
   const plan = await resolveBrain({ db: f.db }, agent, next, f.general.id);
   expect(plan.session?.id).toBe("s-conversation");
+  await f.db.update(schema.agentRuns).set({ status: "done" }).where(eq(schema.agentRuns.id, next.id));
+
+  const reply = await runWith(null, { threadId: root.threadRootId });
+  expect((await resolveBrain({ db: f.db }, agent, reply, root.threadRootId)).session?.id).toBe("s-reply");
+  const other = await runWith(null, { threadId: mixed.threadRootId });
+  expect((await resolveBrain({ db: f.db }, agent, other, mixed.threadRootId)).session?.id).not.toBe("s-mixed");
+  // A reply under main cannot inherit the session that also holds an unrelated turn (next).
+  const first = await runWith(null, { threadId: main.threadRootId });
+  expect((await resolveBrain({ db: f.db }, agent, first, main.threadRootId)).session?.id).not.toBe("s-conversation");
+
+  // A thread can pick up its own root. Once used there the session stays there.
+  const solo = await runWith("s-solo");
+  const under = await runWith(null, { threadId: solo.threadRootId });
+  expect((await resolveBrain({ db: f.db }, agent, under, solo.threadRootId)).session?.id).toBe("s-solo");
+  await f.db.update(schema.agentRuns).set({ status: "done" }).where(eq(schema.agentRuns.id, under.id));
+  const later = await runWith(null);
+  expect((await resolveBrain({ db: f.db }, agent, later, f.general.id)).session?.id).toBe("s-conversation");
 
   const background = await runWith(null, { background: true });
   const fresh = await resolveBrain({ db: f.db }, agent, background, f.general.id);

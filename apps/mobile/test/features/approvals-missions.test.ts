@@ -546,7 +546,7 @@ describe("a request's screen on the phone", () => {
     const heading = between(sheet, "function Heading(", "function Change(");
     expect(heading).toContain('<Text variant="subhead">{title}</Text>');
     expect(heading).not.toContain("numberOfLines");
-    expect(request.indexOf("{heading}")).toBeLessThan(request.indexOf("<ApprovalWarningLine approval={a} large />"));
+    expect(request.indexOf("{heading}")).toBeLessThan(request.indexOf("<ApprovalWarningLine approval={a} />"));
     for (const gone of ["<ApprovalUndoChip", "<ExpiryLine", "<OpenItemHead", "<RequestFacts"])
       expect([gone, sheet.includes(gone)]).toEqual([gone, false]);
     const parts = read("approvals/parts.tsx");
@@ -567,15 +567,16 @@ describe("a request's screen on the phone", () => {
     expect(sheet).toContain("<SheetScreen fit flat>");
   });
 
-  test("the decision ends the sheet: Aprovar in the agent's color, held for high risk, then Recusar as its words", () => {
+  test("the decision ends the sheet: Aprovar, the kit's ink, held for high risk, then Recusar beside it", () => {
     const sheet = read("approvals/ApprovalSheet.tsx");
     // A sheet sized to what it holds (the request card in the system's sheet), never a pushed screen with a dock.
     expect(sheet).not.toContain("PushedLargeTitle");
     expect(sheet).not.toContain("const dock");
     const request = between(sheet, "function Request(", "function Heading(");
     const decision = between(request, "{pending ? (\n        a.canDecide ? (", "<Result approval={a} />");
-    // The cards' own decision (`ApprovalDecision`'s tinted one), at the sheet's size.
-    expect(decision).toContain('<ApprovalDecision\n              size="md"\n              tint={tint}');
+    // The kit's decision (`ApprovalDecision`), at the sheet's size: its main action the ink, no color of the agent's.
+    expect(decision).toContain('<ApprovalDecision\n              size="md"\n              high={high}');
+    expect(decision).not.toContain("tint=");
     expect(decision).toMatch(/label=\{\s*high\s*\? t\("mobile\.approval\.hold"\)/);
     expect(decision).toContain('refuseLabel={t("mobile.approval.refuse")}');
     expect(decision).toContain('onApprove={() => done("approve", always)}');

@@ -1,18 +1,22 @@
 import type { ArtifactContent, ArtifactDetail } from "@agenteschat/client";
 import { documentStart, parseDelimited, patchCounts } from "@agenteschat/client/lib/artifacts";
-import { formatBytes } from "@agenteschat/client/lib/files";
+import { fileIcon } from "@agenteschat/client/lib/files";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
-import { Text as RNText, StyleSheet, View } from "react-native";
-import { Icon, type IconName, LineIcon, PressScale, Text } from "@/ui";
-import { useMessageCardCorners } from "../chat/look";
+import { ActivityIndicator, Text as RNText, StyleSheet, View } from "react-native";
+import { Icon, type IconName, LineIcon, PressScale, Text, useTheme } from "@/ui";
+import { BUBBLE_X, SPACE } from "@/ui/rhythm";
+import { os } from "@/ui/Text";
+import { askKey, CHAT_TEXT_MAX_SCALE, chatNameOf, chatTitleOf } from "../chat/logic";
+import { useCardPlace, useMessageCardCorners, useMessageCardFrame, useRowLook } from "../chat/look";
 import { MessageText } from "../chat/MessageText";
 import { LiveCover } from "../live-files/shared/LiveCover";
+import { BUBBLE_RADIUS } from "../shared/bubble-part";
 import { useColors, useOrgId } from "../shared/hooks";
 import { MONO } from "../shared/parts";
-import { extensionOf, type FileInfo, type FileRef, fileInfo, isCodeName, makesSmall } from "./logic";
+import { extensionOf, type FileInfo, type FileRef, fileFacts, fileInfo, isCodeName, makesSmall } from "./logic";
 import { openFile } from "./open";
 import { PdfCover } from "./pdf-preview";
 import { pictureFade, useTilePicture } from "./source";
@@ -84,6 +88,7 @@ export function AttachmentTile({
   const c = useColors();
   // In a message, the corners every card there has (a bubble's in bubbles); its own shape elsewhere.
   const cardCorners = useMessageCardCorners();
+  const place = useCardPlace();
   const info = detail ? fileInfo(detail) : null;
   const content = detail?.content;
   const name = detail?.kind === "file" ? info?.name || file.title : detail?.title || file.title;
@@ -96,6 +101,9 @@ export function AttachmentTile({
   const icon: IconName =
     !content || content.kind === "file" ? (picture ? "image" : fileIconOf(info?.type)) : KIND_ICON[content.kind];
   const open = () => openFile({ ...file, detail }, siblings);
+  if (place === "bubbles" && !picture && (!content || content.kind === "file")) {
+    return <FileBubble name={name} meta={meta} icon={info ? icon : undefined} onPress={open} onHold={onHold} />;
+  }
   const coverHeight = single ? 150 : 104;
   // A picture draws its small copy from the first frame, at the message's version, never waiting for its details (the
   // same version they load at, so nothing draws again when they come); by its details once they're here.
@@ -148,6 +156,77 @@ export function AttachmentTile({
   );
 }
 
+/** An uploaded file is one line of conversation. The whole name wraps and the actions stay on the file itself. */
+export function FileBubble({
+  name,
+  meta,
+  icon,
+  onPress,
+  onHold,
+  sending,
+}: {
+  name: string;
+  meta: string;
+  icon?: IconName | undefined;
+  onPress?: () => void;
+  onHold?: (() => void) | undefined;
+  sending?: boolean;
+}) {
+  const { colors, scheme } = useTheme();
+  const frame = useMessageCardFrame();
+  const { text } = useRowLook();
+  const tile = askKey("bubbles", colors, scheme, os);
+  const label = meta ? `${name}, ${meta}` : name;
+  const content = (
+    <View style={styles.summary}>
+      <View style={[styles.glyph, { backgroundColor: tile.fill }, tile.lift ? { boxShadow: tile.lift } : null]}>
+        {sending ? (
+          <ActivityIndicator color={colors.muted} />
+        ) : (
+          <Icon name={icon ?? fileIconOf(fileIcon(name))} size={20} color={colors.muted} />
+        )}
+      </View>
+      <View style={styles.facts}>
+        <Text
+          variant="cardTitle"
+          style={[text && chatTitleOf(text), styles.fileName]}
+          maxFontSizeMultiplier={CHAT_TEXT_MAX_SCALE}
+        >
+          {name}
+        </Text>
+        {meta ? (
+          <Text
+            variant="caption"
+            tone="muted"
+            style={text && chatNameOf(text, true)}
+            maxFontSizeMultiplier={CHAT_TEXT_MAX_SCALE}
+          >
+            {meta}
+          </Text>
+        ) : null}
+      </View>
+    </View>
+  );
+  const style = [styles.bubble, frame.style];
+  return onPress ? (
+    <PressScale
+      fill={false}
+      haptic={false}
+      onPress={onPress}
+      onLongPress={onHold}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={style}
+    >
+      {content}
+    </PressScale>
+  ) : (
+    <View style={style} accessible accessibilityLabel={label}>
+      {content}
+    </View>
+  );
+}
+
 function fileIconOf(type: string | undefined): IconName {
   switch (type) {
     case "video":
@@ -175,9 +254,7 @@ function fileIconOf(type: string | undefined): IconName {
 function metaOf(t: TFunction, detail: ArtifactDetail, locale: string) {
   const content = detail.content;
   if (content.kind === "file") {
-    const ext = extensionOf(content.name || detail.title).toUpperCase();
-    const size = formatBytes(locale, content.size);
-    return ext ? `${ext} · ${size}` : size;
+    return fileFacts(content.name || detail.title, content.size, locale);
   }
   const kind = t(`artifacts.kind.${content.kind}`);
   if (content.kind === "table") return `${kind} · ${t("artifacts.rows", { count: content.rows.length })}`;
@@ -370,6 +447,17 @@ function TypeCover({ icon, label }: { icon: IconName; label: string }) {
 }
 
 const styles = StyleSheet.create({
+  bubble: { maxWidth: "100%" },
+  summary: { flexDirection: "row", alignItems: "center", gap: SPACE[3], padding: SPACE[2], paddingRight: BUBBLE_X },
+  glyph: {
+    width: 44,
+    height: 44,
+    borderRadius: BUBBLE_RADIUS - SPACE[2],
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  facts: { minWidth: 0, flexShrink: 1 },
+  fileName: { fontWeight: "500", letterSpacing: 0 },
   // The shape of every attachment tile (as the web's): rounded, the bottom left corner cut, a hairline.
   tile: {
     overflow: "hidden",

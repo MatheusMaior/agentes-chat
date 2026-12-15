@@ -48,6 +48,9 @@ const SECTION_COMPONENTS = new Set([
   "Joined",
 ]);
 
+/** What lies under the dialog's sections and holds nothing of its own (the full screen's night, ADR 0058 §19). */
+const GROUNDS = new Set(["NightGround"]);
+
 // biome-ignore lint/suspicious/noExplicitAny: Babel's AST, walked by node type
 type Node = any;
 
@@ -126,7 +129,7 @@ function offendersIn(file: string): string[] {
       case "JSXElement": {
         const tag = tagName(n.openingElement.name);
         // Another dialog opens over this one (its own portal), checked where it is written.
-        if (SECTIONS.has(tag) || /Dialog$/.test(tag) || SECTION_COMPONENTS.has(tag)) return;
+        if (SECTIONS.has(tag) || /Dialog$/.test(tag) || SECTION_COMPONENTS.has(tag) || GROUNDS.has(tag)) return;
         if (OWN_INSET.test(className(n, source))) return;
         if (WRAPPERS.has(tag)) {
           for (const c of n.children) check(c, depth);

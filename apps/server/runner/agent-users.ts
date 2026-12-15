@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
-import { AGENT_WORKER_HOMES, GROK_ACCOUNT_HOMES } from "@agenteschat/adapters/command-policy";
+import { AGENT_WORKER_HOMES, GROK_ACCOUNT_HOMES, PLUGIN_BIN, PLUGIN_RUN } from "@agenteschat/adapters/command-policy";
 import { type AgentScope, isAccountId } from "@agenteschat/adapters/machine-protocol";
 import { agentTmpOnDisk, isAgentUid } from "./config";
 import { RunnerError } from "./errors";
@@ -712,6 +712,10 @@ export function systemLauncher(
   const socket = podmanSocket(u.uid);
   const env = {
     ...agentEnv(u, containers),
+    // Its plugins' launchers ahead of their programs (its own home's too), so a plugin runs by its name. Here and not
+    // in `agentEnv`: the containers service's command is hashed (`ensureContainers`), and a new one restarts every
+    // agent's containers.
+    PATH: `${AGENT_PATH}:${home}/.local/bin:${home}/${PLUGIN_RUN}:${home}/${PLUGIN_BIN}`,
     ...(containers ? { CONTAINER_HOST: socket, DOCKER_HOST: docker ? dockerSocket(u.uid) : socket } : {}),
   };
   if (!systemd) return { prefix: command, env, home };

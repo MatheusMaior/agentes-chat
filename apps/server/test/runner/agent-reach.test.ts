@@ -60,6 +60,10 @@ test("a CLI only root can start isn't the agents': it leaves the list and says s
   });
 });
 
+/** An agent's PATH ends with its plugins' launchers, then their programs, in its own home. */
+const plugins = (path: string, home: string) =>
+  `${path}:${home}/.local/share/agentes-plugins/run:${home}/.local/share/agentes-plugins/bin`;
+
 test("each agent is asked as its own user with its own PATH, only when the shared PATH doesn't have it", async () => {
   // Ana installed Codex in her own ~/.local/bin; Bia has none.
   const home = runnerHome([ANA, BIA]);
@@ -67,8 +71,14 @@ test("each agent is asked as its own user with its own PATH, only when the share
   expect(await agentsReach({ codex: found.codex }, home, run)).toEqual({ broken: { codex: CLI_HOME_ONLY } });
   expect(asked).toEqual([
     { user: "stand-in", path: "/usr/local/bin:/usr/bin:/bin" },
-    { user: "ag-0193aaaa", path: "/usr/local/bin:/usr/bin:/bin:/home/ag-0193aaaa/.local/bin" },
-    { user: "ag-0193bbbb", path: "/usr/local/bin:/usr/bin:/bin:/home/ag-0193bbbb/.local/bin" },
+    {
+      user: "ag-0193aaaa",
+      path: plugins("/usr/local/bin:/usr/bin:/bin:/home/ag-0193aaaa/.local/bin", "/home/ag-0193aaaa"),
+    },
+    {
+      user: "ag-0193bbbb",
+      path: plugins("/usr/local/bin:/usr/bin:/bin:/home/ag-0193bbbb/.local/bin", "/home/ag-0193bbbb"),
+    },
   ]);
   // Both have it: it is the computer's.
   const both = computer({

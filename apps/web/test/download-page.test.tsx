@@ -37,6 +37,13 @@ test("why the computer asks to confirm is said for the system picked, and not at
   expect(screen().queryByRole("heading", { name: "Por que o sistema pede uma confirmação?" })).toBeNull();
 });
 
+test("a direct download link asks for the selected system and architecture on the first request", async () => {
+  const state = seedState({ me: null });
+  await renderApp("/download?system=linux&arch=arm64", { api: createFakeApi(state) });
+  await settle(6);
+  expect(state.calls.find((call) => call.method === "machines.desktopLatest")?.args).toEqual(["linux", "aarch64"]);
+});
+
 test("no build for the system picked: the hero says so, and no install steps for a file that isn't there", async () => {
   const api = createFakeApi(seedState({ me: null }));
   fakeMachinesOf.get(api)?.setRelease(null);

@@ -1023,7 +1023,7 @@ describe("outbox delivery", () => {
       },
     });
     const template = (jobs[0]?.payload as { template: EmailTemplate } | undefined)?.template as EmailTemplate;
-    expect(renderEmail({ ...template, locale: "en" }).text).toContain("Another plan comes with a 1,000 GB disk.");
+    expect(renderEmail({ ...template, locale: "en" }).text).toContain("Another plan comes with 1,000 GB of storage.");
     // A paired computer is its owner's to clear and no plan grows it: no email at either line.
     for (const level of ["warning", "last"] as const) {
       await queueDiskFullEmail(f.db, "https://chat.example.com", {

@@ -200,13 +200,28 @@ describe("only rows the browser has drawn keep the place", () => {
       const { list, on, el } = fakeList();
       const stop = markDrawn(el);
       expect(list.dataset.anchorDrawn).toBe("");
-      const row = { dataset: {} as DOMStringMap };
+      let writes = 0;
+      let sized: string | undefined;
+      const row = {
+        dataset: {
+          get sized() {
+            return sized;
+          },
+          set sized(value: string | undefined) {
+            writes++;
+            sized = value;
+          },
+        },
+      };
       const change = (skipped: boolean) =>
         on.get("contentvisibilityautostatechange")?.({ skipped, target: row } as unknown as Event);
       change(true);
       expect(row.dataset.sized).toBeUndefined();
       change(false);
       expect(row.dataset.sized).toBe("");
+      change(true);
+      change(false);
+      expect(writes).toBe(1);
       stop?.();
       expect(on.size).toBe(0);
     } finally {

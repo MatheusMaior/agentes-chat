@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { CHAT_RHYTHM, CHAT_STYLES } from "@agenteschat/client/lib/chat-look";
-import { rowFrame } from "../../src/features/chat/logic";
+import { eventRowFrame, rowFrame } from "../../src/features/chat/logic";
 
 const read = (rel: string) => Bun.file(new URL(`../../src/features/${rel}`, import.meta.url).pathname).text();
 
@@ -50,9 +50,6 @@ describe("one rhythm, the web's numbers (chat-rhythm-css.test.ts holds them to t
       ["voice/VoiceMessage.tsx", ["box"]],
       ["ai/UsagePauseCard.tsx", ["acts"]],
       ["chat/asks.tsx", ["done"]],
-      ["chat/EventLine.tsx", ["line"]],
-      ["chat/StoppedLine.tsx", ["line"]],
-      ["chat/issue-work.tsx", ["line"]],
       ["missions/cards.tsx", ["mcard", "askcard", "inv"]],
     ];
     expect(styleOf(row, "msg")).not.toContain("paddingVertical");
@@ -66,12 +63,11 @@ describe("one rhythm, the web's numbers (chat-rhythm-css.test.ts holds them to t
   test("a card under a message stands the card gap off it, in its row or in one of its own", async () => {
     const row = await read("chat/MessageRow.tsx");
     // In bubbles the card gap is the parts' own (`cardGap`): every part one gap apart.
-    expect(row).toContain('const cardGap = look.style === "bubbles" ? rhythm.part : rhythm.card;');
+    expect(row).toContain("const cardGap = rhythm.card;");
     expect(row).toContain("cardRow ? cardGap : rhythm.part");
     expect(row).toContain("const cardTop = body || media ? cardGap - rhythm.part : 0;");
-    // My row's parts, and someone else's.
-    expect(row.match(/<RowPartContext.Provider value=\{cardTop\}>/g)).toHaveLength(1);
-    expect(row).toContain("<RowParts top={cardTop} part={bubblePart} head={bubbleHead}>");
+    // Both sides share the same frame for their parts.
+    expect(row).toContain("<RowParts top={cardTop} part={bubblePart}>");
     for (const file of [
       "chat/asks.tsx",
       "chat/issue-work.tsx",
@@ -98,8 +94,17 @@ describe("one rhythm, the web's numbers (chat-rhythm-css.test.ts holds them to t
       expect(sheet).not.toMatch(/margin(Top|Bottom|Vertical)/);
     }
     expect(await read("chat/StoppedLine.tsx")).not.toContain("inRow");
-    for (const file of ["chat/EventLine.tsx", "chat/StoppedLine.tsx", "chat/issue-work.tsx"])
-      expect(await read(file)).toContain("[styles.line, { paddingLeft: inset, marginTop: gap }]");
+  });
+
+  test("a standalone event and its actions centre on the conversation, clear of both edges", () => {
+    for (const style of CHAT_STYLES) {
+      const { turn, part } = CHAT_RHYTHM[style];
+      for (const gap of [turn, part]) {
+        expect(eventRowFrame(gap)).toEqual({ paddingHorizontal: 16, marginTop: gap });
+      }
+      expect(eventRowFrame(turn, "card").marginTop).toBe(turn);
+      expect(eventRowFrame(part, "card")).toEqual({ paddingHorizontal: 16, marginTop: 8 });
+    }
   });
 
   test("what stacks inside a row's words takes the part gap too", async () => {

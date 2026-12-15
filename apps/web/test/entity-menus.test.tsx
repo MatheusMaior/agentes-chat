@@ -196,13 +196,22 @@ describe("an agent", () => {
     expect(copied.at(-1)).toBe("@ada");
   });
 
-  test("Arquivar agente: out of the sidebar at once, off its open conversation, and Desfazer brings it back there", async () => {
+  test("Arquivar agente: asks first, then out of the sidebar at once, off its open conversation, and Desfazer brings it back there", async () => {
     const state = withDms();
     const { router } = await go(`dm/agent/${ADA_ID}`, state);
     await rightClick(within(nav()).getByRole("link", { name: /^Ada/ }));
     await pick("Arquivar agente");
     await settle(6);
-    expect(state.calls.find((c) => c.method === "agents.archive")?.args).toEqual([ORG_ID, ADA_ID]);
+    // Nothing archived from the menu itself: its dialog says what depends on the agent first.
+    expect(state.calls.some((c) => c.method === "agents.archive")).toBe(false);
+    const dialog = screen().getByRole("dialog", { name: "Arquivar a Ada?" });
+    await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Arquivar" })));
+    await settle(6);
+    expect(state.calls.find((c) => c.method === "agents.archive")?.args).toEqual([
+      ORG_ID,
+      ADA_ID,
+      { routines: null, tasks: null, channels: null },
+    ]);
     expect(within(nav()).queryByRole("link", { name: /^Ada/ })).toBeNull();
     expect(router.state.location.pathname).not.toContain(ADA_ID);
     expect(document.body.textContent).toContain("A Ada foi arquivada.");

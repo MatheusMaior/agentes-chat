@@ -169,8 +169,9 @@ test("in the chat, only the run's details say it: no line in the conversation, t
   await act(async () => r.sockets.last().open());
   await settle(2);
   expect(document.body.textContent).not.toContain("chegou ao limite");
+  // Its tools open from the quiet line on the reply's name line.
   const block = document.querySelector(".ac-tools") as HTMLElement;
-  await act(async () => fireEvent.click(within(block).getAllByRole("button")[0] as HTMLElement));
+  await act(async () => fireEvent.click(document.querySelector(".ac-msg__head .ac-tools__via") as HTMLElement));
   await settle(6);
   expect(block.textContent).toContain("Seguiu na conta Claude (Walter) porque a conta Claude chegou ao limite");
   expect(within(block).getByRole("button", { name: "Conta Claude (Walter)" })).toBeTruthy();

@@ -1093,13 +1093,8 @@ export function replyingUnder(
 export const runsInChannel = (state: StreamsState, channelId: string) =>
   Object.values(state.runs).filter((r) => r.channelId === channelId);
 
-/** Agents currently executing anywhere we listen to (sidebar ring). */
-export const runningAgents = (state: StreamsState) =>
-  new Set(
-    Object.values(state.runs)
-      .filter((r) => r.status === "running" || r.status === "queued" || r.status === "thinking")
-      .map((r) => r.agentId),
-  );
+/** The sidebar and the activity menu share the same pass through runs as the avatars. */
+export const runningAgents = (state: StreamsState) => new Set(activityOf(state).agents.keys());
 
 /** Provisional rows older than `maxAgeMs` (no server event since): their message ids, to resync. */
 export function staleProvisional(state: StreamsState, now: number, maxAgeMs: number) {

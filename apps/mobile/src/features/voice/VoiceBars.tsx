@@ -11,7 +11,7 @@ import {
   vec,
 } from "@shopify/react-native-skia";
 import { useMemo, useState } from "react";
-import { type LayoutChangeEvent, StyleSheet, type ViewStyle } from "react-native";
+import { type LayoutChangeEvent, StyleSheet, View, type ViewStyle } from "react-native";
 import { type SharedValue, useDerivedValue } from "react-native-reanimated";
 import {
   WAVE_CELL as CELL,
@@ -143,28 +143,33 @@ export function PixelWave({
     </Group>
   );
   return (
-    <Canvas onLayout={layout} style={[styles.canvas, { height }, style]}>
-      {fade === null ? (
-        <Mask
-          mode="alpha"
-          mask={
-            <Rect x={0} y={0} width={width} height={height}>
-              <LinearGradient start={vec(0, 0)} end={vec(width * FADE, 0)} colors={CLEAR_TO_WHOLE} />
-            </Rect>
-          }
-        >
-          {columns}
-        </Mask>
-      ) : (
-        columns
-      )}
-      {fade ? (
-        <Rect x={0} y={0} width={width * FADE} height={height}>
-          <LinearGradient start={vec(0, 0)} end={vec(width * FADE, 0)} colors={[fade, transparent(fade)]} />
-        </Rect>
-      ) : null}
-      {handle ? <Rect x={handleX} y={height / 2 - HANDLE / 2} width={HANDLE} height={HANDLE} color={tones[0]} /> : null}
-    </Canvas>
+    // Skia's canvas has no layout event on Fabric. Measure the space left by the player controls instead.
+    <View onLayout={layout} style={[styles.canvas, { height }, style]}>
+      <Canvas style={StyleSheet.absoluteFill}>
+        {fade === null ? (
+          <Mask
+            mode="alpha"
+            mask={
+              <Rect x={0} y={0} width={width} height={height}>
+                <LinearGradient start={vec(0, 0)} end={vec(width * FADE, 0)} colors={CLEAR_TO_WHOLE} />
+              </Rect>
+            }
+          >
+            {columns}
+          </Mask>
+        ) : (
+          columns
+        )}
+        {fade ? (
+          <Rect x={0} y={0} width={width * FADE} height={height}>
+            <LinearGradient start={vec(0, 0)} end={vec(width * FADE, 0)} colors={[fade, transparent(fade)]} />
+          </Rect>
+        ) : null}
+        {handle ? (
+          <Rect x={handleX} y={height / 2 - HANDLE / 2} width={HANDLE} height={HANDLE} color={tones[0]} />
+        ) : null}
+      </Canvas>
+    </View>
   );
 }
 

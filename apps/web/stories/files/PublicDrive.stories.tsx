@@ -10,28 +10,28 @@ const meta = {
 } satisfies Meta;
 export default meta;
 
-const files = ["Summer reel.mp4", "Production calendar.xlsx", "Color palette.png", "Schedule.txt"].map((name, i) => ({
-  key: String(i),
-  name,
-  title: name,
-  path: i === 3 ? ["Scripts"] : [],
-  size: [67_556_173, 35_000, 264_000, 1_200][i] ?? 100,
+const file = {
+  key: "example",
+  name: "Schedule.txt",
   preview: false,
   media: null,
-}));
-function story(available: boolean, expiresAt: string | null = "2030-04-05T15:00:00.000Z"): StoryObj {
+};
+function story(title: string | null, expiresAt: string | null = "2030-04-05T15:00:00.000Z"): StoryObj {
   return {
     render: (_args, { loaded }) => (
       <I18nextProvider i18n={loaded.i18n}>
         <PublicDriveListing
           api="/api/public-drive/example"
-          data={available ? { single: false, files, expiresAt } : null}
+          data={title ? { single: true, files: [{ ...file, title }], expiresAt } : null}
         />
       </I18nextProvider>
     ),
   };
 }
 
-export const SharedFiles = story(true);
-export const UntilRevoked = story(true, null);
-export const Unavailable = story(false);
+export const SharedFile = story("Production schedule");
+export const UntilRevoked = {
+  ...story("Production-schedule-for-the-international-summer-campaign-and-final-deliveries.txt", null),
+  tags: ["narrow"],
+};
+export const Unavailable = story(null);

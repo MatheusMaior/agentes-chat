@@ -162,7 +162,7 @@ export const words: EmailWords = {
       `${used} de ${size} en uso en ${computer} (${org}). Cuando se llena, los agentes no pueden guardar nada.`,
     fills:
       "Lo que suele llenarlo: archivos y proyectos de los agentes, cachés de gestores de paquetes, navegadores y herramientas de compilación, carpetas node_modules e imágenes de contenedores. Pide a un agente que limpie cachés y archivos temporales y borre lo que ya nadie usa.",
-    bigger: (gb) => `Otro plan incluye un disco de ${gb}.`,
+    bigger: (gb) => `Otro plan incluye ${gb} de almacenamiento.`,
     button: "Ver qué ocupa el espacio",
     why: (org) => `Recibiste este correo porque eres propietario o admin de ${org}.`,
   },

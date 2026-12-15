@@ -24,6 +24,15 @@ function PackagePortraits({ agents }: Pick<PackageCard, "agents">) {
   if (!current) return null;
   const { cards, previous, next } = packageFan(agents.length, active);
   const many = agents.length > 1;
+  const paged = agents.length > cards.length;
+  const bio = (
+    <div className="agent-package__bio" aria-live="polite" aria-atomic="true">
+      <div>
+        <strong>{current.role}</strong> <bdi>@{current.handle}</bdi>
+      </div>
+      {current.skills.length > 0 && <div>{current.skills.join(" · ")}</div>}
+    </div>
+  );
   return (
     <div className="agent-package__team">
       <div className="agent-package__hand">
@@ -72,6 +81,7 @@ function PackagePortraits({ agents }: Pick<PackageCard, "agents">) {
           );
         })}
       </div>
+      {paged && bio}
       <div className="agent-package__caption">
         {many && (
           <Button
@@ -82,17 +92,13 @@ function PackagePortraits({ agents }: Pick<PackageCard, "agents">) {
             onClick={() => setActive(previous)}
           />
         )}
-        <div className="agent-package__bio" aria-live="polite" aria-atomic="true">
-          <div>
-            <strong>{current.role}</strong> <bdi>@{current.handle}</bdi>
-          </div>
-          {current.skills.length > 0 && <div>{current.skills.join(" · ")}</div>}
-          {agents.length > 3 && (
-            <div>
-              {active + 1} / {agents.length}
-            </div>
-          )}
-        </div>
+        {paged ? (
+          <span className="agent-package__position">
+            {active + 1} / {agents.length}
+          </span>
+        ) : (
+          bio
+        )}
         {many && (
           <Button size="sm" iconOnly icon="chevronRight" aria-label={t("look.next")} onClick={() => setActive(next)} />
         )}
@@ -199,16 +205,6 @@ export function AgentPackageCard({ message, card }: { message: Message; card: Pa
           <div className="agent-package">
             {card.description && <p>{card.description}</p>}
             <PackagePortraits agents={card.agents} />
-            {counts.length > 0 && (
-              <dl className="agent-package__counts">
-                {counts.map((row) => (
-                  <div key={row.label}>
-                    <dt>{row.label}</dt>
-                    <dd>{row.total}</dd>
-                  </div>
-                ))}
-              </dl>
-            )}
             {!!card.mcps?.length && (open || (mine && card.state === "installed")) && <PackageApps card={card} />}
             {open && mine && notes.length > 0 && <p className="agent-package__note">{notes.join(" ")}</p>}
             {mine && card.state === "invalid" && <HelpLink slug="agent-packages">{t("agentPackage.how")}</HelpLink>}
@@ -222,9 +218,10 @@ export function AgentPackageCard({ message, card }: { message: Message; card: Pa
         actions={
           open &&
           mine && (
-            <>
+            <div className="agent-package__actions">
               <Button
-                size="sm"
+                block
+                wrap
                 variant="primary"
                 loading={decide.isPending && decide.variables === "install"}
                 disabled={decide.isPending}
@@ -232,11 +229,12 @@ export function AgentPackageCard({ message, card }: { message: Message; card: Pa
               >
                 {t("agentPackage.install")}
               </Button>
-              <Button size="sm" onClick={() => setReview(true)}>
+              <Button size="sm" wrap onClick={() => setReview(true)}>
                 {t("agentPackage.review")}
               </Button>
               <Button
                 size="sm"
+                wrap
                 variant="ghost"
                 loading={decide.isPending && decide.variables === "decline"}
                 disabled={decide.isPending}
@@ -244,7 +242,7 @@ export function AgentPackageCard({ message, card }: { message: Message; card: Pa
               >
                 {t("agentPackage.decline")}
               </Button>
-            </>
+            </div>
           )
         }
       />
@@ -270,6 +268,16 @@ export function AgentPackageCard({ message, card }: { message: Message; card: Pa
                     {section.text && <p>{section.text}</p>}
                   </section>
                 ))}
+                {counts.length > 0 && (
+                  <dl className="agent-package__counts">
+                    {counts.map(({ label, total }) => (
+                      <div key={label}>
+                        <dt>{label}</dt>
+                        <dd>{total}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
                 <HelpLink slug="agent-packages" section="skill">
                   {t("agentPackage.how")}
                 </HelpLink>

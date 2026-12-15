@@ -65,6 +65,19 @@ export const InTheWindow: StoryObj = screen(dm, { prepare: onServer, agentScreen
  */
 export const FullScreen: StoryObj = screen(dm, { prepare: onServer, agentScreen: true, play: goFull });
 
+/**
+ * Ada at work: the full screen stands on her night (ADR 0058 §19), its dawn breathing behind the dock and more of her
+ * team rising at its sides than while she waits.
+ */
+export const FullScreenWorking: StoryObj = screen(dm, {
+  prepare: async (api) => {
+    await onServer(api);
+    api.agents.runs = async () => [{ id: "r-ada" }] as never;
+  },
+  agentScreen: true,
+  play: goFull,
+});
+
 /** Worst case: an agent with a long name. The dock keeps its one row, the name cut at its end and whole in its tip. */
 export const FullScreenLongName: StoryObj = screen(dm, {
   prepare: onServer,

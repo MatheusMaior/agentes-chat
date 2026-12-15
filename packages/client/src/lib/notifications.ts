@@ -282,6 +282,11 @@ export const TEAM_WATCH_CAUSES = [
   "budget_out",
   "budget_low",
   "computer",
+  // Where the team trips over itself (`team-friction.ts`).
+  "access_gap",
+  "always_candidate",
+  "routines_orphaned",
+  "plan_limit",
 ] as const;
 export type TeamWatchCause = (typeof TEAM_WATCH_CAUSES)[number];
 
@@ -296,6 +301,10 @@ const TEAM_WATCH_ACT = {
   budget_out: "budget",
   budget_low: "budget",
   computer: "computer",
+  access_gap: "access",
+  always_candidate: "approvals",
+  routines_orphaned: "routines",
+  plan_limit: "plan",
 } as const satisfies Record<TeamWatchCause, string>;
 
 /**
@@ -497,8 +506,22 @@ export function openTarget(n: AppNotification): OpenTarget | null {
   // budget it is, the computer.
   const found = teamWatchOf(n);
   if (found) {
-    if (found.cause === "sign_in" || found.cause === "sign_in_soon" || found.cause === "sign_in_hold")
+    if (
+      found.cause === "sign_in" ||
+      found.cause === "sign_in_soon" ||
+      found.cause === "sign_in_hold" ||
+      found.cause === "plan_limit"
+    )
       return { to: "/org/$orgId/settings/$section", params: { section: "usage" } };
+    // The team rubbing: one agent's opens its page (access, approvals); a dashboard's stopped routines, the routines;
+    // a wall several agents hit, the connections.
+    if (found.cause === "routines_orphaned") return { to: "/org/$orgId/routines" };
+    if (found.cause === "access_gap" || found.cause === "always_candidate") {
+      if (s.agentId) return { to: "/org/$orgId/agents/$agentId", params: { agentId: s.agentId } };
+      return found.cause === "access_gap"
+        ? { to: "/org/$orgId/settings/$section", params: { section: "connectors" } }
+        : { to: "/org/$orgId/approvals" };
+    }
     if (found.cause === "budget_out" || found.cause === "budget_low")
       return s.agentId
         ? { to: "/org/$orgId/agents/$agentId", params: { agentId: s.agentId } }

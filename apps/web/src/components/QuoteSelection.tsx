@@ -61,6 +61,24 @@ export function QuoteSelection({
 
   useEffect(() => {
     const read = () => setPicked(pickedIn(scope.current));
+    document.addEventListener("selectionchange", read);
+    return () => {
+      document.removeEventListener("selectionchange", read);
+    };
+  }, [scope]);
+
+  // Attach scroll/resize/keydown listeners ONLY while a selection is active so normal scrolling has zero overhead.
+  const hasPicked = picked !== null;
+  useEffect(() => {
+    if (!hasPicked) return;
+    let raf = 0;
+    const scheduleRead = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        setPicked(pickedIn(scope.current));
+      });
+    };
     // Before the conversation's own keys (a printable key outside a field goes into the composer).
     const onKey = (e: KeyboardEvent) => {
       const now = latest.current.picked;
@@ -69,17 +87,17 @@ export function QuoteSelection({
       e.preventDefault();
       quote(now);
     };
-    document.addEventListener("selectionchange", read);
-    window.addEventListener("scroll", read, true);
-    window.addEventListener("resize", read);
+    const scrollOpts = { capture: true, passive: true } as const;
+    window.addEventListener("scroll", scheduleRead, scrollOpts);
+    window.addEventListener("resize", scheduleRead, { passive: true });
     window.addEventListener("keydown", onKey, true);
     return () => {
-      document.removeEventListener("selectionchange", read);
-      window.removeEventListener("scroll", read, true);
-      window.removeEventListener("resize", read);
+      if (raf) cancelAnimationFrame(raf);
+      window.removeEventListener("scroll", scheduleRead, scrollOpts);
+      window.removeEventListener("resize", scheduleRead);
       window.removeEventListener("keydown", onKey, true);
     };
-  }, [scope, quote]);
+  }, [hasPicked, scope, quote]);
 
   if (!picked) return null;
   return createPortal(

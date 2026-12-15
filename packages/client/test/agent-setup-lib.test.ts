@@ -130,6 +130,7 @@ describe("Usar em outros agentes", () => {
     });
     expect(setupOfBrain({ ...view, brain: "model" })).toBeNull();
     expect(setupOfBrain({ ...view, computer: null })).toBeNull();
+    expect(setupOfBrain({ ...view, contextTokens: 120_000 })?.contextTokens).toBeNull();
     // Its Autonomia goes with it.
     expect(setupOfBrain({ ...view, autonomy: "never" })).toMatchObject({ autonomy: "never" });
   });

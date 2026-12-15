@@ -12,6 +12,7 @@ import { useOpenLive } from "@/components/live/open";
 import { useOrg } from "@/components/org-context";
 import { PanelGrip, SIDE_COLUMN_DOCK } from "@/components/PanelGrip";
 import { useNow } from "@/hooks/useNow";
+import { queryVisible } from "@/lib/activity-dom";
 import { leaveAnimated } from "@/lib/leave";
 import { recentFilesFilters } from "@/lib/prefetch";
 import { STORAGE_KEYS, storage, storedStrings } from "@/lib/storage";
@@ -226,7 +227,7 @@ const MOVED_MS = 600;
  * The docked right column as a sheet of its own (side-column.css): beside the conversation's page on the work's sheet
  * (`pages`), which steps back so both stand on the sidebar's paper, 8 apart, as a file's page and its conversation do.
  * Its handle is the gap between them (`PanelGrip`, its width on `pages`). Opened or closed by hand (`moved`, when the
- * toggle was pressed), it glides in and out, the page giving it its room as it comes (`leaveAnimated` plays the exit).
+ * toggle was pressed), it glides in and out at its final width (`leaveAnimated` plays the exit over the chat).
  */
 export function SideSheet({
   pages,
@@ -238,9 +239,9 @@ export function SideSheet({
   children: ReactNode;
 }) {
   const { t } = useTranslation();
-  const head = useRef<{ of: Element; stop: () => void } | null>(null);
+  const head = useRef<{ of: HTMLElement; sheet: HTMLElement; stop: () => void } | null>(null);
   useLayoutEffect(() => {
-    const sheet = pages.querySelector<HTMLElement>(":scope > .members-side:not([data-leaving])");
+    const sheet = queryVisible(SIDE_COLUMN_DOCK.panel, pages);
     // Never pressed (0): a page drawn within its first 600 ms of `performance.now()` would read as just toggled.
     const byHand = () => moved.current > 0 && performance.now() - moved.current < MOVED_MS;
     // Only its own glide ends it: what moves inside it (a row coming in) bubbles up here too.
@@ -254,39 +255,40 @@ export function SideSheet({
     return () => {
       sheet?.removeEventListener("animationend", entered);
       if (!sheet || !byHand()) return;
-      // Its width and its header's height stay with the copy that leaves: the work's sheet loses both as it goes.
+      // The grip drops its width as it leaves. The header height already belongs to the sheet.
       sheet.style.setProperty("--side-col-w", `${sheet.offsetWidth}px`);
-      sheet.style.setProperty("--side-head-h", pages.style.getPropertyValue("--side-head-h"));
       leaveAnimated([sheet]);
     };
   }, [pages, moved]);
   // Its header as tall as the page's (`SideHead`), followed as that one grows or another takes its place.
-  const lastHeadH = useRef<string>("");
   useLayoutEffect(() => {
-    const of = pages.querySelector(":scope > .shell__main > .channel__header");
-    if (head.current?.of === of) return;
+    // A message landing changes neither node. Activity disconnects this effect while the page is hidden.
+    if (head.current?.of.isConnected && head.current.sheet.isConnected) return;
     head.current?.stop();
     head.current = null;
-    if (!(of instanceof HTMLElement)) return;
-    const fit = () => {
-      const next = `${of.offsetHeight}px`;
-      if (next === lastHeadH.current) return;
-      lastHeadH.current = next;
-      pages.style.setProperty("--side-head-h", next);
+    const of = queryVisible(":scope > .shell__main > .channel__header", pages);
+    const sheet = queryVisible(SIDE_COLUMN_DOCK.panel, pages);
+    if (!of || !sheet) return;
+    // Putting the height on pages would invalidate inherited styles in every conversation on each switch.
+    const fit = (height: number) => {
+      const next = `${Math.round(height)}px`;
+      if (sheet.style.getPropertyValue("--side-head-h") !== next) sheet.style.setProperty("--side-head-h", next);
     };
-    fit();
-    const watch = typeof ResizeObserver === "function" ? new ResizeObserver(fit) : null;
-    watch?.observe(of);
-    head.current = { of, stop: () => watch?.disconnect() };
+    // ResizeObserver delivers the first height before paint, without forcing a layout in the reveal commit.
+    const watch =
+      typeof ResizeObserver === "function"
+        ? new ResizeObserver(([entry]) => fit(entry?.borderBoxSize?.[0]?.blockSize ?? of.offsetHeight))
+        : null;
+    if (watch) watch.observe(of, { box: "border-box" });
+    else fit(of.offsetHeight);
+    head.current = { of, sheet, stop: () => watch?.disconnect() };
   });
   useLayoutEffect(
     () => () => {
       head.current?.stop();
       head.current = null;
-      lastHeadH.current = "";
-      pages.style.removeProperty("--side-head-h");
     },
-    [pages],
+    [],
   );
   return createPortal(
     <>

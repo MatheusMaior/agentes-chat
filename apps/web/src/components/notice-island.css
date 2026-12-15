@@ -1,383 +1,249 @@
-/*
- * The island (ADR 0071 §9): a dark bar at the top, centered on the window (not the work area beside the sidebar,
- * open or collapsed), in both themes (the dark tokens inside it, `data-theme="dark"`). Closed, it is one line: what
- * sits at its ends (the face, "Ver") has the house corner and is as far from the end as from the top, and the bar's
- * corner is theirs plus that room. Open, it is a box whose corner is the face tile's plus the room around it.
- */
+/* The overlay and its soft edge follow MorphRoom's height. Only the notice itself takes pointer events. */
 .ni-wrap {
+  --ni-width: 480px;
+  --ni-top: var(--ni-head, max(var(--window-top), env(safe-area-inset-top, 0px)));
+  --ni-wing: clamp(0px, (100vw - var(--ni-width)) / 2, 192px);
+  --ni-tail: calc(var(--space-8) * 2);
   position: fixed;
-  /* A conversation's header (`--ni-head`, its bottom): the island goes under it, never over its tabs. */
-  top: calc(var(--ni-head, 2px) + var(--space-2));
+  top: var(--ni-top);
   left: 0;
   right: 0;
   z-index: var(--z-toast);
   display: flex;
   justify-content: center;
-  padding: 0 16px;
+  padding: var(--space-2) var(--space-4) 0;
   pointer-events: none;
+  animation: ni-in var(--dur-base) var(--out);
+}
+.ni-wrap::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 calc(-1 * var(--ni-tail));
+  max-width: calc(var(--ni-width) + 2 * var(--ni-wing));
+  margin-inline: auto;
+  background:
+    radial-gradient(
+      ellipse 65% 160px at 44% 0,
+      color-mix(in srgb, var(--ni-color, transparent) 16%, transparent),
+      transparent
+    ),
+    var(--glass);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4);
+  backdrop-filter: blur(20px) saturate(1.4);
+  mask-image:
+    linear-gradient(to top, transparent, var(--ink) var(--ni-tail)),
+    linear-gradient(
+      to right,
+      transparent,
+      var(--ink) var(--ni-wing),
+      var(--ink) calc(100% - var(--ni-wing)),
+      transparent
+    );
+  mask-composite: intersect;
+}
+.ni-wrap--leaving {
+  animation: ni-in var(--dur-base) var(--out) reverse both;
 }
 .ni {
-  /* Its own ground, also the ring that cuts the small faces out of each other. */
-  --ni-bg: #141413;
-  /* Its corner, also the one its grow and fold clip ends on: Ver's (the kit's 32 button) plus the 8 around it. */
-  --ni-r: 18px;
+  --ni-face: var(--control-h-sm);
+  width: min(100%, var(--ni-width));
+  min-width: 0;
   pointer-events: auto;
-  max-width: min(560px, 100%);
-  background: var(--ni-bg);
   color: var(--ink);
-  border-radius: var(--ni-r);
-  box-shadow:
-    0 18px 40px -14px rgba(0, 0, 0, 0.45),
-    0 2px 6px rgba(0, 0, 0, 0.18);
-  overflow: hidden;
-  animation: ni-in 0.55s cubic-bezier(0.3, 1.25, 0.4, 1) both;
 }
-:root[data-theme="dark"] .ni {
-  --ni-bg: #000;
-  /* On the near-black page the black island keeps its shape by the overlays' ring (e3's). */
-  box-shadow:
-    0 18px 40px -14px rgba(0, 0, 0, 0.8),
-    0 0 0 1px var(--line2);
+.ni--open {
+  --ni-face: var(--control-h-md);
 }
-/* It grows out of a circle as tall as itself, and folds back into it. */
-@keyframes ni-in {
-  from {
-    clip-path: inset(0 calc(50% - var(--ni-r)) round var(--ni-r));
-    opacity: 0.4;
-  }
-  to {
-    clip-path: inset(0 0 round var(--ni-r));
-    opacity: 1;
-  }
-}
-.ni--leaving {
-  animation: ni-out 0.34s cubic-bezier(0.4, 0, 0.6, 1) both;
+.ni-wrap--leaving .ni {
   pointer-events: none;
 }
-@keyframes ni-out {
-  to {
-    clip-path: inset(0 calc(50% - var(--ni-r)) round var(--ni-r));
+@keyframes ni-in {
+  from {
     opacity: 0;
-    transform: translateY(-6px);
+    transform: translateY(calc(-1 * var(--space-3)));
   }
 }
 
-/* Closed: one line. */
+/* A single line, including for long titles. The full words stay in the description and in the expanded view. */
+.ni__bar,
 .ni__pill {
-  all: unset;
-  box-sizing: border-box;
-  cursor: pointer;
   display: flex;
   align-items: center;
-  gap: 12px;
-  height: 48px;
-  max-width: 100%;
-  padding: 0 18px 0 8px;
-  white-space: nowrap;
-  border-radius: inherit;
 }
-/* Closed: the pill, then "Ver" at its end (a button of its own beside it, never inside it). */
-.ni__bar {
-  display: flex;
-  align-items: center;
-  max-width: 100%;
-}
-.ni__bar > .ni__pill {
-  flex: 0 1 auto;
+.ni__pill {
+  flex: 1;
   min-width: 0;
+  gap: var(--space-3);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--control-r-md);
 }
-.ni__bar:has(.ni__see) > .ni__pill {
-  padding-right: 12px;
-}
-.ni__see.ac-btn {
+.ni__see {
   flex: none;
-  margin-right: var(--space-2);
-  border: 0;
-  border-radius: var(--control-r-sm);
-  box-shadow: none;
-  background: rgba(255, 255, 255, 0.12);
-  color: var(--ink);
-  font-weight: 650;
-  animation: ni-fade 0.3s 0.18s both;
 }
-.ni__see.ac-btn:hover {
-  background: rgba(255, 255, 255, 0.2);
-}
-/* The pill fills the island, which clips for its grow and fold: its ring goes inside. */
-html:not([data-pointer]) .ni__pill:focus-visible {
+html:not([data-pointer]) .ni__pill:focus-visible,
+html:not([data-pointer]) .ni:has(section:focus-visible) {
   outline: none;
   box-shadow: var(--focus-ring-inset);
 }
-.ni__pill > *:not(.ni__line) {
-  animation: ni-fade 0.3s 0.18s both;
-}
-@keyframes ni-fade {
-  from {
-    opacity: 0;
-    transform: translateY(3px);
-  }
+.ni section:focus {
+  outline: none;
 }
 .ni .ni__face {
-  width: 32px;
-  height: 32px;
+  width: var(--ni-face);
+  height: var(--ni-face);
   flex: none;
 }
-/* In the pill a person's face takes an agent's tile corner, the house 30%, as Ver does: the pill's corner follows both. */
-.ni .ni__pill > .ni__face {
+.ni .ni__sys {
+  display: grid;
+  place-items: center;
+  color: var(--ink2);
+  background: var(--tray, var(--sunken));
   border-radius: 30%;
 }
-.ni__head {
-  flex: none;
-  max-width: 60%;
+/* Let the sender and message share one ellipsis. On narrow screens the sender gets the available line first. */
+.ni__summary {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
+  white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 14px;
-  color: var(--ink-muted);
+  text-align: start;
+  font-size: var(--text-md);
+  line-height: 20px;
+  color: var(--ink2);
 }
-.ni__head b {
+.ni__line::before {
+  content: "·";
+  margin-inline: var(--space-1);
+  color: var(--muted);
+}
+.ni__head,
+.ni__title {
+  color: var(--muted);
+  font-size: var(--text-base);
+}
+.ni__head b,
+.ni__title b {
+  font-size: var(--text-lg);
+}
+.ni__title:has(.ni__channel) {
+  display: block;
+  padding-block-start: 0;
+}
+.ni__channel {
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+  line-height: 20px;
+}
+.ni__head b,
+.ni__title b,
+.ni__head:not(:has(b)),
+.ni__title:not(:has(b)) {
   color: var(--ink);
   font-weight: 650;
-}
-.ni__line {
-  min-width: 0;
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: 14px;
-  color: var(--ink-muted);
-}
-/* The others: their small faces and "+N" as one stack, each cut out of the next by the island's own ground (the dark
-   theme's is black: a fixed ring drew gray circles there). */
-.ni__faces {
-  display: flex;
-  flex: none;
-  margin-left: 6px;
-}
-.ni .ni__mini {
-  width: 22px;
-  height: 22px;
-  margin-left: -6px;
-  box-shadow: 0 0 0 2px var(--ni-bg);
-}
-/* A notice with no face of its own (the workspace telling) keeps its glyph small inside the 22px circle. */
-.ni__mini.ni__sys .ac-icon {
-  width: 12px;
-  height: 12px;
-}
-.ni__faces + .ni__count {
-  margin-left: -16px;
-  box-shadow: 0 0 0 2px var(--ni-bg);
 }
 .ni__count {
   flex: none;
-  min-width: 22px;
-  height: 22px;
-  padding: 0 6px;
-  border-radius: 999px;
-  background: #2a2a28;
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--ink);
-}
-.ni__sys,
-.ni .nt-sys {
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.12);
-  color: var(--ink);
 }
 
-/* Small: only the requests waiting on me are left, shrunk. */
-.ni--small {
-  /* Ver's corner plus the 4 around it. */
-  --ni-r: 14px;
-}
-.ni--small .ni__pill {
-  height: 40px;
-  padding: 0 14px 0 6px;
-  gap: 10px;
-}
-.ni--small .ni__face {
-  width: 28px;
-  height: 28px;
-}
-.ni--small .ni__head {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: none;
-}
-/* "Ver" (32) is 4 from the top of the 40 pill, so 4 from its end too. */
-.ni--small .ni__see.ac-btn {
-  margin-right: var(--space-1);
-}
-
-/* Open: each notice whole, with its answer. */
-.ni--open {
-  /* The face tile's corner (30% of 32) plus the list's 8 and the row's 12 around it. */
-  --ni-r: calc(32px * 0.3 + 20px);
-  width: 440px;
-}
 .ni__list {
   list-style: none;
   margin: 0;
-  padding: 8px;
-  display: flex;
-  flex-direction: column;
-  max-height: min(70vh, 560px);
+  padding: 0;
+  max-height: min(70dvh, calc(100dvh - var(--ni-top) - var(--control-h-lg) - var(--space-6)));
   overflow: auto;
+  overscroll-behavior: contain;
 }
-/* A media row (`.ac-mediarow`): the face and the headline on one line, the notice and its answer under them. */
 .ni__item {
-  position: relative;
-  padding: 12px 12px 14px;
-  animation: ni-fade 0.3s both;
-}
-.ni__item + .ni__item {
-  box-shadow: 0 -1px 0 var(--line);
-}
-/* Room for the × beside the headline's line. */
-.ni__title {
-  padding-right: 26px;
-  color: var(--ink-muted);
-}
-.ni__title b {
-  color: var(--ink);
-  font-weight: 650;
+  --name-face: var(--ni-face);
+  padding: var(--space-4) var(--space-2);
+  row-gap: var(--space-3);
+  animation: ni-in var(--dur-base) var(--out);
+  overflow-wrap: anywhere;
 }
 .ni__text {
+  color: var(--ink);
+  font-size: var(--text-lg);
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+/* Messages have a destination for the rest. A question must be readable here before a choice is made. */
+.ni__text--preview {
   display: -webkit-box;
-  font-size: 14px;
-  line-height: 1.42;
-  color: var(--ink2);
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 4;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+.ni__item .rq__choices {
+  margin: 0;
+  gap: 0;
+}
+.ni__item .rq__choice {
+  background: transparent;
+  min-height: var(--touch-target);
+  padding: var(--space-2);
+  font-size: var(--text-base);
+}
+.ni__item .rq__choice:is(:hover, :focus-visible):enabled {
+  background: var(--plate-soft);
+}
+.ni__item .rq__choice:not(.rq__choice--other) .rq__key {
+  background: var(--plate);
+  box-shadow: none;
+  color: var(--ink2);
+}
+.ni__item .rq__choice:is(:hover, :focus-visible):enabled:not(.rq__choice--other) .rq__key {
+  background: var(--ni-accent, var(--ink));
+  color: var(--ni-on-accent, var(--bg));
+}
 .ni__acts {
-  display: flex;
+  margin-top: var(--space-1);
   flex-wrap: wrap;
-  gap: var(--space-2);
-}
-/* Only buttons (no answers to pick): they end the notice at its right edge, where the × above ends. */
-.ni__acts:not(:has(.ni__choice)) {
   justify-content: flex-end;
-}
-/* Choices can be whole sentences: each grows with its text and wraps inside the card. They are buttons, so the
-   ruler's small corner (30% of 32), not a pill. */
-.ni__choice {
-  all: unset;
-  box-sizing: border-box;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  max-width: 100%;
-  min-height: var(--control-h-sm);
-  padding: 6px 14px;
-  border-radius: var(--control-r-sm);
-  font-size: 13.5px;
-  font-weight: 650;
-  line-height: normal;
-  text-align: left;
-  overflow-wrap: anywhere;
-  color: var(--ink);
-  background: rgba(255, 255, 255, 0.06);
-  box-shadow: inset 0 0 0 1.5px var(--line2);
-}
-.ni__choice:hover {
-  box-shadow: inset 0 0 0 1.5px var(--ink);
-}
-html:not([data-pointer]) .ni__choice:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-}
-.ni__choice:disabled {
-  opacity: 0.5;
-  cursor: default;
+  row-gap: var(--space-2);
 }
 .ni__reply {
-  display: flex;
+  display: grid;
+  gap: var(--space-2);
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
-  gap: 6px;
-  padding: 4px 4px 4px 12px;
-  border-radius: 14px 14px 14px 4px;
-  background: rgba(255, 255, 255, 0.06);
-  box-shadow: inset 0 0 0 1.5px var(--line2);
 }
-.ni__reply:focus-within {
-  box-shadow: inset 0 0 0 1.5px var(--ink);
-}
-.ni__reply input {
-  all: unset;
-  flex: 1;
-  min-width: 0;
-  padding: 6px 0;
-  font-size: 14px;
-  color: var(--ink);
-}
-.ni__reply input::placeholder {
-  color: var(--faint);
-}
-.ni__done {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0;
-  font-size: 13.5px;
-  font-weight: 650;
-  color: var(--ok);
-}
+.ni__done,
+.ni__readonly,
 .ni__failed {
   margin: 0;
-  font-size: 13px;
-  color: var(--danger);
+  font-size: var(--text-md);
 }
-/* Why it takes no answer (the workspace is being deleted), where the answer would go. */
-.ni__readonly {
-  margin: 0;
-  font-size: 13.5px;
-  line-height: 1.42;
-  color: var(--ink2);
-}
-/* On the face's line: the 32 box's middle where the 32 face's is, the row's padding above both. */
-.ni__x {
-  position: absolute;
-  top: var(--space-3);
-  right: 6px;
-}
-/* Its divider inset as the one between notices (the list's 8), the words where they were. */
-.ni__foot {
+.ni__done {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin: 0 var(--space-2);
-  padding: 8px 10px 12px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
-  font-size: 12.5px;
-  color: var(--ink-muted);
+  gap: var(--icon-gap-sm);
+  color: var(--ok);
+  font-weight: 600;
+}
+.ni__failed {
+  color: var(--danger);
+}
+.ni__readonly {
+  color: var(--muted);
+}
+.ni__foot {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-2);
 }
 .ni__all {
-  color: var(--ink2);
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-h-sm);
+  font-size: var(--text-sm);
   font-weight: 600;
-  text-decoration: none;
-}
-.ni__all:hover {
-  color: var(--ink);
-  text-decoration: underline;
 }
 
-@media (max-width: 720px) {
-  .ni--open {
-    width: 100%;
-  }
-}
 @media (prefers-reduced-motion: reduce) {
-  .ni,
-  .ni--leaving,
-  .ni__pill > *,
-  .ni__pill > *:not(.ni__line),
-  .ni__see.ac-btn,
+  .ni-wrap,
+  .ni-wrap--leaving,
   .ni__item {
     animation: none;
   }

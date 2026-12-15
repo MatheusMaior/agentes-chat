@@ -1,13 +1,12 @@
-import type { ChannelMember } from "@agenteschat/client";
 import { bodyTones, type Expression } from "@agenteschat/ui/agent/engine";
-import { memo, type ReactElement, type ReactNode, useEffect, useRef, useState } from "react";
-import { Platform, Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
+import { memo, type ReactNode, useEffect, useRef, useState } from "react";
+import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { AuraFace } from "@/agent/AuraFace";
 import { LivePause } from "@/agent/live";
 import { agentLayout } from "@/agent/poses";
 import { Glass, haptics, motion, PressScale, SCREEN_X, Text, TOUCH, useReducedMotion, useTheme } from "@/ui";
-import { AgentFace, AgentPortrait, Face } from "../../shared/Face";
+import { AgentFace, Face } from "../../shared/Face";
 import { agentLook } from "../../shared/logic";
 import type { StatusWords } from "../../status/logic";
 import { StatusWordsText } from "../../status/StatusWords";
@@ -15,21 +14,12 @@ import { useRowDirectory } from "../row-data";
 import {
   BAR_ROW,
   BODY_BELOW_ROW,
-  FRONT_TILE,
   MEMBER_NAME_TOP,
-  MEMBER_RIM,
-  MEMBER_TILE,
-  MEMBERS_SHOWN,
   memberNameWidth,
-  memberPosition,
-  membersRow,
-  membersWidth,
   NAME_PILL,
   TAP_HOLD_MS,
   tapFace,
 } from "./who-logic";
-
-const IOS = Platform.OS === "ios";
 
 /**
  * The DM's agent on iOS's bar: its box, whose body (`agentLayout`: 86% of it, 74% with an accessory over it) stands
@@ -172,132 +162,33 @@ export const DmPersonFace = memo(function DmPersonFace({
   );
 });
 
-/** Only photos have a rim. An agent's silhouette, including its hat, stands directly on the glass or wallpaper. */
-export function MemberPhoto({ tile, children }: { tile: number; children: ReactElement }) {
-  const c = useTheme().colors;
-  const size = tile + 2 * MEMBER_RIM;
-  const borderRadius = Math.round(tile * 0.3) + MEMBER_RIM;
-  return (
-    <View
-      style={[styles.center, IOS && styles.lift, { width: size, height: size, borderRadius, backgroundColor: c.bg }]}
-    >
-      {children}
-    </View>
-  );
-}
-
-/** Transparent slots keep the same positions whether the member is a person or an agent. */
-export function MemberPortraits({ tile, children }: { tile: number; children: (ReactElement | null)[] }) {
-  const size = tile + 2 * MEMBER_RIM;
-  return (
-    <View pointerEvents="none" style={[styles.members, { width: membersWidth(children.length, tile) }]}>
-      {children.map(
-        (face, i) =>
-          face && (
-            <View
-              key={face.key}
-              style={[
-                styles.portrait,
-                { width: size, height: size },
-                memberPosition(i, children.length, tile),
-                !IOS && { marginBottom: (TOUCH - size) / 2 },
-              ]}
-            >
-              {face}
-            </View>
-          ),
-      )}
-    </View>
-  );
-}
-
-/** The bar is in front of the glass. It owns the entire group's press and paints just its middle portrait. */
+/**
+ * The native bar receives touches above the name, including the count to the right. The picture itself lives
+ * with the name behind its glass. Give UIKit a nonzero title from the first layout, even before a roster arrives.
+ */
 export function MemberButton({
-  count,
   onPress,
   onHold,
-  children,
+  label,
 }: {
-  count: number;
   onPress: () => void;
   onHold: () => void;
-  children?: ReactElement | null;
+  /** Without a separate count the accessible name pill already has this action. */
+  label?: string | undefined;
 }) {
-  // A zero-width title on the first layout can stay that way until the next push. Give UIKit a real
-  // title from the start, even on older servers where the first portraits arrive with the roster.
-  const width = membersWidth(MEMBERS_SHOWN, MEMBER_TILE.ios);
   return (
     <PressScale
-      accessible={false}
-      accessibilityElementsHidden
-      disabled={!count}
+      accessible={!!label}
+      accessibilityElementsHidden={!label}
+      accessibilityRole="button"
+      accessibilityLabel={label}
       onPress={onPress}
       onLongPress={onHold}
       delayLongPress={300}
-      contentStyle={styles.center}
-      style={{ width, height: BAR_ROW }}
-    >
-      {children ? <MemberPortraits tile={FRONT_TILE}>{[children]}</MemberPortraits> : null}
-    </PressScale>
+      style={{ width: BAR_ROW * 2, height: BAR_ROW }}
+    />
   );
 }
-
-/** A member keeps the same proportions in either layer, including an agent with an accessory. */
-export function MemberFace({ member, tile, working }: { member: ChannelMember; tile: number; working: boolean }) {
-  const radius = Math.round(tile * 0.3);
-  return member.type === "agent" ? (
-    <AgentPortrait agentId={member.id} size={tile} working={working} />
-  ) : (
-    <MemberPhoto tile={tile}>
-      <Face who={member} size={tile} live={false} radius={radius} />
-    </MemberPhoto>
-  );
-}
-
-/** The first three members in roster order. Their count lives in the channel name. The whole group opens the list. */
-export const MembersRow = memo(function MembersRow({
-  roster,
-  working,
-  tile,
-  label,
-  onPress,
-}: {
-  roster: (ChannelMember | null)[];
-  /** The agents at work here. */
-  working: ReadonlySet<string>;
-  tile: number;
-  label: string;
-  onPress: () => void;
-}) {
-  const faces = (
-    <MemberPortraits tile={tile}>
-      {membersRow(roster).map(
-        (member) =>
-          member && (
-            <MemberFace
-              key={`${member.type}:${member.id}`}
-              member={member}
-              tile={tile}
-              working={working.has(member.id)}
-            />
-          ),
-      )}
-    </MemberPortraits>
-  );
-  if (IOS) return faces;
-  return (
-    <PressScale
-      onPress={onPress}
-      haptic={false}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      ripple={{ borderless: true }}
-      hitSlop={6}
-    >
-      {faces}
-    </PressScale>
-  );
-});
 
 /**
  * The name and its quieter line in one glass button. A channel draws its portraits just behind this glass.
@@ -371,19 +262,6 @@ const styles = StyleSheet.create({
   caster: { position: "absolute", shadowOpacity: 0.28, shadowRadius: 8, shadowOffset: { width: 0, height: 6 } },
   layer: { position: "absolute" },
   person: { width: PERSON_FACE, height: PERSON_FACE },
-  center: { alignItems: "center", justifyContent: "center" },
-  members: { height: TOUCH },
-  portrait: {
-    position: "absolute",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  lift: {
-    shadowColor: "#000000",
-    shadowOpacity: 0.12,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: 3 },
-  },
   nameSlot: { position: "absolute", left: 0, right: 0, alignItems: "center", zIndex: 2 },
   behindName: { position: "absolute", top: -MEMBER_NAME_TOP },
   name: {

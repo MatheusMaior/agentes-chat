@@ -1,11 +1,11 @@
-import type { AppNotification, MediaKind, NotificationEvent } from "../api/types";
+import type { AppNotification, Channel, MediaKind, NotificationEvent } from "../api/types";
 import { mediaKindOf } from "./media";
-import { channelOf, isSnoozed } from "./notifications";
+import { channelOf, headlineNames, isSnoozed } from "./notifications";
 
 /**
- * The island (ADR 0071 §9): what reaches me while the app is open shows in a dark pill at the top of the screen
- * (on the phone it grows out of the camera's island), in place of the system's banner. It opens with the whole text
- * and the answer right there; what isn't waiting on me leaves on its own, what is (an approval, a question, a
+ * The island (ADR 0071 §9): what reaches me while the app is open appears in a single line at the top of
+ * the screen in place of the system's banner. Hover, focus or a tap opens the notification to show the
+ * preview and actions. What isn't waiting on me leaves on its own, what is (an approval, a question, a
  * browser) shrinks and stays until I decide. Nothing shows for the conversation on screen, and whatever leaves the
  * island stays in the inbox. The same rules on the web and on the phone; each draws it its own way.
  */
@@ -14,6 +14,17 @@ import { channelOf, isSnoozed } from "./notifications";
 export const ISLAND_LIFE_MS = 6000;
 /** At most this many at once: past it, the oldest one that isn't waiting leaves first (the inbox keeps it). */
 export const ISLAND_MAX = 6;
+
+/** The channel under a sender's name, only when the headline doesn't already say where the message came from. */
+export function islandChannel(
+  n: AppNotification,
+  channels: readonly Pick<Channel, "id" | "name" | "visibility">[] | undefined,
+) {
+  const { channelId, dmId, issueId } = n.source;
+  if (!channelId || dmId || issueId || n.kind === "dm") return;
+  const channel = channels?.find((c) => c.id === channelId);
+  return channel?.name && !headlineNames(n, channel.name) ? channel : undefined;
+}
 
 /** A conversation on screen: a channel or a DM, or one of its threads. */
 export interface OnScreen {
@@ -73,7 +84,7 @@ export interface IslandItem {
   left: number;
   /** Shrunk to the small island: waiting on me, past its time or put away once. */
   small: boolean;
-  /** Its arrival, counted: a new one (or the same one again, merged) makes the island pulse. */
+  /** Its arrival, counted so the phone can give feedback on a new or merged notice. */
   seq: number;
 }
 

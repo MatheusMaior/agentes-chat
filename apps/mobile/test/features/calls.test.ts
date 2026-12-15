@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import {
   activityDue,
+  CAPTION_LINES,
   callClock,
   callerOf,
   callRecapOf,
   captionOf,
   captionsAfter,
-  captionsAt,
   columnsFor,
   faceEventOf,
   gazeOf,
@@ -21,6 +21,7 @@ import {
   type RoomMember,
   ringEventOf,
   ringsHere,
+  rippleModeOf,
   tilesOf,
   transcriptParagraphs,
   voiceBackOn,
@@ -98,6 +99,30 @@ describe("tiles", () => {
       ["a:rex", null],
     ]);
     expect(tiles[0]?.me).toBe(true);
+  });
+
+  test("an agent's tile sky: rings while it speaks, motes while it thinks, the field alone while it joins", () => {
+    const view = call([
+      { kind: "agent", id: "ada", state: "in", voice: "on" },
+      { kind: "agent", id: "atlas", state: "joining", voice: null },
+      { kind: "agent", id: "rex", state: "in", voice: "on" },
+      { kind: "agent", id: "lia", state: "in", voice: "on" },
+    ]);
+    const tiles = tilesOf(
+      view,
+      [
+        member("a:ada", { attributes: { state: "thinking", voice: "on" } }),
+        member("a:rex", { speaking: true, attributes: { state: "listening" } }),
+        member("a:lia", { attributes: { state: "listening" } }),
+      ],
+      "me",
+    );
+    expect(tiles.map((t) => [t.identity, rippleModeOf(t)])).toEqual([
+      ["a:ada", "thinking"],
+      ["a:atlas", "quiet"],
+      ["a:rex", "speaking"],
+      ["a:lia", "listening"],
+    ]);
   });
 
   test("an agent at the month's voice cap carries the muted mark, from the room or the server", () => {
@@ -193,15 +218,16 @@ describe("faces and captions", () => {
     expect(captionOf('{"id":1}')).toBeNull();
   });
 
-  test("captions: a line replaces its own id, the last three stay, a finished one fades after its time", () => {
+  test("captions: a line replaces its own id, the newest lines stay for the box to scroll back", () => {
     let lines = captionsAfter([], { id: "1", speaker: "a:ada", text: "Hel", final: false, lang: null }, 0);
     lines = captionsAfter(lines, { id: "1", speaker: "a:ada", text: "Hello", final: true, lang: null }, 100);
     expect(lines).toHaveLength(1);
     expect(lines[0]?.text).toBe("Hello");
-    for (const id of ["2", "3", "4"])
-      lines = captionsAfter(lines, { id, speaker: "u:me", text: id, final: true, lang: null }, 200);
-    expect(lines.map((l) => l.id)).toEqual(["2", "3", "4"]);
-    expect(captionsAt(lines, 200 + 7_000)).toEqual([]);
+    for (let i = 2; i <= CAPTION_LINES + 1; i++)
+      lines = captionsAfter(lines, { id: String(i), speaker: "u:me", text: "x", final: true, lang: null }, 200 * i);
+    expect(lines).toHaveLength(CAPTION_LINES);
+    expect(lines[0]?.id).toBe("2");
+    expect(lines.at(-1)?.id).toBe(String(CAPTION_LINES + 1));
   });
 });
 
@@ -243,6 +269,14 @@ describe("recap", () => {
   test("Make tasks goes once the tasks are made", () => {
     const card = callRecapOf({ callRecap: { ...meta.callRecap, state: "tasks_made" } });
     expect(card && mayMakeTasks(card)).toBe(false);
+  });
+
+  test("a card writing as its call ends, or one that couldn't be written, keeps its state and offers no tasks", () => {
+    for (const state of ["writing", "failed"] as const) {
+      const card = callRecapOf({ callRecap: { ...meta.callRecap, state } });
+      expect(card?.state).toBe(state);
+      expect(card && mayMakeTasks(card)).toBe(false);
+    }
   });
 
   test("the transcript reads as paragraphs, one speaker's pieces together", () => {

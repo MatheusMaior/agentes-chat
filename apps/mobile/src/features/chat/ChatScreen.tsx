@@ -1,4 +1,5 @@
 import { isMediaKind, type Message, useAiStatus, useApi, useCodeSession } from "@agenteschat/client";
+import { dockRequestsOf } from "@agenteschat/client/lib/chat-look";
 import { workIsOver } from "@agenteschat/client/lib/long-work";
 import { pinsIn } from "@agenteschat/client/lib/pins";
 import { CodeConversation } from "@agenteschat/client/lib/work-context";
@@ -26,6 +27,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { markChatOpening, markChatOpeningAfter, noteChatScreen, PERF_BENCH } from "@/lib/perf-bench";
 import { holdOpenConversation } from "@/lib/push";
 import { hydrateSavedChat } from "@/lib/snapshot";
+import { useOrg } from "@/providers/org";
 import { usePush } from "@/providers/push";
 import { useToast } from "@/ui";
 import { COMPOSER_FIELD, createComposerFloat } from "@/ui/Composer";
@@ -220,7 +222,9 @@ function Chat({
   const when = useWhen();
   // The requests waiting here and which messages are on screen: the line above the composer says when one
   // waits out of view (waiting beats working).
-  const [asks] = useState(() => new AskStore());
+  // They dock over the composer (`AskDock`), none ever out of view, unless the person keeps them in their messages.
+  const dockOn = dockRequestsOf(useOrg().org?.chatPrefs);
+  const asks = useMemo(() => new AskStore(dockOn), [dockOn]);
   const awayAsk = useAwayAsk(asks);
 
   const data = useChatData({ channelId, threadId, orgId, meId, api, dir });
@@ -671,9 +675,7 @@ function Chat({
   const barHeight = useContext(HeaderHeightContext) ?? 0;
   // On iOS's own bar a DM's and a channel's name hangs under the bar (`NamePill`): the conversation starts below it.
   const nameDrop =
-    Platform.OS === "ios" && !pane && !isThread && (dm || channel)
-      ? nameDropOf(insets.top, barHeight, !dm && !group)
-      : 0;
+    Platform.OS === "ios" && !pane && !isThread && (dm || channel) ? nameDropOf(insets.top, barHeight, !dm) : 0;
   const headerHeight = peeking ? 0 : barHeight + nameDrop;
   const { band: topBand, hold: topHold } = headerFade(headerHeight, insets.top, isThread);
   // Android: the bar's own band, exactly its height, the same over a background, a pinned card or the conversation.
@@ -1137,6 +1139,7 @@ function Chat({
                 member={member}
                 awayAsk={awayAsk}
                 seeAsk={seeAsk}
+                asking={shownMessages}
                 runs={runs}
                 lineBase={lineBase}
                 consultData={consultData}

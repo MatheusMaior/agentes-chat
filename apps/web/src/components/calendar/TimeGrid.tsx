@@ -1,6 +1,7 @@
 import {
   addMinutes,
   type CalItem,
+  canEditEvent,
   dayItemsKey,
   dragRange,
   grownHeights,
@@ -14,11 +15,13 @@ import {
   SNAP_MIN,
   sameDay,
   shiftDays,
+  shortDay,
   uses12h,
   yToMinutes,
 } from "@agenteschat/client/lib/calendar";
 import { toYmd } from "@agenteschat/client/lib/format";
-import { Icon, Skeleton } from "@agenteschat/ui";
+import { Button, Icon, Popover, Skeleton } from "@agenteschat/ui";
+import { Link } from "@tanstack/react-router";
 import {
   type CSSProperties,
   type ReactNode,
@@ -29,12 +32,50 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { useActors } from "@/components/actors";
+import { useOrg } from "@/components/org-context";
 import { EventChip } from "./EventChip";
 
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
 const NO_HEIGHTS: ReadonlyMap<string, number> = new Map();
 /** Movement before a press on a chip becomes a drag (px). */
 const DRAG_SLOP = 4;
+
+/** A task is due on a date. Its title shouldn't make every other day start lower. */
+function Deadlines({ day, items }: { day: Date; items: CalItem[] }) {
+  const { t, i18n } = useTranslation();
+  const { org } = useOrg();
+  const actors = useActors();
+  const label = [t("calendar.filter.deadline"), shortDay(i18n.language, day), items.length].join(" · ");
+  return (
+    <Popover
+      label={label}
+      side="bottom"
+      className="cal-more"
+      trigger={
+        <Button variant="bare" className="cal-week__due tabular" aria-label={label} title={label}>
+          <Icon name="issues" size={14} />
+          <span>{items.length}</span>
+        </Button>
+      }
+    >
+      <p className="cal-more__title">{shortDay(i18n.language, day)}</p>
+      <div className="cal-more__list">
+        {items.map((item) => (
+          <Link
+            key={item.key}
+            to="/org/$orgId/issues/$number"
+            params={{ orgId: org.id, number: String(item.issueNumber) }}
+            className="cal-due-link ac-iconline"
+          >
+            {item.owner ? actors.avatar(item.owner) : <Icon name="issues" size={16} />}
+            <span>{t("calendar.deadline", { number: item.issueNumber, title: item.title })}</span>
+          </Link>
+        ))}
+      </div>
+    </Popover>
+  );
+}
 
 interface Gesture {
   kind: "create" | "move" | "resize";
@@ -94,12 +135,17 @@ export function TimeGrid({
   emptyHint: string | null;
 }) {
   const { t, i18n } = useTranslation();
+  const { org, me } = useOrg();
   const scroller = useRef<HTMLDivElement>(null);
   const [gesture, setGesture] = useState<Gesture | null>(null);
   const gestureRef = useRef<Gesture | null>(null);
   gestureRef.current = gesture;
   const suppressClick = useRef(false);
-  const bars = layoutBars(items, days);
+  const deadlines = items.filter((item) => item.kind === "deadline");
+  const bars = layoutBars(
+    items.filter((item) => item.kind !== "deadline"),
+    days,
+  );
   const lanes = Math.max(0, ...bars.map((b) => b.lane + 1));
   const cols = days.length;
 
@@ -250,10 +296,11 @@ export function TimeGrid({
         <div className="cal-week__gutter" />
         {days.map((d) => {
           const isToday = sameDay(d, today);
+          const due = deadlines.filter((item) => sameDay(item.start, d));
           return (
             <div key={toYmd(d)} className="cal-week__day" data-today={isToday || undefined}>
-              <button
-                type="button"
+              <Button
+                variant="bare"
                 className="cal-week__daybtn"
                 aria-current={isToday ? "date" : undefined}
                 aria-pressed={sameDay(d, focusDay)}
@@ -263,7 +310,8 @@ export function TimeGrid({
                   {new Intl.DateTimeFormat(i18n.language, { weekday: "short" }).format(d).replace(/\.$/, "")}
                 </span>
                 <span className="cal-week__num tabular">{d.getDate()}</span>
-              </button>
+              </Button>
+              {due.length > 0 && <Deadlines day={d} items={due} />}
             </div>
           );
         })}
@@ -346,6 +394,7 @@ export function TimeGrid({
                         />
                       </div>
                     );
+                  const editable = it.kind === "event" && canEditEvent(org, it.owner, me.user.id);
                   const g = gesture && gesture.item?.key === it.key && gesture.moved ? gesture : null;
                   const top = p.top + (g?.kind === "move" ? g.dMin : 0);
                   const height = Math.max(SNAP_MIN, p.height + (g?.kind === "resize" ? g.dMin : 0));
@@ -374,9 +423,9 @@ export function TimeGrid({
                         onOpenKey(o ? it.key : null);
                       }}
                       details={details(it)}
-                      onPointerDown={(e) => startMove(e, it, i, "move")}
+                      onPointerDown={editable ? (e) => startMove(e, it, i, "move") : undefined}
                       resizeHandle={
-                        it.kind === "event" ? (
+                        editable ? (
                           <span
                             className="cal-chip__resize"
                             aria-hidden="true"

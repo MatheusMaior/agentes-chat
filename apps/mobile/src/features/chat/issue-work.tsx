@@ -16,7 +16,8 @@ import { useColors, useOrgId, useWhen } from "../shared/hooks";
 import { useSurface } from "../shared/parts";
 import { usePresenceOf } from "../status/hooks";
 import { useWatchableComputer } from "./DmComputerButton";
-import { useCardTop, useMessageCardFrame, useQuietInset } from "./look";
+import { eventRowFrame } from "./logic";
+import { useCardTop, useMessageCardFrame } from "./look";
 import { useRowDirectory, useRowMeId } from "./row-data";
 
 /**
@@ -72,12 +73,11 @@ export const IssueTakenLine = memo(function IssueTakenLine({ message, gap }: { m
   const { t } = useTranslation();
   const dir = useRowDirectory();
   const when = useWhen();
-  const inset = useQuietInset();
   const taken = issueTakenOf(message.meta);
   if (!taken) return null;
   const name = dir.nameOf(message.author);
   return (
-    <View style={[styles.line, { paddingLeft: inset, marginTop: gap }]}>
+    <View style={eventRowFrame(gap)}>
       <EventPill mark="issue" time={when.time(message.createdAt)}>
         {t("chat.issueWork.taken", { name })}{" "}
         <Text
@@ -245,7 +245,4 @@ const styles = StyleSheet.create({
   grow: { flex: 1, flexShrink: 1 },
   foot: { flexDirection: "row", alignItems: "center", gap: 4 },
   bold: { fontWeight: "600" },
-  // An event pill at the messages' words, left aligned; the list sets its top.
-  line: { paddingRight: 16 },
-  // The pill's words' size (its sentence sets it; a nested text keeps the variant's own otherwise).
 });

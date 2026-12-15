@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <color name="home_widget_surface">#202020</color>
+  <color name="home_widget_ink">#EFEFEC</color>
+  <color name="home_widget_muted">#BFBFBC</color>
+  <color name="home_widget_up">#5FC48A</color>
+  <color name="home_widget_down">#F08A80</color>
+  <style name="HomeWidgetChooser" parent="@android:style/Theme.DeviceDefault.Dialog.NoActionBar" />
+  <style name="HomeWidgetLightChart">
+    <item name="android:visibility">gone</item>
+  </style>
+  <style name="HomeWidgetDarkChart">
+    <item name="android:visibility">visible</item>
+  </style>
+</resources>

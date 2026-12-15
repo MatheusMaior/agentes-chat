@@ -79,6 +79,7 @@ const KNOWN = {
   // Who answers for an agent (ADR 0085, addendum of 2026-11-21): a person or a role, never both.
   "agent.owner_both": "errors.agent.ownerBoth",
   "agent.owner_role_unknown": "errors.agent.ownerRoleUnknown",
+  "agent.archive_successor": "errors.agent.archiveSuccessor",
   "action.not_allowed": "errors.agent.undoForbidden",
   "action.skills_admins": "errors.agent.undoSkillsAdmins",
   "account.not_owner": "errors.account.notOwner",
@@ -123,9 +124,7 @@ const KNOWN = {
   "artifact.not_in_drive": "errors.artifact.notInDrive",
   "drive.folder_into_itself": "errors.drive.folderIntoItself",
   "drive.link_changed": "publicLink.review",
-  "drive.link_empty": "publicLink.empty",
   "drive.link_unavailable": "publicLink.unavailable",
-  "drive.too_many_files": "publicLink.tooMany",
   "agent_package.changed": "agentPackage.changed",
   "agent_package.closed": "agentPackage.closed",
   "agent_package.column": "agentPackage.conflict",

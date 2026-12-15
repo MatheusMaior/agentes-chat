@@ -69,6 +69,7 @@ import {
   type JudgeRequest,
   openDm,
   postPersonMessage,
+  type ReplyRef,
   type RoutineBrief,
   startRoutineRun,
   stretchCardOf,
@@ -82,6 +83,7 @@ import {
   type EvalToolCall,
   type EvalTurn,
   type Expectations,
+  type RunObservation,
 } from "./behavior-checks";
 import {
   type Canned,
@@ -272,8 +274,7 @@ export interface CaseRun {
   transcript?: string;
   /** Work handed off with `tell_agent`, by `"from>to"` handles. */
   handOffs?: Record<string, number>;
-  /** In the case's conversation: the agents' messages (notices aside) and the "Nota de…" lines. */
-  personSaw?: { agentMessages: number; noteLines: number };
+  personSaw?: RunObservation["personSaw"];
   /** Agent runs in the case, by handle and `all` (a scripted asker's run aside). */
   agentRuns?: Record<string, number>;
   /** A `conversation.note` case: what came of the note went back to its sender as a notice. */
@@ -657,6 +658,7 @@ export async function runCase(c: BehaviorCase, options: RunOptions): Promise<Cas
     recorder.turns.length = 0;
 
     const triggerAuthor = people.get(conv.trigger.author) ?? owner;
+    let requestId: string | undefined;
     const routine = conv.routine
       ? { routine: { id: crypto.randomUUID(), name: conv.routine.name, runId: crypto.randomUUID() } }
       : undefined;
@@ -676,6 +678,7 @@ export async function runCase(c: BehaviorCase, options: RunOptions): Promise<Cas
         author: { type: "person", userId: triggerAuthor.id },
         body: asking.origin,
       });
+      requestId = origin.id;
       const [asker] = await db
         .insert(schema.agentRuns)
         .values({
@@ -770,6 +773,7 @@ export async function runCase(c: BehaviorCase, options: RunOptions): Promise<Cas
           body: conv.trigger.body,
           threadId,
         });
+        requestId = sent.id;
         if (conv.router) {
           // As the router's pick (router.ts): nobody named the agent; no routing job of its own here.
           await db.delete(schema.outbox).where(eq(schema.outbox.kind, "message.posted"));
@@ -1034,7 +1038,17 @@ export async function runCase(c: BehaviorCase, options: RunOptions): Promise<Cas
       agentRuns.all = (agentRuns.all ?? 0) + 1;
       agentRuns[handleOf(r.agentId)] = (agentRuns[handleOf(r.agentId)] ?? 0) + 1;
     }
-    const triggerAt = here.findIndex((m) => m.authorType === "person" && m.body === conv.trigger.body);
+    const triggerAt = here.findIndex((m) => m.id === requestId);
+    // The server shows the final answer again in the main conversation (ADR 0095). Count it separately
+    // only when it actually got there and quotes the original request, even after a follow-up.
+    const returnedToRequest = (m: (typeof here)[number]) =>
+      requestId !== undefined &&
+      m.threadId === null &&
+      m.deletedAt === null &&
+      m.authorType === "agent" &&
+      m.agentRunId === null &&
+      !!m.meta.handOffResult &&
+      (m.meta.replyTo as ReplyRef | undefined)?.messageId === requestId;
     const transcript =
       conv.steps?.length || running.size
         ? here
@@ -1049,6 +1063,8 @@ export async function runCase(c: BehaviorCase, options: RunOptions): Promise<Cas
               if (n) return `[notice for @${who}: ${n.kind}${n.refs?.kind ? ` (${n.refs.kind})` : ""}]`;
               // The line before slow work (ADR 0207) is no reply: the judge reads it as what it is.
               if (m.meta.sayNow) return `[@${who}, before its work]: ${m.body}`;
+              if (returnedToRequest(m))
+                return `[hand-off result returned to the original request by @${who}]: ${m.body}`;
               return `[${m.authorUserId ? who : `@${who}`}]: ${m.body}`;
             })
             .join("\n")
@@ -1062,7 +1078,7 @@ export async function runCase(c: BehaviorCase, options: RunOptions): Promise<Cas
     // What the person reads as an agent's message: not a notice, a stretch's card or the line before slow work
     // (ADR 0207), which only starts a reply.
     const agentMessage = (m: (typeof here)[number]) =>
-      m.authorType === "agent" && !notice(m) && !stretchCardOf(m.meta) && !m.meta.sayNow;
+      m.authorType === "agent" && !notice(m) && !stretchCardOf(m.meta) && !m.meta.sayNow && !returnedToRequest(m);
     // Each line before slow work, and how long the person waited for it and for the reply after it.
     const saidNow = said.map((line) => {
       const from = startOf(line.runId);
@@ -1111,6 +1127,7 @@ export async function runCase(c: BehaviorCase, options: RunOptions): Promise<Cas
       handOffs,
       personSaw: {
         agentMessages: here.filter(agentMessage).length,
+        handOffResults: here.filter(returnedToRequest).length,
         noteLines: here.filter((m) => notice(m)?.kind === "agent_note").length,
       },
       agentRuns,

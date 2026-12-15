@@ -24,9 +24,10 @@ export default meta;
 const ago = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toISOString();
 
 /**
- * One conversation where Ada asks for four things in a row (a code session, an approval, a question and a secret), each
- * one more of its messages (ADR 0273, addendum of 2026-12-13): no sky or face of its own, one width, the wait mark
- * leading its first line while it waits for the viewer. `askerId`: who the code session was suggested to.
+ * One conversation where Ada asks for five things in a row (a code session, an approval, a question, a secret and an
+ * event), each one more of its messages (ADR 0273, addendum of 2026-12-13): no sky or face of its own, one width, and
+ * one anatomy (addendum of 2026-12-14): its kind's mark and name on its first line, then what it asks, then the
+ * decision. `askerId`: who the code session was suggested to.
  */
 const asks =
   (style: ChatStyle, askerId?: string) =>
@@ -119,6 +120,9 @@ const asks =
       deliveredAt: null,
       removed: false,
     };
+    // Tomorrow at 13:00 UTC, half an hour: a round time in every zone the catalog runs in.
+    const start = new Date(NOW.getTime() + 24 * 60 * 60_000);
+    start.setUTCHours(13, 0, 0, 0);
     s.messages.push(
       said(
         "q-7",
@@ -126,6 +130,35 @@ const asks =
         "Secret request: NPM_TOKEN",
         2,
         { ...run, meta: { secretRequestId: secretRequest.id, secretRequest } },
+        dm,
+      ),
+      said(
+        "q-8",
+        ada,
+        "Event proposal: Sidebar groups review",
+        1,
+        {
+          ...run,
+          meta: {
+            bodyCode: "calendar_proposal",
+            bodyParams: { title: "Sidebar groups review" },
+            calendarProposalId: "p-review",
+            calendarProposal: {
+              id: "p-review",
+              agentId: ADA_ID,
+              requesterUserId: askerId ?? me,
+              title: "Sidebar groups review",
+              start: start.toISOString(),
+              end: new Date(start.getTime() + 30 * 60_000).toISOString(),
+              participants: [
+                { type: "person", id: "u-joao" },
+                { type: "agent", id: ADA_ID },
+              ],
+              note: "João wants to see the groups open and close before Friday.",
+              status: "pending",
+            },
+          },
+        },
         dm,
       ),
     );
@@ -137,19 +170,18 @@ const asks =
         threadId: null,
         messageId: "q-5",
         createdAt: ago(5),
+        params: { owner: "agentes-chat", repo: "app", pullNumber: 42, merge_method: "squash" },
         why: "The tests passed and João approved the review. The merge ships the login fix.",
       });
-    const org = s.me?.organizations[0];
-    if (org) org.showActivity = false;
     return withChatPrefs(s, { dmStyle: style, channelStyle: style });
   };
 
-/** Waits for the four requests. */
+/** Waits for the five requests. */
 const arrived = async () => {
   await waitFor(
     () => {
-      if (document.querySelectorAll(".ac-msg__body > .rq").length < 4)
-        throw new Error("the four requests aren't in yet");
+      if (document.querySelectorAll(".ac-msg__body > .rq").length < 5)
+        throw new Error("the five requests aren't in yet");
     },
     { timeout: 5000 },
   );
@@ -167,8 +199,144 @@ export const InComfortable: StoryObj = screen(`/org/${ORG_ID}/dm/agent/${ADA_ID}
   play: arrived,
 });
 
-/** The code session was suggested to someone else: who it waits for, where the buttons would be, and nothing to press. */
-export const WaitingForSomeoneElse: StoryObj = screen(`/org/${ORG_ID}/dm/agent/${ADA_ID}`, {
-  state: asks("bubbles", "u-joao"),
+/** In Esquerda: the same cards under each message's name, every row on the left (ADR 0273, addendum of 2026-12-14). */
+export const InLeft: StoryObj = screen(`/org/${ORG_ID}/dm/agent/${ADA_ID}`, {
+  state: asks("left"),
   play: arrived,
+});
+
+/** In Compacto: the same cards in the tight rhythm, a card's anatomy unchanged. */
+export const InCompact: StoryObj = screen(`/org/${ORG_ID}/dm/agent/${ADA_ID}`, {
+  state: asks("compact"),
+  play: arrived,
+});
+
+/** Both requests are for other people. A long list of approvers gets its own line below the title. */
+export const WaitingForSomeoneElse: StoryObj = screen(`/org/${ORG_ID}/dm/agent/${ADA_ID}`, {
+  state(s) {
+    const ready = asks("bubbles", "u-joao")(s);
+    const approval = ready.approvals.find((a) => a.id === "ap-merge");
+    if (!approval) throw new Error("Missing merge request");
+    ready.messages = ready.messages.filter(
+      (m) => m.channelId !== approval.channelId || !["q-6", "q-7", "q-8"].includes(m.id),
+    );
+    approval.canDecide = false;
+    approval.approvers = {
+      label: "Rui Almeida, Jo Castro and Marina Lima",
+      requestedByUserId: null,
+      requesterDecides: false,
+    };
+    return ready;
+  },
+  async play() {
+    await waitFor(
+      () => {
+        const card = document.querySelector('[data-ask-id="ap-merge"]');
+        const title = card?.querySelector(".rq__top-words");
+        const names = card?.querySelector(".rq__waits");
+        if (!title || !names?.textContent?.includes("Marina Lima")) throw new Error("Waiting for the approvers");
+        if (title.getBoundingClientRect().bottom > names.getBoundingClientRect().top + 1)
+          throw new Error("The approvers are crowding the title");
+      },
+      { timeout: 5000 },
+    );
+  },
+});
+
+/**
+ * Two of Ada's own requests (`request_approval`, ADR 0126), one refused and one approved, each answered by her reply:
+ * decided, a request stays its card (in Bolhas the agent's bubble), its title and why kept, how it ended in the
+ * buttons' place, and "Details" opening her words alone, never the tool's values.
+ */
+const decided =
+  (style: ChatStyle) =>
+  (s: FakeState): FakeState => {
+    const dm = seedDm(s, { type: "agent", id: ADA_ID }, { ago: 40, body: "Hi, what should I test?" });
+    const me = s.me?.user.id ?? "";
+    const ada = { type: "agent", id: ADA_ID } as const;
+    const base = s.approvals.find((a) => a.id === "ap-merge");
+    if (!base) return s;
+    // Only these two of hers: none asked before them still waits, so neither says it waits behind one.
+    s.approvals = s.approvals.filter((a) => a.agentId !== ADA_ID);
+    const ask = (id: string, messageId: string, title: string, status: "approved" | "refused", minutes: number) => ({
+      ...base,
+      id,
+      tool: "request_approval",
+      scope: "",
+      connectionId: null,
+      connector: null,
+      channelId: dm,
+      threadId: null,
+      messageId,
+      title,
+      detail: "After the decision I only say in the chat whether it was approved or refused. Nothing else changes.",
+      params: {
+        summary: title,
+        details: "After the decision I only say in the chat whether it was approved or refused. Nothing else changes.",
+      },
+      why: "You asked for a test of the approval flow: approving or refusing changes nothing.",
+      status,
+      reason: status === "refused" ? "Wait for the finance team's review before notifying everyone." : null,
+      createdAt: ago(minutes),
+      decidedAt: ago(minutes - 1),
+      decidedByUserId: me,
+      canDecide: true,
+    });
+    s.approvals.push(
+      ask("ap-test-1", "d-2", "Test card: approving or refusing changes nothing", "refused", 20),
+      ask("ap-test-2", "d-5", "Test card 2: approving or refusing changes nothing", "approved", 10),
+    );
+    const card = (id: string, approvalId: string, title: string, minutes: number) =>
+      said(
+        id,
+        ada,
+        `Approval request: ${title}`,
+        minutes,
+        { meta: { approvalId, bodyCode: "approval_request", bodyParams: { title } } },
+        dm,
+      );
+    s.messages.push(
+      said("d-1", { type: "person", id: me }, "Send me a test card", 22, {}, dm),
+      card("d-2", "ap-test-1", "Test card: approving or refusing changes nothing", 20),
+      said("d-3", ada, "You refused the card, so I changed nothing and won't try again.", 18, {}, dm),
+      said("d-4", { type: "person", id: me }, "Send another one", 12, {}, dm),
+      card("d-5", "ap-test-2", "Test card 2: approving or refusing changes nothing", 10),
+      said("d-6", ada, "You approved the test card. Nothing stands behind it, so nothing changed.", 8, {}, dm),
+    );
+    return withChatPrefs(s, { dmStyle: style, channelStyle: style });
+  };
+
+/** Waits for the two decided requests. */
+const settled = async () => {
+  await waitFor(
+    () => {
+      const cards = document.querySelectorAll(".rq--ended");
+      if (cards.length < 2) throw new Error("the two decided requests aren't in yet");
+      for (const card of cards) {
+        const title = card.querySelector(".rq__top-words");
+        const result = card.querySelector(".rq__result-text");
+        const note = card.querySelector(".rq__result-note p");
+        if (!title || !result || (card.querySelector('[data-tone="danger"]') && !note))
+          throw new Error("Waiting for the decision and reason");
+        const edge = title.getBoundingClientRect().left;
+        for (const line of [result, note]) {
+          if (line && Math.abs(line.getBoundingClientRect().left - edge) > 1)
+            throw new Error("Decision and reason must line up with the request title");
+        }
+      }
+    },
+    { timeout: 5000 },
+  );
+};
+
+/** Decided in Bolhas: each request stays Ada's bubble, how it ended where its buttons were. */
+export const DecidedInBubbles: StoryObj = screen(`/org/${ORG_ID}/dm/agent/${ADA_ID}`, {
+  state: decided("bubbles"),
+  play: settled,
+});
+
+/** Decided without bubbles: each request stays its white card under her name. */
+export const DecidedInComfortable: StoryObj = screen(`/org/${ORG_ID}/dm/agent/${ADA_ID}`, {
+  state: decided("comfortable"),
+  play: settled,
 });

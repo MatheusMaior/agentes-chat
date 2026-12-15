@@ -1,6 +1,6 @@
 import type { BrainSpeed } from "@agenteschat/client";
 import { SPEEDS } from "@agenteschat/client/lib/brain-advanced";
-import { autoContextLine, type ContextLimit, contextSize } from "@agenteschat/client/lib/context-limits";
+import { autoContextLine, contextSize, isContextLimit } from "@agenteschat/client/lib/context-limits";
 import { AUTO } from "@agenteschat/client/lib/providers";
 import { cx, Icon, InfoHint, prefersReducedMotion, Radio, RadioGroup, Segmented, Switch } from "@agenteschat/ui";
 import { Fragment, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
@@ -115,11 +115,11 @@ export function ContextField({
   kind,
   onChange,
 }: {
-  value: ContextLimit | null;
-  options: readonly ContextLimit[];
+  value: number | null;
+  options: readonly number[];
   /** The agent's program: "Automático" says where it summarises. */
   kind: string;
-  onChange: (value: ContextLimit | null) => void;
+  onChange: (value: number | null) => void;
 }) {
   const { t } = useTranslation();
   const shown = value !== null && options.includes(value) ? value : null;
@@ -136,7 +136,11 @@ export function ContextField({
         ]}
       />
       <p className="bd-fold__hint">
-        {shown === null ? autoContextLine(t, kind) : t(`agentPage.work.brain.contextText.${shown}`)}
+        {shown === null
+          ? autoContextLine(t, kind)
+          : isContextLimit(shown)
+            ? t(`agentPage.work.brain.contextText.${shown}`)
+            : t("agentPage.work.brain.advanced.context", { size: contextSize(shown) })}
       </p>
     </>
   );

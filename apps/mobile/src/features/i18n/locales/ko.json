@@ -358,6 +358,9 @@
     "headerAgent": "{{who}}. 프로필 열기",
     "headerChannel": "{{who}}. 옵션",
     "headerMembers": "{{who}}. 참여자 보기",
+    "inPortrait": "그룹 이미지에 표시된 멤버",
+    "otherParticipants": "다른 멤버({{count}}명)",
+    "seeParticipants": "모든 멤버 보기({{count}}명)",
     "switchHint": "길게 눌러 대화 전환",
     "switchTitle": "대화 전환",
     "switchSearch": "대화 검색",
@@ -2649,7 +2652,16 @@
       "routine": "루틴",
       "title": "제목",
       "titlePlaceholder": "위젯의 짧은 이름",
-      "titleSaved": "제목을 저장했어요"
+      "titleSaved": "제목을 저장했어요",
+      "screenAdd": "홈 화면에 추가",
+      "screenTitle": "홈 화면 위젯",
+      "screenPrivacy": "이 위젯이 휴대폰의 위젯 갤러리에 표시돼요. 홈 화면을 보는 사람은 누구나 데이터를 읽을 수 있어요.",
+      "screenAllow": "이 위젯 허용",
+      "screenStop": "데이터 숨기기",
+      "screenIos": "홈 화면의 빈 공간을 길게 누르세요. 편집을 누른 다음 위젯 추가를 누르거나 +를 누르세요. agentes를 검색해 위젯을 추가하세요.",
+      "screenChoose": "표시할 내용을 선택하려면 위젯을 길게 누르고 위젯 편집을 누르세요.",
+      "screenLatest": "이 iPhone에는 마지막으로 허용한 위젯이 표시돼요.",
+      "screenAndroid": "홈 화면의 빈 공간을 길게 누르세요. 위젯을 누르고 agentes를 검색한 다음 위젯을 선택하세요."
     },
     "example": {
       "stats1": "방문자",
@@ -3210,7 +3222,6 @@
     "ringing": "전화가 왔습니다",
     "ringingIn": "{{place}}의 통화",
     "decline": "거절",
-    "reply": "메시지",
     "answer": "받기",
     "endedTitle": "통화 종료",
     "endedIdle": "한동안 조용해서 통화가 끝났습니다.",
@@ -3239,7 +3250,10 @@
       "tabRecap": "요약",
       "tabTranscript": "대화 기록",
       "noTranscript": "이 통화에는 대화 기록이 없습니다",
-      "missing": "채팅의 메시지에서 요약을 여세요"
+      "missing": "채팅의 메시지에서 요약을 여세요",
+      "writing": "요약을 쓰는 중",
+      "failed": "요약을 쓰지 못했습니다",
+      "readTranscript": "대화록 읽기"
     },
     "voice": {
       "title": "음성과 통화",

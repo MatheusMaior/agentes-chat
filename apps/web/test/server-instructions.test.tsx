@@ -6,7 +6,7 @@ setupDom();
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import type { TFunction } from "i18next";
 import { createI18n } from "@/i18n";
-import { connectorDialog, openRow, setUse, toastAction } from "./catalog";
+import { connectorDialog, finishWho, openRow, setUse, toastAction } from "./catalog";
 import { createFakeApi, ORG_ID, seedState } from "./fake-api";
 import { MOCK_INSTRUCTIONS, WORST_INSTRUCTIONS } from "./fakes/custom-connectors";
 import { renderApp, settle } from "./render";
@@ -18,8 +18,8 @@ const click = (el: Element) => act(async () => fireEvent.click(el));
 const flow = () => connectorDialog() as HTMLElement;
 
 /**
- * A server by address connected (the fake signs in at once), then what its agents can do: "Ajustar" on the notice,
- * then its "O que podem fazer" page. `composio`: the list says it is a service through Composio.
+ * A server by address connected (the fake signs in at once), then what its agents can do: "Pronto" on who uses it,
+ * "Ajustar" on the notice, then its "O que podem fazer" page. `composio`: the list says it is a service through Composio.
  */
 async function review(serverUrl: string, { composio = false } = {}) {
   const state = seedState();
@@ -33,6 +33,7 @@ async function review(serverUrl: string, { composio = false } = {}) {
   }
   await renderApp(`/org/${ORG_ID}/settings?connected=custom:${res.server.id}`, { api });
   await settle(8);
+  await finishWho();
   await toastAction("Ajustar");
   await openRow("O que podem fazer");
   return state;

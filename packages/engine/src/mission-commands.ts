@@ -672,6 +672,6 @@ export function runPermissionPrompt(
         )
       : allow();
   }
-  const refusal = badActorRefusal(reason);
+  const refusal = badActorRefusal(reason, input);
   return deny(refusal.message, refusal.code);
 }

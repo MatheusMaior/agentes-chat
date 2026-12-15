@@ -11,6 +11,8 @@ apps/web/public/downloads/agentes-chat-chromium.zip
 files-*.tar.gz
 .DS_Store
 coverage/
+# TypeScript's incremental state (incremental: true in the tsconfigs)
+*.tsbuildinfo
 __pycache__/
 # Coding agents' local state stays out; the project's skills (.claude/skills/) are tracked.
 .claude/*

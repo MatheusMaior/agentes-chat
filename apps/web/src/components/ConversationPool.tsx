@@ -1,32 +1,21 @@
 import { Outlet, useRouterState } from "@tanstack/react-router";
-import { Activity, type ComponentType, lazy, Suspense, useState } from "react";
-import type { ChannelPage as ChannelPageFn } from "@/pages/ChannelPage";
-import type { DmPage as DmPageFn } from "@/pages/DmPage";
+import { Activity, memo, Suspense, useDeferredValue, useState } from "react";
+import { inDesktopApp } from "@/lib/desktop";
+import { preloadable } from "@/lib/lazy-dialog";
 
 /** Number of recently visited conversations kept warm inside React `<Activity mode="hidden">` panes. */
 const POOL_MAX = 6;
 
-type ChannelProps = Parameters<typeof ChannelPageFn>[0];
-type DmProps = Parameters<typeof DmPageFn>[0];
+const LazyChannelPage = preloadable(() => import("@/pages/ChannelPage").then((m) => m.ChannelPage));
+const LazyDmPage = preloadable(() => import("@/pages/DmPage").then((m) => m.DmPage));
 
-let channelPromise: Promise<{ default: ComponentType<ChannelProps> }> | null = null;
-const loadChannel = () => {
-  channelPromise ??= import("@/pages/ChannelPage").then((m) => ({ default: m.ChannelPage }));
-  return channelPromise;
-};
-const LazyChannelPage = lazy(loadChannel);
+/** The workspace prepares both pages in its first quiet batch. Sidebar intent can load either one sooner. */
+export const conversationChunks = [LazyChannelPage.load, LazyDmPage.load] as const;
 
-let dmPromise: Promise<{ default: ComponentType<DmProps> }> | null = null;
-const loadDm = () => {
-  dmPromise ??= import("@/pages/DmPage").then((m) => ({ default: m.DmPage }));
-  return dmPromise;
-};
-const LazyDmPage = lazy(loadDm);
-
-/** Preloads the conversation page chunks on sidebar hover so cold first clicks don't wait on module fetch. */
+/** Preload on sidebar intent. A failed speculative fetch can be tried again on the next visit. */
 export function preloadConversationChunk(kind: "channel" | "dm") {
-  if (kind === "channel") void loadChannel().catch(() => undefined);
-  else void loadDm().catch(() => undefined);
+  const page = kind === "channel" ? LazyChannelPage : LazyDmPage;
+  void page.load().catch(() => undefined);
 }
 
 function ConversationLoadingShell() {
@@ -37,26 +26,24 @@ function ConversationLoadingShell() {
   );
 }
 
-function PooledChannel({ channelId }: { channelId: string }) {
-  return (
-    <Suspense fallback={<ConversationLoadingShell />}>
-      <LazyChannelPage channelId={channelId} />
-    </Suspense>
-  );
-}
-
-function PooledDm({ target }: { target: { agentId: string } | { userId: string } }) {
-  return (
-    <Suspense fallback={<ConversationLoadingShell />}>
-      <LazyDmPage target={target} />
-    </Suspense>
-  );
-}
-
 type PoolEntry =
   | { key: string; kind: "channel"; id: string }
   | { key: string; kind: "dm-agent"; id: string }
   | { key: string; kind: "dm-person"; id: string };
+
+// A pool entry keeps its identity until eviction. Switching Activity mode alone needs no new target
+// object or render of the other conversations in the pool.
+const Conversation = memo(function Conversation({ item }: { item: PoolEntry }) {
+  return (
+    <Suspense fallback={<ConversationLoadingShell />}>
+      {item.kind === "channel" ? (
+        <LazyChannelPage channelId={item.id} />
+      ) : (
+        <LazyDmPage target={item.kind === "dm-agent" ? { agentId: item.id } : { userId: item.id }} />
+      )}
+    </Suspense>
+  );
+});
 
 interface RouteMatch {
   entry: PoolEntry | null;
@@ -103,12 +90,12 @@ function parseConversationKey(routeKey: string): RouteMatch {
   return { entry: null, evictKey: null };
 }
 
-/**
- * Keeps the last `POOL_MAX` visited conversations mounted inside React 19 `<Activity mode="visible" | "hidden">`.
- * Switching back to a recent conversation flips `mode="visible"` in a single frame — zero DOM teardown/rebuild,
- * zero Markdown re-parsing, zero GC pause — while inactive conversations have their effects paused and zero layout cost.
- */
+/** Keep recent conversations mounted, with their effects paused and the DOM hidden when inactive. */
 export function ConversationOutlet({ orgId }: { orgId: string }) {
+  // A saved desktop session can have both its module and history ready on the very first render.
+  // Let the workspace commit while React prepares that first conversation. This value stays true
+  // for the life of the workspace, so switching chats never waits on a deferred route or a timer.
+  const showConversation = useDeferredValue(true, !inDesktopApp());
   // Follow the exact committed leaf match in `s.matches` (the exact array `<Outlet />` renders), returning a
   // primitive string so `useRouterState`'s referential equality never triggers extra renders or store loops.
   const routeKey = useRouterState({
@@ -155,30 +142,18 @@ export function ConversationOutlet({ orgId }: { orgId: string }) {
     setPoolState({ orgId, entries, order });
   }
 
-  // Render the active route (whether `<Outlet />` or the active pooled `<Activity>`) first in DOM order so any
-  // document-level selector (`document.querySelector(".channel__header")`, accessibility landmarks, tests) always
-  // resolves the visible conversation first, while `ChannelPage` preserves scroll across Activity transitions.
-  const orderedEntries = active
-    ? [...entries.filter((e) => e.key === active.key), ...entries.filter((e) => e.key !== active.key)]
-    : entries;
+  if (active && !showConversation) return <ConversationLoadingShell />;
 
+  // Recency controls eviction only. Moving even a hidden sibling can reset WebKit scroll positions
+  // and makes the browser detach and reinsert entire message lists on the way to the active one.
   return (
     <>
       {active === null && <Outlet />}
-      {orderedEntries.map((item) => {
-        const mode = active?.key === item.key ? "visible" : "hidden";
-        return (
-          <Activity key={`${orgId}:${item.key}`} mode={mode}>
-            {item.kind === "channel" ? (
-              <PooledChannel channelId={item.id} />
-            ) : item.kind === "dm-agent" ? (
-              <PooledDm target={{ agentId: item.id }} />
-            ) : (
-              <PooledDm target={{ userId: item.id }} />
-            )}
-          </Activity>
-        );
-      })}
+      {entries.map((item) => (
+        <Activity key={`${orgId}:${item.key}`} mode={active?.key === item.key ? "visible" : "hidden"}>
+          <Conversation item={item} />
+        </Activity>
+      ))}
     </>
   );
 }

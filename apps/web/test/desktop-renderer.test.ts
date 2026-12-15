@@ -7,6 +7,7 @@ setupDom();
 
 import { setWindowSeen, sight, watchSight } from "@agenteschat/ui";
 import { desktopRenderer, desktopReportTags, followWindowSeen } from "@/lib/desktop";
+import { atRule } from "./built-css";
 
 const app = (bridge: object | undefined) => {
   (window as { __agentesDesktop?: object }).__agentesDesktop = bridge;
@@ -92,6 +93,25 @@ test("painted on the CPU, glass is solid and nothing blurs or loops", () => {
   expect(all).toContain("backdrop-filter: none !important");
   expect(all).toContain("-webkit-backdrop-filter: none !important");
   expect(all).toContain("animation-iteration-count: 1 !important");
+});
+
+test("Drive previews appear at once on the CPU and keep their entrance on the GPU and the web", () => {
+  const css = readFileSync(path.join(import.meta.dir, "../src/pages/drive.css"), "utf8");
+  const motion = new window.CSSStyleSheet();
+  motion.replaceSync(atRule(css, "@media (prefers-reduced-motion: no-preference)"));
+  const animates = (renderer?: "cpu" | "gpu") => {
+    const doc = document.implementation.createHTMLDocument();
+    if (renderer) doc.documentElement.dataset.desktopRenderer = renderer;
+    const group = doc.createElement("section");
+    group.className = "drive-group";
+    doc.body.append(group);
+    return [...motion.cssRules].some(
+      (rule) => rule instanceof window.CSSStyleRule && rule.style.animation && group.matches(rule.selectorText),
+    );
+  };
+  expect(animates()).toBe(true);
+  expect(animates("gpu")).toBe(true);
+  expect(animates("cpu")).toBe(false);
 });
 
 test("out of sight, endless loops end their round; behind another window or merely idle, they keep going", () => {

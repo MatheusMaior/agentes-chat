@@ -430,6 +430,17 @@ export const approvalLetterTo = (t: TFunction, letter: NonNullable<ReturnType<ty
   letter.to ? t("approval.email.toList", { to: letter.to }) : letter.reply ? t("approval.email.toSender") : "";
 
 /**
+ * What an agent's own request (`request_approval`, ADR 0126) will do once approved, in its words: its `details` (a
+ * mission's `detail`). Its card says it as the request itself, under the agent's why, never as a tool's values. Null
+ * for any other tool, and when it said nothing more.
+ */
+export function ownRequestWords(approval: Pick<Approval, "tool" | "params">): string | null {
+  if (approval.tool !== "request_approval") return null;
+  const p = approval.params ?? {};
+  return sentText((say(p.details) || say(p.detail)).trim()) || null;
+}
+
+/**
  * Its values in words, label and value ("Issue id", "ACME-177"), one level into objects: a value inside one says
  * which ("Filter › Status"), except a run-by-name call's `arguments`, which are the values of the tool it runs. Lists
  * keep them short (`long: false`, at most `max`): without ids (a UUID says nothing to a person) and,
@@ -467,6 +478,9 @@ function readValues(
   // The public link's reviewed name, count, duration and replacement warning sit on the card.
   // Only the technical disclosure needs the internal ids and the digest.
   if (approval.tool === "request_public_link") return { values: [], whole: false };
+  // An agent's own request (ADR 0126) is no tool's action: its title (`summary`) and its words (`ownRequestWords`) say
+  // all it holds, never as a tool's values with their keys for labels.
+  if (approval.tool === "request_approval") return { values: [], whole: true };
   const ran = innerTool(approval);
   const letter = !long && approvalLetter(approval);
   // The Drive's trash names its files by the titles the server read when the call asked, never by their ids.

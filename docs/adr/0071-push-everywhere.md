@@ -96,3 +96,19 @@ know who it was from.
 6. **Through the relay.** `from` travels with both platforms' messages; the relay checks it (`pushFromOf`) and drops
    it, never the push, when it doesn't check out or the message would no longer fit in 4 KB. A relay from before
    this drops it, and its pushes keep the app's icon.
+
+## Amendment (2026-12-15) for in-app notifications
+
+In §9 the notification now starts as one line over a soft gradient at the top of the screen. The sender,
+message and actions sit directly on that surface. The overlay follows the workspace theme and picks up a
+little of the sender's colour for an agent.
+
+Opening a notification used to move its edges. A pointer near the edge could leave the notification as
+it opened and close it again. The preview and the expanded view now have the same width. Hovering over
+the preview, activating it with the keyboard or tapping it reveals the message and actions below it.
+The separate “View” action goes straight to the conversation. A long message with a destination can show
+a short preview. Questions and their choices remain readable in full, scrolling when necessary.
+
+On the web a lasting reminder and notifications over a tabbed header leave the header controls available.
+On the phone the preview clears the camera, stays on one side of a fold and makes room for the keyboard
+when expanded. Only a waiting reminder can shrink beside the camera.

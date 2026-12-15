@@ -103,7 +103,7 @@ test("while the bulk bar shows, a list's room under its last row outranks the pa
     .flatMap((r) => r.selectors);
   // Only while a bar shows: with none, a list keeps its own bottom padding.
   expect(room.length).toBeGreaterThan(0);
-  for (const s of room) expect(s).toStartWith(":root:has(.ac-bulkbar)");
+  for (const s of room) expect(s).toStartWith(":root[data-bulkbar]");
   const base = `${await read("apps/web/src/layout.css")}${await read("apps/web/src/responsive.css")}`;
   const page = rules(base)
     .filter((r) => r.declarations.some(([p]) => p === "padding" || p === "padding-bottom"))

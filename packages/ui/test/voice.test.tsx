@@ -57,8 +57,6 @@ const labels: VoicePlayerProps["labels"] = {
   seek: "Posição",
   speed: (s) => `Velocidade ${s}`,
   expired: "Áudio expirado",
-  showText: "Ver texto",
-  hideText: "Ocultar texto",
   cantPlay: "Não deu para tocar o áudio.",
   retry: "Tentar de novo",
 };
@@ -66,27 +64,38 @@ const player = (props: Partial<VoicePlayerProps> = {}) =>
   render(<VoicePlayer src="/a" peaks={[0.2, 0.8]} durationMs={12_000} labels={labels} {...props} />);
 
 describe("VoicePlayer", () => {
-  test("one line of the words under the wave, opened in place and closed again", () => {
-    player({ words: "as palavras" });
-    expect(screen.getByRole("button", { name: "Ver texto" }).textContent).toBe("as palavras");
-    fireEvent.click(screen.getByRole("button", { name: "Ver texto" }));
-    expect(screen.queryByRole("button", { name: "Ver texto" })).toBeNull();
-    expect(document.querySelector(".ac-voice__words p")?.textContent).toBe("as palavras");
-    fireEvent.click(screen.getByRole("button", { name: "Ocultar texto" }));
-    expect(screen.getByRole("button", { name: "Ver texto" })).toBeTruthy();
+  test("the words whole under the wave, with nothing to open them", () => {
+    player({ words: "as palavras\nem duas linhas" });
+    const bar = document.querySelector(".ac-voice__bar");
+    const words = document.querySelector(".ac-voice__words");
+    expect(words?.textContent).toBe("as palavras\nem duas linhas");
+    expect(bar?.nextElementSibling).toBe(words);
+    // Play and speed are the player's only keys: the words aren't one.
+    expect(screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Ouvir", "Velocidade 1"]);
   });
 
-  test("no words, no button", () => {
+  test("no words, no line for them", () => {
     player({ words: null });
-    expect(screen.queryByRole("button", { name: "Ver texto" })).toBeNull();
+    expect(document.querySelector(".ac-voice__words")).toBeNull();
+    player({ words: "  " });
+    expect(document.querySelector(".ac-voice__words")).toBeNull();
   });
 
-  test("expired: no play, no seek, says so, and the words still open", () => {
+  test("expired: no play, no seek, says so, and its words still read", () => {
     player({ expired: true, words: "as palavras" });
     expect(screen.queryByRole("button", { name: "Ouvir" })).toBeNull();
     expect(screen.queryByRole("slider")).toBeNull();
     expect(document.body.textContent).toContain("Áudio expirado");
-    expect(screen.getByRole("button", { name: "Ver texto" })).toBeTruthy();
+    expect(document.querySelector(".ac-voice__words")?.textContent).toBe("as palavras");
+  });
+
+  test("in its message's bubble the bubble is its card: no card of its own", () => {
+    const { container } = player({ bubble: true, words: "as palavras" });
+    expect(container.querySelector(".ac-voice.ac-voice--bubble")).not.toBeNull();
+    expect(container.querySelector(".ac-msgcard")).toBeNull();
+    expect(container.querySelector(".ac-voice__words")?.textContent).toBe("as palavras");
+    const { container: card } = player({ words: "as palavras" });
+    expect(card.querySelector(".ac-voice__card.ac-msgcard")).not.toBeNull();
   });
 
   test("one that didn't load says so, and trying again loads it anew", async () => {

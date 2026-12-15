@@ -127,6 +127,11 @@ export type SettingRowProps = SettingRowHelp & {
    * `SettingRows` the two are one group, a step of room apart from the rows around them.
    */
   nested?: boolean;
+  /**
+   * The end beside the words only while the title and each line under it fit on one line beside it; else on its own
+   * line under them (a group with its choice, in a narrow dialog).
+   */
+  fit?: boolean;
   className?: string;
   /** The control (a switch, a select) or the row's actions, at its end; several wrap rather than squeeze. */
   children?: ReactNode;
@@ -156,6 +161,7 @@ export function SettingRow({
   under,
   onOpen,
   nested = false,
+  fit = false,
   className,
   children,
 }: SettingRowProps) {
@@ -236,6 +242,7 @@ export function SettingRow({
     toggle && "ac-setrow--toggle",
     onOpen && "ac-setrow--open",
     nested && "ac-setrow--nested",
+    fit && "ac-setrow--fit",
     className,
   );
   if (onOpen)

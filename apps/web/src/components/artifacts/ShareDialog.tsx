@@ -252,9 +252,7 @@ export function ShareDialog({ artifact, onClose }: { artifact: Artifact; onClose
         save: t("common.save"),
       }}
       afterList={
-        (!readOnly || (publicChannel && artifact.myAccess === "edit")) && (
-          <PublicLink target={{ artifactId: artifact.id }} />
-        )
+        (!readOnly || (publicChannel && artifact.myAccess === "edit")) && <PublicLink artifactId={artifact.id} />
       }
       footerStart={
         <Button

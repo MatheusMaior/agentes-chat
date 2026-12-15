@@ -233,7 +233,8 @@ describe("the card", () => {
     expect(card.to).toBe("2026-11-06");
     expect(card.stats.done).toBe(4);
     expect(card.stats.stuck).toBe(1);
-    expect(card.worked).toEqual([{ kind: "runs", agentId: f.agent.id, channelId: f.general.id, count: 4 }]);
+    // Counts of work done ask nothing of the reader: none listed.
+    expect(card.worked).toEqual([]);
     const kinds = card.rows.map((r) => r.kind);
     expect(kinds).toEqual(["budget", "channel", "unanswered", "routine", "stalled"]);
     const budget = card.rows.find((r) => r.kind === "budget");
@@ -636,8 +637,9 @@ describe("suggestions on the week's card", () => {
     /** The card of a week with work in it, and the agent it offers to archive. */
     const offered = async (userId: string, slot: Date) => {
       await busy(f, slot);
+      // A week of work with no suggestion left to make has nothing for the reader: no card at all.
       const id = (await post(f, userId, slot)) as string;
-      const row = (await cardOf(f, id)).moreRows?.[0];
+      const row = id ? (await cardOf(f, id)).moreRows?.[0] : undefined;
       return { id, row: row?.kind === "retire" ? row : undefined };
     };
 
@@ -691,7 +693,9 @@ describe("suggestions on the week's card", () => {
     expect(await f.db.select().from(schema.contextProposals)).toEqual([]);
     const offered = async (n: number) => {
       await busy(f, week(n));
-      const row = (await cardOf(f, (await post(f, f.owner.id, week(n))) as string)).moreRows?.[0];
+      // A week of work with no suggestion left to make has nothing for the reader: no card at all.
+      const id = await post(f, f.owner.id, week(n));
+      const row = id ? (await cardOf(f, id)).moreRows?.[0] : undefined;
       return row?.kind === "retire" ? row : undefined;
     };
     // With work to report, the oldest is offered. While that one waits, no other agent is: one proposal, not three.

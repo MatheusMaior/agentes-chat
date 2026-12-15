@@ -3,7 +3,7 @@ import { isAppLocale } from "@agenteschat/i18n/locale";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useLocalSearchParams } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
-import { type ComponentRef, useEffect, useRef, useState } from "react";
+import { type ComponentRef, useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AskStore } from "@/features/chat/ask-store";
@@ -26,6 +26,7 @@ import {
   PREVIEW_ROLES,
   statesIn,
 } from "@/features/preview/approval-states";
+import { previewRows } from "@/features/preview/message-rows";
 import { useTour } from "@/features/preview/tour";
 import { PushedHeader } from "@/features/shared/parts";
 import { SheetHostProvider } from "@/features/shared/SheetHost";
@@ -84,6 +85,14 @@ export default function PreviewKitApproval() {
 function Conversation({ shown }: { shown: readonly ApprovalState[] }) {
   const { colors } = useTheme();
   const look = useConversationLook(false, undefined, PREVIEW_CHANNEL);
+  const rows = useMemo(() => {
+    const messages = shown.map((s) => messageOf(s.approval));
+    const names = new Map(shown.map((s) => [s.approval.id, s.name]));
+    return previewRows(messages, look.style).map((row) => ({
+      row,
+      name: names.get(String(row.message.meta?.approvalId)) ?? row.message.id,
+    }));
+  }, [shown, look.style]);
   const headerHeight = useHeaderHeight();
   const safe = useSafeAreaInsets();
   const [asks] = useState(() => new AskStore());
@@ -113,16 +122,14 @@ function Conversation({ shown }: { shown: readonly ApprovalState[] }) {
             automaticallyAdjustContentInsets={false}
             contentContainerStyle={{ paddingTop: headerHeight + 8, paddingBottom: safe.bottom + END_AIR }}
           >
-            {shown.map((s) => (
+            {rows.map(({ name, row }) => (
               <View
-                key={s.name}
+                key={name}
                 onLayout={(e) => {
-                  tops.current.set(s.name, e.nativeEvent.layout.y);
+                  tops.current.set(name, e.nativeEvent.layout.y);
                 }}
               >
-                {/* Each its own turn, as requests asked apart: its face, and its name inside the card. Read only: no
-                    first-time hint under a row, which a conversation shows once. */}
-                <MessageRow message={messageOf(s.approval)} grouped={false} meId={PREVIEW_ME} readOnly />
+                <MessageRow {...row} meId={PREVIEW_ME} readOnly />
               </View>
             ))}
           </ScrollView>

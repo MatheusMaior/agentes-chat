@@ -5,29 +5,35 @@ import { slotText } from "@agenteschat/client/lib/calendar";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { joinNames } from "@agenteschat/client/lib/format";
 import { can } from "@agenteschat/client/lib/permissions";
-import { EventPillAction } from "@agenteschat/ui";
+import { Button } from "@agenteschat/ui";
 import { useTranslation } from "react-i18next";
 import { useActors } from "@/components/actors";
 import { useOrg } from "@/components/org-context";
-import { RequestDone, RequestOpen } from "@/components/RequestCard";
+import { RequestCard, RequestDone } from "@/components/RequestCard";
+import { useDirectory } from "@/hooks/useDirectory";
 import { useToast } from "@/lib/toast";
 
 /**
- * An agent's event proposal in its conversation (`propose_event`): who asked (or who configures the workspace)
- * confirms it there, which creates the event and invites the people, or asks for another time; anyone else reads
- * who confirms it. Decided, one line says how it ended.
+ * An agent's event proposal in its conversation (`propose_event`): the chat's request card, kind `event`, read as every
+ * request is (ADR 0273, addendum of 2026-12-14): the event's title, when it is and who goes under it, the agent's note,
+ * and the decision. Who asked (or who configures the workspace) confirms it there, which creates the event and invites
+ * the people, or asks for another time; anyone else reads who confirms it at the first line's end. Decided, one line
+ * says how it ended.
  */
 export function CalendarProposalCardView({ message, card }: { message: Message; card: CalendarProposalCard }) {
   const { t, i18n } = useTranslation();
   const { org, me } = useOrg();
   const actors = useActors();
+  const dir = useDirectory(org.id);
   const toast = useToast();
   const decide = useCalendarProposal(org.id, { channelId: message.channelId, messageId: message.id });
   const p = card.proposal;
   const label = t("chat.body.calendar_proposal", { title: p.title });
+  // The same key on both, so the card glides into the line that takes its place.
+  const key = `cal:${message.id}`;
   if (p.status !== "pending") {
     return (
-      <RequestDone morphKey={`cal:${message.id}`} done={p.status === "confirmed"} label={label}>
+      <RequestDone morphKey={key} done={p.status === "confirmed"} label={label}>
         <b>{p.title}</b> · {t(p.status === "confirmed" ? "calendar.confirmed" : "calendar.proposalDismissed")}
       </RequestDone>
     );
@@ -39,38 +45,38 @@ export function CalendarProposalCardView({ message, card }: { message: Message; 
       { onError: (error) => toast.show(errorText(t, error, i18n.language), "error") },
     );
   const requester = p.requesterUserId ? actors.name({ type: "person", id: p.requesterUserId }) : "";
+  const confirming = decide.isPending && decide.variables?.decision === "confirm";
   return (
-    <RequestOpen
-      morphKey={`cal:${message.id}`}
-      mine={mine}
-      icon="calendar"
+    <RequestCard
+      id={key}
+      kind="event"
+      agent={dir.anyAgent(p.agentId)}
+      runId={message.agentRunId}
       label={label}
-      action={
-        mine ? (
+      mine={mine}
+      waitingFor={requester ? t("ask.waitingFor", { name: requester }) : undefined}
+      what={p.title}
+      heading={{
+        title: p.title,
+        where: t("calendar.proposalDetail", {
+          when: slotText(i18n.language, p.start, p.end),
+          people: joinNames(p.participants.map(actors.name), t),
+        }),
+      }}
+      lead={p.note ?? undefined}
+      locked={decide.isPending}
+      actions={
+        mine && (
           <>
-            <EventPillAction primary disabled={decide.isPending} onClick={() => run("confirm")}>
+            <Button variant="primary" size="sm" loading={confirming} onClick={() => run("confirm")}>
               {t("calendar.confirm")}
-            </EventPillAction>
-            <EventPillAction disabled={decide.isPending} onClick={() => run("dismiss")}>
+            </Button>
+            <Button size="sm" onClick={() => run("dismiss")}>
               {t("calendar.otherTime")}
-            </EventPillAction>
+            </Button>
           </>
-        ) : undefined
+        )
       }
-      below={
-        <>
-          <p>
-            {t("calendar.proposalDetail", {
-              when: slotText(i18n.language, p.start, p.end),
-              people: joinNames(p.participants.map(actors.name), t),
-            })}
-          </p>
-          {p.note && <p>{p.note}</p>}
-          {!mine && requester && <p>{t("calendar.proposalWaits", { name: requester })}</p>}
-        </>
-      }
-    >
-      {p.title}
-    </RequestOpen>
+    />
   );
 }

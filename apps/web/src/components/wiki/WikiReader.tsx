@@ -8,6 +8,7 @@ import { type AudienceChoice, EVERYONE } from "@agenteschat/client/lib/who-sees"
 import { isImportedPage, leafTitle, wikiImportOf } from "@agenteschat/client/lib/wiki";
 import {
   Avatar,
+  AvatarStack,
   Button,
   Chip,
   Dialog,
@@ -352,7 +353,7 @@ function PageMeta({
           className="wiki-uses-pop"
           trigger={
             <button type="button" className="wiki-chip wiki-chip--line" title={t("wiki.uses.title")}>
-              <span className="wiki-chip__crew">
+              <AvatarStack className="wiki-chip__crew">
                 {reads.agents.slice(0, 3).map((r) => (
                   <AgentAvatar
                     key={r.agentId}
@@ -361,7 +362,7 @@ function PageMeta({
                     size="xs"
                   />
                 ))}
-              </span>
+              </AvatarStack>
               {t("wiki.uses.week", { count: reads.total })}
             </button>
           }

@@ -6,71 +6,96 @@
 .group-face {
   /* The box's side: a size given to the face, else a message face's. */
   --group-face-side: var(--group-face, var(--name-face, 32px));
-  --group-face-gap: max(2px, calc(var(--group-face-side) / 18));
-  --group-face-cell: calc((var(--group-face-side) - var(--group-face-gap)) / 2);
   position: relative;
   flex: none;
   display: grid;
-  grid-template-columns: repeat(2, var(--group-face-cell));
-  grid-template-rows: repeat(2, var(--group-face-cell));
-  gap: var(--group-face-gap);
   width: var(--group-face-side);
   height: var(--group-face-side);
 }
-.group-face__cell,
-.group-face__more {
-  display: grid;
-  width: var(--group-face-cell);
-  height: var(--group-face-cell);
-}
-.group-face__cell > .ac-avatar {
-  width: 100%;
-  height: 100%;
-}
-/* One agent: its face, whole. Two: on a diagonal. Three: two over one. */
-.group-face[data-count="1"] {
-  --group-face-cell: var(--group-face-side);
-  grid-template-columns: var(--group-face-cell);
-  grid-template-rows: var(--group-face-cell);
-}
-.group-face[data-count="2"] > :nth-child(1) {
-  grid-area: 1 / 1;
-}
-.group-face[data-count="2"] > :nth-child(2) {
-  grid-area: 2 / 2;
-}
-.group-face[data-count="3"] > :nth-child(3) {
-  grid-column: 1 / span 2;
-  justify-self: center;
-}
-/*
- * "+N", and the face of a group with no agent yet: New agent's empty face (`.sidebar__new-agent-face`), the tile's
- * hairline and faint top highlight; with no agent, one box (not the grid's four) with the people mark at its middle.
- */
-.group-face__more,
-.group-face--empty {
-  place-items: center;
+.group-face__picture {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
   border-radius: 30%;
-  background: var(--plate-soft, var(--plate));
-  box-shadow:
-    inset 0 0 0 1px var(--line),
-    inset 0 1px 0 rgba(255, 255, 255, 0.55);
-  color: var(--muted);
+  background: var(--pane);
 }
-[data-theme="dark"] :is(.group-face__more, .group-face--empty) {
-  box-shadow:
-    inset 0 0 0 1px var(--line),
-    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+.group-face__picture::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.group-face__cell {
+  position: absolute;
+  display: grid;
+  grid-template-columns: 100%;
+  place-items: center;
+  overflow: hidden;
+}
+.group-face__body {
+  position: relative;
+  display: grid;
+  aspect-ratio: 1;
+}
+/* Two stand shoulder to shoulder. Let the hats and the second portrait cross the shared sky. */
+.group-face[data-count="2"] .group-face__cell {
+  overflow: visible;
+}
+.group-face[data-count="2"] .group-face__cell + .group-face__cell .group-face__body {
+  border-radius: 30%;
+  box-shadow: 0 0 0 1px var(--line);
+}
+/* A fine seam only between the cells. The first portrait of three fills the left column. */
+.group-face[data-count="3"] .group-face__cell:not(:first-child)::after,
+.group-face[data-count="4"] .group-face__cell:nth-child(even)::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 1px;
+  background: var(--pane);
+}
+.group-face[data-count="3"] .group-face__cell:last-child::before,
+.group-face[data-count="4"] .group-face__cell:nth-child(n + 3)::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 1px;
+  background: var(--pane);
+}
+/* Centre the whole silhouette in the row, keeping the opaque badge off the lower faces' eyes. */
+.group-face:has(> .group-face__more) {
+  top: calc(var(--space-1) * -0.5);
+}
+.group-face__picture:has(+ .group-face__more) {
+  transform: translateY(-1px);
 }
 .group-face__more {
-  font-size: calc(var(--group-face-side) * 0.22);
+  position: absolute;
+  box-sizing: border-box;
+  left: 50%;
+  bottom: 0;
+  transform: translate(-50%, 50%);
+  background: color-mix(in srgb, var(--ink) 8%, var(--pane));
+  box-shadow: 0 0 0 1px var(--pane);
+  color: var(--ink2);
+  display: grid;
+  place-items: center;
+  min-width: 2em;
+  height: 1.45em;
+  padding-inline: min(var(--space-1), calc(var(--group-face-side) * 0.09));
+  border-radius: 0.65em;
+  font-size: clamp(calc(var(--text-xs) * 0.75), calc(var(--group-face-side) * 0.275), var(--text-md));
   font-weight: 650;
   font-variant-numeric: tabular-nums;
   line-height: 1;
 }
 .group-face--empty {
-  grid-template-columns: 1fr;
-  grid-template-rows: 1fr;
+  place-items: center;
+  border-radius: 30%;
+  background: var(--plate-soft, var(--plate));
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--muted);
 }
 .group-face--empty > .ac-icon {
   width: 40%;

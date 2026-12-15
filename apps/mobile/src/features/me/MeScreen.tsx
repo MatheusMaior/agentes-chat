@@ -50,7 +50,7 @@ import { AboutPage } from "./AboutPage";
 import { AccountPage } from "./AccountPage";
 import { AppearancePage } from "./AppearanceScreen";
 import { ApprovalsPage } from "./ApprovalsPage";
-import { offersReferrals, openIssuesWithMe, workspacesBeyond } from "./logic";
+import { offersReferrals, openIssuesWithMe, type WorkRow, workRows, workspacesBeyond } from "./logic";
 import {
   ActivityPage,
   LanguagePage,
@@ -63,61 +63,6 @@ import { useChangePhoto } from "./parts";
 import { useMePickers } from "./pickers";
 import { ME_FALLBACK, type MePageHref, meSplit } from "./split";
 import { useWorkspacesAcross, WorkspaceMark } from "./WorkspacesPages";
-
-/** The rows of Você's Work group. */
-type WorkRow =
-  | "issues"
-  | "routines"
-  | "calendar"
-  | "members"
-  | "store"
-  | "skills"
-  | "code"
-  | "wiki"
-  | "dashboards"
-  | "memory"
-  | "threads"
-  | "team"
-  | "archived";
-/**
- * A team's workspace: Threads first, with the count the tab bar's badge had (the Drive took its tab: ADR 0035,
- * addendum of 2026-11-29); the Drive is a tab and Team a row of Agents. Members, the app store and Skills sit with the
- * work too, as the web's workspace menu and sidebar keep them a click away (Settings still lists Members, Skills and
- * Apps; on the iPhone's bottom toolbar the places menu has Members and the app store as well, Android has no such
- * menu). Archived channels last, only while there are some (no longer a link at the end of Conversas).
- */
-const TEAM_WORK: WorkRow[] = [
-  "threads",
-  "issues",
-  "routines",
-  "calendar",
-  "members",
-  "store",
-  "skills",
-  "code",
-  "wiki",
-  "dashboards",
-  "memory",
-  "archived",
-];
-/**
- * A personal workspace (ADR 0159): what its sidebar keeps in sight first (the Drive is a tab), then the rest of its
- * More; Threads and Team (no row in Agents) live here, Team last.
- */
-const PERSONAL_WORK: WorkRow[] = [
-  "routines",
-  "calendar",
-  "issues",
-  "code",
-  "threads",
-  "store",
-  "skills",
-  "wiki",
-  "dashboards",
-  "memory",
-  "team",
-  "archived",
-];
 
 /** Opens a screen over this page with the platform's push (back comes here), in either size. */
 const pushScreen = (href: string) => router.push(href as never);
@@ -175,15 +120,14 @@ let horizonArrived = false;
  * workspace's sky as a band with your photo hanging from it (a tap changes it), your name, your @ and workspace; then
  * grouped lists on the grouped gray, one value per row. Status first (ADR 0084). The workspace as one row: where you
  * are, how many more and the unread elsewhere, opening the list by server (ADR 0154), with the workspace's settings
- * under it. Your agents, alive (a working one says what it does), "Ver todos" to the Agentes tab. Your work (Threads,
- * with the count of those with something new, Issues, Proposals, Routines, Connectors, Skills, Wiki, Dashboards,
- * Memory; the Drive is a tab): the rest of the workspace lives in Settings. The
+ * under it. Your agents, alive (a working one says what it does), "Ver todos" to the Agentes tab. Your work includes
+ * Calendar and its routines. Drive has its own tab. The rest of the workspace lives in Settings. The
  * preferences; Sons and Aparência (a few fixed choices) change in their row through the app's short menu, Idioma (one of
  * many) on its own pushed list. Sair alone in red; the version and build at the foot. Opened many times a day,
  * so nothing here animates beyond the presses and the platform's push, but for your agents rising onto the horizon the
  * first time it opens in a session. A personal workspace
  * (ADR 0159) is yours: no workspace name after your @, your face as its mark, and its work led by what its sidebar
- * keeps in sight (Routines; the Drive is a tab), with Team (no row in Agents) in it. Its sky and your
+ * keeps in sight, starting with Calendar, with Team (no row in Agents) in it. Its sky and your
  * agents hold still while a screen it opened is over it. On a large screen (ADR 0212: the iPhone Duo's inner display)
  * the list stands on the left with the way back in its bar, and the page a row opens stands on the right, the row lit
  * (`PageSplitScreen`); Notificações there while none is chosen. Rows that open anything else push it, as before.
@@ -276,7 +220,7 @@ function MePage() {
         : beyond.servers === 1
           ? t("mobile.me.workspaceMoreElsewhere", { count: beyond.others })
           : t("mobile.me.workspaceMoreServers", { count: beyond.others });
-  // Your work's rows, in the order of the workspace's mode (`TEAM_WORK`, `PERSONAL_WORK`).
+  // The workspace mode determines the order of the rows.
   const work: Record<WorkRow, ReactNode> = {
     issues: (
       <GroupedRow
@@ -288,9 +232,6 @@ function MePage() {
         chevron
         onPress={() => open("/issues")}
       />
-    ),
-    routines: (
-      <GroupedRow key="routines" icon="clock" label={t("routines.title")} chevron onPress={() => open("/routines")} />
     ),
     // The agents' routines, reminders, the tasks due and the events, day by day (the web's Calendário).
     calendar: (
@@ -530,7 +471,7 @@ function MePage() {
           ) : null}
 
           <GroupedHeader>{t("mobile.me.work")}</GroupedHeader>
-          <GroupedList>{(personal ? PERSONAL_WORK : TEAM_WORK).map((key) => work[key])}</GroupedList>
+          <GroupedList>{workRows(personal).map((key) => work[key])}</GroupedList>
 
           <GroupedHeader>{t("mobile.me.preferences")}</GroupedHeader>
           <GroupedList>

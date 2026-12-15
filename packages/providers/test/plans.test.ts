@@ -221,6 +221,25 @@ describe("a plan's public list of models", () => {
 
   afterEach(() => learnPlanModels({ opencode: models("opencode") }));
 
+  test("the public plan carries limits and supported efforts, leaving Chat Completions transport fields out", () => {
+    const read = readPlanModels(go, {
+      data: [
+        listed("deepseek-v4.1-flash", "deepseek/v4.1", "Flash 1214", 1, {
+          limit: { context: 1_000_000, output: 384_000 },
+          capabilities: { reasoning: { effort: ["low", "high", "max"] } },
+          api: { "chat-completions": { compatibility: { reasoning_field: "reasoning_content" } } },
+        }),
+      ],
+    });
+    const flash = read.find((m) => m.id === "deepseek-v4.1-flash");
+    expect(flash).toMatchObject({
+      contextWindow: 1_000_000,
+      maxOutputTokens: 384_000,
+      efforts: ["low", "high", "max"],
+    });
+    expect(flash).not.toHaveProperty("reasoningContent");
+  });
+
   test("names, makers and prices come from the list, the table adds what only it knows", () => {
     const read = readPlanModels(go, list);
     expect(read.find((m) => m.id === "minimax-m3")).toEqual({

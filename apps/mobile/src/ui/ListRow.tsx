@@ -43,7 +43,7 @@ export const LIST_TIME: TextStyle = { fontVariant: ["tabular-nums"] };
 const TIME_VARIANT = IOS ? "footnote" : "caption";
 const ANDROID_TIME: TextStyle = { fontWeight: weights.medium, letterSpacing: 0.5 };
 /** Line 1's name: the semibold headline on iOS; Material's list label on Android, body large at the regular weight. */
-const TITLE_VARIANT = ANDROID ? "body" : "title";
+export const TITLE_VARIANT = ANDROID ? "body" : "title";
 
 export interface ListRowProps extends Omit<PressableProps, "style" | "children"> {
   /** The avatar column's content (`LIST_AVATAR`). */

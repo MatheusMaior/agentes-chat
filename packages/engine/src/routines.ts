@@ -2184,6 +2184,14 @@ export async function setRoutineActive(
 ): Promise<RoutineView> {
   const current = await loadRoutine(deps.db, orgId, id);
   await requireRoutineManager(deps.db, actorId, orgId, current.agentId);
+  const row = await switchRoutine(deps, current, active, actorId);
+  const [view] = await views(deps.db, row ? [row] : [], actorId, deps.hooks);
+  return view as RoutineView;
+}
+
+/** A pause or resume once it is allowed: `actorId` is who did it, null for an operator. */
+async function switchRoutine(deps: RoutineDeps, current: RoutineRow, active: boolean, actorId: string | null) {
+  const { orgId, id } = current;
   // A routine waiting on a person's own connection stays off unless it is theirs.
   const waitsOn = active ? await connectorOf(deps.db, current.id) : null;
   const refusal = waitsOn ? await connectorRefusal(deps.db, current, waitsOn.connectionId) : null;
@@ -2209,8 +2217,31 @@ export async function setRoutineActive(
   const connector = row ? await connectorOf(deps.db, row.id) : null;
   if (row && connector) await syncConnector(deps, row, connector);
   await publishListChanged(deps.pubsub, orgId, "routines");
-  const [view] = await views(deps.db, row ? [row] : [], actorId, deps.hooks);
-  return view as RoutineView;
+  return row;
+}
+
+/**
+ * The operator's pause (operator API, ADR 0056): a routine paused or resumed as a person does on its page, for an
+ * outage or a routine that harms its workspace. Recorded in the workspace's audit log as the operator's when it
+ * changes. Null: no routine with this id in this workspace.
+ */
+export async function setRoutinePausedByOperator(deps: RoutineDeps, orgId: string, id: string, paused: boolean) {
+  const [current] = await deps.db
+    .select()
+    .from(routines)
+    .where(and(eq(routines.id, id), eq(routines.orgId, orgId), isNull(routines.deletedAt)));
+  if (!current) return null;
+  if (current.active === paused) {
+    await switchRoutine(deps, current, !paused, null);
+    await recordAudit(deps.db, {
+      orgId,
+      actor: { type: "system", id: null },
+      action: "operator.routine_paused_changed",
+      target: { type: "routine", id },
+      details: { from: !current.active, to: paused },
+    });
+  }
+  return { routineId: id, paused };
 }
 
 /**
@@ -2297,6 +2328,79 @@ export async function resumeArchivedAgentRoutines(
   }
   if (rows.length > 0) await publishListChanged(deps.pubsub, orgId, "routines");
   return rows.length;
+}
+
+/**
+ * An agent's routines that are on, handed to `toId` as it is archived (the archive dialog's "Passar para"), with the
+ * widgets they redo and its widgets no routine redoes. Each routine passes what `updateRoutine` checks of a new agent
+ * (its conversation, repositories, mailbox, connection, the agent's cap, and that its creator talks to `toId`), or
+ * stays behind for the archive to pause. A refusal undoes only its own routine (a savepoint). Returns how many moved.
+ */
+export async function handRoutinesTo(
+  deps: { db: Database; pubsub?: PubSub },
+  actorId: string,
+  orgId: string,
+  fromId: string,
+  toId: string,
+): Promise<number> {
+  const { db } = deps;
+  const to = await getAgent(db, orgId, toId);
+  if (!to || to.archivedAt) return 0;
+  const rows = await db
+    .select()
+    .from(routines)
+    .where(
+      and(
+        eq(routines.orgId, orgId),
+        eq(routines.agentId, fromId),
+        eq(routines.active, true),
+        isNull(routines.deletedAt),
+      ),
+    );
+  const watched = await watchesOf(
+    db,
+    rows.map((r) => r.id),
+  );
+  let moved = 0;
+  for (const r of rows) {
+    const target = targetOf(r);
+    const ok = await db
+      .transaction(async (raw) => {
+        const tx = raw as unknown as Database;
+        if (r.createdByUserId && !canTalkTo(to, r.createdByUserId, await speakerFor(tx, orgId, r.createdByUserId)))
+          throw new ForbiddenError("Its creator can't talk to that agent");
+        await checkTarget(tx, orgId, toId, target, r.createdByUserId);
+        if (r.eventFilter) await checkGitHubFilter(tx, orgId, toId, githubFilterOf(r.eventFilter));
+        const watch = watched.get(r.id);
+        if (watch) await checkWatchable(tx, orgId, toId, watch.accountId, r.createdByUserId);
+        const connector = await connectorOf(tx, r.id);
+        if (connector) await checkConnectorTrigger(tx, orgId, toId, connector, r.createdByUserId);
+        if (startsRuns(r.triggerType, target)) await checkRoutineCap(tx, orgId, toId, r.id);
+        await tx.update(routines).set({ agentId: toId, updatedAt: new Date() }).where(eq(routines.id, r.id));
+        await tx
+          .update(dashboardWidgets)
+          .set({ agentId: toId, updatedAt: new Date() })
+          .where(and(eq(dashboardWidgets.orgId, orgId), eq(dashboardWidgets.routineId, r.id)));
+        await recordAudit(tx, {
+          orgId,
+          actor: { type: "person", id: actorId },
+          action: "routine.updated",
+          target: { type: "routine", id: r.id },
+          details: { before: { agentId: fromId }, after: { agentId: toId } },
+        });
+        return true;
+      })
+      .catch(() => false);
+    if (ok) moved++;
+  }
+  await db
+    .update(dashboardWidgets)
+    .set({ agentId: toId, updatedAt: new Date() })
+    .where(
+      and(eq(dashboardWidgets.orgId, orgId), eq(dashboardWidgets.agentId, fromId), isNull(dashboardWidgets.routineId)),
+    );
+  if (moved > 0) await publishListChanged(deps.pubsub, orgId, "routines");
+  return moved;
 }
 
 /**

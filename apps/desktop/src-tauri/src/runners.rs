@@ -4,19 +4,18 @@
 //!
 //! Each home lives in `~/.agentes-runner/orgs/<localId>/` and runs the bundled sidecar
 //! `agentes-runner app --home <dir>`. Its stdout carries one JSON line per message of the
-//! control protocol (`packages/adapters/src/runner-control.ts`); we forward every line to the
-//! web views as the `runner://line` event, tagged with the home id, and write the web view's
-//! requests to its stdin. Product logic stays in the runner and in TypeScript: this file only
-//! spawns, relays, restarts with backoff and stops.
+//! control protocol (`packages/adapters/src/runner-control.ts`); we relay shared events and individual
+//! replies with the home id and write the web view's requests to its stdin. Product logic stays
+//! in the runner and in TypeScript: this file only spawns, relays, restarts with backoff and stops.
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, Once};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 use tauri_plugin_shell::ShellExt;
@@ -43,9 +42,9 @@ pub struct RunnerInfo {
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct LinePayload {
-    home_id: String,
-    line: String,
+struct LinePayload<'a> {
+    home_id: &'a str,
+    line: &'a str,
 }
 
 #[derive(Clone, Serialize)]
@@ -73,6 +72,7 @@ struct Runner {
 #[derive(Default)]
 pub struct Runners {
     inner: Mutex<BTreeMap<String, Runner>>,
+    prepared: Once,
     quitting: AtomicBool,
     shut_down: AtomicBool,
 }
@@ -116,14 +116,15 @@ fn make_private_dir(dir: &PathBuf) -> Result<(), String> {
     Ok(())
 }
 
+/// Local web views that consume runner control events (never broadcast to the remote site `main` or `main-cover`).
+const RUNNER_LISTENERS: &[&str] = &["popover", crate::app_layer::LABEL, crate::notch::LABEL];
+
 fn emit_state(app: &AppHandle, home_id: &str, running: bool, removed: bool) {
-    let _ = app.emit(
+    crate::emit_to_views(
+        app,
+        RUNNER_LISTENERS,
         STATE_EVENT,
-        StatePayload {
-            home_id: home_id.to_string(),
-            running,
-            removed,
-        },
+        &StatePayload { home_id: home_id.to_string(), running, removed },
     );
 }
 
@@ -133,9 +134,16 @@ impl Runners {
         self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
+    /// Fast in-memory check: whether any runner home exists at all (zero disk I/O).
+    pub fn has_any(&self) -> bool {
+        !self.lock().is_empty()
+    }
+
     /// Whether any home is signed in to an organization (its config holds a token).
     pub fn any_paired(&self) -> bool {
-        self.lock().values().any(|r| paired_home(&r.dir))
+        // Menu refreshes can involve several files. Leave the runner map free for IPC during those reads.
+        let homes: Vec<_> = self.lock().values().map(|r| r.dir.clone()).collect();
+        homes.iter().any(|dir| paired_home(dir))
     }
 
     pub fn is_shut_down(&self) -> bool {
@@ -154,13 +162,9 @@ impl Runners {
             .collect()
     }
 
-    /// Finds the homes on disk and starts one runner for each of the app's own (before any runs, attempts that
-    /// never finished signing in go).
-    pub fn start_all(&self, app: &AppHandle) {
-        if let Ok(root) = orgs_root(app) {
-            drop_unpaired(&root);
-        }
-        self.rescan(app);
+    /// Startup runs in the background. Finish its cleanup before a new pairing can create a still-empty home.
+    fn prepare(&self, root: &std::path::Path) {
+        self.prepared.call_once(|| drop_unpaired(root));
     }
 
     /// Runs the homes of the app's on disk: the runner of each one that isn't running yet starts (new homes of
@@ -171,6 +175,7 @@ impl Runners {
             return;
         }
         let Ok(root) = orgs_root(app) else { return };
+        self.prepare(&root);
         let own = crate::local_server::answering_loopback(app);
         let homes = app_homes(&root, own.as_deref());
         let gone: Vec<String> = {
@@ -218,6 +223,7 @@ impl Runners {
     /// A new, empty home (the caller then sends `pair.start`).
     pub fn add(&self, app: &AppHandle) -> Result<String, String> {
         let root = orgs_root(app)?;
+        self.prepare(&root);
         let id = new_id();
         let dir = root.join(&id);
         make_private_dir(&root)?;
@@ -230,6 +236,9 @@ impl Runners {
     pub fn spawn(&self, app: &AppHandle, home_id: &str) -> Result<(), String> {
         {
             let mut map = self.lock();
+            if self.is_quitting() {
+                return Err("quitting".into());
+            }
             let runner = map.get_mut(home_id).ok_or("unknown home")?;
             if runner.child.is_some() {
                 return Ok(());
@@ -257,8 +266,8 @@ impl Runners {
                 while let Some(event) = rx.recv().await {
                     match event {
                         CommandEvent::Stdout(bytes) => {
-                            for line in lines.push(&bytes) {
-                                handle_line(&app, &id, generation, &line);
+                            for (line, kind) in lines.push(&bytes) {
+                                handle_line(&app, &id, generation, &line, kind);
                             }
                         }
                         CommandEvent::Terminated(payload) => {
@@ -451,70 +460,91 @@ struct LineSplitter {
     buf: Vec<u8>,
 }
 
-/// A whole protocol line: every message is one JSON object (a bare number or string could be the
-/// tail of a line cut in two).
-fn is_json(bytes: &[u8]) -> bool {
-    bytes.iter().find(|b| !b.is_ascii_whitespace()) == Some(&b'{')
-        && matches!(serde_json::from_slice::<serde_json::Value>(bytes), Ok(serde_json::Value::Object(_)))
+/// The fields used by the shell. Serde skips the rest, including large logos, logs and diagnostics.
+#[derive(Deserialize)]
+struct Envelope<'a> {
+    #[serde(rename = "type", borrow)]
+    kind: Option<&'a str>,
+    #[serde(borrow)]
+    id: Option<&'a str>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Delivery {
+    Shared,
+    Hello,
+    Reply { label: &'static str, event: &'static str },
+}
+
+/// A complete object, even when the plugin stripped its newline. Keep unknown ids compatible with older clients.
+/// An independent event name per client keeps Tauri from sending the payload to other web views' JS engines.
+fn delivery(bytes: &[u8]) -> Option<Delivery> {
+    if bytes.len() > MAX_LINE
+        || bytes.iter().find(|b| !b.is_ascii_whitespace()) != Some(&b'{')
+        || bytes.iter().rev().find(|b| !b.is_ascii_whitespace()) != Some(&b'}')
+    {
+        return None;
+    }
+    let header: Envelope<'_> = serde_json::from_slice(bytes).ok()?;
+    match header.kind {
+        Some("hello") => Some(Delivery::Hello),
+        Some("reply") => Some(match header.id.and_then(|id| id.split_once('-')).map(|(prefix, _)| prefix) {
+            Some("app") => Delivery::Reply { label: crate::app_layer::LABEL, event: "runner://reply/app" },
+            Some("popover") => Delivery::Reply { label: "popover", event: "runner://reply/popover" },
+            Some("notch") => Delivery::Reply { label: crate::notch::LABEL, event: "runner://reply/notch" },
+            _ => Delivery::Shared,
+        }),
+        _ => Some(Delivery::Shared),
+    }
 }
 
 impl LineSplitter {
-    fn push(&mut self, chunk: &[u8]) -> Vec<Vec<u8>> {
+    fn push(&mut self, chunk: &[u8]) -> Vec<(Vec<u8>, Delivery)> {
         let mut out = Vec::new();
-        if !self.buf.is_empty() {
-            let first = match chunk.iter().position(|b| *b == b'\n') {
-                Some(pos) => &chunk[..pos],
-                None => chunk,
-            };
-            if is_json(first) {
-                let mut joined = self.buf.clone();
-                joined.extend_from_slice(first);
-                if !is_json(&joined) {
+        for part in chunk.split_inclusive(|b| *b == b'\n') {
+            let piece = part.strip_suffix(b"\n").unwrap_or(part);
+            let before = self.buf.len();
+            self.buf.extend_from_slice(piece);
+            if let Some(kind) = delivery(&self.buf) {
+                out.push((std::mem::take(&mut self.buf), kind));
+                continue;
+            }
+            if before > 0 {
+                // A whole line after stray output. A valid continuation always wins (even a nested object).
+                if let Some(kind) = delivery(piece) {
                     self.buf.clear();
+                    out.push((piece.to_vec(), kind));
                 }
             }
-        }
-        self.buf.extend_from_slice(chunk);
-        while let Some(pos) = self.buf.iter().position(|b| *b == b'\n') {
-            let line: Vec<u8> = self.buf.drain(..=pos).collect();
-            out.push(line);
-        }
-        if is_json(&self.buf) {
-            out.push(std::mem::take(&mut self.buf));
-        }
-        if self.buf.len() > MAX_LINE {
-            self.buf.clear();
+            if part.ends_with(b"\n") || self.buf.len() > MAX_LINE {
+                self.buf.clear();
+            }
         }
         out
     }
 }
 
-fn handle_line(app: &AppHandle, home_id: &str, generation: u64, raw: &[u8]) {
-    let text = String::from_utf8_lossy(raw);
+fn handle_line(app: &AppHandle, home_id: &str, generation: u64, raw: &[u8], kind: Delivery) {
+    let Ok(text) = std::str::from_utf8(raw) else { return };
     let line = text.trim();
-    if line.is_empty() || line.len() > MAX_LINE {
-        return;
-    }
-    if line.contains("\"hello\"") {
-        if let Ok(value) = serde_json::from_str::<serde_json::Value>(line) {
-            if value.get("type").and_then(|t| t.as_str()) == Some("hello") {
-                let runners = app.state::<Runners>();
-                let mut map = runners.lock();
-                if let Some(runner) = map.get_mut(home_id) {
-                    if runner.generation == generation {
-                        runner.hello = Some(value);
-                    }
+    if kind == Delivery::Hello {
+        if let Ok(value) = serde_json::from_str(line) {
+            let runners = app.state::<Runners>();
+            let mut map = runners.lock();
+            if let Some(runner) = map.get_mut(home_id) {
+                if runner.generation == generation {
+                    runner.hello = Some(value);
                 }
             }
         }
     }
-    let _ = app.emit(
-        LINE_EVENT,
-        LinePayload {
-            home_id: home_id.to_string(),
-            line: line.to_string(),
-        },
-    );
+    let payload = LinePayload { home_id, line };
+    match kind {
+        Delivery::Reply { label, event } => {
+            let _ = app.emit_to(label, event, &payload);
+        }
+        _ => crate::emit_to_views(app, RUNNER_LISTENERS, LINE_EVENT, &payload),
+    }
 }
 
 /// The homes on disk the app runs, by id: every signed-in home but the ones another program keeps
@@ -584,17 +614,41 @@ fn home_config(dir: &std::path::Path) -> Option<serde_json::Value> {
 
 /// A home's `config.json` has a machine token: it is signed in (the token itself is never read further).
 fn paired_home(dir: &std::path::Path) -> bool {
-    fs::read_to_string(dir.join("config.json"))
-        .ok()
-        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
-        .and_then(|v| v.get("token").and_then(|t| t.as_str()).map(|t| !t.is_empty()))
-        .unwrap_or(false)
+    home_config(dir).is_some_and(|v| v.get("token").and_then(|t| t.as_str()).is_some_and(|t| !t.is_empty()))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{app_homes, drop_unpaired, host_homes_in, no_longer_ours, LineSplitter};
+    use super::{app_homes, delivery, drop_unpaired, host_homes_in, no_longer_ours, Delivery, LineSplitter};
     use std::path::PathBuf;
+
+    #[test]
+    fn the_menu_sees_pairing_changes_without_restarting_the_runner() {
+        let dir = std::env::temp_dir().join(format!("agentes-menu-{}", std::process::id()));
+        let runners = super::Runners::default();
+        std::fs::create_dir_all(&dir).unwrap();
+        runners.lock().insert("local".into(), super::Runner::new(dir.clone()));
+        let config = dir.join("config.json");
+        std::fs::write(&config, r#"{"token":""}"#).unwrap();
+        assert!(!runners.any_paired());
+        std::fs::write(&config, r#"{"token":"example"}"#).unwrap();
+        assert!(runners.any_paired());
+        std::fs::remove_dir_all(dir).unwrap();
+        assert!(!runners.any_paired());
+    }
+
+    #[test]
+    fn an_early_pairing_survives_the_startup_scan() {
+        let root = std::env::temp_dir().join(format!("agentes-pairing-{}", std::process::id()));
+        let runners = super::Runners::default();
+        std::fs::create_dir_all(root.join("abandoned")).unwrap();
+        runners.prepare(&root);
+        assert!(!root.join("abandoned").exists());
+        std::fs::create_dir_all(root.join("pairing")).unwrap();
+        runners.prepare(&root);
+        assert!(root.join("pairing").exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn no_homes_no_runner_and_a_terminal_install_s_homes_left_alone() {
@@ -668,8 +722,22 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 
-    fn texts(lines: Vec<Vec<u8>>) -> Vec<String> {
-        lines.into_iter().map(|l| String::from_utf8(l).unwrap().trim().to_string()).collect()
+    #[test]
+    fn only_replies_with_a_known_client_prefix_go_to_a_single_view() {
+        for (name, label) in [("app", "main-app"), ("popover", "popover"), ("notch", crate::notch::LABEL)] {
+            let line = format!(r#"{{"data":{{"type":"hello"}},"id":"{name}-abc-42","type":"reply"}}"#);
+            let Some(Delivery::Reply { label: view, event }) = delivery(line.as_bytes()) else { panic!() };
+            assert_eq!(label, view);
+            assert_eq!(event, format!("runner://reply/{name}"));
+        }
+        assert_eq!(delivery(br#"{"type":"event","event":{"type":"reply","id":"app-1"}}"#), Some(Delivery::Shared));
+        assert_eq!(delivery(br#"{"type":"reply","id":"other-app-1"}"#), Some(Delivery::Shared));
+        assert_eq!(delivery(br#"{"type":"hello"}"#), Some(Delivery::Hello));
+        assert_eq!(delivery(br#"{"type":"reply","id":"app-1""#), None);
+    }
+
+    fn texts(lines: Vec<(Vec<u8>, Delivery)>) -> Vec<String> {
+        lines.into_iter().map(|(l, _)| String::from_utf8(l).unwrap().trim().to_string()).collect()
     }
 
     #[test]

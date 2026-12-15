@@ -38,12 +38,10 @@ const click = async (name: string | RegExp) => {
 };
 const dialog = (name: string | RegExp) => body().findByRole("dialog", { name }, { timeout: 5000 });
 
-/** "Can use" on the overview, then "See": what of it asks for approval, by connector. */
+/** "See" under Apps on the overview: what of it asks for approval, by connector. */
 export const WhatAsksForApproval: StoryObj = screen(page(), {
   prepare: withGitHub,
   play: async () => {
-    await click(/^Can use/);
-    await dialog("Can use");
     await click("See what asks for approval");
     await dialog("What Ada can use");
   },

@@ -12,7 +12,7 @@
 //! thread of its own, so a page that is told something never runs inside a message WebView2 pumps while it starts.
 
 use std::mem::size_of;
-use std::sync::atomic::{AtomicIsize, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU8, Ordering};
 use std::sync::{mpsc, OnceLock};
 
 use tauri::{AppHandle, Manager};
@@ -112,13 +112,25 @@ unsafe fn make(parent: HWND) -> Option<HWND> {
     .ok()
 }
 
+/// A placement is already queued on the main thread (coalesces live-resize bursts).
+static SNAP_QUEUED: AtomicBool = AtomicBool::new(false);
+
 /// Over the maximize button and above the web views, or hidden where the window shows no buttons of the page's.
 pub fn place(app: &AppHandle) {
     if OVER.load(Ordering::Acquire) == 0 {
         return;
     }
+    if SNAP_QUEUED.swap(true, Ordering::AcqRel) {
+        return;
+    }
     let handle = app.clone();
-    let _ = app.run_on_main_thread(move || place_now(&handle));
+    let queued = app.run_on_main_thread(move || {
+        SNAP_QUEUED.store(false, Ordering::Release);
+        place_now(&handle);
+    });
+    if queued.is_err() {
+        SNAP_QUEUED.store(false, Ordering::Release);
+    }
 }
 
 fn place_now(app: &AppHandle) {
@@ -201,7 +213,7 @@ fn ask(what: Ask) {
     }
 }
 
-/// Every page that draws the buttons lights its maximize button as the system would (the kit's `html[data-snap]`).
+/// Every visible page that draws the buttons lights its maximize button as the system would (the kit's `html[data-snap]`).
 fn tell(app: &AppHandle, pointer: u8) {
     let script = match pointer {
         ON => "document.documentElement.dataset.snap='hover'",
@@ -209,6 +221,9 @@ fn tell(app: &AppHandle, pointer: u8) {
         _ => "delete document.documentElement.dataset.snap",
     };
     for label in title_bar::VIEWS {
+        if !title_bar::view_visible(app, label) {
+            continue;
+        }
         if let Some(view) = app.get_webview(label) {
             let _ = view.eval(script);
         }

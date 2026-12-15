@@ -18,6 +18,7 @@
       "default": "./src/agent/engine.js"
     },
     "./agent/aura": "./src/agent/aura.ts",
+    "./agent/group": "./src/agent/group.ts",
     "./agent/stickers": "./src/agent/stickers.ts",
     "./computer/portrait": {
       "types": "./src/computer/portrait.d.ts",
@@ -25,6 +26,7 @@
     },
     "./brand/marks": "./src/brand/marks.ts",
     "./icons/data": "./src/icons/data.ts",
+    "./icons/window": "./src/icons/window.ts",
     "./presence/badge": "./src/presence/badge.ts",
     "./presence/status-icons": "./src/presence/status-icons.ts",
     "./sfx": "./src/sfx/synth.ts",
@@ -32,6 +34,7 @@
     "./sky/engine": "./src/sky/engine.ts",
     "./sky/math": "./src/sky/math.ts",
     "./sky/forming": "./src/sky/forming.ts",
+    "./sky/ripples": "./src/sky/ripples.ts",
     "./sky/horizon": "./src/sky/horizon.ts",
     "./sky/chart": "./src/sky/chart.ts",
     "./sky/accent": "./src/sky/accent.ts",

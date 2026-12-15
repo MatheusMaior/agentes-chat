@@ -40,23 +40,8 @@ const PALETTE_RECENTS = 8;
  * options: its tabs, its settings and "Change AI model".
  */
 export function CommandMenu() {
-  const { t, i18n } = useTranslation();
-  const { org, me } = useOrg();
-  const dir = useDirectory(org.id);
-  const channels = useChannels(org.id);
-  const server = useAuthConfig().data;
-  // Code only where it has anything for me, as in the sidebar (ADR 0215 §12).
-  const code = offersCode(useOverview(org.id).data?.code, useSidebarItems(org.id).data);
-  const navigate = useNavigate();
-  const invite = useInviteDialog();
-  const newAgent = useNewAgent();
-  const appStore = useAppStore();
-  const theme = useTheme();
   const [creatingChannel, setCreatingChannel] = useState(false);
   const [open, setOpen] = useState(false);
-  // The wiki only when the palette is open (no request on every page).
-  const wiki = useWikiTree(org.id, open);
-  const recents = useRecents(org.id, open);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -72,6 +57,37 @@ export function CommandMenu() {
       window.removeEventListener("agentes:palette", onOpen);
     };
   }, []);
+
+  return (
+    <>
+      {creatingChannel && <NewChannelDialog open={creatingChannel} onOpenChange={setCreatingChannel} />}
+      {open && <CommandMenuOpen onOpenChange={setOpen} setCreatingChannel={setCreatingChannel} />}
+    </>
+  );
+}
+
+/** Mounted only while ⌘K is open so unread/channel/directory updates never rebuild palette items while closed. */
+function CommandMenuOpen({
+  onOpenChange,
+  setCreatingChannel,
+}: {
+  onOpenChange: (open: boolean) => void;
+  setCreatingChannel: (open: boolean) => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const { org, me } = useOrg();
+  const dir = useDirectory(org.id);
+  const channels = useChannels(org.id);
+  const server = useAuthConfig().data;
+  // Code only where it has anything for me, as in the sidebar (ADR 0215 §12).
+  const code = offersCode(useOverview(org.id).data?.code, useSidebarItems(org.id).data);
+  const navigate = useNavigate();
+  const invite = useInviteDialog();
+  const newAgent = useNewAgent();
+  const appStore = useAppStore();
+  const theme = useTheme();
+  const wiki = useWikiTree(org.id, true);
+  const recents = useRecents(org.id, true);
 
   const goTo = t("palette.goTo");
   const items = useMemo<PaletteItem[]>(() => {
@@ -367,6 +383,7 @@ export function CommandMenu() {
     newAgent,
     appStore,
     theme,
+    setCreatingChannel,
   ]);
 
   // "Pedir a um agente": the agents I can talk to, with what was typed.
@@ -397,18 +414,15 @@ export function CommandMenu() {
   );
 
   return (
-    <>
-      <NewChannelDialog open={creatingChannel} onOpenChange={setCreatingChannel} />
-      <CommandPalette
-        open={open}
-        onOpenChange={setOpen}
-        items={items}
-        extra={extra}
-        label={t("palette.open")}
-        placeholder={t("palette.placeholder")}
-        listLabel={t("palette.results")}
-        emptyText={(q) => t("palette.empty", { q })}
-      />
-    </>
+    <CommandPalette
+      open
+      onOpenChange={onOpenChange}
+      items={items}
+      extra={extra}
+      label={t("palette.open")}
+      placeholder={t("palette.placeholder")}
+      listLabel={t("palette.results")}
+      emptyText={(q) => t("palette.empty", { q })}
+    />
   );
 }

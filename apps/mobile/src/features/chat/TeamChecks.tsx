@@ -26,31 +26,27 @@ const ICONS: Record<ReturnType<typeof targetKind>, IconName> = {
  * open under it.
  */
 export function TeamChecks({ message: m }: { message: Message }) {
-  const list = teamChecksOf(m.meta);
+  const list = teamChecksOf(m.meta, m.author.id);
   // Lines under the message's words: the body's card gap above them, as every card in a message.
   const cardTop = useCardTop();
   if (m.author.type !== "agent" || list.length === 0) return null;
   return (
     <View style={[styles.list, cardTop]}>
       {list.map((c) => (
-        <Row key={c.id} check={c} selfId={m.author.id} />
+        <Row key={c.id} check={c} />
       ))}
     </View>
   );
 }
 
-function Row({ check, selfId }: { check: TeamCheck; selfId: string | null }) {
+function Row({ check }: { check: TeamCheck }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const match = check.matches[0];
   const target = check.targets[0] ?? "";
   if (!match) return null;
   const when = agoText(t, agoOf(match.at, Date.now()));
-  const key = !match.agentId
-    ? "teamChecks.someone"
-    : match.agentId === selfId
-      ? "teamChecks.self"
-      : "teamChecks.teammate";
+  const key = !match.agentId ? "teamChecks.someone" : "teamChecks.teammate";
   const runs = boldRuns(t(key as "teamChecks.teammate", { target, when, who: match.agentName ?? "" }) as string);
   const detail = [match.summary, match.channelName ? t("teamChecks.inChannel", { channel: match.channelName }) : null]
     .filter(Boolean)

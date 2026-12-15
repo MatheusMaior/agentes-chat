@@ -290,6 +290,22 @@ people than asked.
     2 × 2, M 4 × 2 (4 × 3 for the tall kinds above), L 4 × 4. The phone keeps its two columns with heights from the
     content: a widget 4 or more cells wide takes the row. The short note limit (§1, §17) goes with the 2-wide card.
 
+24. **Choosing and folding on Home (2026-12-14).** Home offers the dashboards the member can see, a way back to
+    My Home and a link to the full list. An administrator can set one dashboard already shared with the whole
+    workspace as the default, or clear it. A partial unique index permits one default per organization. Deleting
+    that board or narrowing its audience clears the flag in the same write. Setting a default never grants access
+    or changes anyone's widgets.
+
+    This extends §18. A membership with no choice follows the workspace default, including existing members and
+    people who join later. A personal choice takes precedence while the board is visible. Choosing My Home stores
+    the member's own home board id. The API still accepts and returns null for My Home. Choosing the workspace
+    default again clears the preference. The list returns the effective board, the default and whether the member
+    follows it. With no visible choice and no default, Home shows the person's own board.
+
+    On the web the five Home sections fold independently, remembered in the browser per member and organization.
+    Folding fixed tiles frees their cells for widgets. Organize temporarily restores the tiles to their saved
+    places. On a phone the board switcher stays beside the title even when the widget strip is folded.
+
 ## Consequences
 
 - One more kind of routine: Routines lists widget routines with their widget, and the routine code paths branch on the

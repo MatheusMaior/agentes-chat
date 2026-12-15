@@ -11,11 +11,13 @@ import {
   Button,
   CARD_PAD,
   EmptyState,
+  FacePile,
   GroupedFooter,
   GroupedList,
   GroupedRow,
   SkeletonList,
   Text,
+  useTheme,
 } from "@/ui";
 import { router } from "@/ui/navigation";
 import { fullLook } from "../agents/edit";
@@ -53,6 +55,7 @@ function useReviewer() {
 
 export function TeamTemplatesScreen() {
   const { t, i18n } = useTranslation();
+  const { colors } = useTheme();
   const { orgId, org } = useOrg();
   const held = usePlanHold(orgId, org) !== null;
   const name = useReviewer();
@@ -75,7 +78,7 @@ export function TeamTemplatesScreen() {
             sub={x.sub}
             subLines={2}
             below={
-              <View style={styles.faces}>
+              <FacePile size={TEMPLATE_FACE} ground={colors.raised} style={styles.faces}>
                 {x.team.agents.map((a) => (
                   <AgentAvatar
                     key={a.handle}
@@ -85,7 +88,7 @@ export function TeamTemplatesScreen() {
                     live={false}
                   />
                 ))}
-              </View>
+              </FacePile>
             }
             chevron
             onPress={() => router.push({ pathname: "/team-template", params: { id: x.id } })}
@@ -207,7 +210,7 @@ export function TeamTemplateScreen({ id }: { id: string }) {
 
 const styles = StyleSheet.create({
   // A template's team under its name and line.
-  faces: { flexDirection: "row", flexWrap: "wrap", gap: 2, paddingTop: 6 },
+  faces: { paddingTop: 6 },
   // The team inside the list's surface, at a card's padding.
   team: { padding: CARD_PAD },
   // Under the footer's words, as far in.

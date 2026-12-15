@@ -8,6 +8,7 @@ import * as Linking from "expo-linking";
 import { usePathname, useSegments } from "expo-router";
 import { useEffect, useRef } from "react";
 import { Keyboard, Platform, Settings } from "react-native";
+import { island } from "@/features/island/island";
 import { useLaunched } from "@/features/launch/launched";
 import { STORED, writeValueSync } from "@/lib/storage";
 import { NOW, ORG_ID } from "../../web/test/fake-api";
@@ -187,6 +188,17 @@ export function PicturesHost() {
   const pathname = usePathname();
   const segments = useSegments() as string[];
   const launched = useLaunched();
+  useEffect(() => {
+    const { notice } = world.world;
+    if (!launched || !notice) return;
+    // Keep the notice in view until the picture is taken, even on a slow cold start.
+    island.pause("picture", true);
+    island.arrive(notice);
+    return () => {
+      island.pause("picture", false);
+      island.settle(notice.id);
+    };
+  }, [launched]);
   const seen = useRef<Seen>({ pathname, segments, launched });
   seen.current = { pathname, segments, launched };
   useEffect(() => {

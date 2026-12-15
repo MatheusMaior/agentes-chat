@@ -126,9 +126,10 @@ describe("live row and Parar", () => {
     await settle(4);
     const reply = document.querySelector('[data-message-id="m-reply"]') as HTMLElement;
     expect(reply.querySelector(".ac-msg__text")?.textContent).toBe("Deu 2.");
-    const head = reply.querySelector(".ac-tools__head") as HTMLElement;
-    expect(head.getAttribute("aria-expanded")).toBe("false");
-    await act(async () => fireEvent.click(head));
+    // Folded into a quiet line on its name's line, which opens them.
+    const via = reply.querySelector(".ac-msg__head .ac-tools__via") as HTMLElement;
+    expect(via.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => fireEvent.click(via));
     const lines = [...reply.querySelectorAll<HTMLElement>("button.ac-tools__row")];
     expect(lines).toHaveLength(2);
     expect(lines.at(-1)?.textContent).toContain("Rodou 1 linha de python · saída 2 B");

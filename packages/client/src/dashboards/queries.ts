@@ -225,17 +225,45 @@ export function useSetHomeDashboard(orgId: string) {
     meta: { silent: true },
     mutationFn: (dashboardId: string | null) => api.dashboards.setHome(orgId, dashboardId),
     ...optimistic(qc, (dashboardId: string | null) => [
-      edit<DashboardList>(keys.dashboardList(orgId), (list) => ({ ...list, homeDashboardId: dashboardId })),
+      edit<DashboardList>(keys.dashboardList(orgId), (list) => ({
+        ...list,
+        homeDashboardId: dashboardId === "default" ? (list.defaultDashboardId ?? null) : dashboardId,
+        followsDefault: dashboardId === "default",
+      })),
     ]),
-    onSuccess: ({ homeDashboardId }) => {
-      qc.setQueryData<DashboardList>(keys.dashboardList(orgId), (list) => (list ? { ...list, homeDashboardId } : list));
+    onSuccess: ({ homeDashboardId }, choice) => {
+      qc.setQueryData<DashboardList>(keys.dashboardList(orgId), (list) =>
+        list ? { ...list, homeDashboardId, followsDefault: choice === "default" } : list,
+      );
+      void qc.invalidateQueries({ queryKey: keys.dashboardList(orgId) });
+    },
+  });
+}
+
+/** The workspace default changes only the Home of someone following it. */
+export function useSetDefaultDashboard(orgId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    meta: { silent: true },
+    mutationFn: (dashboardId: string | null) => api.dashboards.setDefault(orgId, dashboardId),
+    onSuccess: ({ defaultDashboardId }) => {
+      qc.setQueryData<DashboardList>(
+        keys.dashboardList(orgId),
+        (list) =>
+          list && {
+            ...list,
+            defaultDashboardId,
+            homeDashboardId: list.followsDefault ? defaultDashboardId : list.homeDashboardId,
+          },
+      );
       void qc.invalidateQueries({ queryKey: keys.dashboardList(orgId) });
     },
   });
 }
 
 /**
- * What Início shows (ADR 0135 §18): the board chosen for it while I still see it, else my own home board. `chosen`
+ * What Início shows (ADR 0135 §24): my choice, the workspace default, or my own home board. `chosen`
  * is the board (null on my own home); `loading` until the list (and the chosen board) came.
  */
 export function useHomeBoard(orgId: string, enabled = true) {
@@ -244,12 +272,14 @@ export function useHomeBoard(orgId: string, enabled = true) {
   const chosen = useDashboard(orgId, enabled ? chosenId : null);
   const own = useHomeDashboard(orgId, enabled);
   return {
+    list: list.data,
     chosenId,
     /** The chosen board's title from the list, before the board itself came. */
     chosenTitle: list.data?.dashboards.find((d) => d.id === chosenId)?.title ?? null,
     chosen: chosenId ? (chosen.data ?? null) : null,
     own: own.data ?? null,
-    board: chosenId ? (chosen.data ?? null) : (own.data ?? null),
+    board: !list.data ? null : chosenId ? (chosen.data ?? null) : (own.data ?? null),
+    error: (!list.data && list.error) || (chosenId ? !chosen.data && chosen.error : !own.data && own.error),
     loading: list.isPending || (chosenId ? chosen.isPending : own.isPending),
     refetch: async () => {
       await Promise.all([list.refetch(), own.refetch(), ...(chosenId ? [chosen.refetch()] : [])]);
@@ -314,11 +344,17 @@ export function useDeleteDashboard(orgId: string) {
     mutationFn: (dashboardId: string) => api.dashboards.remove(orgId, dashboardId),
     // Out of the list at once (and off Início when it was shown there); a refusal puts it back.
     ...optimistic(qc, (dashboardId: string) => [
-      edit<DashboardList>(keys.dashboardList(orgId), (list) => ({
-        ...list,
-        dashboards: list.dashboards.filter((d) => d.id !== dashboardId),
-        homeDashboardId: list.homeDashboardId === dashboardId ? null : list.homeDashboardId,
-      })),
+      edit<DashboardList>(keys.dashboardList(orgId), (list) => {
+        const defaultDashboardId = list.defaultDashboardId === dashboardId ? null : list.defaultDashboardId;
+        const removed = list.homeDashboardId === dashboardId;
+        return {
+          ...list,
+          dashboards: list.dashboards.filter((d) => d.id !== dashboardId),
+          defaultDashboardId,
+          homeDashboardId: removed ? (defaultDashboardId ?? null) : list.homeDashboardId,
+          followsDefault: removed || list.followsDefault,
+        };
+      }),
     ]),
     onSuccess: (_, dashboardId) => {
       qc.removeQueries({ queryKey: keys.dashboard(orgId, dashboardId) });

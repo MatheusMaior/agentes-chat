@@ -11,6 +11,7 @@ import {
   membersFullWhoPhone,
   membersRoomWay,
   storageLevel,
+  storageUse,
 } from "../src/lib/limits";
 
 /** The key and its values, so a test sees which words were picked (the words themselves: packages/i18n). */
@@ -145,6 +146,22 @@ describe("a workspace's limits in words (ADR 0079)", () => {
     expect(storageLevel(limits({ storage: [50 * GB, 50 * GB] }))?.level).toBe("full");
     expect(storageLevel(limits({ storage: [1, null] }))).toBeNull();
     expect(storageLevel(limits({ storage: [80 * GB, 50 * GB, true] }))).toBeNull();
+  });
+
+  test("storage is one number: the files and the computer's disk together, against the plan's storage", () => {
+    expect(storageUse(limits({ storage: [3 * GB, 200 * GB] }), 60)).toEqual({
+      filesBytes: 3 * GB,
+      computerBytes: 60 * GB,
+      usedBytes: 63 * GB,
+      limitBytes: 200 * GB,
+      freeBytes: 137 * GB,
+    });
+    // Files on the workspace's own bucket count nothing; a computer not measured yet counts nothing either.
+    expect(storageUse(limits({ storage: [9 * GB, 200 * GB, true] }), 10)?.usedBytes).toBe(10 * GB);
+    expect(storageUse(limits({ storage: [9 * GB, 200 * GB] }), null)?.usedBytes).toBe(9 * GB);
+    // Each store is capped apart: together they may pass the number, and nothing is free then.
+    expect(storageUse(limits({ storage: [150 * GB, 200 * GB] }), 120)?.freeBytes).toBe(0);
+    expect(storageUse(limits({ storage: [1, null] }), 60)).toBeNull();
   });
 
   test("refusals say the numbers in the person's words: 1 person reads as the plan fitting one", () => {

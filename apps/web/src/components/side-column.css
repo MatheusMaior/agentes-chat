@@ -286,72 +286,57 @@ html:not([data-pointer]) .side-row--press:focus-visible {
  * chat.
  */
 @media (min-width: 761px) {
-  /* Ignore `.members-side` hidden inside pooled `<Activity mode="hidden">` conversations. */
-  .shell__work > .shell__pages:has(> .members-side:not([style*="display: none"]):not([style*="display:none"])) {
+  /* `watchSheets` includes a closing column until its exit finishes. */
+  .shell__work > .shell__pages[data-side-column] {
     position: relative;
     overflow: visible;
     background: none;
     box-shadow: none;
   }
-  .shell__work
-    > .shell__pages:has(> .members-side:not([style*="display: none"]):not([style*="display:none"]))
-    > .shell__main,
-  .shell__work > .shell__pages > .members-side {
-    border-radius: var(--radius-section) var(--radius-section) var(--radius-section) 4px;
+  /* Give both sheets their outer edge together, once their parent has stopped clipping it. */
+  .shell__work > .shell__pages[data-side-column] > :is(.shell__main, .members-side) {
     box-shadow: 0 0 0 1px var(--line);
   }
-  .shell__work
-    > .shell__pages:has(> .members-side:not([style*="display: none"]):not([style*="display:none"]))
-    > .shell__main {
-    border-radius: var(--radius-section) var(--radius-section) 4px var(--radius-section);
+  .shell__work > .shell__pages[data-side-column] > .shell__main {
+    border-radius: var(--radius-section) var(--radius-section) var(--radius-xs) var(--radius-section);
   }
-  [data-theme="light"]
-    .shell__work
-    > .shell__pages:has(> .members-side:not([style*="display: none"]):not([style*="display:none"]))
-    > .shell__main,
-  [data-theme="light"] .shell__work > .shell__pages > .members-side {
+  [data-theme="light"] .shell__work > .shell__pages[data-side-column] > :is(.shell__main, .members-side) {
     box-shadow:
       0 0 0 1px var(--line),
       0 1px 3px rgba(9, 20, 34, 0.05);
   }
   .shell__work > .shell__pages > .members-side {
+    border-radius: var(--radius-section) var(--radius-section) var(--radius-section) var(--radius-xs);
     margin-left: var(--space-2);
     --bg: var(--pane);
     --surface: var(--pane);
   }
-  /* Its header and sections keep the column's width while it comes or goes: they slide with its edge, never wrap
-     again. */
-  .shell__pages > .members-side > :is(.side-col__head, .side-col__scroll) {
-    width: var(--side-col-w, 300px);
-  }
 }
-/* Opened or closed by hand, it glides: the page gives it its room as it comes and takes it back as it goes
-   (`data-entering`, and the copy `leaveAnimated` leaves with `data-leaving`). Meanwhile its sections keep no room for a
-   scrollbar (threads.css), which reads the column's width as it moves. */
+/* Give the conversation its final width once. Animating the width of a flex sibling wraps the entire message
+   history again on every frame. Only the panel moves, its inert exit copy over the space the chat reclaimed. */
 @media (min-width: 761px) and (prefers-reduced-motion: no-preference) {
   .shell__pages > .members-side[data-entering] {
     animation: side-sheet-in var(--dur-panel) var(--out);
   }
-  .shell__pages > .members-side[data-leaving] {
-    animation: side-sheet-out var(--dur-base) var(--out) forwards;
+  .shell__pages > .members-side[data-entering] + .side-col-grip {
+    visibility: hidden;
   }
-  .shell__pages > .members-side:is([data-entering], [data-leaving]) > .side-col__scroll > * {
-    margin-inline-end: 0;
+  .shell__pages > .members-side[data-leaving] {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: var(--z-raised);
+    animation: side-sheet-out var(--dur-base) var(--out) forwards;
   }
 }
 @keyframes side-sheet-in {
   from {
-    flex-basis: 0;
-    width: 0;
-    margin-left: 0;
+    transform: translateX(var(--space-2));
     opacity: 0;
   }
 }
 @keyframes side-sheet-out {
   to {
-    flex-basis: 0;
-    width: 0;
-    margin-left: 0;
+    transform: translateX(var(--space-2));
     opacity: 0;
   }
 }
@@ -364,10 +349,6 @@ html:not([data-pointer]) .side-row--press:focus-visible {
   bottom: 0;
   right: var(--side-col-w, 300px);
   width: var(--space-2);
-}
-.shell__pages:has(> .members-side[data-entering]:not([style*="display: none"]):not([style*="display:none"]))
-  > .side-col-grip {
-  visibility: hidden;
 }
 @media (hover: none) {
   .lf-talk-grip.side-col-grip {

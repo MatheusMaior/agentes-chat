@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import config from "../app.config";
 import { liveActivityLinkHref } from "../src/features/links/app-links";
 import { facePath, liveActivityTargetOf, takesBroadcast } from "../src/features/live-activity/props";
 
@@ -40,10 +41,21 @@ describe("the agents' Live Activity (ADR 0210)", () => {
     expect(src("src/features/live-activity/useLiveActivity.ios.ts")).toContain("addPushToStartTokenListener");
   });
 
-  test("the extension is the widgets plugin's, with the Live Activity's pushes", () => {
-    expect(src("app.config.ts")).toContain(
-      '["expo-widgets", { enablePushNotifications: true, frequentUpdates: true }],',
-    );
+  test("the Home Screen shares the extension with the Live Activity and its pushes", () => {
+    const plugins = config({ config: {} } as never).plugins ?? [];
+    const extension = plugins.findIndex((p) => Array.isArray(p) && p[0] === "expo-widgets");
+    expect(plugins[extension]).toEqual([
+      "expo-widgets",
+      expect.objectContaining({
+        enablePushNotifications: true,
+        frequentUpdates: true,
+        widgets: [expect.objectContaining({ name: "DashboardWidget", android: null })],
+      }),
+    ]);
+    // Expo applies project mods in reverse order. Register the Swift source after the target exists.
+    const native = plugins.indexOf("./plugins/with-home-widgets");
+    expect(native).toBeGreaterThanOrEqual(0);
+    expect(native).toBeLessThan(extension);
     const layout = src("src/features/live-activity/AgentsActivity.tsx");
     expect(layout).toContain('"widget";');
     expect(layout).toContain('export const AGENTS_ACTIVITY = "AgentsActivity";');

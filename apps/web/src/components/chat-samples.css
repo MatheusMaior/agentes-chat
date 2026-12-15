@@ -1,0 +1,71 @@
+/* ── Aparência › Conversa: channels and DMs as they look now, the conversation's own rows scaled down. ── */
+.chat-look__mini {
+  position: relative;
+  display: block;
+  height: 124px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--bg);
+  box-shadow: 0 0 0 1px var(--line);
+  pointer-events: none;
+}
+.chat-look__mini .channel__messages {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  height: 100%;
+  padding: var(--space-2) var(--space-3);
+  overflow: hidden;
+  zoom: 0.58;
+}
+/* Side by side while each keeps a readable sample, else one over the other, by the card's own width. */
+.chat-look__previews {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: var(--space-3);
+  padding-bottom: var(--space-2);
+}
+.chat-look__preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+}
+.chat-look__caption {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--muted);
+}
+/* The rows at the chosen size, the latest at the bottom as a conversation opens, over its background. */
+.chat-look__stage {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  height: 168px;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background: var(--wallpaper-page);
+  box-shadow: 0 0 0 1px var(--line);
+}
+.chat-look__stage .chat-look__mini {
+  height: auto;
+  overflow: visible;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.chat-look__stage .chat-look__mini .channel__messages {
+  height: auto;
+  padding: var(--space-3) var(--space-2);
+  zoom: 0.85;
+  --own-cut: calc(5px / 0.85);
+}
+/* Tamanho do texto's steps: an A in each step's own size (its `data-text-size`), so five fit a phone's width. */
+.chat-look__a {
+  font-size: var(--msg-text);
+  line-height: 1;
+  font-weight: 600;
+}

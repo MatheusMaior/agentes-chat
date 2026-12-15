@@ -572,8 +572,9 @@ describe("a task's audience", () => {
         end,
         timezone: "UTC",
       });
-    expect((await week(ana.id))?.worked.filter((h) => h.kind === "tasks")).toHaveLength(1);
-    expect((await week(bia.id))?.worked.filter((h) => h.kind === "tasks") ?? []).toEqual([]);
+    // The weekly card counts no closed tasks for anyone: a count of work done asks nothing of the reader.
+    expect((await week(ana.id))?.worked ?? []).toEqual([]);
+    expect((await week(bia.id))?.worked ?? []).toEqual([]);
   });
 
   test("a person removed from the workspace and an administrator demoted lose it at once", async () => {

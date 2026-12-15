@@ -340,6 +340,8 @@ export function LiveTools({
       color={color}
       label={t("chat.work.block", agentGrammar(agentName))}
       one={one}
+      // Done, in its message: "O que ela fez" on the name's line (ADR 0273, addendum of 2026-12-14, second round).
+      quiet={done}
     />
   );
 }
@@ -405,10 +407,11 @@ export function TaskStepsBlock({
 }
 
 /**
- * The tools of a saved reply: closed, "Usou 4 ferramentas · 12 s" with the apps' logos from `meta.work`; its
- * steps load from `GET …/runs/{id}` only when opened (one request per opened message). A single call is its own
- * line from `meta.work` ("Criou uma rotina"), opening on what it was given and answered. A run that answered on the
- * way lists under each reply only the work that led to it (`replySteps`).
+ * The tools of a saved reply: in its message, closed, a quiet "O que ela fez" on the name's line (the kit's `quiet`;
+ * elsewhere "Usou 4 ferramentas · 12 s" with the apps' logos from `meta.work`); its steps load from `GET …/runs/{id}`
+ * only when opened (one request per opened message). A single call says its own line from `meta.work` ("Criou uma
+ * rotina"), opening on what it was given and answered. A run that answered on the way lists under each reply only the
+ * work that led to it (`replySteps`).
  */
 export function SavedTools({
   runId,
@@ -480,6 +483,7 @@ export function SavedTools({
         label={t("chat.work.block", agentGrammar(agentName))}
         // Its steps stay once loaded: closing the line doesn't change what it says.
         onToggle={(o) => o && setOpen(true)}
+        quiet
       />
     );
   }
@@ -509,6 +513,8 @@ export function SavedTools({
       color={color}
       label={t("chat.work.block", agentGrammar(agentName))}
       onToggle={setOpen}
+      // In its message: "O que ela fez" on the name's line (ADR 0273, addendum of 2026-12-14, second round).
+      quiet
     />
   );
 }

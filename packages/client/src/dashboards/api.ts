@@ -24,8 +24,9 @@ export interface DashboardsApi {
   get(orgId: string, dashboardId: string): Promise<Dashboard>;
   /** My home board, made on first use. */
   home(orgId: string): Promise<Dashboard>;
-  /** "Use on Home": Início shows this board instead of my own home (null: my own again). */
+  /** A visible board, null for My Home, or "default" to follow the workspace. */
   setHome(orgId: string, dashboardId: string | null): Promise<{ homeDashboardId: string | null }>;
+  setDefault(orgId: string, dashboardId: string | null): Promise<{ defaultDashboardId: string | null }>;
   /** "New dashboard": an empty board (an agent builds one when asked in a chat). */
   create(orgId: string, input: CreateDashboardInput): Promise<Dashboard>;
   /** Title, about, pinned. */
@@ -75,6 +76,11 @@ export function createDashboardsApi(request: Requester): DashboardsApi {
       request<{ homeDashboardId: string | null }>(`${org(orgId)}/dashboards/home-choice`, {
         method: "PUT",
         json: { homeDashboardId: dashboardId },
+      }),
+    setDefault: (orgId, dashboardId) =>
+      request<{ defaultDashboardId: string | null }>(`${org(orgId)}/dashboards/default`, {
+        method: "PUT",
+        json: { defaultDashboardId: dashboardId },
       }),
     create: (orgId, input) => request<Dashboard>(`${org(orgId)}/dashboards`, { json: input }),
     update: (orgId, dashboardId, patch) =>

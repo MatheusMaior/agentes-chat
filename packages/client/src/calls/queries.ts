@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useApi } from "../api/context";
 import { keys } from "../api/keys";
-import type { CallView } from "./types";
+import type { CallParticipantKind, CallPresence, CallView } from "./types";
 
 /**
  * React Query hooks around calls (ADR 0297). Joining, leaving and the media are the call session's (one per device);
@@ -15,6 +15,8 @@ export const callKeys = {
   all: (orgId: string) => ["org", orgId, "calls"] as const,
   available: (orgId: string) => ["org", orgId, "calls", "available"] as const,
   live: (orgId: string) => ["org", orgId, "calls", "live"] as const,
+  /** Under `live`, so what asks the live calls again asks this too. */
+  presence: (orgId: string) => ["org", orgId, "calls", "live", "presence"] as const,
   one: (orgId: string, callId: string) => ["org", orgId, "calls", "one", callId] as const,
   transcript: (orgId: string, callId: string) => ["org", orgId, "calls", "transcript", callId] as const,
   voices: (orgId: string) => ["org", orgId, "calls", "voices"] as const,
@@ -44,6 +46,27 @@ export function useLiveCalls(orgId: string, enabled = true) {
     enabled,
     meta: { quiet: true },
   });
+}
+
+/** Everyone in a live call now, by `kind:id` (one query for every row and card that says "In a call"). */
+export function useCallPresence(orgId: string): ReadonlyMap<string, CallPresence> {
+  const api = useApi();
+  const available = useCallsAvailable(orgId);
+  const { data } = useQuery({
+    queryKey: callKeys.presence(orgId),
+    queryFn: () => api.calls.presence(orgId),
+    enabled: available,
+    select: byWho,
+    meta: { quiet: true },
+  });
+  return data ?? NO_PRESENCE;
+}
+const NO_PRESENCE: ReadonlyMap<string, CallPresence> = new Map();
+const byWho = (list: CallPresence[]) => new Map(list.map((p) => [`${p.kind}:${p.id}`, p]));
+
+/** Where someone is in a call: undefined when not in one, `channelId` null when the call isn't named to me. */
+export function useInCallWhere(orgId: string, kind: CallParticipantKind, id: string): CallPresence | undefined {
+  return useCallPresence(orgId).get(`${kind}:${id}`);
 }
 
 /** The live call of a conversation, if any. */

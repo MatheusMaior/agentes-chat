@@ -5,6 +5,7 @@ import { initialViewerControls, viewerControls } from "../../src/features/files/
 import {
   BAR_REST_MS,
   barParts,
+  canSeek,
   controlsRest,
   END_SLACK_S,
   firstPhase,
@@ -29,13 +30,21 @@ import { playableNow, TILE_LINK_MS } from "../../src/features/lightbox/link";
 const src = (path: string) => readFileSync(join(import.meta.dir, "../../src", path), "utf8");
 
 describe("our video player's rules, the web's on a touch screen", () => {
-  test("a tap on a playing video brings its controls back first, the next one pauses", () => {
-    expect(videoTap("playing", false)).toBe("show");
-    expect(videoTap("playing", true)).toBe("pause");
+  test("a tap in the viewer toggles the bars without changing playback, even at the end", () => {
+    for (const phase of ["idle", "playing", "paused", "ended"] as const) {
+      expect(videoTap("viewer", phase, true, false)).toBe("hide");
+      expect(videoTap("viewer", phase, false, false)).toBe("show");
+      expect(videoTap("viewer", phase, true, true)).toBe("show");
+    }
+  });
+
+  test("a tap on a playing tile brings its controls back first, the next one pauses", () => {
+    expect(videoTap("tile", "playing", false, false)).toBe("show");
+    expect(videoTap("tile", "playing", true, false)).toBe("pause");
     // A new or paused video plays at once; an ended one plays again from the start.
-    expect(videoTap("idle", false)).toBe("play");
-    expect(videoTap("paused", true)).toBe("play");
-    expect(videoTap("ended", true)).toBe("replay");
+    expect(videoTap("tile", "idle", false, false)).toBe("play");
+    expect(videoTap("tile", "paused", true, false)).toBe("play");
+    expect(videoTap("tile", "ended", true, false)).toBe("replay");
   });
 
   test("the controls rest out of sight only while it plays, never under a finger or with a screen reader on", () => {
@@ -79,12 +88,28 @@ describe("our video player's rules, the web's on a touch screen", () => {
     expect(videoTime(7, 0, false)).toBe("0:07");
   });
 
-  test("parts leave the bar as it narrows: the length first (never on a tile), then the sound, then the clock", () => {
-    expect(barParts(360, "viewer")).toEqual({ clock: true, length: true, sound: true });
-    expect(barParts(360, "tile")).toEqual({ clock: true, length: false, sound: true });
-    expect(barParts(300, "viewer")).toEqual({ clock: true, length: false, sound: true });
-    expect(barParts(240, "tile")).toEqual({ clock: true, length: false, sound: false });
-    expect(barParts(180, "tile")).toEqual({ clock: false, length: false, sound: false });
+  test("a narrow viewer preserves the timeline and sound ahead of longer clock labels", () => {
+    // A 320 point phone with two 16 point insets. The full clock still fits for a short clip.
+    expect(barParts(288, "viewer", 90, 1, 48)).toEqual({ clock: true, length: true, sound: true });
+    expect(barParts(288, "viewer", 90, 1.3, 48)).toEqual({ clock: true, length: false, sound: true });
+    expect(barParts(288, "viewer", 7200, 1, 44)).toEqual({ clock: true, length: false, sound: true });
+    expect(barParts(220, "viewer", 7200, 1.3, 44)).toEqual({ clock: false, length: false, sound: true });
+    expect(barParts(600, "viewer", 7200, 1.3, 44)).toEqual({ clock: true, length: true, sound: true });
+    expect(barParts(360, "viewer", 0, 1, 44).length).toBe(false);
+  });
+
+  test("a tile never shows the length and makes room for the scrubber first", () => {
+    expect(barParts(360, "tile", 90, 1, 44)).toEqual({ clock: true, length: false, sound: true });
+    expect(barParts(240, "tile", 90, 1, 48)).toEqual({ clock: true, length: false, sound: false });
+    expect(barParts(180, "tile", 90, 1, 48)).toEqual({ clock: false, length: false, sound: false });
+  });
+
+  test("a video resumed while loading cannot be scrubbed back to zero by accident", () => {
+    for (const duration of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(canSeek(duration)).toBe(false);
+      expect(barParts(600, "viewer", duration, 1, 44).length).toBe(false);
+    }
+    expect(canSeek(0.5)).toBe(true);
   });
 
   test("a touch on the timeline lands where the knob's middle would be, never past either end", () => {
@@ -166,14 +191,6 @@ describe("our video player in the app", () => {
     expect(player).toContain("const timer = setTimeout(() => releaseTo.current?.(), ENDED_REST_MS);");
   });
 
-  test("in the viewer the controls are as tall as the conversation line under them", () => {
-    expect(bar).toContain('import { TALK_LINE_H } from "../live-files/talk/TalkLine";');
-    expect(bar).toContain('variant === "viewer" ? styles.barViewer : null,');
-    expect(bar).toContain("barViewer: { height: TALK_LINE_H, borderRadius: TALK_LINE_H / 2 },");
-    const viewer = src("features/files/ImageViewer.tsx");
-    expect(viewer).toContain("(VIDEO_SHADE_PAST + TALK_LINE_H / 2) / (VIDEO_SHADE_PAST + TALK_LINE_H + bottom)");
-  });
-
   test("never the system's controls, full screen or Now Playing entry; the time from the player's reports", () => {
     expect(player).toContain("nativeControls={false}");
     expect(player).toContain("fullscreenOptions={{ enable: false }}");
@@ -190,7 +207,7 @@ describe("our video player in the app", () => {
     expect(bar).toContain('accessibilityRole="adjustable"');
   });
 
-  test("the controls come only with a tap, and a video playing on its own is known to play", () => {
+  test("a video playing on its own is known to play", () => {
     const player = src("features/files/VideoPlayer.tsx");
     // A play from the player's setup reported before the listeners were on: the phase stayed new while it played, so
     // its controls never rested and a tap never paused it. It starts in an effect after them.
@@ -199,17 +216,14 @@ describe("our video player in the app", () => {
     const started = player.indexOf("    if (!first.play) return;");
     expect(listened).toBeGreaterThan(0);
     expect(started).toBeGreaterThan(listened);
-    expect(player).toContain("const [ownShown, setOwnShown] = useState(false);");
-    // Nothing brings them by itself but a screen reader: paused or ended, they stay only if a tap had brought them.
-    expect(player).toContain("if (reader) setShowing(true);");
-    expect(player).not.toContain('if (phase !== "playing" || reader) setShowing(true);');
   });
 
-  test("only a known video starts without bars, and a tap brings them back", () => {
-    const playing = initialViewerControls("video");
-    expect(playing).toEqual({ chrome: false, zoomed: false, restore: false });
-    expect(viewerControls(playing, "tap")).toEqual(initialViewerControls("image"));
-    expect(initialViewerControls(undefined).chrome).toBe(true);
+  test("the first page and the next page both offer controls, even after a video rested", () => {
+    expect(initialViewerControls).toEqual({ chrome: true, zoomed: false, restore: false });
+    const rested = viewerControls(initialViewerControls, "hide");
+    expect(rested.chrome).toBe(false);
+    expect(viewerControls(rested, "page")).toEqual(initialViewerControls);
+    expect(viewerControls(viewerControls(rested, "zoom"), "page")).toEqual(initialViewerControls);
   });
 
   test("the controls sit on a shade that comes and goes with them", () => {

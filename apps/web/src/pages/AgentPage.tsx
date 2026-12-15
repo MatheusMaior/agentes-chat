@@ -32,7 +32,6 @@ import { FIELD_LIMITS } from "@agenteschat/client/lib/field-limits";
 import { joinNames } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { overLimitText, tooLongToSend } from "@agenteschat/client/lib/message-length";
-import { edit, optimistic, without } from "@agenteschat/client/lib/optimistic";
 import { can } from "@agenteschat/client/lib/permissions";
 import { isAuto } from "@agenteschat/client/lib/providers";
 import { type RepoChoice, repoChoiceOf, repoListOf, reposText } from "@agenteschat/client/lib/repos";
@@ -52,7 +51,7 @@ import {
   TabPanel,
   Tabs,
 } from "@agenteschat/ui";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useBlocker, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -60,6 +59,7 @@ import { useApi } from "@/api/context";
 import { resourceName, useConnectedById, useSetLevels } from "@/components/AccessLevels";
 import { audienceValid } from "@/components/AgentAudience";
 import { DEFAULT_KEY, keyOptions, NO_OWNER, usd } from "@/components/AgentFields";
+import { ArchiveAgentDialog } from "@/components/ArchiveAgentDialog";
 import { DeleteAgentDialog } from "@/components/DeleteAgentDialog";
 import { LoadingPage } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
@@ -92,6 +92,7 @@ import {
 import { fullLook, lookOf } from "@/lib/look";
 import { handleAfterRename, handleProblemText, readBudget, takenHandles, workspaceBudgetText } from "@/lib/new-agent";
 import { agentPanelSearch } from "@/lib/open-param";
+import { usePageTitle } from "@/lib/page-title";
 import { useToast } from "@/lib/toast";
 import { AccessTab } from "./agent/AccessTab";
 import { ActivityTab } from "./agent/ActivityTab";
@@ -156,6 +157,8 @@ export function AgentPage(props: AgentPageProps) {
   const { org } = useOrg();
   const dir = useDirectory(org.id);
   const agent = dir.agentById.get(props.agentId);
+  // "Lodi · Agentes · Acme" (its DM is "Lodi · Acme"); in the side panel the conversation keeps the tab.
+  usePageTitle(props.onClose ? null : [agent && !hidesAgentPage(agent) && agent.name, t("shell.agents")]);
   // Only the full profile edits, so only it asks before closing; every other view here closes on the request.
   const full = Boolean(agent && !dir.loading && seesDetails(agent));
   const closeRef = useRef(props.onClose);
@@ -734,28 +737,6 @@ function AgentProfile({
     dirtyRef.current = false;
     void navigate({ to: "/org/$orgId", params: { orgId: org.id } });
   };
-  // Out of the team's lists at once and the page closes (`leave` on the button); a refusal brings it back to the lists
-  // with the app's toast saying why.
-  const archive = useMutation({
-    mutationFn: () => api.agents.archive(org.id, agent.id),
-    ...optimistic<void>(qc, () => [edit<Agent[]>(keys.agents(org.id), without<Agent>(agent.id))]),
-    onSuccess: () => {
-      // Desfazer runs after this page closed: the call's own promise, never a mutation's callbacks.
-      toast.show(t("agentPage.archive.done", g), "success", {
-        label: t("agentPage.undo"),
-        run: () =>
-          void api.agents
-            .unarchive(org.id, agent.id)
-            .then(async () => {
-              await qc.invalidateQueries({ queryKey: keys.agents(org.id) });
-              await navigate({ to: "/org/$orgId/agents/$agentId", params: { orgId: org.id, agentId: agent.id } });
-            })
-            .catch((e: unknown) => toast.show(errorText(t, e), "error")),
-      });
-      void qc.invalidateQueries({ queryKey: keys.agents(org.id) });
-    },
-  });
-
   /* ---------- Tabs ---------- */
 
   const failures = !ownsOrManages(viewer)
@@ -978,30 +959,7 @@ function AgentProfile({
         </DialogFooter>
       </Dialog>
 
-      <Dialog
-        open={archiving}
-        onOpenChange={setArchiving}
-        title={t("agentPage.archive.title", g)}
-        description={t("agentPage.archive.text", g)}
-        closeLabel={t("common.close")}
-        size="sm"
-      >
-        <DialogFooter>
-          <Button onClick={() => setArchiving(false)}>{t("common.cancel")}</Button>
-          <Button
-            variant="danger"
-            icon="archive"
-            onClick={() => {
-              archive.mutate();
-              setArchiving(false);
-              leave();
-            }}
-          >
-            {t("agentPage.archive.button")}
-          </Button>
-        </DialogFooter>
-      </Dialog>
-
+      <ArchiveAgentDialog agent={archiving ? agent : null} onClose={() => setArchiving(false)} onArchived={leave} />
       <DeleteAgentDialog agent={deleting ? agent : null} onClose={() => setDeleting(false)} onDeleted={leave} />
       {asks.dialog}
     </AgentEditProvider>

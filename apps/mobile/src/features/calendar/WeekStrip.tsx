@@ -1,7 +1,6 @@
 import { sameDay } from "@agenteschat/client/lib/calendar";
-import { dateFormat, toYmd } from "@agenteschat/client/lib/format";
+import { toYmd } from "@agenteschat/client/lib/format";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
-import { useTranslation } from "react-i18next";
 import {
   FlatList,
   type LayoutChangeEvent,
@@ -10,13 +9,8 @@ import {
   StyleSheet,
   View,
 } from "react-native";
-import { CHROME_MAX_SCALE, PressScale, Text, useTheme, weights } from "@/ui";
 import { weekDays } from "./logic";
-import { LETTERS } from "./MonthGrid";
-
-/** The number's circle: today filled in ink, the chosen day on the tonal plate. */
-const DAY = 34;
-const DOT = 4;
+import { DayCell, LETTERS } from "./MonthGrid";
 
 export interface WeekStripProps {
   /** Every week the strip pages through, oldest first (`stripWeeks`). */
@@ -139,67 +133,9 @@ const WeekPage = memo(function WeekPage({
   );
 });
 
-function DayCell({
-  day,
-  letter,
-  isToday,
-  chosen,
-  busy,
-  onDay,
-}: {
-  day: Date;
-  letter: (typeof LETTERS)[number];
-  isToday: boolean;
-  chosen: boolean;
-  busy: boolean;
-  onDay: (day: Date) => void;
-}) {
-  const { t, i18n } = useTranslation();
-  const { colors: c } = useTheme();
-  const said = dateFormat(i18n.language, { weekday: "long", day: "numeric", month: "long" }).format(day);
-  return (
-    <PressScale
-      haptic={false}
-      fill={false}
-      onPress={() => onDay(day)}
-      accessibilityRole="button"
-      accessibilityLabel={isToday ? `${t("calendar.today")}, ${said}` : said}
-      accessibilityState={{ selected: chosen }}
-      style={styles.cell}
-      contentStyle={styles.cellIn}
-    >
-      <Text variant="caption" tone="faint" style={styles.letter}>
-        {t(`recurrence.wd.${letter}.short`)}
-      </Text>
-      <View style={[styles.num, isToday ? { backgroundColor: c.ink } : chosen ? { backgroundColor: c.plate } : null]}>
-        {/* Grown only as far as the fixed circle and the week's row hold it, as the weekday letters are. */}
-        <Text
-          variant="body"
-          maxFontSizeMultiplier={CHROME_MAX_SCALE}
-          style={[
-            styles.digits,
-            isToday ? { color: c.bg, fontWeight: weights.semibold } : chosen ? { fontWeight: weights.semibold } : null,
-          ]}
-        >
-          {day.getDate()}
-        </Text>
-      </View>
-      <View style={[styles.dot, busy ? { backgroundColor: c.label3 } : null]} />
-    </PressScale>
-  );
-}
-
 const styles = StyleSheet.create({
   // Its height held while its width is measured, so the list under it never jumps.
   strip: { minHeight: 70 },
   room: { height: 70 },
   page: { flexDirection: "row", paddingHorizontal: 8, paddingBottom: 8 },
-  cell: { flex: 1 },
-  // The column's target, a finger's 44 wide at least (the screen's seventh is wider on every phone).
-  cellIn: { alignItems: "center", gap: 2, minHeight: 62, justifyContent: "flex-start" },
-  letter: { fontWeight: weights.semibold },
-  num: { width: DAY, height: DAY, borderRadius: DAY / 2, alignItems: "center", justifyContent: "center" },
-  // Centred in its circle on Android too: no extra font padding under the digits (the kit's `countBadge`).
-  digits: { fontVariant: ["tabular-nums"], includeFontPadding: false, textAlignVertical: "center" },
-  dot: { width: DOT, height: DOT, borderRadius: DOT / 2 },
 });

@@ -59,6 +59,7 @@ import type { TFunction } from "i18next";
 import { type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
+import { InCallNote } from "@/calls/presence";
 import { AudienceChoice, audienceValid } from "@/components/AgentAudience";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { ModelPickerButton } from "@/components/ai/ModelPicker";
@@ -396,6 +397,7 @@ function PersonCard({ userId, onDone }: { userId: string; onDone: () => void }) 
           </span>
         </div>
       )}
+      <InCallNote kind="person" id={userId} />
       {(owner || held.length > 0 || gives) && !ownRoles && (
         <section className="mcard__section" aria-label={t("profile.roles")}>
           <span className="mcard__label">{t("profile.roles")}</span>
@@ -703,6 +705,7 @@ function AgentCardBody({ agent, onDone }: { agent: Agent; onDone: () => void }) 
           </span>
         </div>
       )}
+      <InCallNote kind="agent" id={agent.id} />
       {details && (
         <section className="mcard__section" aria-label={t("profile.audience")}>
           <div className="mcard__label-row">

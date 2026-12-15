@@ -282,13 +282,14 @@ export const hasDesktopCache = () =>
 
 /** Reads/writes the native Rust snapshot cache (`apps/desktop/src-tauri/src/cache.rs`) over `this_mac`. */
 export const desktopCache = {
-  preload(): Record<string, string> | null {
+  takePreload(): Record<string, string> | null {
     if (!hasDesktopCache()) return null;
     const w = window as { __agentesDesktopCache?: Record<string, string> };
-    if (!w.__agentesDesktopCache || typeof w.__agentesDesktopCache !== "object") {
-      w.__agentesDesktopCache = Object.create(null) as Record<string, string>;
-    }
-    return w.__agentesDesktopCache;
+    const values = w.__agentesDesktopCache;
+    // Consume the bridge's reference, leaving the injected dictionary itself untouched.
+    if (!values || typeof values !== "object") return null;
+    Reflect.deleteProperty(w, "__agentesDesktopCache");
+    return values;
   },
   async get(key: string): Promise<string | null> {
     if (!hasDesktopCache()) return null;

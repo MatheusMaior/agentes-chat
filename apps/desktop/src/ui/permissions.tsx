@@ -12,13 +12,14 @@ import {
   viaSettings,
   withAsked,
 } from "../control/permissions";
-import { readPref, usePending, writePref } from "../hooks";
+import { visibleInterval } from "../control/visible-interval";
+import { readAppInfo, readPref, usePending, writePref } from "../hooks";
 import type { Host } from "../host/types";
 import { useToast } from "./Toast";
 
 /** This Mac's permissions now, nothing asked. */
 export async function macGrants(host: Host): Promise<Grants> {
-  const { version } = await host.appInfo();
+  const { version } = await readAppInfo(host);
   return readGrants(host, askedIn(readPref<Asked | null>(MAC_ASKED_PREF, null), version));
 }
 
@@ -54,23 +55,23 @@ export function useMacGrants(beforeQuit?: () => Promise<void>): MacGrants {
     [host],
   );
   useEffect(() => {
+    if (host.platform !== "mac") return;
     void refresh();
     window.addEventListener("focus", refresh);
     return () => window.removeEventListener("focus", refresh);
-  }, [refresh]);
+  }, [host.platform, refresh]);
   const done = grants !== null && allDone(grants);
   useEffect(() => {
-    if (done) return;
-    const timer = setInterval(() => void refresh(), LIVE_READ_MS);
-    return () => clearInterval(timer);
-  }, [done, refresh]);
+    if (done || host.platform !== "mac") return;
+    return visibleInterval(refresh, LIVE_READ_MS);
+  }, [done, host.platform, refresh]);
 
   const ask = (p: MacPermission) =>
     run(p, async () => {
       try {
         // Notifications never make macOS quit the app.
         if (p !== "notifications") await beforeQuit?.();
-        const { version } = await host.appInfo();
+        const { version } = await readAppInfo(host);
         writePref(MAC_ASKED_PREF, withAsked(readPref<Asked | null>(MAC_ASKED_PREF, null), version, p));
         // Screen Recording always through the app's ask: it clears a grant left by an earlier build before the pane.
         if (p === "screen") await host.requestScreenAccess();

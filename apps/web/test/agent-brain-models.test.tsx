@@ -85,6 +85,7 @@ function follow(api: ReturnType<typeof createFakeApi>, first: AgentBrain) {
         : {}),
       ...(input.account !== undefined ? { account: input.account } : {}),
       ...(input.effort !== undefined ? { effort: input.effort } : {}),
+      ...(input.contextTokens !== undefined ? { contextTokens: input.contextTokens } : {}),
       ...(input.speed !== undefined ? { speed: input.speed } : {}),
       ...(input.onlyOwner !== undefined ? { onlyOwner: input.onlyOwner } : {}),
     };
@@ -283,7 +284,24 @@ describe("Quem pensa: a coding plan's models", () => {
   });
 });
 
-describe("Quem pensa: Automático", () => {});
+describe("Quem pensa: Automático", () => {
+  test("an older 120K limit is visible and choosing Automático clears it explicitly", async () => {
+    const state = seedState();
+    const api = createFakeApi(state);
+    follow(api, fakeAgentBrain(ADA_ID, { brain: "model", contextTokens: 120_000 }));
+    await open(state, api);
+    const d = await brainDialog();
+    await toScreen(d, "Mais opções");
+    await toScreen(d, "Janela de contexto");
+    const field = within(within(d).getByRole("radiogroup", { name: "Janela de contexto" }));
+    expect(field.getByRole("radio", { name: "120K" }).getAttribute("aria-checked")).toBe("true");
+    expect(d.textContent).not.toContain("contextText.120000");
+    await click(field.getByRole("radio", { name: "Automático" }));
+    await done(d);
+    await settle(4);
+    expect(brainCalls(state)).toEqual([{ brain: "model", contextTokens: null }]);
+  });
+});
 
 describe("Velocidade (ADR 0149)", () => {
   async function onChatGpt(patch: Partial<AgentBrain> = {}, line?: Partial<NonNullable<Agent["brain"]>>) {
@@ -297,6 +315,7 @@ describe("Velocidade (ADR 0149)", () => {
     return open(state, api);
   }
   const speed = (d: HTMLElement) => within(d).queryByRole("radiogroup", { name: "Velocidade" });
+
   /** "Quem pensa", on "Mais opções" with Velocidade open. */
   const speedOpen = async () => {
     const d = await brainDialog();

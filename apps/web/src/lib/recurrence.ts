@@ -1,5 +1,6 @@
-import type { ApiRule, ProposedRoutine } from "@agenteschat/client";
-import { clockHour, formatWallTime, joinNames, ordinalText, toYmd } from "@agenteschat/client/lib/format";
+import type { ProposedRoutine } from "@agenteschat/client";
+import { clockHour, formatWallTime, joinNames, numberFormat, ordinalText, toYmd } from "@agenteschat/client/lib/format";
+import { fromApiRule } from "@agenteschat/client/lib/recurrence";
 import { timezoneName } from "@agenteschat/client/lib/routines";
 import type { RecurrenceLabels } from "@agenteschat/ui";
 import {
@@ -44,6 +45,14 @@ export function recurrenceLabels(t: TFunction, locale: string, rule: RecurrenceR
       weekly: t("recurrence.unit.weekly"),
       monthly: t("recurrence.unit.monthly"),
       yearly: t("recurrence.unit.yearly"),
+    },
+    intervalUnit: (unit, count) => {
+      const name = { hourly: "hour", daily: "day", weekly: "week", monthly: "month", yearly: "year" }[unit];
+      return (
+        numberFormat(locale, { style: "unit", unit: name, unitDisplay: "long" })
+          .formatToParts(count)
+          .find((p) => p.type === "unit")?.value ?? t(`recurrence.unit.${unit}`)
+      );
     },
     interval: t("recurrence.interval"),
     unit: t("recurrence.unitLabel"),
@@ -165,17 +174,19 @@ export function ruleSentence(
 }
 
 /** The next occurrences, formatted ("seg, 20 out · 09:00"), in the rule's zone. */
-export function upcomingLabels(locale: string, rule: RecurrenceRule, from = new Date(), n = 3) {
+export function upcomingLabels(locale: string, rule: RecurrenceRule, from = new Date(), n = 3, dateOnly = false) {
   return nextOccurrences(rule, from, n).map((d) => {
     const date = new Intl.DateTimeFormat(locale, {
       weekday: "short",
       day: "numeric",
       month: "short",
+      year: rule.freq === "yearly" ? "numeric" : undefined,
       timeZone: rule.timezone,
     })
       .format(d)
       .replace(/\./g, "")
       .replace(/ de /g, " ");
+    if (dateOnly) return date;
     const time = new Intl.DateTimeFormat(locale, {
       hour: clockHour(locale),
       minute: "2-digit",
@@ -185,55 +196,7 @@ export function upcomingLabels(locale: string, rule: RecurrenceRule, from = new 
   });
 }
 
-// ── The backend's rule ⇄ the picker's ───────────────────────────────────────
-
-const POSITIONED = /^([+-]?\d+)?(MO|TU|WE|TH|FR|SA|SU)$/;
-
-export function fromApiRule(r: ApiRule, fallbackStart: string): RecurrenceRule {
-  let bySetPos = r.bySetPos ?? undefined;
-  const byWeekday = (r.byWeekday ?? []).flatMap((w) => {
-    const m = POSITIONED.exec(w);
-    if (!m) return [];
-    if (m[1]) bySetPos = Number(m[1]);
-    return [m[2] as Weekday];
-  });
-  return {
-    freq: r.freq,
-    interval: Math.max(1, r.interval ?? 1),
-    ...(byWeekday.length ? { byWeekday } : {}),
-    ...(r.byMonthDay?.length && !(r.freq === "yearly") ? { byMonthDay: r.byMonthDay } : {}),
-    ...(bySetPos ? { bySetPos } : {}),
-    times: r.times?.length ? r.times : ["09:00"],
-    timezone: r.timezone,
-    start: r.start ?? fallbackStart,
-    until: r.until ?? null,
-    count: r.count ?? null,
-  };
-}
-
-export function toApiRule(rule: RecurrenceRule): ApiRule {
-  const base: ApiRule = {
-    freq: rule.freq,
-    interval: rule.interval,
-    times: rule.times,
-    timezone: rule.timezone,
-    start: rule.start,
-    until: rule.until ?? null,
-    count: rule.count ?? null,
-  };
-  if (rule.freq === "monthly" && rule.bySetPos && rule.byWeekday?.length === 1)
-    return { ...base, byWeekday: [`${rule.bySetPos}${rule.byWeekday[0]}`] };
-  if (rule.freq === "yearly") {
-    const [, m, d] = rule.start.split("-").map(Number);
-    return { ...base, byMonth: [m ?? 1], byMonthDay: [d ?? 1] };
-  }
-  return {
-    ...base,
-    ...(rule.byWeekday?.length ? { byWeekday: rule.byWeekday } : {}),
-    ...(rule.byMonthDay?.length ? { byMonthDay: rule.byMonthDay } : {}),
-    ...(rule.bySetPos ? { bySetPos: rule.bySetPos } : {}),
-  };
-}
+export { fromApiRule, toApiRule } from "@agenteschat/client/lib/recurrence";
 
 /** When a proposed agent's routine runs, in the reader's words; a schedule no rule holds, as the agent wrote it. */
 export const proposedRoutineWhen = (t: TFunction, locale: string, r: ProposedRoutine, now = new Date()) =>

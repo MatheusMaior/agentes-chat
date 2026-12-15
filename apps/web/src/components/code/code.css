@@ -5,7 +5,7 @@
 
 /* The page's surfaces stand on the sidebar's paper, each one a sheet as the work area is elsewhere: no sheet round
    them, so white never meets white. */
-.shell__work .shell__pages:has(.code-page) {
+.shell__work .shell__pages[data-code-page] {
   background: none;
   box-shadow: none;
   border-radius: 0;

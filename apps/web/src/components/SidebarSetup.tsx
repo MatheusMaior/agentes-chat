@@ -186,7 +186,7 @@ export function SidebarSetupDialog({ open, onClose }: { open: boolean; onClose: 
   }, [open, refetch]);
   const options = (id: SidebarItem): SegmentedOption<SidebarPlace>[] => [
     { value: "always", label: t("shell.sidebarSetup.always") },
-    { value: "more", label: t("shell.sidebarSetup.more") },
+    { value: "more", label: id === "routines" ? t("calendar.title") : t("shell.sidebarSetup.more") },
     ...(SIDEBAR_COUNTED.includes(id)
       ? [{ value: "auto" as const, label: t("shell.sidebarSetup.auto"), title: t("shell.sidebarSetup.autoHint") }]
       : []),

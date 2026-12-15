@@ -144,6 +144,88 @@ describe("the requests waiting in a conversation", () => {
   });
 });
 
+describe("the request dock over the composer", () => {
+  const ids = (store: AskStore) => store.getDock().entries.map((e) => e.messageId);
+
+  test("one entry per asking message, in the conversation's order, the oldest in front", () => {
+    const store = new AskStore(true);
+    store.put(ask("b", 5));
+    store.put(ask("a", 2));
+    store.put(ask("c", 9, { messageId: "m-b" }));
+    expect(ids(store)).toEqual(["m-a", "m-b"]);
+    expect(store.getDock().entries[1]?.ids).toEqual(["b", "c"]);
+    expect(store.getDock().front).toBe("m-a");
+  });
+
+  test("docked, no request is ever out of view: the line above the composer never says one", () => {
+    const store = new AskStore(true);
+    store.put(ask("a", 1));
+    store.setHidden(["a"]);
+    expect(store.getAway()).toBeNull();
+    expect(store.docked(["a"])).toBe(true);
+    expect(store.docked(["z"])).toBe(false);
+  });
+
+  test("a store that doesn't dock keeps its cards where they are", () => {
+    const store = new AskStore();
+    store.put(ask("a", 1));
+    expect(store.docked(["a"])).toBe(false);
+    expect(store.getDock().entries).toEqual([]);
+  });
+
+  test("its steps go round the stack, and a stub brings its card forward, open", () => {
+    const store = new AskStore(true);
+    for (const [id, order] of [
+      ["a", 1],
+      ["b", 2],
+      ["c", 3],
+    ] as const)
+      store.put(ask(id, order));
+    store.step(-1);
+    expect(store.getDock()).toMatchObject({ front: "m-c" });
+    store.step(1);
+    expect(store.getDock()).toMatchObject({ front: "m-a" });
+    store.fold(true);
+    expect(store.getDock().folded).toBe(true);
+    const flash = store.getDock().flash;
+    store.show("m-b");
+    expect(store.getDock()).toMatchObject({ front: "m-b", folded: false, flash: flash + 1 });
+  });
+
+  test("answered, the request in front gives its place to the one after it", () => {
+    const store = new AskStore(true);
+    for (const [id, order] of [
+      ["a", 1],
+      ["b", 2],
+      ["c", 3],
+    ] as const)
+      store.put(ask(id, order));
+    store.show("m-b");
+    store.settle("b");
+    expect(store.getDock().front).toBe("m-c");
+    store.settle("c");
+    expect(store.getDock().front).toBe("m-a");
+  });
+
+  test("a new request opens a folded dock", () => {
+    const store = new AskStore(true);
+    store.put(ask("a", 1));
+    store.fold(true);
+    store.put(ask("b", 2));
+    expect(store.getDock().folded).toBe(false);
+  });
+
+  test("its listeners hear only a change", () => {
+    const store = new AskStore(true);
+    let heard = 0;
+    store.subscribeDock(() => heard++);
+    store.put(ask("a", 1));
+    store.put(ask("a", 1));
+    store.fold(false);
+    expect(heard).toBe(1);
+  });
+});
+
 describe("whether a card shows", () => {
   const band = { top: 100, bottom: 700 };
 

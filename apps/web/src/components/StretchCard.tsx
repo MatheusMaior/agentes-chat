@@ -1,12 +1,17 @@
-import type { Message } from "@agenteschat/client";
+import type { AppNotification, Message } from "@agenteschat/client";
 import { useApi, useSettings } from "@agenteschat/client";
-import { mayContinueStretch, type StretchCard, stretchCardText } from "@agenteschat/client/lib/action-cards";
+import {
+  mayContinueStretch,
+  type StretchCard,
+  stretchCardText,
+  stretchPauseMessageOf,
+} from "@agenteschat/client/lib/action-cards";
 import { ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
 import { managesAgent } from "@agenteschat/client/lib/audience";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { clockAt } from "@agenteschat/client/lib/format";
 import { can } from "@agenteschat/client/lib/permissions";
-import { EventPillAction } from "@agenteschat/ui";
+import { Button, EventPillAction } from "@agenteschat/ui";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { usd } from "@/components/AgentFields";
@@ -91,5 +96,36 @@ export function StretchCardView({ message, card }: { message: Message; card: Str
     >
       {text}
     </RequestOpen>
+  );
+}
+
+/**
+ * Continuar on an inbox row that tells of a pause card: the agents go on without opening the conversation. The row is
+ * done once they do (the server resolves it), so the button leaves with it.
+ */
+export function StretchContinueNotice({ n }: { n: AppNotification }) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const api = useApi();
+  const toast = useToast();
+  const [pending, setPending] = useState(false);
+  const messageId = stretchPauseMessageOf(n);
+  if (!messageId) return null;
+  const go = async () => {
+    setPending(true);
+    try {
+      await api.chat.answerNow(org.id, messageId);
+    } catch (error) {
+      toast.show(errorText(t, error), "error");
+    } finally {
+      setPending(false);
+    }
+  };
+  return (
+    <div className="nt-steprow">
+      <Button size="sm" variant="primary" loading={pending} onClick={() => void go()}>
+        {t("run.continueRun")}
+      </Button>
+    </div>
   );
 }

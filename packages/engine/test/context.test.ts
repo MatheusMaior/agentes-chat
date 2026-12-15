@@ -8,6 +8,7 @@ import {
   buildRunContext,
   CONTINUE_THE_CONVERSATION,
   changedForSession,
+  computerPrompt,
   conversationText,
   createAgent,
   deviceRoster,
@@ -16,6 +17,7 @@ import {
   handOffsBlock,
   insertMessage,
   type Message,
+  messageLink,
   nowLine,
   OLDER_MESSAGES_NOTE,
   openAgentDm,
@@ -244,16 +246,24 @@ test("every brain is told to say what it does in plain words, not the names of i
   expect(text).not.toContain("Tool names, ids and code stay as they are");
 });
 
-test("a new top-level message reads the replies shown under earlier messages, not only the top level", async () => {
+test("a reply from another thread is linked background, never the assistant's last answer here", async () => {
   const post = (body: string) =>
     postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, { body });
   const earlier = await post("@dev clone the repo");
-  await insertMessage(f.db, {
+  const reply = await insertMessage(f.db, {
     orgId: f.org.id,
     channelId: f.general.id,
     threadId: earlier.id,
     author: { type: "agent", agentId: f.agent.id, runId: null, hop: 1, stretchId: null },
     body: "The clone hung.",
+  });
+  await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId: f.general.id,
+    threadId: earlier.id,
+    author: { type: "agent", agentId: f.agent.id, runId: null, hop: 1, stretchId: null },
+    body: "A private reminder",
+    meta: { notice: { kind: "follow_up", text: "Check the old clone" } },
   });
   // That run answered: it ended (a new message in the channel would otherwise join it while it works).
   await f.db.update(schema.agentRuns).set({ status: "done" }).where(eq(schema.agentRuns.triggerMessageId, earlier.id));
@@ -261,10 +271,71 @@ test("a new top-level message reads the replies shown under earlier messages, no
   const runs = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.triggerMessageId, trigger.id));
   const ctx = await buildRunContext(f.db, runs[0] as NonNullable<(typeof runs)[0]>, f.agent, { maxMessages: 10 });
   expect(ctx.messages).toEqual([
-    { role: "user", content: "[ana]: @dev clone the repo" },
-    { role: "assistant", content: "The clone hung." },
-    { role: "user", content: "[ana]: @dev why did it hang?" },
+    {
+      role: "user",
+      content: [
+        "[ana]: @dev clone the repo",
+        `[You, in another thread (${messageLink(f.org.id, reply)})]: The clone hung.`,
+        "(current message) [ana]: @dev why did it hang?",
+      ].join("\n\n"),
+    },
   ]);
+  expect(systemText(ctx.system)).toContain("Answer the current request here");
+});
+
+test("the main timeline reads a hand-off result once and still sees later replies with their source", async () => {
+  const write = (body: string, threadId?: string, meta?: Record<string, unknown>) =>
+    insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "agent", agentId: f.agent.id, runId: null, hop: 1, stretchId: null },
+      body,
+      threadId,
+      meta,
+    });
+  const root = await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId: f.general.id,
+    author: { type: "person", userId: f.owner.id },
+    body: "Check staging.",
+  });
+  await write("I asked for a check.", root.id);
+  const detail = await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId: f.general.id,
+    threadId: root.id,
+    author: { type: "person", userId: f.owner.id },
+    body: "Use the beta build.",
+  });
+  const reply = await write("All checks passed.", root.id);
+  await write(reply.body, undefined, { handOffResult: { fromMessageId: reply.id }, replyTo: { messageId: root.id } });
+  const later = await write("There is a new build.", root.id);
+  const trigger = await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+    body: "@dev what is the latest?",
+  });
+  const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.triggerMessageId, trigger.id));
+  if (!run) throw new Error("no run");
+  const context = await buildRunContext(f.db, run, f.agent, { maxMessages: 10 });
+  const history = context.messages.map((m) => m.content).join("\n");
+  expect(history).not.toContain("I asked for a check.");
+  expect(history).toContain(`[ana, in another thread (${messageLink(f.org.id, detail)})]: ${detail.body}`);
+  expect(history.split(reply.body)).toHaveLength(2);
+  expect(context.messages.at(-1)?.content).toContain(messageLink(f.org.id, later));
+  // The session in the main timeline hasn't seen the answer written by a different session in the thread.
+  const resumed = computerPrompt({
+    runId: run.id,
+    orgId: f.org.id,
+    agentId: f.agent.id,
+    channelId: f.general.id,
+    threadRootId: null,
+    system: "",
+    tools: [],
+    session: { id: "s", machineId: "m", resume: true, cwd: "" },
+    trigger: trigger.body,
+    messages: context.messages.map((m) => ({ role: m.role, content: String(m.content) })),
+  });
+  expect(resumed.split(reply.body)).toHaveLength(2);
+  expect(resumed).toContain("You, result returned to this conversation");
 });
 
 test("history is capped at maxMessages, keeping the most recent", async () => {

@@ -1,7 +1,7 @@
 import type { Artifact, ArtifactAuthor, ArtifactDetail, ArtifactRef } from "@agenteschat/client";
 import { keys } from "@agenteschat/client";
 import { whoSees } from "@agenteschat/client/lib/drive";
-import { isPreviewImage } from "@agenteschat/client/lib/files";
+import { isPreviewImage, previewKind } from "@agenteschat/client/lib/files";
 import { filePath } from "@agenteschat/client/lib/message-links";
 import { InfoHint } from "@agenteschat/ui";
 import { useQueryClient } from "@tanstack/react-query";
@@ -22,6 +22,7 @@ import { FilePanelContext, knownLive, openLivePage } from "@/components/live/ope
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
 import { lazyDialog } from "@/lib/lazy-dialog";
+import { albumMedia } from "./album";
 
 /*
  * Opening a file in the workspace's side panel, as the shell holds it: the context, its provider and the hooks. The
@@ -107,12 +108,12 @@ export function ArtifactViewerProvider({ children }: { children: ReactNode }) {
   );
 }
 
-/** The pictures `ImageSet` opens a picture of its message with (two or more), or none. */
+/** The pictures and videos `ImageSet` opens together (two or more), or none. */
 const ImageSetContext = createContext<((id: string) => ViewerItem[] | undefined) | null>(null);
 
 /**
- * Around a message's attachments: a picture among them opens in the viewer with the message's other pictures, in its
- * order, to move through. Read when one opens, from the queries its cards loaded them with (`useArtifact`, newest).
+ * Around a message's attachments: a photo or video opens alongside the message's other media, in its
+ * order, to move through. The newest details win. Folded items have only their refs until the viewer opens.
  */
 export function ImageSet({ refs, children }: { refs: ArtifactRef[]; children: ReactNode }) {
   const { org } = useOrg();
@@ -120,7 +121,10 @@ export function ImageSet({ refs, children }: { refs: ArtifactRef[]; children: Re
   const setOf = (id: string) => {
     const set = refs.flatMap((r) => {
       const a = r.deleted ? undefined : qc.getQueryData<ArtifactDetail>(keys.artifact(org.id, r.id));
-      return a?.content.kind === "file" && isPreviewImage(a.content) ? [{ id: a.id }] : [];
+      const media = a
+        ? a.content.kind === "file" && (isPreviewImage(a.content) || previewKind(a.content.contentType) === "video")
+        : albumMedia(r);
+      return media ? [{ id: r.id }] : [];
     });
     return set.length > 1 && set.some((i) => i.id === id) ? set : undefined;
   };

@@ -1242,7 +1242,7 @@ html:not([data-pointer]) .arrival-have__link:focus-visible {
 }
 /* Over a conversation it stands above the message box at the window's foot, never on its send button: 12 over the box
    at rest (52 tall) and the room under it (the page's 20 and the shell's 8). */
-:root:has(.ac-composer) .paid-card {
+.paid-card[data-composer] {
   bottom: 92px;
 }
 .paid-card__band {
@@ -1295,7 +1295,7 @@ html:not([data-pointer]) .arrival-have__link:focus-visible {
     bottom: calc(env(safe-area-inset-bottom, 0px) + var(--space-4));
   }
   /* A phone's message box has 10 under it, over the home bar. */
-  :root:has(.ac-composer) .paid-card {
+  .paid-card[data-composer] {
     bottom: calc(env(safe-area-inset-bottom, 0px) + 74px);
   }
   /* A card's lone primary button fills it on a phone. */

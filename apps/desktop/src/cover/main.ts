@@ -17,7 +17,6 @@ import { drawAgent, idlePose } from "@agenteschat/ui/agent/engine";
 import { bootSky, startSky } from "@agenteschat/ui/sky/engine";
 import { invoke } from "@tauri-apps/api/core";
 import "@fontsource-variable/source-sans-3/index.css";
-import "../fonts.css";
 import "./cover.css";
 import {
   coverHere,
@@ -31,9 +30,8 @@ import {
 import { platformOf } from "../control/platform";
 import { type ServerWorkspaces, serverName, type VersionProblem, versionProblem } from "../control/server";
 import { SITE_URL } from "../control/version";
-import { desktopStrings, systemLocale } from "../i18n";
-import { mountReportPanel } from "../report/panel";
-import { type CoverParts, coverReport, knownServers, type ReportFacts } from "../report/report";
+import { loadDesktopStrings, systemLocale } from "../i18n/strings";
+import type { CoverParts, ReportFacts } from "../report/report";
 import { TAILSCALE_MARK } from "../ui/tailscale-mark";
 import { elapsedClock, fillIn } from "../ui/time";
 import { type NetworkFix, networkFix, networkWords, privateTitle } from "./network";
@@ -47,7 +45,7 @@ if (import.meta.env.DEV && !("__TAURI_INTERNALS__" in window)) await import("../
 /** How long the cover waits before it asks whether the site can be reached, and how often after. */
 const CHECK_MS = 3000;
 
-const strings = desktopStrings(systemLocale());
+const strings = await loadDesktopStrings(systemLocale());
 const words = strings.cover;
 const platform = platformOf(navigator.userAgent);
 const device = strings.device[platform];
@@ -119,18 +117,23 @@ function startAgent(agent: HTMLCanvasElement) {
   const seed = Math.random() * 9;
   // With reduced motion the agent is drawn still (the sky does the same, packages/ui sky engine).
   const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // Cap at ~24 fps (matching packages/ui/src/agent/live.ts) so the cover never competes at 120 Hz during cold boot.
+  let lastDraw = -Infinity;
   const frame = (now: number) => {
-    const s = agent.width;
-    const inner = s * 0.84;
-    ctx.clearRect(0, 0, s, s);
-    // Calm faces only: a cross or a spiral would read as something broken while it waits.
-    const pose = idlePose(now / 1000, seed, { every: 10, expressions: ["happy", "wink"] });
-    drawAgent(ctx, (s - inner) / 2, s - inner + s * 0.04, inner, {
-      color: "sky",
-      eyes: "round",
-      cells: 12,
-      pose: unreachable ? { ...pose, blink: false, expression: "closed" } : pose,
-    });
+    if (still || now - lastDraw >= 42) {
+      lastDraw = now;
+      const s = agent.width;
+      const inner = s * 0.84;
+      ctx.clearRect(0, 0, s, s);
+      // Calm faces only: a cross or a spiral would read as something broken while it waits.
+      const pose = idlePose(now / 1000, seed, { every: 10, expressions: ["happy", "wink"] });
+      drawAgent(ctx, (s - inner) / 2, s - inner + s * 0.04, inner, {
+        color: "sky",
+        eyes: "round",
+        cells: 12,
+        pose: unreachable ? { ...pose, blink: false, expression: "closed" } : pose,
+      });
+    }
     if (!still) raf = requestAnimationFrame(frame);
   };
   let raf = requestAnimationFrame(frame);
@@ -322,28 +325,22 @@ function sendReport() {
     host.remove();
   };
   void Promise.all([
-    invoke<CoverParts>("problem_report_parts"),
+    import("../report/panel"),
+    import("../report/report"),
+    invoke<CoverParts>("problem_report_parts").catch(() => null),
     // An app whose Rust is older than its page answers nothing: the report goes without this computer.
     invoke<ReportFacts>("problem_report_facts").catch(() => null),
     localStatus(),
     currentServer(),
-  ]).then(
-    ([parts, about, status, server]) => {
-      const known = knownServers([server, status?.url, status?.publicUrl]);
-      unmount = mountReportPanel(host, {
-        words: strings.report,
-        report: coverReport(parts, about, known, systemLocale()),
-        onClose: close,
-      });
-    },
-    () => {
-      unmount = mountReportPanel(host, {
-        words: strings.report,
-        report: null,
-        onClose: close,
-      });
-    },
-  );
+  ]).then(([{ mountReportPanel }, { coverReport, knownServers }, parts, about, status, server]) => {
+    if (!host.isConnected) return;
+    const known = knownServers([server, status?.url, status?.publicUrl]);
+    unmount = mountReportPanel(host, {
+      words: strings.report,
+      report: parts ? coverReport(parts, about, known, systemLocale()) : null,
+      onClose: close,
+    });
+  });
 }
 const report: Act = [strings.report.button, sendReport];
 

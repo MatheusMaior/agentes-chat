@@ -2426,9 +2426,7 @@ struct ReachStage<'a> {
 
 fn reach_stage(app: &AppHandle, stage: &'static str, url: Option<&str>) {
     let event = ReachStage { stage, url };
-    for label in [crate::app_layer::LABEL, "popover"] {
-        let _ = app.emit_to(label, REACH_EVENT, &event);
-    }
+    crate::emit_to_views(app, &[crate::app_layer::LABEL, "popover"], REACH_EVENT, &event);
 }
 
 /// Reach on (ADR 0265 §3–§5), the way given, else the one saved, else Tailscale: its address for people, or why it
@@ -3468,7 +3466,7 @@ pub async fn local_server_restore(app: AppHandle, webview: tauri::Webview, file:
 
 /// What keeps the server here up after a restart or a power cut (macOS; None where the app can't tell): automatic
 /// login, and starting up again after a power failure (`pmset`; None on a Mac without that setting, a laptop).
-#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[derive(Serialize, Clone, Debug, Default, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct KeepRunning {
     auto_login: Option<bool>,

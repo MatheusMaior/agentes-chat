@@ -76,6 +76,17 @@ describe("lightbox geometry", () => {
     expect(half.y).toBeCloseTo((560 + 400) / 2);
   });
 
+  test("a long capture opens from the portrait crop to its original height and aspect", () => {
+    const tile = { x: 180, y: 350, width: 189, height: 252 };
+    const aspect = 360 / 2880;
+    const start = windowOnScreen(frameAt(0, tile, screen, aspect, AT_REST, 18), screen, aspect);
+    expect(start.width).toBeCloseTo(tile.width);
+    expect(start.height).toBeCloseTo(tile.height);
+    const end = windowOnScreen(frameAt(1, tile, screen, aspect, AT_REST, 18), screen, aspect);
+    expect(end.width).toBeCloseTo(screen.height * aspect);
+    expect(end.height).toBeCloseTo(screen.height);
+  });
+
   test("a video grows out of its tile into the whole screen, under the bars, its frame whole", () => {
     const tile = { x: 50, y: 300, width: 160, height: 90 };
     const aspect = 16 / 9;

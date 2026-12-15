@@ -1,4 +1,18 @@
-import { and, type Database, desc, type Executor, eq, inArray, lt, ne, or, schema, sql } from "@agenteschat/db";
+import {
+  and,
+  type Database,
+  desc,
+  type Executor,
+  eq,
+  inArray,
+  lt,
+  ne,
+  or,
+  rowsOf,
+  type SQL,
+  schema,
+  sql,
+} from "@agenteschat/db";
 import { recordAudit } from "./audit";
 import type { RunAuthority } from "./authority";
 import { readableChannelIds } from "./channels";
@@ -182,6 +196,51 @@ export async function recordToolCall(
     onBehalfOfUserId: call.authority?.personId ?? null,
     outcome: call.outcome,
   }).catch(() => {});
+}
+
+/** The same refusal this many times in a day, in two runs or more, is a wall, not a hiccup. */
+export const REPEATED_FAILURE_TIMES = 3;
+/**
+ * A refusal's words with what changes between two of the same (ids, long numbers) taken out, cut to their start: two
+ * calls refused for the same reason say the same here. Status codes stay. Over a SQL text.
+ */
+export const failureFingerprintSql = (text: SQL) =>
+  sql`left(regexp_replace(coalesce(${text}, ''), '[0-9a-f]{8,}(-[0-9a-f]{4,})*|[0-9]{4,}', '', 'gi'), 120)`;
+/**
+ * Words that say access is missing (401/403, permission, scope, forbidden), not a hiccup that passes by itself (a
+ * server error, a rate limit, a timeout, a dropped connection) nor a wrong input (404, a missing field). Over a SQL text.
+ */
+export const accessRefusalSql = (text: SQL) =>
+  sql`(coalesce(${text}, '') ~* '(\\m40[13]\\M|unauthori[sz]ed|forbidden|permission|not allowed|access denied|denied|scope|refused)'
+    and coalesce(${text}, '') !~* '(time[ds]? ?out|rate.?limit|too many requests|\\m5[0-9][0-9]\\M|connection refused|econnrefused|temporar|try again)')`;
+
+/**
+ * What a run is told beside a connected app's refusal of a call the workspace's agents already had refused at least
+ * twice today, in another run, with the same input and words: it won't change by retrying or by a teammate trying,
+ * so it says so once and goes on. Only for access refusals (`accessRefusalSql`) in the workspace's shared connections:
+ * in a person's own one a teammate's account may have the access. Null: nothing repeated, or a confidential run's
+ * (its rows keep no reason). Read only on a failure, over the workspace's day of audit rows.
+ */
+export async function repeatedFailureNote(
+  db: Executor,
+  call: { orgId: string; runId: string | null; tool: string; input: Record<string, unknown>; reason: string },
+): Promise<string | null> {
+  const reason = sql`${cutText(masked(call.reason), MAX_STRING)}::text`;
+  const [row] = rowsOf<{ n: number; runs: number; agents: number }>(
+    await db.execute(sql`select count(*)::int as n,
+        count(distinct a.run_id) filter (where a.run_id is distinct from ${call.runId}::uuid)::int as runs,
+        count(distinct a.actor_id)::int as agents
+      from ${auditLog} a
+      where ${accessRefusalSql(reason)}
+        and a.org_id = ${call.orgId} and a.action = ${TOOL_CALL} and a.target_type = 'tool' and a.target_id = ${call.tool}
+        and a.outcome in ('failed', 'refused') and a.created_at > now() - interval '1 day'
+        and a.details->>'personalOf' is null
+        and a.details->'input' = ${JSON.stringify(auditInput(call.input))}::jsonb
+        and ${failureFingerprintSql(sql`a.details->>'reason'`)} = ${failureFingerprintSql(reason)}`),
+  );
+  if (!row || row.n + 1 < REPEATED_FAILURE_TIMES || row.runs < 1) return null;
+  const who = row.agents > 1 ? "you and teammates" : "you";
+  return `This same call was refused the same way ${row.n + 1} times in the last day here (${who}, in ${row.runs + 1} runs): retrying won't change it, and neither will a teammate trying for you. Don't retry it and don't ask a teammate to. Say once what you couldn't get and who can give it, then go on without it.`;
 }
 
 // ── Reading it ────────────────────────────────────────────────────────────

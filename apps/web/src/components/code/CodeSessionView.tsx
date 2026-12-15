@@ -43,6 +43,7 @@ import { ModelPickerButton } from "@/components/ai/ModelPicker";
 import { ScreenPanelContext } from "@/components/browser/screen-panel";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
+import { usePageTitle } from "@/lib/page-title";
 import { useToast } from "@/lib/toast";
 import { ChannelPage, ChannelSkeleton } from "@/pages/ChannelPage";
 import { CodeFileTab } from "./CodeFileTab";
@@ -77,6 +78,8 @@ export function CodeSessionView({ sessionId }: { sessionId: string }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const session = useCodeSession(org.id, sessionId);
+  // "Corrigir o login · Código · Acme".
+  usePageTitle([session.data?.title, t("codeSessions.title")]);
   if (session.isPending) return <ChannelSkeleton thread panel />;
   if (!session.data)
     return (

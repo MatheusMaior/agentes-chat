@@ -1,6 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import type { AppNotification } from "../src/api/types";
-import { createIsland, islandLead, isOnScreen, noticeLine, raisesIsland, settledBy } from "../src/lib/island";
+import {
+  createIsland,
+  islandChannel,
+  islandLead,
+  isOnScreen,
+  noticeLine,
+  raisesIsland,
+  settledBy,
+} from "../src/lib/island";
 
 const now = Date.parse("2026-11-03T12:00:00Z");
 const notice = (over: Partial<AppNotification> = {}): AppNotification => ({
@@ -61,6 +69,16 @@ describe("what raises the island", () => {
 });
 
 describe("the line under the headline", () => {
+  test("a channel gives context to a mention without repeating a channel in the headline or labelling DMs", () => {
+    const channel = { id: "c1", name: "suporte", visibility: "private" } as const;
+    const mention = notice({ kind: "mention" });
+    expect(islandChannel(mention, [channel])).toEqual(channel);
+    expect(islandChannel(mention, undefined)).toBeUndefined();
+    expect(islandChannel(notice(), [channel])).toBeUndefined();
+    expect(islandChannel(notice({ kind: "dm" }), [channel])).toBeUndefined();
+    expect(islandChannel(notice({ source: { channelId: "c1", issueId: "i1" } }), [channel])).toBeUndefined();
+  });
+
   const word = (kind: string) => `[${kind}]`;
   test("the snippet; an approval's action; the word for media without text", () => {
     expect(noticeLine(notice(), word)).toBe("Pronto: o cupom tinha vencido.");

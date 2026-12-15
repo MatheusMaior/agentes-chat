@@ -347,7 +347,7 @@ describe("a change in the workspace that names all it does", () => {
     );
     // Its role is said in words, and the card says it proposes a change while it still does.
     expect(c.querySelector(".rq__wt small")?.textContent).toBe("Com o cargo Vendas.");
-    expect(c.querySelector(".rq__kind")?.textContent).toBe("Propõe uma mudança");
+    expect(c.querySelector(".rq__top-words")?.textContent).toBe("Proposta de mudança");
     // Nothing is sent before the tap, and the tap says which action this app showed.
     expect(state.calls.some((x) => x.method === "actionCards.decide")).toBe(false);
     await click(within(c).getByRole("button", { name: "Aplicar" }));
@@ -366,7 +366,7 @@ describe("a change in the workspace that names all it does", () => {
     );
     expect(within(over).queryByRole("button", { name: "Aplicar" })).toBeNull();
     // Its sentence says what was done: nothing over it still says it proposes a change.
-    expect(over.querySelector(".rq__kind")).toBeNull();
+    expect(over.querySelector(".rq__top")).toBeNull();
   });
 
   test("who was already invited is read from the answer to their own tap, and stays when the card everyone reads arrives", async () => {

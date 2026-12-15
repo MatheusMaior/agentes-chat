@@ -1,3 +1,11 @@
+import {
+  callSoundsBetween,
+  RING_BACK_FIRST_MS,
+  RING_EVERY_MS,
+  RING_GIVE_UP_MS,
+  ringsBack,
+} from "@agenteschat/client/lib/call-sounds";
+import { playSound } from "@agenteschat/client/lib/sounds";
 import { requestRecordingPermissionsAsync } from "expo-audio";
 import { Camera } from "expo-camera";
 import * as Notifications from "expo-notifications";
@@ -67,10 +75,36 @@ let api: CallsApi | null = null;
 let lastPosted: number | null = null;
 let idleTimer: ReturnType<typeof setInterval> | null = null;
 const listeners = new Set<() => void>();
+/** The call's kind when this phone started it (a DM rings back until someone comes), else null. */
+let startedKind: string | null = null;
+/** Someone besides me was in the room: no more ringing back, even if they leave. */
+let met = false;
+let ringBack: { first: ReturnType<typeof setTimeout>; every: ReturnType<typeof setInterval> } | null = null;
+
+/** The caller's ring, while I wait alone in a DM I called (stops by itself when the server would have given up). */
+function ringBackWhile(on: boolean) {
+  if (on === (ringBack !== null)) return;
+  if (ringBack) {
+    clearTimeout(ringBack.first);
+    clearInterval(ringBack.every);
+    ringBack = null;
+    return;
+  }
+  const started = Date.now();
+  const ring = () => {
+    if (Date.now() - started < RING_GIVE_UP_MS) playSound("ringBack");
+  };
+  ringBack = { first: setTimeout(ring, RING_BACK_FIRST_MS), every: setInterval(ring, RING_EVERY_MS) };
+}
 
 const set = (patch: Partial<CallSession>) => {
   if (!current) return;
+  const prev = current;
   current = { ...current, ...patch };
+  // The call's sounds: in, out, who came or went, and the caller's ring.
+  for (const sound of callSoundsBetween(prev, current, current.me)) playSound(sound);
+  if (current.members.some((m) => m.identity !== current?.me)) met = true;
+  ringBackWhile(!met && ringsBack(startedKind, current, current.me));
   for (const l of listeners) l();
 };
 
@@ -148,11 +182,15 @@ export async function joinCall(input: {
   channelId: string;
   meId: string;
   join: CallJoin;
+  /** The call's kind, when this phone started it. */
+  kind?: string;
 }) {
   if (current?.callId === input.callId && current.status !== "ended") return;
   if (current) await leaveCall("left");
   api = input.calls;
   lastPosted = null;
+  startedKind = input.kind ?? null;
+  met = false;
   const now = Date.now();
   current = {
     orgId: input.orgId,
@@ -223,6 +261,12 @@ export async function leaveCall(reason: CallEnd = "left") {
   await endNotice(reason);
 }
 
+/** Picture builds only (apps/mobile/pictures): this phone in a call, with no room or sounds behind it. */
+export function showCallForPictures(session: CallSession) {
+  current = session;
+  for (const l of listeners) l();
+}
+
 /** The ended call's state goes, once its screen said so. */
 export function forgetCall() {
   if (current?.status !== "ended") return;
@@ -232,6 +276,7 @@ export function forgetCall() {
 
 export async function setMic(on: boolean) {
   if (!room || !current || current.micBlocked) return;
+  playSound(on ? "unmute" : "mute");
   set({ mic: on });
   markActive();
   await room.setMic(on).catch(() => set({ mic: !on }));

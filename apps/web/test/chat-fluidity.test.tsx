@@ -67,6 +67,33 @@ describe("a reply shows whole, once", () => {
 });
 
 describe("following the bottom", () => {
+  test("only the last three messages keep their full height after live appends", async () => {
+    const { ev } = await open();
+    const list = screen().getByRole("region", { name: "Mensagens" });
+    const newest = () =>
+      Array.from(list.querySelectorAll(":scope > .ac-msg[data-newest]"), (row) => row.getAttribute("data-message-id"));
+    for (let i = 0; i < 5; i++) {
+      const id = `append-${i}`;
+      await ev({
+        type: "message.created",
+        messageId: id,
+        message: {
+          id,
+          channelId: ENG_ID,
+          threadId: null,
+          author: { type: "person", id: "u-joao" },
+          body: `Linha ${i}`,
+          mentionedAgentIds: [],
+          agentRunId: null,
+          createdAt: new Date(Date.now() + i * 1000).toISOString(),
+        },
+      });
+      await settle(2);
+      if (i === 2) expect(newest()).toEqual(["append-0", "append-1", "append-2"]);
+    }
+    expect(newest()).toEqual(["append-2", "append-3", "append-4"]);
+  });
+
   test("what grew while the list glided down (the activity bar opening) is followed once the glide ends, by a glide", async () => {
     const device = domWindow().happyDOM.settings.device;
     device.prefersReducedMotion = "no-preference";
@@ -306,16 +333,48 @@ describe("a message's attachments", () => {
     ["notas.pdf", "application/pdf"],
   ];
 
-  test("each kind has its box before its details load: a file its cover and name, a picture its cover alone, a video its player's box", async () => {
-    const [zip, picture, video, pdf] = (await withFiles(FILES, true)).map(shape);
-    expect(zip).toEqual({ tile: true, media: null, kind: null, cover: true, name: "motor.zip", player: false });
+  test("an album reserves the two media cells and two compact document rows before their details load", async () => {
+    const [picture, video, zip, pdf] = (await withFiles(FILES, true)).map(shape);
     expect(picture).toEqual({ tile: true, media: "true", kind: null, cover: true, name: null, player: false });
-    expect(video).toEqual({ tile: true, media: null, kind: "video", cover: false, name: null, player: true });
-    expect(pdf).toEqual({ tile: true, media: null, kind: null, cover: true, name: "notas.pdf", player: false });
+    expect(video).toEqual(picture);
+    expect(zip).toEqual({ tile: true, media: null, kind: null, cover: false, name: "motor.zip", player: false });
+    expect(pdf).toEqual({ tile: true, media: null, kind: null, cover: false, name: "notas.pdf", player: false });
     for (const tile of document.querySelectorAll(".artifact-cards > *")) {
       expect(tile.classList.contains("artifact-tile--loading")).toBe(true);
       expect(tile.getAttribute("aria-busy")).toBe("true");
     }
+  });
+
+  test("outside an album each document keeps its cover and a lone video reserves the player's space", async () => {
+    const files: [string, string][] = [
+      ["motor.zip", "application/zip"],
+      ["clipe.mp4", "video/mp4"],
+      ["notas.pdf", "application/pdf"],
+    ];
+    const before = (await withFiles(files, true)).map(shape);
+    expect(before).toEqual([
+      { tile: true, media: null, kind: null, cover: true, name: "motor.zip", player: false },
+      { tile: true, media: null, kind: "video", cover: false, name: null, player: true },
+      { tile: true, media: null, kind: null, cover: true, name: "notas.pdf", player: false },
+    ]);
+    cleanup();
+    const loaded = await withFiles(files);
+    expect(loaded.map(shape)).toEqual(before);
+    expect(loaded[1]?.querySelector(".ac-video")?.hasAttribute("data-ready")).toBe(false);
+  });
+
+  test("a tall screenshot reserves its box immediately and opens the same file from its preview", async () => {
+    const files: [string, string][] = [["report.png", "image/png"]];
+    const screenshot = { width: 360, height: 2880 };
+    const [before] = await withFiles(files, true, screenshot);
+    expect(before?.hasAttribute("data-ratio")).toBe(true);
+    cleanup();
+    const [ready] = await withFiles(files, false, screenshot);
+    expect(ready?.style.getPropertyValue("--ratio")).toBe(before?.style.getPropertyValue("--ratio"));
+    const open = screen().getByRole("button", { name: "Abrir report.png" });
+    await act(async () => fireEvent.click(open));
+    await settle(6);
+    expect(screen().getByRole("dialog", { name: /report\.png/ })).toBeTruthy();
   });
 
   test("a video whose size the server read has its shape before and after its details load, an upright one upright", async () => {
@@ -414,7 +473,7 @@ describe("a message's attachments", () => {
     const tiles = await withFiles(FILES);
     expect(tiles.map(shape)).toEqual(before);
     expect(document.querySelector(".artifact-tile--loading")).toBeNull();
-    const picture = tiles[1]?.querySelector(".artifact-tile__picture") as HTMLElement;
+    const picture = tiles[0]?.querySelector(".artifact-tile__picture") as HTMLElement;
     const img = picture.querySelector("img") as HTMLImageElement;
     // The server's small copy, never the whole file.
     expect(img.getAttribute("src")).toEndWith("/thumb?version=1&w=480");
@@ -424,7 +483,8 @@ describe("a message's attachments", () => {
     await act(async () => fireEvent.load(img));
     expect(marks()).toEqual(loading);
     expect(picture.dataset.loading).toBeUndefined();
-    expect(document.querySelector(".ac-video")?.hasAttribute("data-ready")).toBe(false);
+    expect(tiles[1]?.querySelector(".artifact-tile__video")).toBeTruthy();
+    expect(document.querySelector(".ac-video")).toBeNull();
   });
 
   test("a file whose name doesn't say what it is keeps a file's box, its name wrapping as it will", async () => {

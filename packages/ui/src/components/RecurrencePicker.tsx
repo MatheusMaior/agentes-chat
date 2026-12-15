@@ -11,6 +11,7 @@ import {
   weekdayPosition,
 } from "../recurrence";
 import { Button } from "./Button";
+import { Checkbox } from "./Checkbox";
 import { CloseButton } from "./CloseButton";
 import { DatePicker, type DatePickerProps } from "./DatePicker";
 import { Input } from "./Field";
@@ -28,6 +29,7 @@ export interface RecurrenceLabels {
   every: string;
   /** "dias", "semanas"… (after the number). */
   units: Record<Unit, string>;
+  intervalUnit?: (unit: Unit, count: number) => string;
   /** Accessible name of the number field ("Intervalo"). */
   interval: string;
   /** "Unidade". */
@@ -77,6 +79,8 @@ export interface RecurrencePickerProps {
   upcoming?: string[];
   /** Leave out "Uma vez" (routines that must repeat). */
   hideOnce?: boolean;
+  /** An event's custom repeat dialog. Its dates, times, zone and one-off option live in the parent form. */
+  event?: boolean;
   /** Times are set elsewhere (an event's start/end): no time list. */
   hideTimes?: boolean;
   /** No time zone select (the event has its own). */
@@ -119,18 +123,19 @@ export function RecurrencePicker({
   summary,
   upcoming,
   hideOnce,
+  event,
   hideTimes,
   hideTimezone,
   className,
 }: RecurrencePickerProps) {
   const id = useId();
-  const [mode, setMode] = useState<RecurrenceMode>(() => modeOf(rule));
+  const tab = event && rule.freq === "yearly" ? "yearly" : modeOf(rule);
+  const [mode, setMode] = useState<RecurrenceMode>(tab);
   // A rule from outside (the phrase) may need another tab.
   const [seen, setSeen] = useState(rule);
   if (seen !== rule) {
     setSeen(rule);
-    const next = modeOf(rule);
-    if (next !== mode && !(mode === "custom" && rule.freq !== "once")) setMode(next);
+    if (tab !== mode && !(mode === "custom" && rule.freq !== "once")) setMode(tab);
   }
   const set = (patch: Partial<RecurrenceRule>) => onChange({ ...rule, ...patch });
   const pickMode = (m: RecurrenceMode) => {
@@ -141,8 +146,8 @@ export function RecurrencePicker({
     }
     if (m !== rule.freq) onChange(ruleFor(m, rule));
   };
-  const modes = (["once", "daily", "weekly", "monthly", "yearly", "custom"] as const).filter(
-    (m) => !(hideOnce && m === "once"),
+  const modes = (["once", "daily", "weekly", "monthly", "yearly", "custom"] as const).filter((m) =>
+    event ? m !== "once" && m !== "custom" : !(hideOnce && m === "once"),
   );
   // The frequencies as a strip while all of them fit the picker's width, else as a select: six words from 4 to 19
   // letters in 14 languages fit no phone's strip, and a sliding one hides a frequency under its fade. `need` is
@@ -180,7 +185,7 @@ export function RecurrencePicker({
         value={String(rule.interval)}
         onChange={(e) => set({ interval: clampInt(e.target.value, 1, 99) })}
       />
-      {word && <span>{labels.units[unit]}</span>}
+      {word && <span>{labels.intervalUnit?.(unit, rule.interval) ?? labels.units[unit]}</span>}
     </span>
   );
   const weekdayChips = (
@@ -220,7 +225,7 @@ export function RecurrencePicker({
   const ends = rule.count ? "after" : rule.until ? "on" : "never";
   const unit: Unit = rule.freq === "once" ? "daily" : rule.freq;
   return (
-    <div ref={box} className={cx("ac-recur", className)}>
+    <div ref={box} className={cx("ac-recur", event && "ac-recur--event", className)}>
       {summary && (
         <p className="ac-recur__summary" aria-live="polite">
           {summary}
@@ -259,7 +264,20 @@ export function RecurrencePicker({
           />
         </div>
       )}
-      {mode === "daily" && (
+      {mode === "daily" && event && (
+        <div className="ac-recur__row">
+          {!rule.byWeekday?.length && intervalField("daily")}
+          <label className="ac-recur__business" htmlFor={`${id}-business`}>
+            <Checkbox
+              id={`${id}-business`}
+              checked={Boolean(rule.byWeekday?.length)}
+              onCheckedChange={(checked) => set({ byWeekday: checked ? BUSINESS_DAYS : undefined, interval: 1 })}
+            />
+            {labels.businessDays}
+          </label>
+        </div>
+      )}
+      {mode === "daily" && !event && (
         <div className="ac-recur__row">
           <Segmented
             label={labels.modes.daily}
@@ -340,7 +358,8 @@ export function RecurrencePicker({
         </div>
       )}
       {mode === "yearly" && !summary && <p className="ac-recur__note">{labels.yearlyOn}</p>}
-      {!hideTimes && (
+      {mode === "yearly" && event && <div className="ac-recur__row">{intervalField("yearly")}</div>}
+      {!event && !hideTimes && (
         <div className="ac-recur__group">
           <span className="ac-field__label" id={`${id}-times`}>
             {rule.freq === "hourly" ? labels.from : labels.times}
@@ -379,18 +398,20 @@ export function RecurrencePicker({
           labels above, every control 40px; the end's extra control sits below it. */}
       {/* biome-ignore lint/a11y/useSemanticElements: a group of two fields, not a form's fieldset */}
       <div className="ac-recur__period" role="group" aria-label={labels.period}>
-        <div className="ac-recur__cell">
-          <span className="ac-field__label" id={`${id}-starts`}>
-            {labels.starts}
-          </span>
-          <DatePicker
-            value={rule.start}
-            onChange={(v) => set({ start: v })}
-            locale={locale}
-            labels={labels.date}
-            aria-label={labels.starts}
-          />
-        </div>
+        {!event && (
+          <div className="ac-recur__cell">
+            <span className="ac-field__label" id={`${id}-starts`}>
+              {labels.starts}
+            </span>
+            <DatePicker
+              value={rule.start}
+              onChange={(v) => set({ start: v })}
+              locale={locale}
+              labels={labels.date}
+              aria-label={labels.starts}
+            />
+          </div>
+        )}
         {rule.freq !== "once" && (
           <div className="ac-recur__cell">
             <span className="ac-field__label">{labels.ends}</span>
@@ -438,7 +459,7 @@ export function RecurrencePicker({
           </div>
         )}
       </div>
-      {!hideTimezone && renderTimezone && (
+      {!event && !hideTimezone && renderTimezone && (
         <div className="ac-recur__group">
           <span className="ac-field__label" aria-hidden="true">
             {labels.timezone}

@@ -36,7 +36,17 @@ import { visibleText } from "@agenteschat/client/lib/text";
 import { appVia } from "@agenteschat/client/lib/via";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { createI18n } from "@/i18n";
-import { ADA_ID, createFakeApi, ENG_ID, type FakeState, fakeAppsOf, meWithRole, ORG_ID, seedState } from "./fake-api";
+import {
+  ADA_ID,
+  createFakeApi,
+  ENG_ID,
+  type FakeState,
+  fakeAppsOf,
+  meWithRole,
+  ORG_ID,
+  seedState,
+  withChatPrefs,
+} from "./fake-api";
 import { type FakeApps, SERVER_URL } from "./fakes/apps";
 import { renderApp, screen, settle } from "./render";
 
@@ -569,7 +579,7 @@ describe("Configurações › Apps de IA (ADR 0119)", () => {
 });
 
 describe("a message sent through an AI app", () => {
-  test("says via {app} beside the person's name, with the app's mark and who sent it on hover", async () => {
+  test("says via {app} beside the time, once a run, with the app's mark and who sent it in its tip", async () => {
     const state = seedState();
     const me = state.me?.user.id ?? "";
     const message = (id: string, via: Record<string, unknown> | null, author: Message["author"]) =>
@@ -603,15 +613,60 @@ describe("a message sent through an AI app", () => {
     ];
     await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
     await settle(8);
-    const tags = [...document.querySelectorAll(".msg-via")] as HTMLElement[];
-    expect(tags.map((tag) => tag.textContent)).toEqual(["via Claude", "via Script do Blender"]);
-    expect(tags.map((tag) => tag.closest("article")?.dataset.messageId)).toEqual(["m1", "m2"]);
-    for (const tag of tags) expect(tag.closest(".ac-visually-hidden")).toBeNull();
+    const tags = [...document.querySelectorAll(".ac-msg__via")] as HTMLElement[];
+    expect(tags.map((tag) => tag.querySelector(".ac-msg__via-label")?.textContent)).toEqual([
+      "via Claude",
+      "via Script do Blender",
+    ]);
+    // My rows say it on the run's time line, under its last row: the run shares its app (`sameByline`).
+    expect(tags.map((tag) => tag.closest("article")?.dataset.messageId)).toEqual(["m1b", "m2"]);
+    for (const tag of tags) {
+      expect(tag.closest(".ac-visually-hidden")).toBeNull();
+      expect(tag.closest("article")?.getAttribute("data-look")).toBe("bubbles");
+      expect(tag.closest(".ac-msg__stamp")).toBeTruthy();
+    }
     expect(document.querySelector('[data-message-id="m1b"]')?.getAttribute("data-run")).toBe("end");
     expect(document.querySelector('[data-message-id="m2b"]')?.getAttribute("data-run")).toBe("solo");
     expect(tags[0]?.querySelector(".ac-brand")?.getAttribute("data-mark")).toBe("claude");
-    expect(tags[0]?.getAttribute("title")).toBe("Enviada por Walter pelo Claude, um app conectado");
+    const tip = (tag: HTMLElement | undefined) =>
+      document.getElementById(tag?.getAttribute("aria-describedby") ?? "")?.textContent;
+    expect(tip(tags[0])).toBe("Enviada por Walter pelo Claude, um app conectado");
     expect(tags[1]?.querySelector(".ac-brand")).toBeNull();
     expect(document.body.textContent).not.toContain("via Forjado");
+  });
+
+  test("every look says it beside a time: my run's foot in Confortável, the name line's in Tudo à esquerda", async () => {
+    // Worst case: the longest name a connected app keeps (64 characters, `APP_LIMITS.clientNameChars`), in words.
+    const name = "Northwind Industries Holdings Kommunikationsassistent für Teams";
+    const via = { kind: "app", grantId: "g", name, brand: null, host: null };
+    const at = new Date(Date.now() - 60_000).toISOString();
+    const row = (id: string, author: Message["author"]) =>
+      ({
+        id,
+        channelId: ENG_ID,
+        threadId: null,
+        author,
+        body: id,
+        mentionedAgentIds: [],
+        agentRunId: null,
+        createdAt: at,
+        meta: { via },
+      }) as Message;
+    for (const style of ["comfortable", "left"] as const) {
+      const state = withChatPrefs(seedState(), { channelStyle: style, dmStyle: style });
+      state.messages = [
+        row("joao", { type: "person", id: "u-joao" }),
+        row("mine", { type: "person", id: state.me?.user.id ?? "" }),
+      ];
+      await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
+      await settle(8);
+      const line = (id: string) => document.querySelector(`[data-message-id="${id}"] .ac-msg__via`);
+      // Someone else's: on their name line, right before its time.
+      expect(line("joao")?.closest(".ac-msg__mark")?.nextElementSibling?.classList.contains("ac-msg__time")).toBe(true);
+      // Mine: before the time under my row in Confortável, where my name never shows; on the name line in the other.
+      const mine = line("mine")?.closest(".ac-msg__mark")?.nextElementSibling?.classList;
+      expect(mine?.contains(style === "comfortable" ? "ac-msg__own-time" : "ac-msg__time")).toBe(true);
+      cleanup();
+    }
   });
 });

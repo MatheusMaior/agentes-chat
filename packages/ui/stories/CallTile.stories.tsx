@@ -1,12 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { gradientOf } from "../src/agent/engine.js";
+import type { AgentColorName } from "../src/agent/engine.js";
 import { Avatar } from "../src/components/Avatar";
-import { CallTile } from "../src/components/CallTile";
+import { CallTile, type CallTileState } from "../src/components/CallTile";
+import { CallTileSky } from "../src/components/CallTileSky";
 
-const sky = (color: string) => {
-  const [top, bottom] = gradientOf(color);
-  return <div style={{ background: `linear-gradient(${top}, ${bottom})` }} />;
-};
+const sky = (color: AgentColorName, state?: CallTileState) => <CallTileSky color={color} state={state} level={voice} />;
 const ada = <Avatar kind="agent" name="Ada" size="fill" framed={false} appearance={{ color: "sky", eyes: "round" }} />;
 const voice = { current: 0.2 };
 
@@ -28,7 +26,7 @@ const meta = {
         </div>
       ),
   ],
-  args: { name: "Ada", face: ada, backdrop: sky("sky"), color: "sky" },
+  args: { name: "Ada", face: ada, backdrop: sky("sky", "listening"), color: "sky" },
 } satisfies Meta<typeof CallTile>;
 
 export default meta;
@@ -39,6 +37,7 @@ export const Speaking: Story = {
   args: {
     state: "speaking",
     speaking: true,
+    backdrop: sky("sky", "speaking"),
     face: (
       <Avatar
         kind="agent"
@@ -56,10 +55,13 @@ export const Thinking: Story = {
   args: {
     state: "thinking",
     chip: "Thinking",
+    backdrop: sky("sky", "thinking"),
     face: <Avatar kind="agent" name="Ada" size="fill" framed={false} state="thinking" appearance={{ color: "sky" }} />,
   },
 };
-export const Joining: Story = { args: { state: "joining", chip: "Ada will join in a moment" } };
+export const Joining: Story = {
+  args: { state: "joining", chip: "Ada will join in a moment", backdrop: sky("sky", "joining") },
+};
 export const VoiceTimeUsedUp: Story = {
   name: "Voice time used up",
   args: {
@@ -122,7 +124,7 @@ export const Stage: Story = {
         {
           name: "Ada",
           face: ada,
-          backdrop: sky("sky"),
+          backdrop: sky("sky", "speaking"),
           color: "sky",
           state: "speaking",
           speaking: true,
@@ -131,7 +133,7 @@ export const Stage: Story = {
         {
           name: "Atlas",
           face: <Avatar kind="agent" name="Atlas" size="fill" framed={false} appearance={{ color: "violet" }} />,
-          backdrop: sky("violet"),
+          backdrop: sky("violet", "listening"),
           color: "violet",
           state: "listening",
         },
@@ -147,7 +149,7 @@ export const Stage: Story = {
               appearance={{ color: "amber" }}
             />
           ),
-          backdrop: sky("amber"),
+          backdrop: sky("amber", "thinking"),
           color: "amber",
           state: "thinking",
           chip: "Thinking",

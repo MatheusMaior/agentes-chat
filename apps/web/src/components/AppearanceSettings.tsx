@@ -7,8 +7,9 @@ import {
   type ChatListStyle,
   listStyleOf,
 } from "@agenteschat/client/lib/chat-look";
+import { SOUND_GROUPS, SOUND_VOLUMES, type SoundVolume } from "@agenteschat/client/lib/sounds";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
-import { Card, CardHeader, Segmented, SettingRow, SettingRows } from "@agenteschat/ui";
+import { Card, CardHeader, Segmented, SettingRow, SettingRows, Switch } from "@agenteschat/ui";
 import { useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { AppIconDialog, AppIconPicture, useAppIcon, useAppIconName } from "@/components/AppIconPicker";
@@ -17,20 +18,29 @@ import { useOrg } from "@/components/org-context";
 import { picksAppIcon } from "@/lib/app-icon";
 import { type MenuLook, menuLook, onMenuLookChange, setMenuLook } from "@/lib/context-menu";
 import { inDesktopApp } from "@/lib/desktop";
-import { onSoundChoiceChange, type SoundChoice, setSoundChoice, soundChoice } from "@/lib/sounds";
+import {
+  onSoundChoiceChange,
+  type SoundChoice,
+  setSoundChoice,
+  setSoundGroupOn,
+  setSoundVolume,
+  soundChoice,
+  soundPrefs,
+} from "@/lib/sounds";
 import { type ThemePreference, useTheme } from "@/lib/theme";
 import { useToast } from "@/lib/toast";
 
 /**
  * Configurações › Aparência (ADR 0159 addendum of 2026-12-13): every choice of how the app and conversations look to
  * me, in one place, one control each, as the phone's Você › Aparência. What this device keeps for itself (theme, the app
- * icon of ADR 0179, sounds, the desktop app's menus), then how conversations read on every device, then the sidebar's
- * list.
+ * icon of ADR 0179, the desktop app's menus), its sounds, then how conversations read on every device, then the
+ * sidebar's list.
  */
 export function AppearanceSection() {
   return (
     <>
       <DeviceLook />
+      <SoundSettings />
       <ChatLookSettings />
       <SidebarLook />
     </>
@@ -42,7 +52,6 @@ function DeviceLook() {
   const { t } = useTranslation();
   const theme = useTheme();
   const look = useSyncExternalStore(onMenuLookChange, menuLook, () => "ours" as const);
-  const sounds = useSyncExternalStore(onSoundChoiceChange, soundChoice, soundChoice);
   const icon = useAppIcon();
   const iconName = useAppIconName(icon);
   const [iconPicker, setIconPicker] = useState(false);
@@ -72,20 +81,6 @@ function DeviceLook() {
             onOpen={() => setIconPicker(true)}
           />
         )}
-        <SettingRow id="look-sounds" title={t("shell.sounds")}>
-          <Segmented
-            size="sm"
-            label={t("shell.sounds")}
-            value={sounds}
-            onValueChange={(v) => setSoundChoice(v as SoundChoice)}
-            options={[
-              { value: "tactile", label: t("shell.soundTactile") },
-              { value: "sky", label: t("shell.soundSky") },
-              { value: "pixel", label: t("shell.soundPixel") },
-              { value: "off", label: t("shell.soundOff") },
-            ]}
-          />
-        </SettingRow>
         {inDesktopApp() && (
           <SettingRow id="look-menus" title={t("contextMenu.look")}>
             <Segmented
@@ -105,6 +100,63 @@ function DeviceLook() {
     </Card>
   );
 }
+
+/**
+ * Sons, kept on this device (ADR 0070): the style (or none), how loud, and each kind on or off. Off, the rest stays in
+ * sight, shown and not changed.
+ */
+function SoundSettings() {
+  const { t } = useTranslation();
+  const style = useSyncExternalStore(onSoundChoiceChange, soundChoice, soundChoice);
+  const prefs = useSyncExternalStore(onSoundChoiceChange, soundPrefs, soundPrefs);
+  const off = style === "off";
+  return (
+    <Card aria-labelledby="look-sounds">
+      <CardHeader id="look-sounds" title={t("settings.sounds.title")} />
+      <SettingRows>
+        <SettingRow id="look-sound-style" title={t("settings.sounds.style")}>
+          <Segmented
+            size="sm"
+            label={t("settings.sounds.style")}
+            value={style}
+            onValueChange={(v) => setSoundChoice(v as SoundChoice)}
+            options={[
+              { value: "tactile", label: t("shell.soundTactile") },
+              { value: "sky", label: t("shell.soundSky") },
+              { value: "pixel", label: t("shell.soundPixel") },
+              { value: "off", label: t("shell.soundOff") },
+            ]}
+          />
+        </SettingRow>
+        <SettingRow id="look-sound-volume" title={t("settings.sounds.volume")}>
+          <Segmented
+            size="sm"
+            label={t("settings.sounds.volume")}
+            value={prefs.volume}
+            disabled={off}
+            onValueChange={(v) => setSoundVolume(v as SoundVolume)}
+            options={SOUND_VOLUMES.map((v) => ({ value: v, label: t(VOLUME_LABEL[v]) }))}
+          />
+        </SettingRow>
+        {SOUND_GROUPS.map((group) => (
+          <SettingRow key={group} id={`look-sound-${group}`} title={t(`settings.sounds.group.${group}`)}>
+            <Switch
+              checked={!off && !prefs.off.includes(group)}
+              disabled={off}
+              onCheckedChange={(on) => setSoundGroupOn(group, on)}
+            />
+          </SettingRow>
+        ))}
+      </SettingRows>
+    </Card>
+  );
+}
+
+const VOLUME_LABEL = {
+  quiet: "settings.sounds.volumeQuiet",
+  normal: "settings.sounds.volumeNormal",
+  loud: "settings.sounds.volumeLoud",
+} as const satisfies Record<SoundVolume, string>;
 
 /**
  * Barra lateral: how its list of people and agents reads (the last message under each name, or one line) and, in a

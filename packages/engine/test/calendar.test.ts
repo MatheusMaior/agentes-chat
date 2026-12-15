@@ -18,8 +18,10 @@ import {
   postPersonMessage,
   respondToEvent,
   uniqueActors,
+  updateCalendarEvent,
+  ValidationError,
 } from "../src";
-import { addMember, type Fixture, setup } from "./fixtures";
+import { addMember, addUser, type Fixture, setup } from "./fixtures";
 
 let f: Fixture;
 afterEach(async () => {
@@ -132,6 +134,45 @@ describe("calendar", () => {
     expect(
       (await calendarRange(deps, outsider.id, f.org.id, "2026-10-19T00:00:00Z", "2026-10-23T00:00:00Z")).events,
     ).toEqual([]);
+  });
+
+  test("editing guests keeps existing answers, validates newcomers and sends only new invites", async () => {
+    f = await setup();
+    const deps = { db: f.db, pubsub: f.pubsub };
+    const here = f.org.id;
+    const retained = await addMember(f.db, here, "member", "bia");
+    const newcomer = await addMember(f.db, here, "member", "caio");
+    const outside = await addUser(f.db, "leo");
+    const person = (id: string) => ({ type: "person" as const, id });
+    const event = await createCalendarEvent(deps, f.owner.id, here, {
+      title: "Agenda",
+      start: "2026-10-20T13:00:00Z",
+      end: "2026-10-20T14:00:00Z",
+      participants: [person(retained.id), { type: "agent", id: f.agent.id }],
+    });
+    await respondToEvent(deps, retained.id, here, event.id, "declined");
+    const invited: string[] = [];
+    for (const id of [retained.id, newcomer.id]) {
+      f.pubsub.subscribe(userTopic(here, id), (e) => {
+        if (e.type === "calendar.invited") invited.push(id);
+      });
+    }
+    const edit = (participants: typeof event.participants) =>
+      updateCalendarEvent(deps, f.owner.id, here, event.id, { participants });
+    await expect(updateCalendarEvent(deps, retained.id, here, event.id, { participants: [] })).rejects.toBeInstanceOf(
+      ForbiddenError,
+    );
+    await expect(edit([person(outside.id)])).rejects.toBeInstanceOf(ValidationError);
+    const unchanged = await updateCalendarEvent(deps, f.owner.id, here, event.id, { title: "Plans" });
+    expect(unchanged.participants).toHaveLength(3);
+    const next = [person(retained.id), person(newcomer.id), person(newcomer.id)];
+    const edited = await edit(next);
+    expect(edited.rsvp).toHaveLength(3);
+    expect(edited.rsvp).toContainEqual({ ...person(f.owner.id), status: "accepted" });
+    expect(edited.rsvp).toContainEqual({ ...person(retained.id), status: "declined" });
+    expect(edited.rsvp).toContainEqual({ ...person(newcomer.id), status: "needs_action" });
+    await edit(next);
+    expect(invited).toEqual([newcomer.id]);
   });
 
   test("the invitation email's time names its zone: the reader's, or the event's when they have none", async () => {

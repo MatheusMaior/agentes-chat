@@ -20,6 +20,7 @@ import type { AuthClient } from "@/auth/client";
 import { OrgProvider } from "@/components/org-context";
 import { forgetComposerDrafts } from "@/hooks/useComposerDraft";
 import { createI18n, type LocaleCode, setLocale } from "@/i18n";
+import { queryVisible } from "@/lib/activity-dom";
 import { STORAGE_KEYS, sessionStore } from "@/lib/storage";
 import { createToastStore } from "@/lib/toast";
 import { RealtimeProvider } from "@/realtime/context";
@@ -121,7 +122,8 @@ export async function openChannelSettings(scope: HTMLElement = screen().getByRol
 }
 
 /** A conversation header's search field, opened from its icon when it is still closed. */
-export function headerSearchBox(header = document.querySelector(".channel__header") as HTMLElement) {
+export function headerSearchBox(header = queryVisible(".channel__header")) {
+  if (!header) throw new Error("no visible conversation header");
   const field = () => within(header).queryByRole("combobox", { name: "Buscar" }) as HTMLInputElement | null;
   if (!field()) fireEvent.click(within(header).getByRole("button", { name: "Buscar" }));
   return field() as HTMLInputElement;

@@ -2,9 +2,42 @@ import type { AuthConfig, StartChoice } from "@agenteschat/client";
 import { startPlace } from "@agenteschat/client/lib/home";
 
 /**
- * Você's pure logic: the Conta form (what changed, what is wrong with it, the server's error as our
- * text), the photo's upload type and the app's version line.
+ * Você's work rows, account form, photo uploads and workspace navigation.
  */
+
+/** Teams start with Threads (ADR 0035). Members is here on Android too, where there is no places menu. */
+const TEAM_WORK = [
+  "threads",
+  "issues",
+  "calendar",
+  "members",
+  "store",
+  "skills",
+  "code",
+  "wiki",
+  "dashboards",
+  "memory",
+  "archived",
+] as const;
+
+/** A personal workspace starts with Calendar, including routines. Team lives here instead of in Agents (ADR 0159). */
+const PERSONAL_WORK = [
+  "calendar",
+  "issues",
+  "code",
+  "threads",
+  "store",
+  "skills",
+  "wiki",
+  "dashboards",
+  "memory",
+  "team",
+  "archived",
+] as const;
+
+export type WorkRow = (typeof TEAM_WORK)[number] | (typeof PERSONAL_WORK)[number];
+
+export const workRows = (personal: boolean): readonly WorkRow[] => (personal ? PERSONAL_WORK : TEAM_WORK);
 
 /** A person's @ (the server's rule, `PERSON_HANDLE_PATTERN`): 2 to 32 lowercase letters, numbers, - or _. */
 export const HANDLE_PATTERN = /^[a-z0-9][a-z0-9_-]{1,31}$/;

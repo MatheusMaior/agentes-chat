@@ -17,6 +17,7 @@ import {
   cx,
   Dialog,
   DialogBody,
+  Disclosure,
   Icon,
   MenuItem,
   MenuSeparator,
@@ -42,8 +43,20 @@ export interface TileOrganize {
   grip: GripProps;
 }
 
-/** A fixed tile of a home board: what it shows, or a function of Organize (null outside it) that draws it. */
-export type BoardTileSlot = ReactNode | ((organize: TileOrganize | null) => ReactNode);
+export interface TileFold {
+  folded: boolean;
+  toggle: () => void;
+}
+
+export interface MuralTile {
+  title: string;
+  count?: number;
+  action?: ReactNode;
+  body: ReactNode;
+  /** Only a list gets the horizon under its rows. */
+  horizon?: boolean;
+  fold: TileFold;
+}
 
 type TileKey = "waiting" | "working";
 
@@ -53,9 +66,7 @@ export interface WidgetBoardProps {
   /** "Organize": drag to reorder, cycle the size, remove. */
   arranging: boolean;
   /** Home's fixed tiles ("Waiting on you", "Working now"), placed by the board's `tiles`. */
-  tiles?: Partial<Record<TileKey, BoardTileSlot>>;
-  /** The fixed tiles' names, for what a screen reader hears while one moves. */
-  tileNames?: Partial<Record<TileKey, string>>;
+  tiles?: Record<TileKey, MuralTile>;
   /**
    * Início showing another board ("Use on Home", ADR 0135 §18): the person's own home board, whose fixed tiles sit
    * among this board's widgets. Their places are saved on it (the person's alone), the widgets' order on the board
@@ -76,16 +87,7 @@ export interface WidgetBoardProps {
  * way, a pixel well marks where it lands), the grip's keys, the size menu, remove. Every change is saved at once
  * (`useSaveLayout`, optimistic) and the cells slide to their new places; a remove asks first (`RemoveWidgetDialog`).
  */
-export function WidgetBoard({
-  orgId,
-  board,
-  arranging,
-  tiles,
-  tileNames,
-  homeTiles,
-  onOpen,
-  onChangeSchedule,
-}: WidgetBoardProps) {
+export function WidgetBoard({ orgId, board, arranging, tiles, homeTiles, onOpen, onChangeSchedule }: WidgetBoardProps) {
   const { t, i18n } = useTranslation();
   const toast = useToast();
   const save = useSaveLayout(orgId);
@@ -116,7 +118,7 @@ export function WidgetBoard({
     if (editable) save.mutate({ dashboardId: board.id, widgets: layout.widgets }, { onError: failed });
   };
   const nameOf = (item: BoardItem) =>
-    item.type === "widget" ? widgetTitle(t, item.widget) : (tileNames?.[item.id] ?? "");
+    item.type === "widget" ? widgetTitle(t, item.widget) : (tiles?.[item.id].title ?? "");
   const grid = useGridDrag<BoardItem>({
     items,
     enabled: organizing,
@@ -148,6 +150,7 @@ export function WidgetBoard({
       className={cx("wb-cell", state === "picked" && "is-picked")}
       data-w={item.w}
       data-h={item.h}
+      data-folded={(!organizing && item.type === "tile" && tiles?.[item.id].fold.folded) || undefined}
       data-item={item.id}
       data-slot={item.id}
       hidden={state === "hidden" || undefined}
@@ -193,7 +196,16 @@ export function WidgetBoard({
           if (item.type === "tile") {
             const slot = tiles?.[item.id];
             const organize = organizing ? { grip: gripOf(item) } : null;
-            return cell(item, state, typeof slot === "function" ? slot(organize) : slot);
+            return (
+              slot &&
+              cell(
+                item,
+                state,
+                <BoardTile {...slot} organize={organize}>
+                  {slot.body}
+                </BoardTile>,
+              )
+            );
           }
           return cell(
             item,
@@ -373,13 +385,9 @@ export function BoardTile({
   action,
   horizon = true,
   organize,
+  fold,
   children,
-}: {
-  title: string;
-  count?: number;
-  action?: ReactNode;
-  /** False when the body draws its own sky. */
-  horizon?: boolean;
+}: Omit<MuralTile, "body"> & {
   organize: TileOrganize | null;
   children: ReactNode;
 }) {
@@ -387,7 +395,9 @@ export function BoardTile({
   const labels = useBoardLabels();
   const body = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
-  const capped = !organize;
+  const bodyId = useId();
+  const folded = !organize && fold.folded;
+  const capped = !organize && !folded;
   const cut = useCardCut(body, capped);
   const badge = count !== undefined && count > 0 && <span className="wg__badge">{count}</span>;
   return (
@@ -396,12 +406,23 @@ export function BoardTile({
       className="wg wg--fixed"
       aria-label={title}
       data-organize={organize ? "" : undefined}
+      data-folded={folded || undefined}
       data-capped={capped || undefined}
       data-cut={cut.cut || undefined}
     >
       <div className="wg__head">
         <h2 className="wg__title">
-          {title}
+          {organize ? (
+            title
+          ) : (
+            <Disclosure
+              controls={bodyId}
+              className="wg__toggle"
+              open={!folded}
+              onOpenChange={fold.toggle}
+              summary={title}
+            />
+          )}
           {badge}
         </h2>
         {organize ? (
@@ -421,9 +442,9 @@ export function BoardTile({
           action
         )}
       </div>
-      <div ref={body} className="wg__body">
-        {children}
-        {cut.cut && (
+      <div ref={body} id={bodyId} className="wg__body" hidden={folded}>
+        {!folded && children}
+        {!folded && cut.cut && (
           <CardMore
             label={labels.seeMore}
             hiddenLabel={cut.hidden ? labels.hidden(cut.hidden) : undefined}

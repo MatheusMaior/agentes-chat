@@ -8,7 +8,7 @@ import { activityText, toolActivity } from "@agenteschat/client/lib/activity";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { createI18n } from "@/i18n";
 import { setNavigateAway } from "@/lib/navigate";
-import { connectorDialog, toastAction, toasts } from "./catalog";
+import { connectorDialog, finishWho, toastAction, toasts } from "./catalog";
 import { ADA_ID, ATLAS_ID, createFakeApi, ORG_ID, seedState, withRightHand } from "./fake-api";
 import { SEVERAL_SKILLS } from "./fakes/skills";
 import { proceed, startAs } from "./new-agent-flow";
@@ -951,7 +951,8 @@ describe("installing from GitHub: private repositories", () => {
     });
     await settle(8);
     expect(calls(state, "skills.import").map((c) => c[0])).toEqual([{ url: folder, list: true }]);
-    // Signing in ends as anywhere else: one notice, its Adjust there for what GitHub does and who uses it.
+    // Signing in ends as anywhere else: who uses it, then one notice, its Adjust there for what GitHub does.
+    await finishWho();
     expect(toasts().some((t) => t.startsWith("GitHub conectado."))).toBe(true);
     await finishConnecting();
     const dialog = screen().getByRole("dialog", { name: "Trazer de um link do GitHub" });

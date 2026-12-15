@@ -19,6 +19,13 @@ import {
   callIdleStart,
 } from "@agenteschat/client/lib/call-idle";
 import {
+  callSoundsBetween,
+  RING_BACK_FIRST_MS,
+  RING_EVERY_MS,
+  RING_GIVE_UP_MS,
+  ringsBack,
+} from "@agenteschat/client/lib/call-sounds";
+import {
   CALL_IDLE_SNAPSHOT,
   type CallProblem,
   type CallSnapshot,
@@ -32,15 +39,11 @@ import { playSound } from "@agenteschat/client/lib/sounds";
 import { stopVoicePlayback } from "@agenteschat/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useOrg } from "@/components/org-context";
 import { holdReload } from "@/lib/app-version";
 import { useRealtimeConnection } from "@/realtime/context";
 import { type CallMedia, CallMediaContext, CallMediaError } from "./media";
 import "./calls.css";
-
-/** How often an unanswered call rings again (ms). */
-const RING_EVERY_MS = 3000;
-/** The server stops a ring at 45 s; past this the tab stops on its own, in case its `call.ring_ended` was lost. */
-const RING_GIVE_UP_MS = 60_000;
 
 export interface CallsValue {
   store: CallStore;
@@ -115,6 +118,7 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
   const idle = useRef<CallIdleState>(callIdleStart(Date.now()));
   const lastPosted = useRef(0);
   const clientId = useMemo(tabId, []);
+  const me = `u:${useOrg().me.user.id}`;
   const [ringing, setRinging] = useState<CallRinging | null>(null);
   const [shown, setShown] = useState<string[]>([]);
   const markShown = useCallback((channelId: string) => {
@@ -252,6 +256,34 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
     if (stage === "prompt") playSound("attention");
   }, [stage]);
 
+  // The call's sounds: in, out, and who came or went. In a DM I called, the caller's ring until someone comes.
+  const [ringingBack, setRingingBack] = useState(false);
+  useEffect(() => {
+    let prev = store.get();
+    let met = false;
+    return store.subscribe(() => {
+      const next = store.get();
+      if (next.callId !== prev.callId) met = false;
+      if (next.members.some((m) => m.identity !== me)) met = true;
+      setRingingBack(!met && ringsBack(next.kind, next, me));
+      for (const sound of callSoundsBetween(prev, next, me)) playSound(sound);
+      prev = next;
+    });
+  }, [me, store]);
+  useEffect(() => {
+    if (!ringingBack) return;
+    const ring = () => playSound("ringBack");
+    // After the call's start, never over it.
+    const first = setTimeout(ring, RING_BACK_FIRST_MS);
+    const timer = setInterval(ring, RING_EVERY_MS);
+    const giveUp = setTimeout(() => clearInterval(timer), RING_GIVE_UP_MS);
+    return () => {
+      clearTimeout(first);
+      clearInterval(timer);
+      clearTimeout(giveUp);
+    };
+  }, [ringingBack]);
+
   const stay = useCallback(() => {
     idle.current = callIdleActivity(idle.current, Date.now());
     store.set({ idle: "active" });
@@ -271,8 +303,8 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
   }, [connection, orgId, qc, store]);
   useEffect(() => {
     if (!ringing) return;
-    playSound("attention");
-    const timer = setInterval(() => playSound("attention"), RING_EVERY_MS);
+    playSound("ring");
+    const timer = setInterval(() => playSound("ring"), RING_EVERY_MS);
     const giveUp = setTimeout(() => setRinging(null), RING_GIVE_UP_MS);
     return () => {
       clearInterval(timer);
@@ -300,7 +332,10 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
       available,
       start,
       leave,
-      toggleMic: () => toggle("micOn", (m, on) => m.setMic(on)),
+      toggleMic: () => {
+        if (media.current) playSound(store.get().micOn ? "mute" : "unmute");
+        toggle("micOn", (m, on) => m.setMic(on));
+      },
       toggleCamera: () => toggle("cameraOn", (m, on) => m.setCamera(on)),
       toggleScreen: () => toggle("screenOn", (m, on) => m.setScreen(on)),
       toggleCaptions: () => store.set((s) => ({ captionsOn: !s.captionsOn })),

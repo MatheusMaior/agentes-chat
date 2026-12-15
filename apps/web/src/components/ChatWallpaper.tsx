@@ -42,6 +42,7 @@ export function ChatWallpaper({
     const el = box.current;
     if (!el || photo) return;
     let frame = 0;
+    let resizeTimer: ReturnType<typeof setTimeout> | undefined;
     const drawNow = (w: number, h: number) => {
       const target = canvas.current;
       const cur = latest.current;
@@ -77,7 +78,28 @@ export function ChatWallpaper({
       const h = Math.round(height);
       const prev = sizeRef.current;
       if (prev && prev.w === w && prev.h === h) return;
+      const hadSize = prev !== null;
       sizeRef.current = { w, h };
+      clearTimeout(resizeTimer);
+      const cur = latest.current;
+      const cheap = cur.small || cur.wallpaper.kind === "color" || cur.wallpaper.kind === "none";
+      // During live window drags, let CSS scale the existing bitmap at 60/120 Hz and re-rasterize crisply once resize settles.
+      if (
+        hadSize &&
+        !cheap &&
+        !hasCachedWallpaper(w, h, cur.wallpaper, {
+          dark: cur.dark,
+          small: cur.small,
+          bands: cur.bands,
+          ratio: window.devicePixelRatio,
+        })
+      ) {
+        resizeTimer = setTimeout(() => {
+          resizeTimer = undefined;
+          drawNow(w, h);
+        }, 120);
+        return;
+      }
       drawNow(w, h);
     };
     const rect = el.getBoundingClientRect();
@@ -85,13 +107,18 @@ export function ChatWallpaper({
       sizeRef.current = { w: Math.round(rect.width), h: Math.round(rect.height) };
       drawNow(sizeRef.current.w, sizeRef.current.h);
     }
-    if (typeof ResizeObserver === "undefined") return () => cancelAnimationFrame(frame);
+    if (typeof ResizeObserver === "undefined")
+      return () => {
+        clearTimeout(resizeTimer);
+        cancelAnimationFrame(frame);
+      };
     const observer = new ResizeObserver((entries) => {
       const r = entries[0]?.contentRect;
       if (r) update(r.width, r.height);
     });
     observer.observe(el);
     return () => {
+      clearTimeout(resizeTimer);
       cancelAnimationFrame(frame);
       observer.disconnect();
     };

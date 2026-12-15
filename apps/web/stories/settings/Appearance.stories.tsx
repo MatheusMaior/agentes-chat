@@ -1,6 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { setSoundGroupOn, setSoundVolume } from "@/lib/sounds";
 import { withChatPrefs } from "../../test/fake-api";
 import { ORG_ID } from "../app";
+import { press } from "../plays";
 import { settingsScreen } from "./page";
 
 const meta = {
@@ -32,3 +34,18 @@ export const CompactChannels: StoryObj = settingsScreen(`/org/${ORG_ID}/settings
     withChatPrefs(s, { channelStyle: "compact", dmStyle: "comfortable", fullMessages: true, openAt: "latest" }),
 });
 CompactChannels.name = "Compact channels, comfortable DMs";
+
+/** Sounds chosen: loud, and the mic's sounds turned off. The rest of the card stays as it was. */
+export const SoundsChosen: StoryObj = {
+  ...settingsScreen(`/org/${ORG_ID}/settings/appearance`, {
+    play: async () => {
+      await press("Loud", "radio");
+      await press("Mute and unmute", "switch");
+    },
+  }),
+  beforeEach: () => () => {
+    setSoundVolume("normal");
+    setSoundGroupOn("mic", true);
+  },
+};
+SoundsChosen.name = "Sounds: loud, mic sounds off";

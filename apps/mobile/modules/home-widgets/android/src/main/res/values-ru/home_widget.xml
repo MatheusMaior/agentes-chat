@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="home_widget_name">Виджет панели</string>
+  <string name="home_widget_choose">Выберите виджет</string>
+  <string name="home_widget_description">Следите за последними данными на панели.</string>
+  <string name="home_widget_empty">Откройте виджет в agentes и добавьте его на главный экран.</string>
+</resources>

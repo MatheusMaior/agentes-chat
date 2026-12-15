@@ -1,6 +1,7 @@
 import OpenAI from "openai";
 import { createAnthropicProvider } from "./anthropic";
-import { parseCustomModel } from "./catalog";
+import { modelInfo, parseCustomModel } from "./catalog";
+import { type ModelLimits, readModelLimits } from "./model-limits";
 import { openAIImages } from "./openai";
 import { createOpenRouterProvider } from "./openrouter";
 import { type Endpoint, type ModelProvider, type ModelResult, ProviderError } from "./types";
@@ -17,29 +18,36 @@ const MODEL_ID = /^[\w.:/@+-]{1,200}$/;
 type Raw = Record<string, unknown>;
 const obj = (v: unknown): Raw | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Raw) : null);
 
+export interface ListedEndpointModel extends ModelLimits {
+  id: string;
+  label?: string;
+}
+
 /**
  * The model ids an endpoint lists: `{ data: [{ id }] }` (OpenAI's and Anthropic's `GET /v1/models`, LiteLLM, vLLM,
  * LM Studio, Ollama's `/v1`), or Ollama's own `{ models: [{ model | name }] }`. Outside data: ids that don't look
  * like one are dropped, repeats too, at most 500.
  */
-export function parseEndpointModels(body: unknown): { id: string; label?: string }[] {
+export function parseEndpointModels(body: unknown): ListedEndpointModel[] {
   const root = obj(body);
   const rows = Array.isArray(root?.data) ? root.data : Array.isArray(root?.models) ? root.models : [];
   const seen = new Set<string>();
-  const out: { id: string; label?: string }[] = [];
+  const out: ListedEndpointModel[] = [];
   for (const row of rows) {
     const r = obj(row);
     const id = r && [r.id, r.model, r.name].find((v): v is string => typeof v === "string");
     if (!id || !MODEL_ID.test(id) || seen.has(id)) continue;
     seen.add(id);
-    const name = r.display_name;
-    out.push({ id, ...(typeof name === "string" && name.trim() && name.length <= 120 ? { label: name.trim() } : {}) });
+    const name = r.display_name ?? (id !== r.name ? r.name : undefined);
+    out.push({
+      id,
+      ...(typeof name === "string" && name.trim() && name.length <= 120 ? { label: name.trim() } : {}),
+      ...readModelLimits(r),
+    });
     if (out.length >= MAX_LISTED) break;
   }
   return out;
 }
-
-const positive = (v: unknown) => (typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? v : undefined);
 
 /**
  * The most output tokens `model` takes, as an endpoint's model list tells it: its own output limit (`max_output_tokens`,
@@ -52,20 +60,8 @@ export function endpointOutputLimit(body: unknown, model: string): number | null
   const rows = Array.isArray(root?.data) ? root.data : Array.isArray(root?.models) ? root.models : [];
   const row = rows.map(obj).find((r) => r && [r.id, r.model, r.name].includes(model));
   if (!row) return null;
-  const out =
-    positive(row.max_output_tokens) ??
-    positive(row.max_completion_tokens) ??
-    positive(obj(row.top_provider)?.max_completion_tokens) ??
-    positive(row.max_tokens) ??
-    positive(row.output_token_limit) ??
-    positive(row.outputTokenLimit);
-  if (out) return out;
-  const window =
-    positive(row.context_length) ??
-    positive(row.context_window) ??
-    positive(row.max_model_len) ??
-    positive(row.max_context_length);
-  return window ? Math.floor(window / 4) : null;
+  const { contextWindow, maxOutputTokens } = readModelLimits(row);
+  return maxOutputTokens ?? (contextWindow ? Math.max(1, Math.floor(contextWindow / 4)) : null);
 }
 
 /** A response's body as JSON, read up to `max` bytes: a longer one fails. */
@@ -96,7 +92,7 @@ export async function listEndpointModels(
   endpoint: Endpoint,
   apiKey: string,
   http: typeof fetch,
-): Promise<{ id: string; label?: string }[]> {
+): Promise<ListedEndpointModel[]> {
   return parseEndpointModels(await endpointModelList(endpoint, apiKey, http));
 }
 
@@ -214,6 +210,7 @@ export function createCustomProvider(
       const { endpoint } = streamOptions;
       const parsed = parseCustomModel(request.model);
       if (!endpoint || !parsed) throw new ProviderError("this model has no endpoint", false);
+      const info = modelInfo(request.model);
       const extra = endpointHeaders(endpoint.baseURL, streamOptions.session ?? crypto.randomUUID(), options.version);
       const http = extra ? withHeaders(bounded, extra) : bounded;
       const inner =
@@ -221,12 +218,12 @@ export function createCustomProvider(
           ? createAnthropicProvider({
               id: "custom",
               baseURL: endpoint.baseURL,
-              compat: { toolChoiceAny: false, images: readsImages(parsed.model) },
+              compat: { toolChoiceAny: false, images: readsImages(parsed.model), efforts: info?.efforts },
               fetch: http,
               maxRetries: options.maxRetries,
             })
           : createOpenRouterProvider({
-              compatible: { id: "custom", baseURL: endpoint.baseURL },
+              compatible: { id: "custom", baseURL: endpoint.baseURL, modelId: request.model, info },
               fetch: http,
               maxRetries: options.maxRetries,
             });

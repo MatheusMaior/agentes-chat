@@ -228,6 +228,7 @@ export function calendarRoutes(deps: AppDeps) {
             startDate: Day.optional(),
             endDate: Day.optional(),
             timezone: z.string().max(64).optional(),
+            participants: z.array(Actor).max(100).optional(),
             recurrence: Recurrence.optional(),
             rule: EventRule.nullable().optional(),
             location: z.string().max(300).nullable().optional(),

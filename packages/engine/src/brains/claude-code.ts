@@ -13,6 +13,7 @@ import {
   CONVERSATION_PROTOCOL,
   FILES_TURN_PROTOCOL,
   HELD_TURN_PROTOCOL,
+  isContextTokens,
   LOCKED_BRAIN_PROTOCOL,
   type MachineReplies,
   type PubSub,
@@ -22,8 +23,10 @@ import {
   type WireBrainEvent,
 } from "@agenteschat/adapters";
 import { type Database, schema } from "@agenteschat/db";
+import { listedEffort } from "@agenteschat/providers/catalog";
 import { CLI_FLOORS, CLI_UPDATE_COMMAND, cliVersionProblem, type FloorCli } from "@agenteschat/providers/cli-floors";
 import { autoContextFor } from "@agenteschat/providers/context-limits";
+import { planModel, planOf } from "@agenteschat/providers/plans";
 import { getAgentCached } from "../agents";
 import { isShutdown } from "../cancel";
 import { fetchesCli } from "../cli-fetch";
@@ -231,15 +234,22 @@ export function accountUnavailable(
   return null;
 }
 
+function modelOnPlan(turn: Pick<BrainTurn, "account" | "model">) {
+  const plan = planOf(turn.account?.provider);
+  return plan && planModel(plan, turn.model);
+}
+
 /** Sent only to a runner that knows accounts (protocol 13): older ones never see these fields. */
 export function accountFields(
   protocol: number | undefined,
-  turn: Pick<BrainTurn, "account" | "effort">,
+  turn: Pick<BrainTurn, "account" | "model" | "effort">,
 ): Pick<BrainTurnRequest, "account" | "effort"> {
   if (protocol !== undefined && protocol < ACCOUNTS_PROTOCOL) return {};
+  const levels = modelOnPlan(turn)?.efforts;
+  const effort = levels && turn.effort ? listedEffort(turn.effort, levels) : turn.effort;
   return {
     ...(turn.account ? { account: turn.account.id } : {}),
-    ...(turn.effort ? { effort: turn.effort } : {}),
+    ...(effort ? { effort } : {}),
   };
 }
 
@@ -249,12 +259,13 @@ export function accountFields(
  */
 export function contextFields(
   protocol: number | undefined,
-  turn: Pick<BrainTurn, "contextTokens">,
+  turn: Pick<BrainTurn, "contextTokens" | "account" | "model">,
   kind: string,
 ): Pick<BrainTurnRequest, "contextTokens"> {
   const tokens = turn.contextTokens || autoContextFor(kind);
   if (!tokens || (protocol !== undefined && protocol < CONTEXT_LIMIT_PROTOCOL)) return {};
-  return { contextTokens: tokens };
+  const window = kind === "claude_code" && modelOnPlan(turn)?.contextWindow;
+  return { contextTokens: isContextTokens(window) ? Math.min(tokens, window) : tokens };
 }
 
 /** The turn's speed, sent only to a runner that knows it (`SPEED_PROTOCOL`). */

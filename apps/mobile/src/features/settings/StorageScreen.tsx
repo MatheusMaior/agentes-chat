@@ -6,12 +6,14 @@ import {
   useStorage,
   useStorageMigration,
   useTestStorage,
+  useWorkspaceLimits,
 } from "@agenteschat/client";
 import { mayAsk } from "@agenteschat/client/lib/audience";
 import { settingsFrozen } from "@agenteschat/client/lib/deletion";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { formatBytes } from "@agenteschat/client/lib/files";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
+import { STORAGE_PARTS, storageLevel, storageUse } from "@agenteschat/client/lib/limits";
 import { computerStorage } from "@agenteschat/client/lib/machines";
 import { can } from "@agenteschat/client/lib/permissions";
 import { rightHandOf } from "@agenteschat/client/lib/right-hand";
@@ -78,6 +80,7 @@ export function StorageScreen() {
   return (
     <SettingsPage title={t("storage.title")} frozen={settingsFrozen(org, "storage")} toolbar={choice === "s3"}>
       {!admin ? <ReadOnlyNote /> : null}
+      {admin ? <StorageUse /> : null}
       {admin && (storage.isLoading || (storage.data && !edition)) ? <SkeletonList rows={2} /> : null}
       {admin && storage.isError && !storage.data ? (
         <LoadFailed onRetry={() => void storage.refetch()} size="page" />
@@ -113,8 +116,71 @@ export function StorageScreen() {
 }
 
 /**
+ * The plan's storage as one bar, as the web's: Drive's files and the workspace's Cloud computer as its two parts, a row
+ * each with its amount, then what is free, and near the limit or full by the files' own count (uploads are what pause).
+ * Nothing without a limit. No way to buy more here (App Store 3.1.1).
+ */
+function StorageUse() {
+  const { t, i18n } = useTranslation();
+  const { orgId } = useOrg();
+  const { scheme } = useTheme();
+  const { sunken } = useColors();
+  const limits = useWorkspaceLimits(orgId).data;
+  const computer = computerStorage(useMachines(orgId).data?.find((m) => m.kind === "managed")?.disk ?? null);
+  const use = storageUse(limits, computer?.usedGb ?? null);
+  if (!limits || !use) return null;
+  const own = limits.storage.ownStorage;
+  const size = (n: number) => formatBytes(i18n.language, n);
+  const used = size(use.usedBytes);
+  const limit = size(use.limitBytes);
+  const level = storageLevel(limits)?.level;
+  const bytes = { files: use.filesBytes, computer: use.computerBytes };
+  const parts = STORAGE_PARTS.filter((p) => (p.key === "files" ? !own : computer !== null)).map((p) => ({
+    key: p.key,
+    bytes: bytes[p.key],
+    color: scheme === "dark" ? p.dark : p.light,
+  }));
+  return (
+    <>
+      <GroupedHeader>{t("billing.storage")}</GroupedHeader>
+      <GroupedList>
+        <View style={styles.progress}>
+          <Meter
+            value={use.usedBytes}
+            max={Math.max(use.limitBytes, use.usedBytes)}
+            label={t("billing.storage")}
+            segments={parts.map((p) => ({ key: p.key, value: p.bytes, color: p.color }))}
+          />
+          <Text variant="footnote" tone="muted">
+            {level === "full"
+              ? t("limits.storage.full", { limit })
+              : t(level === "near" ? "limits.storage.near" : "limits.storage.meter", { used, limit })}
+          </Text>
+        </View>
+        {parts.map((p) => (
+          <GroupedRow
+            key={p.key}
+            leading={<View style={[styles.swatch, { backgroundColor: p.color }]} />}
+            label={t(`storage.split.${p.key}`)}
+            value={size(p.bytes)}
+          />
+        ))}
+        <GroupedRow
+          leading={<View style={[styles.swatch, { backgroundColor: sunken }]} />}
+          label={t("storage.computer.part.free")}
+          value={size(use.freeBytes)}
+        />
+      </GroupedList>
+      {own ? <GroupedFooter>{t("billing.ownBucket")}</GroupedFooter> : null}
+    </>
+  );
+}
+
+/**
  * The workspace's own Cloud computer's disk, as the web's: a bar by what takes it, a row per kind with its amount, then
- * what is free; near full, the way out (the right hand asked to clear caches and temporary files).
+ * what is free; near full, the way out (the right hand asked to clear caches and temporary files). Under a storage
+ * limit, `StorageUse`'s bar is the one bar, the computer one of its parts: here only what takes that part, by kind,
+ * with no bar or colors of its own.
  */
 function ComputerStorage() {
   const { t, i18n } = useTranslation();
@@ -124,6 +190,7 @@ function ComputerStorage() {
   const openDm = useOpenDm();
   const lodi = rightHandOf(useDirectory().agents);
   const storage = computerStorage(useMachines(orgId).data?.find((m) => m.kind === "managed")?.disk ?? null);
+  const counted = useWorkspaceLimits(orgId).data?.storage.limitBytes != null;
   if (!storage) return null;
   const size = (gb: number) => formatBytes(i18n.language, gb * 2 ** 30);
   const color = (p: (typeof storage.parts)[number]) => (scheme === "dark" ? p.dark : p.light);
@@ -131,26 +198,28 @@ function ComputerStorage() {
     <>
       <GroupedHeader>{t("storage.computer.title")}</GroupedHeader>
       <GroupedList>
-        <View style={styles.progress}>
-          <Meter
-            value={storage.usedGb}
-            max={storage.sizeGb}
-            label={t("storage.computer.bar")}
-            segments={storage.parts.map((p) => ({ key: p.key, value: p.gb, color: color(p) }))}
-          />
-          <Text variant="footnote" tone="muted">
-            {t("storage.computer.used", { used: size(storage.usedGb), size: size(storage.sizeGb) })}
-          </Text>
-        </View>
+        {counted ? null : (
+          <View style={styles.progress}>
+            <Meter
+              value={storage.usedGb}
+              max={storage.sizeGb}
+              label={t("storage.computer.bar")}
+              segments={storage.parts.map((p) => ({ key: p.key, value: p.gb, color: color(p) }))}
+            />
+            <Text variant="footnote" tone="muted">
+              {t("storage.computer.used", { used: size(storage.usedGb), size: size(storage.sizeGb) })}
+            </Text>
+          </View>
+        )}
         {storage.parts.map((p) => (
           <GroupedRow
             key={p.key}
-            leading={<View style={[styles.swatch, { backgroundColor: color(p) }]} />}
+            {...(counted ? {} : { leading: <View style={[styles.swatch, { backgroundColor: color(p) }]} /> })}
             label={t(`storage.computer.part.${p.key}`)}
             value={size(p.gb)}
           />
         ))}
-        {storage.parts.length > 0 ? (
+        {storage.parts.length > 0 && !counted ? (
           // Free in the track's own color, so its label starts where the kinds' do.
           <GroupedRow
             leading={<View style={[styles.swatch, { backgroundColor: sunken }]} />}

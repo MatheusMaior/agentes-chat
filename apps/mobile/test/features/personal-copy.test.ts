@@ -51,13 +51,13 @@ describe("a personal workspace's words on the phone (ADR 0159)", () => {
     expect(create).toContain(': t("mobile.agents.created", { name: agent.name })');
   });
 
-  test("a request that leaves the workspace says the person's, on the card and the screen", () => {
+  test("a request that leaves the workspace says the person's, on the sheet", () => {
     const parts = src("approvals/parts.tsx");
-    // The request's one warning (ADR 0273): what leaves a personal workspace goes to someone else. It is on the sheet
-    // its card's Details opens, never on the card's face.
+    // The request's one warning (ADR 0273, second addendum of 2026-12-15): what leaves a personal workspace goes to
+    // someone else. On the sheet its "See details" opens, never on the card's face.
     expect(parts).toContain('const key = found.warning === "leaves" && personal ? "leavesPersonal" : found.warning;');
     expect(src("chat/cards.tsx")).not.toContain("<ApprovalWarningLine");
-    expect(src("approvals/ApprovalSheet.tsx")).toContain("<ApprovalWarningLine approval={a} large />");
+    expect(src("approvals/ApprovalSheet.tsx")).toContain("<ApprovalWarningLine approval={a} />");
     // Only "external" has a sibling: the other traits keep their one key.
     expect(parts).toContain(
       'trait === "external" && personal ? "mobile.approval.trait.externalPersonal" : `mobile.approval.trait.',

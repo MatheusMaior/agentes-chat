@@ -33,7 +33,6 @@ export function FileVoice({
   return (
     <VoiceClip
       clipId={clip}
-      rowKey={clip}
       source={() => link.data ?? { uri: "" }}
       // Its link still on its way: the button waits, dimmed.
       sending={!link.data}

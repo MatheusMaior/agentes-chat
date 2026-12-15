@@ -7,12 +7,21 @@ import {
   useChannels,
   useIssues,
 } from "@agenteschat/client";
-import { addDays, myRsvp, type RsvpStatus } from "@agenteschat/client/lib/calendar";
+import {
+  addDays,
+  canEditEvent,
+  eventLink,
+  eventZoneNote,
+  myRsvp,
+  type RsvpStatus,
+} from "@agenteschat/client/lib/calendar";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { formatTime, toYmd } from "@agenteschat/client/lib/format";
+import { browserTimezone } from "@agenteschat/client/lib/routines";
 import { useLocalSearchParams } from "expo-router";
 import { useTranslation } from "react-i18next";
 import { Platform, StyleSheet, View } from "react-native";
+import { useOrg } from "@/providers/org";
 import {
   EmptyState,
   GROUPED_ROW,
@@ -26,7 +35,8 @@ import {
 } from "@/ui";
 import { goBack, router } from "@/ui/navigation";
 import { chatHref } from "../links/logic";
-import { fromApiRule, presetOf } from "../routines/rule";
+import { openLink } from "../links/open-link";
+import { fromApiRule } from "../routines/rule";
 import { chooseAction, SettingsPage } from "../settings/parts";
 import { Face } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
@@ -57,9 +67,10 @@ export function useListedEvent(key: string | undefined, from: string | undefined
   const orgId = useOrgId();
   const today = new Date();
   const fallback = readRange(monthStartOf(today), today);
-  const range = useCalendar(orgId, from && to ? from : fallback.from, from && to ? to : fallback.to);
+  const bounds = from && to ? { from, to } : fallback;
+  const range = useCalendar(orgId, bounds.from, bounds.to);
   const event = key ? eventsByKey(range.data).get(key) : undefined;
-  return { range, event };
+  return { range, event, bounds };
 }
 
 /** The route's own words for the list's read: the event's key and the range it came from. */
@@ -67,7 +78,7 @@ export const listedParams = (key: string, from: string, to: string) =>
   `key=${encodeURIComponent(key)}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
 
 /**
- * An event, pushed from the calendar's list: its title alone on top, then its day, its time and where as rows (and how
+ * An event, pushed from the calendar's list: its title and organizer on top, then its day, its time and where as rows (and how
  * it repeats); "Você vai?" with Vou / Não vou for who is invited (the answer saved at once); who else takes part, each
  * person's answer in its color, and what an agent does with it; the description; the task and the conversation it
  * belongs to; and "Apagar evento" alone in its group, red, asked first. "Editar" in the bar opens the same form as
@@ -78,15 +89,15 @@ export function EventScreen() {
   const { t, i18n } = useTranslation();
   const locale = i18n.language;
   const toast = useToast();
-  const orgId = useOrgId();
+  const { orgId, org } = useOrg();
   const meId = useMeId();
   const dir = useDirectory();
   const { key, from, to } = useLocalSearchParams<{ key?: string; from?: string; to?: string }>();
-  const { range, event } = useListedEvent(key, from, to);
+  const { range, event, bounds } = useListedEvent(key, from, to);
   const action = useCalendarAction(orgId);
 
   const edit = () => {
-    if (key && from && to) router.push(`/calendar/edit?${listedParams(key, from, to)}` as never);
+    if (key) router.push(`/calendar/edit?${listedParams(key, bounds.from, bounds.to)}` as never);
   };
   if (!event) {
     return (
@@ -103,9 +114,10 @@ export function EventScreen() {
   }
 
   const failed = (error: unknown) => toast({ title: errorText(t, error, locale), icon: "x" });
+  const editable = canEditEvent(org, event.createdBy, meId);
   const mine = meId ? myRsvp(event, meId) : null;
   const respond = (status: string) => {
-    if (status !== "accepted" && status !== "declined") return;
+    if (action.isPending || status === mine || (status !== "accepted" && status !== "declined")) return;
     action.mutate({ type: "respond", id: event.id, status }, { onError: failed });
   };
   const remove = () => {
@@ -138,30 +150,42 @@ export function EventScreen() {
   const { day, time } = whenOf(event, locale, t);
   const answers = new Map(event.rsvp.filter((r) => r.type === "person").map((r) => [r.id, r.status]));
   // Who else takes part (my own answer is "Você vai?"): the people, then the agents.
-  const others = othersIn(event.participants, meId).sort(
-    (a, b) => Number(a.type === "agent") - Number(b.type === "agent"),
-  );
+  const others = othersIn(event.participants, meId)
+    .filter((p) => p.type !== event.createdBy.type || p.id !== event.createdBy.id)
+    .sort((a, b) => Number(a.type === "agent") - Number(b.type === "agent"));
   const answerOf = (p: Actor) => answerRow(answers.get(p.id), t);
   const repeats =
-    isSeries(event) && event.rule
-      ? repeatWord(t, presetOf(fromApiRule(event.rule, toYmd(new Date(event.start)))))
-      : null;
+    isSeries(event) && event.rule ? repeatWord(t, locale, fromApiRule(event.rule, toYmd(new Date(event.start)))) : null;
+  const location = event.location;
+  const link = eventLink(location);
   return (
     <SettingsPage
       title=""
       // "Editar" opens the form: the bar's word on iOS, Material's edit icon button on Android (a word there saves).
-      {...(EDIT_ICON
-        ? { actions: [{ icon: "pen" as const, sf: "pencil" as const, label: t("calendar.edit"), onPress: edit }] }
-        : { action: { label: t("calendar.edit"), onPress: edit, opens: true } })}
+      {...(!editable
+        ? {}
+        : EDIT_ICON
+          ? { actions: [{ icon: "pen" as const, sf: "pencil" as const, label: t("calendar.edit"), onPress: edit }] }
+          : { action: { label: t("calendar.edit"), onPress: edit, opens: true } })}
     >
       <View style={styles.page}>
-        <Text variant="display2" style={styles.title}>
-          {event.title}
-        </Text>
+        <View style={styles.title}>
+          <Text variant="display2">{event.title}</Text>
+          <Text variant="subhead" tone="ink2">
+            {t("calendar.organizer", { name: dir.nameOf(event.createdBy) })}
+          </Text>
+        </View>
         <GroupedList>
           <GroupedRow key="day" label={t("mobile.calendar.day")} value={day} />
           <GroupedRow key="time" label={t("mobile.calendar.time")} value={time} />
-          {event.location ? <GroupedRow key="location" label={t("calendar.location")} value={event.location} /> : null}
+          {location ? (
+            <GroupedRow
+              key="location"
+              label={t("calendar.location")}
+              value={link?.label ?? location}
+              {...(link ? { onPress: () => openLink(link.href), chevron: true } : {})}
+            />
+          ) : null}
           {repeats ? <GroupedRow key="repeat" label={t("mobile.calendar.repeats")} value={repeats} /> : null}
         </GroupedList>
         {mine ? (
@@ -215,9 +239,11 @@ export function EventScreen() {
             <ChannelRow key="channel" channelId={event.channelId} />
           </GroupedList>
         ) : null}
-        <GroupedList>
-          <GroupedRow key="delete" danger centered label={t("mobile.calendar.deleteEvent")} onPress={remove} />
-        </GroupedList>
+        {editable ? (
+          <GroupedList>
+            <GroupedRow key="delete" danger centered label={t("mobile.calendar.deleteEvent")} onPress={remove} />
+          </GroupedList>
+        ) : null}
       </View>
     </SettingsPage>
   );
@@ -246,7 +272,9 @@ function whenOf(
   }
   return {
     day: days(new Date(e.start), new Date(e.end)),
-    time: t("mobile.calendar.timeRange", { from: formatTime(locale, e.start), to: formatTime(locale, e.end) }),
+    time:
+      t("mobile.calendar.timeRange", { from: formatTime(locale, e.start), to: formatTime(locale, e.end) }) +
+      eventZoneNote(e, browserTimezone() || "UTC", locale),
   };
 }
 
@@ -293,6 +321,6 @@ const styles = StyleSheet.create({
   // Under the page's own 4 pt top: the blocks 12 apart, as a form's.
   page: { paddingTop: 4, gap: 12 },
   // On the page's edge, where the cards start (4 more set it off them).
-  title: { paddingBottom: 4 },
+  title: { paddingBottom: 4, gap: 4 },
   description: { paddingHorizontal: 16, paddingVertical: 12 },
 });

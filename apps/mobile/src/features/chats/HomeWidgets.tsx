@@ -1,15 +1,19 @@
-import { frozenBoard, useHomeBoard, type Widget } from "@agenteschat/client";
+import { frozenBoard, homeDashboardPicker, useHomeBoard, useSetHomeDashboard, type Widget } from "@agenteschat/client";
 import { phoneSpan } from "@agenteschat/ui/widgets/spec";
 import { memo, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Pressable, StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
-import { Icon, type IconName, RowPressable, SideScroll, Text, useTheme } from "@/ui";
+import { Button, EmptyState, Icon, type IconName, SideScroll, SkeletonList, Text, useTheme } from "@/ui";
 import { router } from "@/ui/navigation";
 import { newWidgetHref } from "../dashboards/BoardScreen";
 import { HOME, widgetsInOrder } from "../dashboards/logic";
+import { useDefaultDashboardAction } from "../dashboards/menu";
 import { WidgetPeek } from "../dashboards/WidgetPeek";
+import { useFailed } from "../routines/hooks";
+import { LoadFailed } from "../shared/FirstUse";
 import { useColors } from "../shared/hooks";
+import { type PickOption, pickOne } from "../shared/PickerSheet";
 import { CollapsibleSection, type SectionHold } from "./HomeSection";
 
 /** Between the cards: the lists' 12. */
@@ -35,9 +39,8 @@ function stripStops(widgets: readonly Widget[]): number[] {
 }
 
 /**
- * The home's widgets (ADR 0135 §15, §18): a head with what Início shows (My Home, or the board chosen with "Use on
- * Home") and "See all", which pushes Dashboards; then its widgets side by side, each one or two columns wide, on a strip that scrolls
- * sideways. Tapping one opens it. With none yet, one card asks for a widget (when the person edits that board).
+ * The home's widgets (ADR 0135 §15, §24): switch boards beside the title, or open the full list from the picker or
+ * the end of the strip. Each widget takes one or two columns. Tapping one opens it.
  */
 export const HomeWidgets = memo(function HomeWidgets({
   collapsed,
@@ -50,27 +53,59 @@ export const HomeWidgets = memo(function HomeWidgets({
   hold?: (title: string) => SectionHold;
 }) {
   const { t } = useTranslation();
-  const c = useColors();
   const { orgId, org } = useOrg();
   const home = useHomeBoard(orgId);
+  const choose = useSetHomeDashboard(orgId);
+  const failed = useFailed();
+  const workspaceDefault = useDefaultDashboardAction(
+    home.list?.dashboards.find((b) => b.id === home.chosenId),
+    home.list,
+  );
   // One object while the board stays: each card is memoized on it.
   const where = useMemo(() => ({ id: home.chosenId ?? HOME, home: !home.chosenId }), [home.chosenId]);
-  if (home.loading && !home.board) return null;
   const board = home.board && frozenBoard(home.board, org);
   const title = home.chosenId ? (board?.title ?? home.chosenTitle ?? "") : t("dashboards.home");
   const widgets: Widget[] = board ? widgetsInOrder(board.widgets) : [];
   const canAdd = Boolean(board?.canEdit);
   const add = () => router.push(newWidgetHref(home.chosenId ?? HOME));
+  const seeAll = () => router.push("/dashboards");
+  const switchBoard = async () => {
+    if (!home.list || choose.isPending) return;
+    const picker = homeDashboardPicker(t, home.list);
+    const options: PickOption[] = picker.options.map(({ value, label, description }) => ({
+      key: value,
+      label,
+      sub: description,
+    }));
+    if (workspaceDefault)
+      options.push({ key: "set-default", label: workspaceDefault.label, leading: { kind: "icon", name: "globe" } });
+    options.push({ key: "all", label: t("dashboards.seeAllBoards"), leading: { kind: "icon", name: "right" } });
+    const key = await pickOne({ title: t("dashboards.switch"), value: picker.value, options });
+    if (!key || key === picker.value) return;
+    if (key === "all") return seeAll();
+    if (key === "set-default") return workspaceDefault?.onPress();
+    choose.mutate(key === HOME ? null : key, { onError: failed });
+  };
   // A section of Conversas like the others: its header hides the widgets (remembered on this phone) and shows them.
   return (
     <CollapsibleSection
       title={title}
       collapsed={collapsed}
       onToggle={onToggle}
+      picker={home.list?.dashboards.length ? { label: t("dashboards.switch"), onPress: switchBoard } : undefined}
       {...(hold ? { hold: hold(title) } : {})}
     >
-      {widgets.length > 0 || !canAdd ? (
-        <SideScroll snapToOffsets={stripStops(widgets)} decelerationRate="fast" contentContainerStyle={styles.strip}>
+      {home.error ? (
+        <LoadFailed size="inline" onRetry={() => void home.refetch()} />
+      ) : home.loading ? (
+        <SkeletonList rows={1} />
+      ) : widgets.length > 0 ? (
+        <SideScroll
+          key={board?.id}
+          snapToOffsets={stripStops(widgets)}
+          decelerationRate="fast"
+          contentContainerStyle={styles.strip}
+        >
           {widgets.map((w) => (
             <View key={w.id} style={isWide(w) ? styles.wide : styles.item}>
               <WidgetPeek widget={w} canEdit={canAdd} board={where} compact />
@@ -82,23 +117,22 @@ export const HomeWidgets = memo(function HomeWidgets({
             {canAdd ? (
               <StripButton icon="plus" label={t("widgets.add.word")} said={t("widgets.add.label")} onPress={add} />
             ) : null}
-            <StripButton icon="right" label={t("dashboards.seeAll")} onPress={() => router.push("/dashboards")} />
+            <StripButton icon="right" label={t("dashboards.seeAll")} onPress={seeAll} />
           </View>
         </SideScroll>
-      ) : canAdd ? (
-        <RowPressable
-          // A full-width row: it lights a beat after the finger lands, as the list's rows do.
-          onPress={add}
-          accessibilityRole="button"
-          radius={EMPTY_RADIUS}
-          style={[styles.empty, { borderColor: c.line2 ?? c.line }]}
-        >
-          <Icon name="plus" size={18} color={c.muted} />
-          <Text variant="subhead" tone="muted" style={styles.medium}>
-            {t("widgets.add.label")}
-          </Text>
-        </RowPressable>
-      ) : null}
+      ) : (
+        <EmptyState
+          size="inline"
+          title={t("dashboards.empty.title")}
+          subtitle={t(canAdd ? "dashboards.empty.text" : "dashboards.empty.viewer")}
+          action={
+            <View style={styles.emptyActions}>
+              {canAdd && <Button variant="secondary" size="sm" wrap label={t("widgets.add.label")} onPress={add} />}
+              <Button variant="ghost" size="sm" wrap label={t("dashboards.seeAllBoards")} onPress={seeAll} />
+            </View>
+          }
+        />
+      )}
     </CollapsibleSection>
   );
 });
@@ -139,9 +173,6 @@ function StripButton({
   );
 }
 
-/** The "add a widget" box's corner; its press light keeps it. */
-const EMPTY_RADIUS = 20;
-
 const styles = StyleSheet.create({
   medium: { fontWeight: "500" },
   // Room above and below: the cards' hairline and shadow are never cut by the strip's edge.
@@ -153,15 +184,5 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.7 },
   item: { width: STRIP_WIDGET },
   wide: { width: STRIP_WIDE },
-  empty: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    marginHorizontal: 16,
-    paddingVertical: 20,
-    borderRadius: EMPTY_RADIUS,
-    borderWidth: 1.5,
-    borderStyle: "dashed",
-  },
+  emptyActions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 8 },
 });

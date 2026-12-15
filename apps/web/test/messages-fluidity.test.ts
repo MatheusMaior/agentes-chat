@@ -101,6 +101,51 @@ describe("'Continuar' refused: the reason in the person's language", () => {
   });
 });
 
+test("a typing burst notifies once per frame and an intervening message flushes it immediately", () => {
+  const request = globalThis.requestAnimationFrame;
+  const cancel = globalThis.cancelAnimationFrame;
+  // Render tests flush synchronously under act(). Exercise the production scheduler here with no component mounted.
+  const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+  const actEnvironment = env.IS_REACT_ACT_ENVIRONMENT;
+  env.IS_REACT_ACT_ENVIRONMENT = false;
+  const frames = new Map<number, FrameRequestCallback>();
+  let seq = 0;
+  globalThis.requestAnimationFrame = (run) => {
+    frames.set(++seq, run);
+    return seq;
+  };
+  globalThis.cancelAnimationFrame = (id) => {
+    frames.delete(id);
+  };
+  try {
+    const store = createStreamsStore();
+    let notifications = 0;
+    const off = store.subscribe(() => {
+      notifications++;
+    });
+    const typing = (userId: string) =>
+      store.apply({ type: "user.typing", channelId: "c", threadId: null, userId, ttlMs: 6000 });
+    typing("one");
+    typing("two");
+    expect(Object.keys(store.get().typing.c ?? {})).toEqual(["one", "two"]);
+    expect(notifications).toBe(0);
+    expect(frames.size).toBe(1);
+    for (const run of frames.values()) run(16);
+    frames.clear();
+    expect(notifications).toBe(1);
+    typing("three");
+    store.apply({ type: "message.created", channelId: "c", messageId: "m", authorUserId: "three" });
+    expect(store.get().typing.c?.three).toBeUndefined();
+    expect(notifications).toBe(2);
+    expect(frames.size).toBe(0);
+    off();
+  } finally {
+    env.IS_REACT_ACT_ENVIRONMENT = actEnvironment;
+    globalThis.requestAnimationFrame = request;
+    globalThis.cancelAnimationFrame = cancel;
+  }
+});
+
 describe("'Continuar' in the live store", () => {
   test("our own continue and someone else's (run.continued) hide the button", () => {
     const store = createStreamsStore();

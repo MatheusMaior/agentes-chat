@@ -27,6 +27,7 @@ import { approvalWords } from "@agenteschat/client/lib/approval-origin";
 import {
   type ApprovalEffect,
   type ApprovalUndo,
+  approvalCommand,
   approvalEffects,
   approvalTarget,
   approvalText,
@@ -37,6 +38,7 @@ import {
   approvalDoing,
   approvalOwnerOf,
   approvalWaitsFor,
+  ownRequestWords,
   requesterDecidesLine,
 } from "@agenteschat/client/lib/approval-words";
 import { fromServer, itemName } from "@agenteschat/client/lib/connected";
@@ -239,7 +241,8 @@ export function ConnectorMark({ approval }: { approval: Approval }) {
 /**
  * The exact action, in words (AprovacaoConector B): the connector and "Só lê" on one line, then its values
  * with labels; a list shows a few as chips, the details every one, and the tool's own name and values
- * behind "Detalhes técnicos". An email shows as the email itself.
+ * behind "Detalhes técnicos". An email shows as the email itself. An agent's own request (`request_approval`, ADR 0126)
+ * is no tool's action: only its words, as a paragraph, with no tool, no labels and no technical details.
  */
 /** A value longer than this (a message, a command with its flags) takes a row of its own in the details, whole. */
 const LONG_VALUE = 80;
@@ -249,9 +252,12 @@ export function ExactAction({
   max,
   bare,
   without,
+  why,
 }: {
   approval: Approval;
   max?: number;
+  /** The agent's why, said above it: an own request's words that only repeat it aren't said again. */
+  why?: string | null;
   /** Values shown on their own above (the text a request writes): left out of the rows, kept in the technical details. */
   without?: string | (string | undefined)[];
   /** Without the connector line and "Só lê" (the review's facts say both). */
@@ -260,17 +266,33 @@ export function ExactAction({
   const { t } = useTranslation();
   // An email shows as the email itself (folded in lists, whole in the details).
   if (approval.email) return <EmailLetter email={approval.email} full={!max} />;
+  if (approval.tool === "request_approval") {
+    const words = ownRequestWords(approval);
+    const said = (text: string | null | undefined) => (text ?? "").replace(/\s+/g, " ").trim();
+    return words && said(words) !== said(why) ? <p className="ap-exact__words">{words}</p> : null;
+  }
   const full = max === undefined;
-  const skip = new Set([without].flat());
+  // A command reads as one block of code in the details; a list keeps its values short.
+  const command = full ? approvalCommand(approval) : null;
+  const skip = new Set([without, command?.keys].flat());
   const params = Object.fromEntries(Object.entries(approval.params ?? {}).filter(([key]) => !skip.has(key)));
   const values = approvalValues({ ...approval, params }, full ? { long: true } : { max });
+  const reads = approvalReadsOnly(approval);
   return (
     <div className="ap-exact">
-      {!bare && (
+      {/* Where it goes through; the app's own tool says nothing there unless it only reads (its id: technical). */}
+      {!bare && (approval.connector || reads) && (
         <div className="ap-exact__via">
           <ConnectorLine approval={approval} />
-          <code className="ac-inlinecode">{approval.tool}</code>
-          {approvalReadsOnly(approval) && <Chip icon="eye">{t("approvals.readsOnly")}</Chip>}
+          {reads && <Chip icon="eye">{t("approvals.readsOnly")}</Chip>}
+        </div>
+      )}
+      {command && (
+        <div className="ap-exact__command">
+          <span>
+            {command.language ? t("approval.commandIn", { language: command.language }) : t("approval.command")}
+          </span>
+          <pre>{sentText(command.code)}</pre>
         </div>
       )}
       {values.length > 0 &&

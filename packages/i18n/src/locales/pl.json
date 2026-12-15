@@ -3899,21 +3899,6 @@
     "suggestions_few": "{{count}} sugestie",
     "suggestions_many": "{{count}} sugestii",
     "suggestions_other": "{{count}} sugestii",
-    "stat": {
-      "done": "zakończone uruchomienia",
-      "stuck": "utknęło",
-      "waiting": "czeka na ciebie",
-      "budget": "z {{budget}} w tym miesiącu"
-    },
-    "worked": "Zadziałało",
-    "workedRuns_one": "{{name}}: {{count}} praca w #{{channel}}",
-    "workedRuns_few": "{{name}}: {{count}} prace w #{{channel}}",
-    "workedRuns_many": "{{name}}: {{count}} prac w #{{channel}}",
-    "workedRuns_other": "{{name}}: {{count}} prac w #{{channel}}",
-    "workedTasks_one": "{{name}}: {{count}} zamknięte zadanie",
-    "workedTasks_few": "{{name}}: {{count}} zamknięte zadania",
-    "workedTasks_many": "{{name}}: {{count}} zamkniętych zadań",
-    "workedTasks_other": "{{name}}: {{count}} zamkniętych zadań",
     "improve": "Do poprawy",
     "needsYou": "Potrzebuje ciebie",
     "approvals": {
@@ -4811,7 +4796,6 @@
   "teamChecks": {
     "group": "Czego agent nie powtórzył",
     "teammate": "Bez powtórki: już zrobione przez <b>{{who}}</b> z {{target}} {{when}}",
-    "self": "Bez powtórki: to już zostało zrobione z {{target}} {{when}}",
     "someone": "Bez powtórki: ktoś z zespołu już to zrobił z {{target}} {{when}}",
     "someonePersonal": "Bez powtórki: to już było zrobione z {{target}} {{when}}",
     "inChannel": "na #{{channel}}",
@@ -5231,6 +5215,9 @@
     "working": "W pracy",
     "waiting": "Czeka na ciebie",
     "idle": "Nieaktywny",
+    "inCall": "W rozmowie",
+    "inCallAt": "W rozmowie na #{{channel}}",
+    "inThisCall": "W tej rozmowie",
     "lower": {
       "online": "online",
       "away": "zaraz wracam",
@@ -6031,7 +6018,8 @@
       "agent": "Proponuje nowego agenta",
       "team": "Proponuje zespół",
       "firstTask": "Pierwsze zadanie",
-      "code": "Proponuje sesję kodu"
+      "code": "Proponuje sesję kodu",
+      "event": "Proponuje wydarzenie"
     },
     "kindDone": {
       "approval": "Poproszono o twoje zatwierdzenie",
@@ -6043,7 +6031,8 @@
       "proposal": "Zaproponowano zmianę",
       "agent": "Zaproponowano nowego agenta",
       "team": "Zaproponowano zespół",
-      "code": "Zaproponowano sesję kodu"
+      "code": "Zaproponowano sesję kodu",
+      "event": "Zaproponowano wydarzenie"
     },
     "kindDoneOther": {
       "approval": "Poproszono o zatwierdzenie",
@@ -6051,11 +6040,37 @@
       "browser": "Potrzebna była czyjaś pomoc w przeglądarce",
       "desktop": "Potrzebna była czyjaś pomoc przy komputerze"
     },
+    "card": {
+      "approval": "Prośba o zatwierdzenie",
+      "secret": "Prośba o sekret",
+      "question": "Pytanie",
+      "location": "Prośba o lokalizację",
+      "browser": "Pomoc w przeglądarce",
+      "desktop": "Pomoc przy komputerze",
+      "proposal": "Propozycja zmiany",
+      "agent": "Nowy agent",
+      "team": "Nowy zespół",
+      "firstTask": "Pierwsze zadanie",
+      "code": "Sesja kodu",
+      "event": "Propozycja wydarzenia"
+    },
     "waitingYou": "czeka na ciebie",
     "waitingFor": "czeka na: {{name}}",
     "seeChange": "Zobacz zmianę",
     "seeScreen": "Zobacz ekran",
     "otherAnswer": "Inna odpowiedź",
+    "dock": {
+      "label_one": "Czeka na ciebie jedna prośba",
+      "label_few": "Czekają na ciebie {{count}} prośby",
+      "label_many": "Czeka na ciebie {{count}} próśb",
+      "label_other": "Czeka na ciebie {{count}} prośby",
+      "count": "{{at}} z {{count}}",
+      "previous": "Poprzednia prośba",
+      "next": "Następna prośba",
+      "fold": "Zwiń prośbę",
+      "unfold": "Otwórz prośbę",
+      "below": "Pokaż"
+    },
     "bar": {
       "approval": "<b>{{name}}</b> czeka na twoje zatwierdzenie",
       "secret": "<b>{{name}}</b> czeka na sekret",
@@ -6068,6 +6083,7 @@
       "team": "<b>{{name}}</b> proponuje zespół",
       "firstTask": "<b>{{name}}</b> proponuje pierwsze zadanie",
       "code": "<b>{{name}}</b> proponuje sesję kodu",
+      "event": "<b>{{name}}</b> proponuje wydarzenie",
       "more": "+{{count}}",
       "here_one": "{{count}} czeka tu na ciebie",
       "here_few": "{{count}} czekają tu na ciebie",
@@ -6109,6 +6125,14 @@
     "askPlain": "Potrzebuję twojej zgody, żeby kontynuować:",
     "askPlainOther": "Potrzebuję zgody, żeby kontynuować:",
     "seeDetails": "Zobacz szczegóły",
+    "hideDetails": "Ukryj szczegóły",
+    "trigger": {
+      "from": "W odpowiedzi do {{name}}",
+      "plain": "W odpowiedzi na wiadomość",
+      "open": "Otwórz w rozmowie"
+    },
+    "command": "Polecenie",
+    "commandIn": "Polecenie w {{language}}",
     "notNow": "Nie teraz",
     "askMany_one": "Potrzebuję twojej zgody, żeby to kontynuować:",
     "askMany_few": "Potrzebuję twojej zgody na te {{count}}, żeby kontynuować:",
@@ -6231,7 +6255,8 @@
       "leavesPersonal": "Trafia do innej osoby · nie da się cofnąć",
       "noUndo": "Nie da się cofnąć",
       "revert": "Można cofnąć przez revert",
-      "unsent": "Zostaje w wersjach roboczych: nic nie zostanie wysłane"
+      "unsent": "Zostaje w wersjach roboczych: nic nie zostanie wysłane",
+      "computer": "Może zmieniać pliki na komputerze, na którym pracuje"
     },
     "seeWholeText": "Zobacz cały tekst",
     "requestDetails": "Szczegóły prośby",
@@ -6251,9 +6276,9 @@
       "unapproved": "Nikt nie zatwierdził tego na czas, więc nic nie zrobiono."
     },
     "titles": {
-      "run_code": "Uruchom kod {{language}}",
+      "run_code": "Uruchomić polecenie",
       "upload_file": "Wyślij {{path}} na Drive",
-      "run_skill_script": "Uruchom skrypt {{path}} umiejętności {{skill}}",
+      "run_skill_script": "Użyć skilla {{skill}}",
       "post_message": "Opublikuj na #{{channel}}",
       "request_permission": "Włącz: {{permission}}",
       "delete_branches_one": "Usuń {{count}} gałąź w {{repo}}",
@@ -6346,7 +6371,8 @@
       "send": "Wyślij"
     },
     "waiting": {
-      "title": "Czeka na ciebie"
+      "title": "Czeka na ciebie",
+      "hint": "Tutaj pojawiają się prośby o zatwierdzenie, pytania i wzmianki."
     },
     "working": {
       "title": "Pracuje teraz",
@@ -6424,13 +6450,33 @@
       "computer_few": "{{names}} są offline, a agenci czekają.",
       "computer_many": "{{names}} są offline, a agenci czekają.",
       "computer_other": "{{names}} są offline, a agenci czekają.",
+      "access_gap_one": "Twoi agenci ciągle dostają tę samą odmowę od {{names}}. Ponowna próba nic nie zmieni, więc daj dostęp albo powiedz im, kto może.",
+      "access_gap_few": "Twoi agenci ciągle dostają te same odmowy od {{names}}. Ponowna próba nic nie zmieni, więc daj dostęp albo powiedz im, kto może.",
+      "access_gap_many": "Twoi agenci ciągle dostają te same odmowy od {{names}}. Ponowna próba nic nie zmieni, więc daj dostęp albo powiedz im, kto może.",
+      "access_gap_other": "Twoi agenci ciągle dostają te same odmowy od {{names}}. Ponowna próba nic nie zmieni, więc daj dostęp albo powiedz im, kto może.",
+      "always_candidate_one": "W tym tygodniu zatwierdziłeś każdą prośbę od {{names}} i żadnej nie odrzuciłeś.",
+      "always_candidate_few": "W tym tygodniu zatwierdziłeś każdą prośbę od {{names}} i żadnej nie odrzuciłeś.",
+      "always_candidate_many": "W tym tygodniu zatwierdziłeś każdą prośbę od {{names}} i żadnej nie odrzuciłeś.",
+      "always_candidate_other": "W tym tygodniu zatwierdziłeś każdą prośbę od {{names}} i żadnej nie odrzuciłeś.",
+      "routines_orphaned_one": "{{names}} został zarchiwizowany i aktualizacje jego pulpitów się zatrzymały. Przekaż je innemu agentowi.",
+      "routines_orphaned_few": "{{names}} zostali zarchiwizowani i aktualizacje ich pulpitów się zatrzymały. Przekaż je innym agentom.",
+      "routines_orphaned_many": "{{names}} zostali zarchiwizowani i aktualizacje ich pulpitów się zatrzymały. Przekaż je innym agentom.",
+      "routines_orphaned_other": "{{names}} zostali zarchiwizowani i aktualizacje ich pulpitów się zatrzymały. Przekaż je innym agentom.",
+      "plan_limit_one": "{{names}} doszło dziś do limitu, a kilku agentów na nie czeka.",
+      "plan_limit_few": "{{names}} doszły dziś do limitów, a kilku agentów na nie czeka.",
+      "plan_limit_many": "{{names}} doszły dziś do limitów, a kilku agentów na nie czeka.",
+      "plan_limit_other": "{{names}} doszły dziś do limitów, a kilku agentów na nie czeka.",
       "ownSignIn": "{{cli}} na {{computer}}",
       "act": {
         "sign_in": "Zaloguj się ponownie",
         "held": "Zobacz konto",
         "reconnect": "Połącz ponownie",
         "budget": "Zwiększ budżet",
-        "computer": "Zmień komputer"
+        "computer": "Zmień komputer",
+        "access": "Zobacz dostęp",
+        "approvals": "Ustaw zatwierdzenia",
+        "routines": "Zobacz rutyny",
+        "plan": "Zobacz konta AI"
       }
     },
     "docTitleUnread": "({{count}}) Skrzynka odbiorcza",
@@ -7791,13 +7837,54 @@
       "action": "Zarchiwizuj agenta {{name}}",
       "action_female": "Zarchiwizuj agentkę {{name}}",
       "button": "Zarchiwizuj",
-      "help": "Znika z listy agentów i z kanałów, a rutyny się zatrzymują. Rozmowy, pamięć i historia zostają.",
+      "help": "Opuszcza zespół. Ty wybierasz, kto przejmie rutyny, zadania i kanały. Rozmowy i pamięć zostają.",
       "title": "Zarchiwizować agenta {{name}}?",
       "title_female": "Zarchiwizować agentkę {{name}}?",
       "text": "{{name}} znika z listy agentów i z kanałów, a rutyny się zatrzymują. Rozmowy, pamięć i historia zostają.",
       "text_female": "{{name}} znika z listy agentów i z kanałów, a rutyny się zatrzymują. Rozmowy, pamięć i historia zostają.",
       "done": "{{name}} został zarchiwizowany.",
-      "done_female": "{{name}} została zarchiwizowana."
+      "done_female": "{{name}} została zarchiwizowana.",
+      "intro": "{{name}} opuszcza zespół. Wybierz, co stanie się z tym, co od niego zależy.",
+      "intro_female": "{{name}} opuszcza zespół. Wybierz, co stanie się z tym, co od niej zależy.",
+      "alone": "{{name}} opuszcza zespół. Nic od niego nie zależy.",
+      "alone_female": "{{name}} opuszcza zespół. Nic od niej nie zależy.",
+      "kept": "Zostaje: pamięć, rozmowy, aplikacje, klucze, komputer i logowanie. Wszystko wróci po przywróceniu z archiwum.",
+      "handTo": "Przekaż agentowi {{name}}",
+      "handTo_female": "Przekaż agentce {{name}}",
+      "takesOver": "{{name}} przejmuje",
+      "keepPaused": "Zostaw wstrzymane",
+      "unassigned": "Zostaw bez przypisania",
+      "nobody": "Nikt",
+      "who": "Kto przejmuje: {{group}}",
+      "routinesKept_one": "{{count}} rutyna pozostała wstrzymana.",
+      "routinesKept_few": "{{count}} rutyny pozostały wstrzymane.",
+      "routinesKept_many": "{{count}} rutyn pozostało wstrzymanych.",
+      "routinesKept_other": "{{count}} rutyny pozostało wstrzymanych.",
+      "groups": {
+        "routines": "Rutyny",
+        "widgets": "Widżety dashboardów",
+        "tasks": "Otwarte zadania",
+        "channels": "Kanały",
+        "approvals": "Czeka na zatwierdzenie"
+      },
+      "widgetsOn_one": "Na dashboardzie {{boards}}",
+      "widgetsOn_few": "Na dashboardach {{boards}}",
+      "widgetsOn_many": "Na dashboardach {{boards}}",
+      "widgetsOn_other": "Na dashboardach {{boards}}",
+      "widgetsAny": "Na dashboardach przestrzeni roboczej",
+      "channelsLeads": "Prowadzi {{channels}}",
+      "channelsAnswers": "Pracuje w {{channels}}",
+      "channelsBoth": "Prowadzi {{leads}} i pracuje w {{answers}}",
+      "approvalsText": "Prośby, o których nikt jeszcze nie zdecydował",
+      "surfacesText_one": "{{accounts}} przestaje odpowiadać",
+      "surfacesText_few": "{{accounts}} przestają odpowiadać",
+      "surfacesText_many": "{{accounts}} przestają odpowiadać",
+      "surfacesText_other": "{{accounts}} przestają odpowiadać",
+      "outcome": {
+        "widgets": "Idą razem z rutynami",
+        "approvals": "Zostaną anulowane",
+        "surfaces": "Zostaje wstrzymany"
+      }
     },
     "delete": {
       "action": "Usuń agenta {{name}}",
@@ -9496,6 +9583,10 @@
     "telegram_messages_read": {
       "label": "Czytanie wiadomości",
       "description": "Lista czatów bota i odczyt tego, co ludzie do niego napisali lub tam, gdzie jest."
+    },
+    "clarity_insights_read": {
+      "label": "Odczyt pulpitu",
+      "description": "Odczyt danych projektu z ostatnich 1–3 dni według przeglądarki, urządzenia, kraju, źródła, kampanii lub strony. Clarity pozwala na 10 odczytów dziennie na projekt."
     },
     "telegram_messages_write": {
       "label": "Wysyłanie wiadomości",
@@ -11926,6 +12017,13 @@
   },
   "calendar": {
     "title": "Kalendarz",
+    "create": "Utwórz",
+    "dayRoutines": "Rutyny na ten dzień",
+    "todayRoutines": "Dzisiejsze rutyny",
+    "allRoutines": "Zobacz wszystkie rutyny",
+    "seeDayRoutines": "Zobacz wszystkie na ten dzień ({{total}})",
+    "next30": "Następne 30 dni",
+    "emptyDay": "Nic nie zaplanowano na ten dzień.",
     "prev": {
       "day": "Poprzedni dzień",
       "week": "Poprzedni tydzień",
@@ -11976,7 +12074,10 @@
     "confirmed": "Utworzono wydarzenie i wysłano zaproszenia.",
     "proposalDismissed": "Propozycja odrzucona",
     "proposalWaits": "{{name}} potwierdza to wydarzenie.",
+    "organizer": "Organizuje {{name}}",
+    "deleteAsk": "Usunąć to wydarzenie?",
     "rsvp": {
+      "going": "Będziesz?",
       "accept": "Będę",
       "decline": "Nie będę",
       "accepted": "będzie",
@@ -12028,7 +12129,13 @@
       "endTime": "Koniec",
       "timeInvalid": "Koniec musi być po początku.",
       "repeat": "Powtarzanie",
+      "noRepeat": "Nie powtarza się",
+      "customRepeat": "Niestandardowe powtarzanie",
+      "applyRepeat": "Zastosuj powtarzanie",
       "participants": "Uczestnicy",
+      "addGuest": "Dodaj",
+      "addLocation": "Dodaj miejsce lub link",
+      "addDescription": "Dodaj opis",
       "participantsSearch": "Szukaj osób i agentów",
       "participantsEmpty": "Nikt o tej nazwie.",
       "location": "Miejsce lub link",
@@ -15296,9 +15403,14 @@
     "s3": "Własne miejsce na dane",
     "s3Text": "Cloudflare R2, Amazon S3, Backblaze B2 lub inny zgodny z S3.",
     "current": "W użyciu",
+    "split": {
+      "files": "Pliki",
+      "computer": "Komputer przestrzeni roboczej"
+    },
     "computer": {
       "title": "Komputer przestrzeni roboczej",
       "used": "Zajęte: {{used}} z {{size}}",
+      "inUse": "Zajęte: {{used}}",
       "bar": "Dysk komputera przestrzeni roboczej",
       "measuring": "Mierzymy, co zajmuje miejsce.",
       "part": {
@@ -15312,7 +15424,7 @@
       },
       "full": "Prawie pełny, zostało {{free}}. Agent może wyczyścić pamięć podręczną i pliki tymczasowe oraz usunąć to, czego nikt już nie używa.",
       "ask": "Zwolnij miejsce na komputerze przestrzeni roboczej: wyczyść pamięć podręczną i pliki tymczasowe (menedżery pakietów, przeglądarki, narzędzia do budowania), foldery node_modules i obrazy kontenerów, których nikt nie używa, a potem powiedz mi, co jeszcze zajmuje najwięcej miejsca.",
-      "bigger": "Inny plan ma dysk {{gb}} GB."
+      "bigger": "Inny plan ma {{gb}} GB miejsca."
     },
     "usage": {
       "files": "{{size}} plików",
@@ -16060,6 +16172,10 @@
         "1": "Podgląd wizyt, lejków i przychodów",
         "2": "Tworzenie i edycja lejków"
       },
+      "clarity": {
+        "1": "Ruch i zaangażowanie z ostatnich 3 dni",
+        "2": "Wykrywanie gniewnych kliknięć, martwych kliknięć i błędów"
+      },
       "meta_ads": {
         "1": "Podgląd kampanii i wyników",
         "2": "Tworzenie i dostosowywanie kampanii",
@@ -16462,6 +16578,7 @@
       "mixpanel": "Zdarzenia, raporty i lejki.",
       "amplitude": "Wykresy, dashboardy i eksperymenty.",
       "himetrica": "Odwiedzający, lejki, przychody i ruch z wyszukiwarek.",
+      "clarity": "Ruch, zaangażowanie i sygnały frustracji projektu Clarity z ostatnich 3 dni.",
       "meta_ads": "Kampanie reklamowe na Facebooku i Instagramie oraz ich wyniki.",
       "tiktok_ads": "Kampanie, grupy reklam i reklamy w TikToku oraz ich wyniki.",
       "klaviyo": "Kampanie, przepływy, listy i profile.",
@@ -17378,6 +17495,7 @@
       "ignore_usage_limit": "Ignoruj limit użycia",
       "send_feedback": "Wyślij opinię",
       "offer_feedback": "Zaproponuj zgłoszenie problemu",
+      "live_insights": "Odczyt pulpitu Clarity",
       "list_chats": "Lista czatów",
       "read_messages": "Czytaj wiadomości",
       "get_chat": "Pokaż czat",
@@ -17759,6 +17877,12 @@
     "done": {
       "title": "Połączono z {{name}}",
       "everyone": "Każdy agent może z niego korzystać.",
+      "some_one": "{{names}} może z niego korzystać.",
+      "some_few": "{{names}} mogą z niego korzystać.",
+      "some_many": "{{names}} mogą z niego korzystać.",
+      "some_other": "{{names}} mogą z niego korzystać.",
+      "someMore": "{{names}} i jeszcze {{count}} mogą z niego korzystać.",
+      "nobody": "Żaden agent nie może jeszcze z niego korzystać.",
       "asks_one": "{{count}} akcja prosi o zatwierdzenie na czacie.",
       "asks_few": "{{count}} akcje proszą o zatwierdzenie na czacie.",
       "asks_many": "{{count}} akcji prosi o zatwierdzenie na czacie.",
@@ -17800,6 +17924,10 @@
         "bitbucket": "Token dostępu workspace’u lub repozytorium z prawem zapisu do repozytoriów i pull requestów. Przy własnym tokenie API wpisz swój e-mail Atlassian, dwukropek i token: you@company.com:TOKEN.",
         "git": "Token, który serwer przyjmuje jako hasło git. Jeśli wymaga nazwy użytkownika, wpisz username:token."
       }
+    },
+    "clarity": {
+      "token": "Token API",
+      "steps": "W Clarity otwórz projekt, przejdź do Settings › Data Export i wybierz Generate new API token. Skopiuj token i wklej go tutaj. Każdy token odczytuje jeden projekt. Clarity pozwala na 10 odczytów dziennie na projekt."
     },
     "telegram": {
       "token": "Token bota",
@@ -18958,7 +19086,8 @@
       "undoForbidden": "Cofnąć to może tylko osoba, dla której agent pracował, jego właściciel albo administrator.",
       "undoSkillsAdmins": "Cofnąć lub ponowić zmianę umiejętności agenta może tylko ktoś, kto może go edytować.",
       "ownerBoth": "Właścicielem jest osoba albo rola, nie obie naraz. Wybierz jedno.",
-      "ownerRoleUnknown": "Tej roli nie ma już w tej przestrzeni roboczej. Wybierz innego właściciela."
+      "ownerRoleUnknown": "Tej roli nie ma już w tej przestrzeni roboczej. Wybierz innego właściciela.",
+      "archiveSuccessor": "Wybierz agenta z zespołu, któremu możesz to przekazać."
     },
     "account": {
       "notRestorable": "Tego konta nie da się już przywrócić.",
@@ -20779,6 +20908,21 @@
   "settings": {
     "notOpen": "Twoja rola w tej przestrzeni roboczej nie otwiera sekcji {{section}}. Osoba zarządzająca rolami może ją dla ciebie otworzyć.",
     "nav": "Sekcje ustawień",
+    "sounds": {
+      "title": "Dźwięki",
+      "style": "Styl",
+      "volume": "Głośność",
+      "volumeQuiet": "Cicho",
+      "volumeNormal": "Normalnie",
+      "volumeLoud": "Głośno",
+      "group": {
+        "messages": "Wiadomości i powiadomienia",
+        "ringing": "Dzwonek",
+        "calls": "Początek i koniec rozmowy",
+        "people": "Ktoś dołącza do rozmowy lub z niej wychodzi",
+        "mic": "Wyciszanie i włączanie mikrofonu"
+      }
+    },
     "thisDevice": {
       "title": "Ten {{device}}",
       "section": {
@@ -20926,6 +21070,8 @@
         "textSizeHelp": "Wiadomości, we wszystkich rozmowach i na wszystkich twoich urządzeniach",
         "fullMessages": "Pokazuj całe wiadomości",
         "fullMessagesHelp": "Długie wiadomości bez „Pokaż więcej”, we wszystkich rozmowach i na wszystkich twoich urządzeniach",
+        "dockRequests": "Prośby nad polem wiadomości",
+        "dockRequestsHelp": "Zatwierdzenia i pytania czekające na Ciebie zostają nad polem wiadomości, z jedną linią w rozmowie",
         "textSizePhone": "Dotyczy całej aplikacji, razem z rozmiarem tekstu w telefonie",
         "textXs": "Mniejszy",
         "textSm": "Mały",
@@ -22759,7 +22905,7 @@
     },
     "request_public_link": {
       "label": "Poproś o publiczny link",
-      "description": "Prosi o potwierdzenie utworzenia linku publicznego do pliku w Drive, folderu lub wspólnego Drive."
+      "description": "Prosi o potwierdzenie utworzenia publicznego linku do jednego pliku w Drive."
     },
     "list_issues": {
       "label": "Zobacz zadania",
@@ -23681,7 +23827,7 @@
     "planMonth": "{{plan}}, miesięczny",
     "planYear": "{{plan}}, roczny",
     "people": "Osoby",
-    "files": "Pliki",
+    "storage": "Miejsce na dane",
     "usedOf": "{{used}} z {{limit}}",
     "seatsPaid_one": "{{count}} opłacone miejsce",
     "seatsPaid_few": "{{count}} opłacone miejsca",
@@ -24657,6 +24803,13 @@
     "stopOnHome": "Usuń ze Startu",
     "onHome": "Na Starcie",
     "onHomeDone": "Start pokazuje teraz ten pulpit",
+    "switch": "Zmień dashboard",
+    "seeAllBoards": "Zobacz wszystkie dashboardy",
+    "workspaceDefault": "Domyślny dla przestrzeni roboczej",
+    "makeDefault": "Ustaw jako domyślny dla wszystkich",
+    "clearDefault": "Usuń ustawienie domyślne dla wszystkich",
+    "defaultHint": "Obecni i nowi członkowie zobaczą ten dashboard na Starcie, chyba że wybiorą inny.",
+    "clearDefaultHint": "Osoby korzystające z domyślnego dashboardu przestrzeni roboczej znów zobaczą Mój Start.",
     "groups": {
       "workspace": "Przestrzeń robocza",
       "roles": "Twoje role",
@@ -25054,14 +25207,9 @@
     "never": "Bez terminu ważności",
     "day": "24 godziny",
     "file": "Każdy, kto ma link, może wyświetlić i pobrać tę wersję bez logowania.",
-    "files": "Każdy, kto ma link, może wyświetlić i pobrać zapisane wersje bez logowania. Nie obejmuje to prywatnych plików, rozmów ani plików dodanych później.",
-    "countLabel": "Pliki do udostępnienia · {{total}}",
-    "empty": "Nie ma tu plików udostępnionych całemu obszarowi roboczemu.",
-    "tooMany": "Aby udostępnić pliki przez link, wybierz folder z maksymalnie {{limit}} plikami.",
     "loading": "Sprawdzanie linku",
     "failed": "Nie udało się sprawdzić linku. Spróbuj ponownie.",
-    "review": "Wybór się zmienił. Sprawdź pliki przed utworzeniem nowego linku.",
-    "shared": "Wspólny Drive",
+    "review": "Plik lub link do niego się zmienił. Sprawdź plik przed utworzeniem nowego linku.",
     "unavailable": "Ten link jest niedostępny",
     "unavailableText": "Mógł wygasnąć lub zostać unieważniony. Poproś o nowy link.",
     "noPreview": "Pobierz plik, aby otworzyć go na urządzeniu.",
@@ -25392,16 +25540,16 @@
     "onMonth": "Masz plan {{plan}}, miesięczny",
     "onYear": "Masz plan {{plan}}, roczny",
     "room": {
-      "both_one": "Miejsce dla {{people}} osoby i {{files}} na pliki.",
-      "both_few": "Miejsce dla {{people}} osób i {{files}} na pliki.",
-      "both_many": "Miejsce dla {{people}} osób i {{files}} na pliki.",
-      "both_other": "Miejsce dla {{people}} osoby i {{files}} na pliki.",
-      "people_one": "Miejsce dla {{people}} osoby, bez limitu plików.",
-      "people_few": "Miejsce dla {{people}} osób, bez limitu plików.",
-      "people_many": "Miejsce dla {{people}} osób, bez limitu plików.",
-      "people_other": "Miejsce dla {{people}} osoby, bez limitu plików.",
-      "files": "Miejsce na {{files}} plików, bez limitu osób.",
-      "none": "Bez limitu osób i plików."
+      "both_one": "Miejsce dla {{people}} osoby i {{files}} miejsca.",
+      "both_few": "Miejsce dla {{people}} osób i {{files}} miejsca.",
+      "both_many": "Miejsce dla {{people}} osób i {{files}} miejsca.",
+      "both_other": "Miejsce dla {{people}} osoby i {{files}} miejsca.",
+      "people_one": "Miejsce dla {{people}} osoby, bez limitu miejsca.",
+      "people_few": "Miejsce dla {{people}} osób, bez limitu miejsca.",
+      "people_many": "Miejsce dla {{people}} osób, bez limitu miejsca.",
+      "people_other": "Miejsce dla {{people}} osoby, bez limitu miejsca.",
+      "files": "Miejsce na dane: {{files}}, bez limitu osób.",
+      "none": "Bez limitu osób i miejsca."
     },
     "computer": {
       "on": "Twój komputer jest włączony.",
@@ -27544,6 +27692,7 @@
     "invite": "Zaproś agenta",
     "inviteNone": "Wszyscy agenci, których możesz zawołać, już tu są.",
     "inProgress": "Trwa rozmowa",
+    "nobody": "Nikt nie jest w rozmowie",
     "withName": "Rozmowa: {{name}}",
     "people_one": "{{count}} osoba w rozmowie",
     "people_few": "{{count}} osoby w rozmowie",
@@ -27564,8 +27713,8 @@
     "ring": {
       "title": "{{name}} dzwoni",
       "place": "Rozmowa głosowa w: {{place}}",
+      "dm": "Połączenie głosowe",
       "decline": "Odrzuć",
-      "reply": "Odpisz",
       "answer": "Odbierz"
     },
     "stillHere": {
@@ -27624,6 +27773,9 @@
     "recap": "Podsumowanie",
     "transcript": "Transkrypcja",
     "noTranscript": "Ta rozmowa nie ma transkrypcji.",
-    "due": "Termin: {{date}}"
+    "due": "Termin: {{date}}",
+    "writing": "Piszę podsumowanie",
+    "failed": "Nie udało się napisać podsumowania",
+    "readTranscript": "Przeczytaj transkrypcję"
   }
 }

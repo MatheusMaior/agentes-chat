@@ -246,6 +246,70 @@ test("status: the app layer reads every home again for each route it puts on scr
   expect(asked.filter((t) => t === "status").length).toBe(before + 1);
 });
 
+test("hiding a layer keeps replies in flight and a new runner's sequence, then catches up once on show", async () => {
+  const { store, reply, layer, line, event, release, asked, drain } = heldSetup("app");
+  reply.status = at(10, "online");
+  const stop = store.start();
+  await drain();
+  const action = store.request("h1", { type: "resume" });
+  layer(5, "hidden");
+  layer(4);
+  const count = asked.length;
+  release("resume");
+  expect(store.client.inFlight).toBe(0);
+  await action;
+  line({ type: "hello", control: 1, version: "0.1.0", protocol: 10, home: "/tmp/h1" });
+  event({ kind: "status", status: at(1, "offline") });
+  expect(store.home("h1")?.status?.seq).toBe(10);
+  expect(asked).toHaveLength(count);
+  reply.status = at(2, "connecting");
+  layer(6);
+  layer(6);
+  await drain();
+  expect(asked.slice(count).filter((t) => t === "status")).toHaveLength(1);
+  expect(store.home("h1")?.status).toMatchObject({ seq: 2, connection: "connecting" });
+  stop();
+});
+
+test("pairing finishes after its sheet closes without reading the hidden jobs or logo", async () => {
+  const { store, reply, layer, event, asked, drain } = heldSetup("app");
+  const stop = store.start();
+  await drain();
+  layer(1, "hidden");
+  const count = asked.length;
+  const received: string[] = [];
+  const off = store.onEvent((_, e) => received.push(e.kind));
+  reply.status = at(2, "online");
+  event({ kind: "pair.done", org: { id: "o", name: "Studio" }, machine: { id: "m", name: "Laptop" } });
+  await drain();
+  expect(received).toEqual(["pair.done"]);
+  expect(store.home("h1")?.status?.seq).toBe(2);
+  expect(asked.slice(count)).toEqual(["status"]);
+  off();
+  stop();
+});
+
+test("a batched refresh keeps live jobs that arrived while it waited for access and skips notch logos", async () => {
+  const { store, reply, event, release, drain, asked } = heldSetup();
+  reply.status = status('"a.png"');
+  const stop = store.start();
+  await settle();
+  release("status");
+  await settle();
+  release("jobs");
+  const job = { id: "j1", kind: "task", summary: "Job", startedAt: "2026-01-01T00:00:00Z" } as const;
+  event({ kind: "job.started", job });
+  const updates: string[] = [];
+  const off = store.subscribe(() => updates.push("changed"));
+  await drain();
+  expect(store.home("h1")?.jobs).toEqual([job]);
+  expect(store.home("h1")?.access).not.toBeNull();
+  expect(updates).toHaveLength(1);
+  expect(asked).not.toContain("org.logo");
+  off();
+  stop();
+});
+
 test("stopping: a request still waiting for its reply fails at once, so nothing waits on its timer after the window", async () => {
   const { store, drain } = heldSetup();
   const stop = store.start();

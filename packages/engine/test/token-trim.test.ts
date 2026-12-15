@@ -28,6 +28,7 @@ import {
   type ToolContext,
   toTurns,
 } from "../src";
+import { saveTools } from "../src/context/tool-history";
 import {
   compactToolResults,
   cutOldToolSteps,
@@ -294,7 +295,7 @@ const toolRun = (steps: number): ModelMessage[] => [
     ];
   }).flat(),
 ];
-const withExpand = [{ name: "expand" }, { name: "read_log" }];
+const withExpand = ["expand", "read_log"].map((name) => ({ name, description: name, inputSchema: { type: "object" } }));
 
 test("B12: old tool calls and results read cut, reopened by expand; the last steps, errors and answers whole", () => {
   const steps = 14;
@@ -517,7 +518,8 @@ test("B12: expand reopens a cut call from an earlier run of the same computer se
       triggerMessageId: said.id,
     };
   };
-  await runOf("session-a", toolRun(9));
+  const original = toolRun(9);
+  const first = await runOf("session-a", original);
   const later = await runOf("session-a", toolRun(0));
   const other = await runOf("session-b", toolRun(0));
   const expand = async (ctx: ToolContext) => {
@@ -528,6 +530,19 @@ test("B12: expand reopens a cut call from an earlier run of the same computer se
     `Tool call read_log {"note":"xxxxxxxxxx","page":4}\n\nResult:\n${"linha 4 ".repeat(400)}`,
   );
   expect(await expand(other)).toMatchObject({ isError: true, content: "Not found." });
+  if (!first.runId) throw new Error("missing first run");
+  const ids = new Set(["toolu_4"]);
+  const messages = compactToolResults(original, ids, new Set(), ids);
+  const savedTools = saveTools([], original, ids);
+  await f.db
+    .update(schema.agentRuns)
+    .set({ transcript: { messages, savedTools } })
+    .where(eq(schema.agentRuns.id, first.runId));
+  expect((await expand(first))?.content).toContain("linha 4 ".repeat(400));
+  expect(await expand(later)).toMatchObject({ isError: true, content: "Not found." });
+  // An evicted call must not tell the model to expand the same id again.
+  await f.db.update(schema.agentRuns).set({ transcript: { messages } }).where(eq(schema.agentRuns.id, first.runId));
+  expect(await expand(first)).toMatchObject({ isError: true, content: "Not found." });
 });
 
 test("B10: while the person is still typing, the first call's prompt is pre-warmed: the same request with no output", async () => {

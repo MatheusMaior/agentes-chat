@@ -1,0 +1,57 @@
+/* A background job is part of the reply. Its title, status and update start where the reply's words do. */
+.work-card {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  width: fit-content;
+  max-width: min(100%, var(--msg-ask-w));
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--text-sm);
+  line-height: var(--msg-line-tight);
+  color: var(--muted);
+}
+[data-look="bubbles"] .work-card {
+  width: min(var(--bubble-w), var(--msg-ask-bubble-w));
+  padding: var(--bubble-card-y) var(--bubble-x);
+}
+/* Keep the full button target centred on the first title line as the job gains detail or wraps. */
+.work-card__stop {
+  display: flex;
+  align-items: center;
+  flex: none;
+  height: var(--msg-line-tight);
+  margin-inline-end: calc(var(--space-2) - var(--bubble-x, var(--space-4)));
+}
+.work-card__body {
+  flex: 1;
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.work-card__title,
+.work-card__state,
+.work-card__question,
+.work-card__update {
+  margin: 0;
+}
+.work-card__title {
+  font-size: var(--msg-text);
+  font-weight: 600;
+  color: var(--ink);
+  text-wrap: pretty;
+}
+.work-card__state,
+.work-card__ways {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  min-width: 0;
+}
+.work-card__question {
+  color: var(--ink);
+}
+.work-card__update {
+  color: var(--ink2);
+}

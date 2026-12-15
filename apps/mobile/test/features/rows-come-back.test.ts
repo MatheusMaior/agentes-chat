@@ -48,10 +48,12 @@ describe("a row comes back as the person left it", () => {
     const tools = src("features/chat/ToolCalls.tsx");
     expect(tools).toContain("const [open, setOpen] = useState(() => defaultOpen || keptOpen(keep));");
     expect(tools).toContain("const [open, setOpen] = useState(() => line.defaultOpen === true || keptOpen(keep));");
-    expect(tools).toContain("const [open, setOpen] = useState(() => keptOpen(keep));");
+    // A done reply's work opens from its row's quiet line: the row keeps that, its lines mount open.
+    expect(tools).toContain("const [open, setOpen] = useState(() => quiet || keptOpen(keep));");
     expect(tools.match(/keepOpen\(keep, !open\);/g)?.length).toBe(2);
     const row = src("features/chat/MessageRow.tsx");
-    expect(row.match(/keep=\{`tools:\$\{m\.id\}`\}/g)?.length).toBe(2);
+    expect(row).toMatch(/const \[workOpen, setWorkOpen\] = useState\(\(\) => keptOpen\(`tools:\$\{m\.id\}`\)\);/);
+    expect(row).toMatch(/keepOpen\(`tools:\$\{m\.id\}`, !workOpen\);/);
   });
 
   test("every part a person opens in a row comes back as they left it", () => {

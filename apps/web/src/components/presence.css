@@ -60,6 +60,10 @@
 .status-line__icon {
   flex: none;
 }
+/* In a live call: its icon in the live colour, the words muted as every line. */
+.status-line--call .status-line__icon {
+  color: var(--ok);
+}
 .status-line__text {
   min-width: 0;
   overflow: hidden;
@@ -100,6 +104,9 @@
 /* A limit's icon: its box as tall as it, which .ac-iconline centres on the first of the text's 18px lines. */
 .profile-card__status-emoji .ac-icon {
   display: block;
+}
+.profile-card__status--call .profile-card__status-emoji {
+  color: var(--ok);
 }
 .profile-card__status small {
   display: block;

@@ -1,6 +1,8 @@
-import { type Routine, useRoutines } from "@agenteschat/client";
+import { type Routine, useCalendar, useRoutines } from "@agenteschat/client";
 import { createsRoutinesFor } from "@agenteschat/client/lib/audience";
+import { scheduledRoutines, shortDay, viewRange } from "@agenteschat/client/lib/calendar";
 import { routineStateTime, routineStateWords } from "@agenteschat/client/lib/routine-view";
+import { useLocalSearchParams } from "expo-router";
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
@@ -8,6 +10,7 @@ import Animated, { FadeIn, FadeOut, LayoutAnimationConfig, LinearTransition } fr
 import { useOrg } from "@/providers/org";
 import { useRealtime } from "@/providers/realtime";
 import {
+  Button,
   Filters,
   GroupedList,
   GroupedRow,
@@ -22,6 +25,9 @@ import {
 import { router } from "@/ui/navigation";
 import { useFontScale } from "@/ui/text-scale";
 import { CHROME_MAX_SCALE } from "@/ui/type-scale";
+import { CalendarTabs } from "../calendar/CalendarTabs";
+import { useForecastRow } from "../calendar/DayRoutines";
+import { dayOfYmd } from "../calendar/logic";
 import { useRowDirectory, useRowNamesComputers } from "../chat/row-data";
 import { CollapsibleSection } from "../chats/HomeSection";
 import { routineHref, widgetHref } from "../links/logic";
@@ -59,7 +65,7 @@ const openRoutine = (r: Routine) =>
   router.push(r.target.type === "widget" ? widgetHref(r.target.widgetId, r.target.dashboardId) : routineHref(r.id));
 
 /**
- * Rotinas, pushed from Você (the web's page on the phone), as Drive: the large title, "Nova rotina" as the bar's "+"
+ * Rotinas, opened from Calendário (the web's page on the phone), as Drive: the large title, "Nova rotina" as the bar's "+"
  * (with none yet, the empty state's own button), the search, one row of filters (Todas, Ativas, Pausadas, Por evento),
  * the next hours as the web's horizon (one lane per agent), then the routines broken by agent as the web reads them:
  * one section per agent, its face, its name and how many it has as the head, its routines under it in a grouped card
@@ -72,8 +78,19 @@ export function RoutinesScreen() {
   const orgId = useOrgId();
   const dir = useDirectory();
   const routines = useRoutines(orgId);
-  const pull = usePullRefresh(routines.refetch);
+  const { day, scheduled } = useLocalSearchParams<{ day?: string; scheduled?: string }>();
+  const selected = useMemo(() => dayOfYmd(day), [day]);
+  const forDay = scheduled === "1" && selected !== null;
+  const [agentId, setAgentId] = useState<string | null>(null);
   const now = useNow(60_000);
+  const focus = selected ?? new Date(now);
+  const { from, to } = viewRange("day", focus);
+  const forecast = useCalendar(orgId, from.toISOString(), to.toISOString(), forDay);
+  const pull = usePullRefresh(() => Promise.all([routines.refetch(), forDay && forecast.refetch()]));
+  const clearDay = () => {
+    setAgentId(null);
+    if (forDay) router.setParams({ scheduled: undefined });
+  };
   const whenText = useWhenText();
   const [q, setQ] = useState("");
   // The list follows the field a beat behind: a letter typed draws the field first.
@@ -81,11 +98,32 @@ export function RoutinesScreen() {
   const [status, setStatus] = useState<StatusFilter>("all");
   const [showDone, setShowDone] = useState(false);
   const list = useMemo(() => routines.data ?? [], [routines.data]);
+  const forecastRow = useForecastRow();
+  const onDay = useMemo(
+    () => (forDay ? scheduledRoutines(list, forecast.data?.routines ?? [], new Date(now)) : []),
+    [list, forDay, forecast.data, now],
+  );
   const sections = useMemo(
-    () => routineSections(list, { status, agentId: null, query }, whenText),
-    [list, status, query, whenText],
+    () => routineSections(forDay ? [] : list, { status, agentId, query }, whenText),
+    [list, forDay, status, agentId, query, whenText],
   );
   const nameOf = useCallback((agentId: string) => dir.nameOf({ type: "agent", id: agentId }), [dir]);
+  const agents = useMemo(
+    () =>
+      byAgent(
+        onDay.map(({ routine }) => routine),
+        nameOf,
+        i18n.language,
+      ),
+    [onDay, nameOf, i18n.language],
+  );
+  const search = query.trim().toLowerCase();
+  const scheduledRows = onDay.filter(
+    ({ routine }) =>
+      (!agentId || routine.agentId === agentId) &&
+      (!search ||
+        `${routineTitle(routine)} ${nameOf(routine.agentId)} ${routine.prompt ?? ""}`.toLowerCase().includes(search)),
+  );
   const groups = useMemo(
     () => byAgent([...sections.live, ...sections.paused], nameOf, i18n.language),
     [sections.live, sections.paused, nameOf, i18n.language],
@@ -106,6 +144,7 @@ export function RoutinesScreen() {
   const clear = () => {
     setQ("");
     setStatus("all");
+    clearDay();
   };
   // Some agent this person may make a routine for (`createsRoutinesFor`: they set up its routines and it answers them).
   const createsRoutines = dir.agents.some((a) => createsRoutinesFor(a));
@@ -122,11 +161,14 @@ export function RoutinesScreen() {
       {...(mayNew ? { actions: [{ icon: "plus", sf: "plus", label: t("routines.new"), onPress: openNew }] } : {})}
       refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
     >
-      {routines.isLoading ? (
+      <CalendarTabs value="routines" day={focus} />
+      {routines.isLoading || (forDay && (forecast.isLoading || forecast.isPlaceholderData)) ? (
         // Loading: the rows' own shape, never a spinner.
         <SkeletonList rows={4} />
       ) : routines.isError && !routines.data ? (
         <LoadFailed onRetry={() => void refetch()} size="page" />
+      ) : forDay && forecast.isError && !forecast.data ? (
+        <LoadFailed onRetry={() => void forecast.refetch()} size="page" />
       ) : list.length === 0 ? (
         <FirstUse place="routines" acts={mayNew} label={t("routines.new")} onPress={openNew} />
       ) : (
@@ -142,20 +184,46 @@ export function RoutinesScreen() {
                 returnKeyType="search"
               />
             </View>
-            {/* One row of filters, words only: each agent's head says how many. */}
-            <Filters
-              items={STATUS_FILTERS.map((s) => ({ key: s, label: t(`routines.status.${s}`) }))}
-              value={status}
-              onChange={(k) => setStatus(k as StatusFilter)}
-            />
+            {forDay ? (
+              <Filters
+                items={[
+                  { key: "", label: shortDay(i18n.language, focus) },
+                  ...agents.map((g) => ({ key: g.agentId, label: nameOf(g.agentId) })),
+                ]}
+                value={agentId ?? ""}
+                onChange={(key) => setAgentId(key || null)}
+              />
+            ) : (
+              <Filters
+                items={STATUS_FILTERS.map((s) => ({ key: s, label: t(`routines.status.${s}`) }))}
+                value={status}
+                onChange={(k) => setStatus(k as StatusFilter)}
+              />
+            )}
             <View style={styles.in}>
-              <RoutineHorizon routines={list} now={now} open={openRoutine} />
+              {forDay ? (
+                <>
+                  <Button variant="text" size="sm" label={t("calendar.allRoutines")} onPress={clearDay} />
+                  <GroupedList>
+                    {scheduledRows.map(({ routine, at }) =>
+                      forecastRow({
+                        routineId: routine.id,
+                        agentId: routine.agentId,
+                        name: routineTitle(routine),
+                        at,
+                      }),
+                    )}
+                  </GroupedList>
+                </>
+              ) : (
+                <RoutineHorizon routines={list} now={now} open={openRoutine} />
+              )}
               {groups.map((g, i) => (
                 <Animated.View key={g.agentId} {...fade} layout={layout}>
                   <AgentSection group={g} now={now} live={i < LIVE_SECTIONS} whenText={whenText} />
                 </Animated.View>
               ))}
-              {groups.length === 0 && sections.filtered ? (
+              {groups.length === 0 && scheduledRows.length === 0 && (sections.filtered || forDay) ? (
                 <Animated.View {...fade} layout={layout}>
                   <NoResults
                     icon="filter"

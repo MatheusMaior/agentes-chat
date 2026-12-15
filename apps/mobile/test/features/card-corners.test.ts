@@ -30,7 +30,8 @@ test("a shape names its four corners: a corner named earlier never wins over it"
     ]);
     expect("borderRadius" in shape).toBe(false);
   }
-  expect(MESSAGE_CARD_CORNERS).toEqual(corners(6, 24, 24, 24));
+  // No bubble to join in the other looks: every corner as round as a bubble's.
+  expect(MESSAGE_CARD_CORNERS).toEqual(corners(18, 18, 18, 18));
   expect(MY_BUBBLE_CORNERS).toEqual(corners(24, 6, 24, 24));
   expect(BUBBLE_PART_CORNERS).toEqual(bubbleCorners("solo", false));
   expect(insetCorners(BUBBLE_PART_CORNERS, 5)).toEqual(corners(13, 13, 13, 13));
@@ -51,7 +52,8 @@ test("only adjacent corners on the speaker's side tighten", () => {
 
 test("every card in a message takes the message card's corners, last over its own", () => {
   const look = src("features/chat/look.ts");
-  expect(look).toContain("return part ? BUBBLE_PART_CORNERS : inBody ? MESSAGE_CARD_CORNERS : null;");
+  expect(look).toContain("if (part) return part.corners ?? BUBBLE_PART_CORNERS;");
+  expect(look).toContain("return inBody ? MESSAGE_CARD_CORNERS : null;");
   const cards = [
     "features/chat/Receipts.tsx",
     "features/chat/asks.tsx",
@@ -63,7 +65,7 @@ test("every card in a message takes the message card's corners, last over its ow
     "features/browser/TrailCard.tsx",
     "features/browser/HandoffCard.tsx",
     "features/files/MessageFiles.tsx",
-    "features/files/ImageStack.tsx",
+    "features/files/MediaMosaic.tsx",
     "features/blocks/PollCard.tsx",
     "features/blocks/ChoicesCard.tsx",
     "features/blocks/LiveBlock.tsx",

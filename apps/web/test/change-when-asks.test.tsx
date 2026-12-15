@@ -6,7 +6,7 @@ setupDom();
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { ADA_ID, createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
 import { notification } from "./fakes/notifications";
-import { pickMore, renderApp, screen, settle, showIn } from "./render";
+import { moreItems, pickMore, renderApp, screen, settle, showIn } from "./render";
 
 /** "Mudar quando perguntar" on a waiting approval, and Settings → Aprovações (ADR 0173, addendum 2026-11-15). */
 
@@ -26,13 +26,9 @@ const following = (state = seedState()) => {
   return state;
 };
 const card = () => screen().getByRole("group", { name: "Pedido de aprovação" });
-/** On a card in the conversation, in what its "Detalhes" opens; in the inbox's read, in its ⋯. */
+/** In the ⋯ beside the decision: on a card in the conversation and in the inbox's read alike. */
 const openChoices = async (where: HTMLElement) => {
-  if (where.matches(".rq")) {
-    if (!where.querySelector(".rq__details"))
-      await click(within(where).getByRole("button", { name: "Detalhes do pedido" }));
-    await click(within(where).getByRole("button", { name: "Mudar quando perguntar" }));
-  } else await pickMore(where, "Mudar quando perguntar");
+  await pickMore((where.querySelector(".rq__foot") as HTMLElement | null) ?? where, "Mudar quando perguntar");
   return screen().getByRole("dialog", { name: /^Aprovações/ });
 };
 
@@ -41,12 +37,12 @@ describe("Mudar quando perguntar", () => {
     const state = following();
     const { router } = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
     await settle(4);
-    // In what "Detalhes" opens, never on the card's face, with the agent's choice now in its tip.
-    expect(card().querySelector(".ap-more")).toBeNull();
-    await click(within(card()).getByRole("button", { name: "Detalhes do pedido" }));
-    expect(
-      within(card()).getByRole("button", { name: "Mudar quando perguntar" }).getAttribute("aria-description"),
-    ).toBe("Só o arriscado");
+    // In the ⋯ after the decision, with the agent's choice now as its hint; never in the details.
+    const foot = card().querySelector(".rq__foot") as HTMLElement;
+    expect(foot.lastElementChild?.matches(".ap-more")).toBe(true);
+    expect((await moreItems(foot)).find((e) => e.name === "Mudar quando perguntar")?.hint).toBe("Só o arriscado");
+    await click(within(card()).getByRole("button", { name: "Ver detalhes" }));
+    expect(card().querySelector(".rq__details .ap-more")).toBeNull();
     const dialog = await openChoices(card());
     expect(dialog.textContent).not.toContain("pergunta a uma pessoa antes de agir");
     expect(
@@ -159,10 +155,12 @@ describe("Mudar quando perguntar", () => {
     const ask = card();
     document.documentElement.style.fontSize = "24px";
     await showIn(services, "de");
-    // In German: "Details" opens the card's quiet choices, the last of them this one.
-    await click(ask.querySelector(".rq__foot .rq__end > .rq__more") as HTMLElement);
-    const entries = [...ask.querySelectorAll<HTMLElement>(".rq__details .ap-more button")];
-    await click(entries[entries.length - 1] as HTMLElement);
+    // In German: the ⋯ after the decision holds it.
+    const more = ask.querySelector(".rq__foot .ap-more button") as HTMLElement;
+    more.focus();
+    await act(async () => fireEvent.keyDown(more, { key: "Enter" }));
+    await settle(4);
+    await click(within(screen().getByRole("menu")).getByRole("menuitem", { name: /Ändern, wann gefragt wird/ }));
     const dialog = screen().getByRole("dialog");
     // The title names the agent the choice changes.
     expect(dialog.textContent).toContain(name);

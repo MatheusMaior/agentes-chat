@@ -20,6 +20,7 @@ import { createVoiceBridgeApp, VOICE_PREFIX } from "../voice-bridge/app";
 import { registerOperatorAccess } from "./access";
 import { registerOperatorAnalytics } from "./analytics";
 import { registerOperatorClaudeAuth } from "./claude-auth";
+import { registerOperatorDbHealth } from "./db-health";
 import { registerOperatorEvents } from "./events";
 import { registerOperatorHosts } from "./hosts";
 import { registerOperatorJobs } from "./jobs";
@@ -127,6 +128,7 @@ export function createOperatorApp(deps: OperatorDeps, token: string, readToken?:
   registerOperatorSupport(api, deps);
   registerOperatorReveal(api, deps);
   registerOperatorHosts(api, deps);
+  registerOperatorDbHealth(api, deps);
   api.doc31("/openapi.json", {
     openapi: "3.1.0",
     info: {

@@ -5,12 +5,11 @@
 //! keeps the tray and "things that need you" current without the person opening the app's settings. What the app
 //! decides itself (reach, the nightly backup, updates) the popover reads from the server here's status and its prefs.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Manager};
 use tauri_plugin_autostart::ManagerExt as _;
 
 /// Every read made when the app came to the front, to the web views that keep the essentials.
@@ -53,14 +52,15 @@ pub struct Health {
 }
 
 /// Reads them all now, blocking (processes and files): never on the main thread.
-fn read(app: &AppHandle) -> Health {
+/// Skips `defaults` / `pmset` subprocesses when no server runs on this computer.
+fn read(app: &AppHandle, runs_here: bool) -> Health {
     Health {
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
         screen: crate::prepare::screen_access(),
         disk: crate::prepare::disk_allowed(app),
         notifications: notify_status(),
-        keep_running: crate::local_server::keep_running_now(),
-        awake: cfg!(target_os = "macos").then(|| crate::local_server::awake(app)),
+        keep_running: if runs_here { crate::local_server::keep_running_now() } else { Default::default() },
+        awake: cfg!(target_os = "macos").then(|| runs_here && crate::local_server::awake(app)),
     }
 }
 
@@ -70,7 +70,9 @@ pub async fn health_get(app: AppHandle, webview: tauri::Webview) -> Result<Healt
     if !matches!(webview.label(), "popover" | "main-app") {
         return Err("only the app's own windows ask this".into());
     }
-    tauri::async_runtime::spawn_blocking(move || read(&app)).await.map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || read(&app, crate::local_server::runs(&app)))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// The app's notifications on this Mac, asking nothing (Prepare reads it live while the person turns it on).
@@ -92,9 +94,34 @@ pub async fn notify_request(webview: tauri::Webview) -> Result<NotifyPermission,
     tauri::async_runtime::spawn_blocking(notify_ask).await.map_err(|e| e.to_string())
 }
 
-/// When the last read on coming to the front was made, and whether one waits for the gap to end.
-static READ_AT: Mutex<Option<Instant>> = Mutex::new(None);
-static QUEUED: AtomicBool = AtomicBool::new(false);
+/// Reserve the next read under one lock, even if the timer has expired but its worker hasn't run yet.
+#[derive(Default)]
+struct FrontReads {
+    last: Option<Instant>,
+    queued: bool,
+}
+
+static FRONT_READS: Mutex<FrontReads> = Mutex::new(FrontReads { last: None, queued: false });
+
+impl FrontReads {
+    fn schedule(&mut self, now: Instant) -> Option<Duration> {
+        if self.queued {
+            return None;
+        }
+        let delay = wait_for(self.last, now).unwrap_or_default();
+        if delay.is_zero() {
+            self.last = Some(now);
+        } else {
+            self.queued = true;
+        }
+        Some(delay)
+    }
+
+    fn timer_fired(&mut self, now: Instant) {
+        self.last = Some(now);
+        self.queued = false;
+    }
+}
 
 /// How long a read asked for `now` waits: none when the last one is `READ_GAP` old, else the rest of the gap.
 fn wait_for(last: Option<Instant>, now: Instant) -> Option<Duration> {
@@ -106,39 +133,29 @@ fn wait_for(last: Option<Instant>, now: Instant) -> Option<Duration> {
 /// readers. Within 15 s of the last read, one read is made when the gap ends (the person may have just turned a
 /// permission on in System Settings and come back), never more.
 pub fn on_front(app: &AppHandle) {
-    let wait = {
-        let mut at = READ_AT.lock().unwrap_or_else(|e| e.into_inner());
-        let now = Instant::now();
-        let wait = wait_for(*at, now);
-        if wait.is_none() {
-            *at = Some(now);
-        }
-        wait
+    let Some(delay) = FRONT_READS.lock().unwrap_or_else(|e| e.into_inner()).schedule(Instant::now()) else {
+        return;
     };
     let app = app.clone();
-    match wait {
-        None => {
-            std::thread::spawn(move || send(&app));
-        }
-        Some(left) => {
-            if QUEUED.swap(true, Ordering::SeqCst) {
-                return;
-            }
-            std::thread::spawn(move || {
-                std::thread::sleep(left);
-                *READ_AT.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
-                QUEUED.store(false, Ordering::SeqCst);
-                send(&app);
-            });
-        }
+    if delay.is_zero() {
+        tauri::async_runtime::spawn_blocking(move || send(&app));
+    } else {
+        std::thread::spawn(move || {
+            std::thread::sleep(delay);
+            FRONT_READS.lock().unwrap_or_else(|e| e.into_inner()).timer_fired(Instant::now());
+            send(&app);
+        });
     }
 }
 
 fn send(app: &AppHandle) {
-    let health = read(app);
-    for label in READERS {
-        let _ = app.emit_to(*label, CHANGED_EVENT, &health);
+    // Even deciding whether to read can touch disk or wait behind a runner's stdin. Do it here,
+    // off the focus event. An open setup sheet needs fresh permissions even before the first pairing.
+    let runs_here = crate::local_server::runs(app);
+    if !runs_here && !crate::app_layer::shown(app) && !app.state::<crate::runners::Runners>().has_any() {
+        return;
     }
+    crate::emit_to_views(app, READERS, CHANGED_EVENT, read(app, runs_here));
 }
 
 #[cfg(target_os = "macos")]
@@ -269,6 +286,19 @@ mod tests {
         assert_eq!(wait_for(Some(then), now), Some(Duration::from_secs(11)));
         assert_eq!(wait_for(Some(now - READ_GAP), now), None);
         assert_eq!(wait_for(Some(now - Duration::from_secs(60)), now), None);
+    }
+
+    #[test]
+    fn frequent_focus_events_share_one_timer_even_when_it_wakes_late() {
+        let mut reads = FrontReads::default();
+        let now = Instant::now();
+        assert_eq!(reads.schedule(now), Some(Duration::ZERO));
+        assert_eq!(reads.schedule(now + Duration::from_secs(1)), Some(Duration::from_secs(14)));
+        assert_eq!(reads.schedule(now + Duration::from_secs(2)), None);
+        let late = now + READ_GAP + Duration::from_secs(1);
+        assert_eq!(reads.schedule(late), None);
+        reads.timer_fired(late);
+        assert_eq!(reads.schedule(late), Some(READ_GAP));
     }
 
     #[test]

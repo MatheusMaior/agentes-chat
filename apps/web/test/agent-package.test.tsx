@@ -6,7 +6,7 @@ setupDom();
 import type { PackageCard } from "@agenteschat/client";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { setNavigateAway } from "@/lib/navigate";
-import { installedStudio, packageStory, studioApps } from "../stories/chat/agent-package";
+import { installedStudio, largerStudio, packageStory, studioApps } from "../stories/chat/agent-package";
 import { toastAction, whoCheck } from "./catalog";
 import { createFakeApi, LODI_ID, ORG_ID, seedDm, seedState, withRightHand } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
@@ -85,17 +85,17 @@ test("the Lodi package shows its avatars, reviews the contents as plain text, an
   const group = () => within(screen().getByRole("group", { name: "Pacote de agentes" }));
   expect(group().getByText("Luma")).toBeTruthy();
   expect(group().getByText("Cadu")).toBeTruthy();
-  const totals = () =>
-    group()
-      .getAllByRole("definition")
-      .map((row) => row.textContent);
-  expect(group().getAllByRole("term")).toHaveLength(5);
-  expect(totals()).toEqual(["1", "1", "2", "1", "1"]);
+  // Totals describe the whole package. They belong below its contents, away from the selected portrait.
+  expect(group().queryByRole("term")).toBeNull();
+  const install = group().getByRole("button", { name: "Instalar pacote" });
+  expect(install.matches(".ac-btn--primary.ac-btn--block")).toBe(true);
+  expect(group().getByRole("button", { name: "Descartar" })).toBeTruthy();
   const portrait = (name: string) => group().getByRole("button", { name });
   expect(portrait("Luma").getAttribute("aria-pressed")).toBe("true");
   await click(portrait("Cadu"));
   expect(portrait("Cadu").getAttribute("aria-pressed")).toBe("true");
-  expect(totals()).toEqual(["1", "1", "2", "1", "1"]);
+  expect(group().queryByRole("definition")).toBeNull();
+  expect(group().getByText("ritmo")).toBeTruthy();
   expect(group().getByText("Edição de vídeo")).toBeTruthy();
   await click(portrait("Anteriores"));
   expect(group().getByText("Direção criativa")).toBeTruthy();
@@ -104,7 +104,11 @@ test("the Lodi package shows its avatars, reviews the contents as plain text, an
   expect(group().queryByText(/09:00/)).toBeNull();
   await click(group().getByRole("button", { name: "Conferir conteúdo" }));
   const review = within(screen().getByRole("dialog", { name: "Estúdio Maré" }));
-  expect(review.getByText("<b>conteúdo</b>")).toBeTruthy();
+  const lastSection = review.getByText("<b>conteúdo</b>");
+  const terms = review.getAllByRole("term");
+  expect(terms.map((row) => row.textContent)).toEqual(["Skills", "Wiki", "Colunas", "Tarefas", "Rotinas"]);
+  expect(review.getAllByRole("definition").map((row) => row.textContent)).toEqual(["1", "1", "2", "1", "1"]);
+  expect(lastSection.compareDocumentPosition(terms[0] as HTMLElement) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(review.getByRole("link", { name: "Como criar um arquivo .agentes" }).getAttribute("href")).toBe(
     "https://agentes.chat/pt/docs/agent-packages#skill",
   );
@@ -116,12 +120,30 @@ test("the Lodi package shows its avatars, reviews the contents as plain text, an
 });
 
 const show = async (card: PackageCard) => {
-  const state = packageStory(card).state(seedState());
+  const story = packageStory(card);
+  const state = story.state(seedState());
   const api = createFakeApi(state);
+  story.prepare(api);
   await renderApp(`/org/${ORG_ID}/dm/agent/${LODI_ID}`, { api });
   await settle(12);
   return { api, calls: () => state.calls.filter((call) => call.method === "customConnectors.connect") };
 };
+
+test("a larger package keeps the position with the arrows as the selected agent changes", async () => {
+  await show(largerStudio);
+  const card = within(screen().getByRole("group", { name: "Pacote de agentes" }));
+  const previous = card.getByRole("button", { name: "Anteriores" });
+  expect(previous.nextElementSibling?.textContent).toBe("1 / 5");
+  expect(card.getByText("pacing")).toBeTruthy();
+  await click(previous);
+  expect(previous.nextElementSibling?.textContent).toBe("5 / 5");
+  expect(card.getByText("Copywriting")).toBeTruthy();
+  expect(card.queryByText("pacing")).toBeNull();
+  expect(card.queryByRole("term")).toBeNull();
+  await click(card.getByRole("button", { name: "Descartar" }));
+  expect(screen().getByText(/Pacote descartado/)).toBeTruthy();
+  expect(screen().queryByRole("button", { name: "Instalar pacote" })).toBeNull();
+});
 
 test("a broken archive offers the guide without offering installation or sign-in", async () => {
   const { calls } = await show({ ...studioApps, state: "invalid", agents: [], problem: "manifest" });

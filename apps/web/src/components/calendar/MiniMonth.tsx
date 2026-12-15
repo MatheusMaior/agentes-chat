@@ -56,11 +56,12 @@ export function MiniMonth({
           </span>
         ))}
         {days.map((d) => (
-          <button
+          <Button
+            variant="bare"
             key={toYmd(d)}
-            type="button"
             className="cal-mini__day tabular"
             data-other={d.getMonth() !== month.getMonth() || undefined}
+            aria-current={sameDay(d, today) ? "date" : undefined}
             data-today={sameDay(d, today) || undefined}
             data-busy={busy.has(toYmd(d)) || undefined}
             aria-pressed={sameDay(d, focus)}
@@ -68,7 +69,7 @@ export function MiniMonth({
             onClick={() => onPick(d)}
           >
             {d.getDate()}
-          </button>
+          </Button>
         ))}
       </div>
     </section>

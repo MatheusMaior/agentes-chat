@@ -3,6 +3,7 @@ import { expect, userEvent, waitFor, within } from "storybook/test";
 import { type FakeState, fakeMachinesOf, meWithRole } from "../../test/fake-api";
 import { account, MAC } from "../ai-accounts/shared";
 import { ATLAS_ID, ENG_ID, ORG_ID, screen } from "../app";
+import { groupFaces } from "../chat/group-faces";
 import { keyFocus, rightClick } from "../plays";
 import { edited, openNav } from "./shell";
 
@@ -11,7 +12,12 @@ const meta = {
   parameters: {
     covers: {
       route: "/org/$orgId",
-      files: ["components/Sidebar.tsx", "components/SidebarSetup.tsx", "components/StatusDialog.tsx"],
+      files: [
+        "components/GroupFace.tsx",
+        "components/Sidebar.tsx",
+        "components/SidebarSetup.tsx",
+        "components/StatusDialog.tsx",
+      ],
     },
   },
 } satisfies Meta;
@@ -32,11 +38,41 @@ const personal = edited((s: FakeState) => {
 /** A workspace that is one person's own: the person on top, the agents with no header. */
 export const Personal: StoryObj = screen(path, { state: personal, play: openNav });
 
+/** Two agents together, three and four in a mosaic, and the fifth counted on the picture. */
+export const GroupPortraits: StoryObj = screen(path, {
+  state: (state) => groupFaces(state, true),
+  play: openNav,
+});
+
 /** A plain member with no extra permissions: no invite, no new agent. */
 export const Member: StoryObj = screen(path, {
   state: edited((s) => meWithRole(s, [])),
   play: openNav,
 });
+
+/** Tasks whose conversation has something unread, `mentions` of me in each. */
+const unreadTasks = (count: number, mentions: number) =>
+  Array.from({ length: count }, (_, i) => ({ issueId: `task-unread-${i}`, unread: 1, mentions }));
+
+/** The tool column's counts, each on its icon's corner: Tarefas' ink count, Threads' red one for what waits on me. */
+export const ToolCounts: StoryObj = screen(path, {
+  state: edited((s) => {
+    s.unreadTasks = unreadTasks(7, 0);
+    s.waitingThreads = 2;
+  }),
+  play: openNav,
+});
+ToolCounts.name = "Tool counts";
+
+/** Threads' dot for followed threads with an unread reply, and a count past 99 on Tarefas growing away from its icon. */
+export const ToolDotAndLongCount: StoryObj = screen(path, {
+  state: edited((s) => {
+    s.unreadTasks = unreadTasks(120, 1);
+    s.unreadThreads = 3;
+  }),
+  play: openNav,
+});
+ToolDotAndLongCount.name = "Tool dot and a long count";
 
 const crowded = edited((s) => {
   const long = "A channel whose name goes on and on past the width of the sidebar column";

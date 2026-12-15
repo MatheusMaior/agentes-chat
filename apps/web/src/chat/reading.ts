@@ -1,3 +1,5 @@
+import type { TimelineItem } from "@agenteschat/client/lib/timeline";
+
 /**
  * Long answers open at their start.
  *
@@ -30,4 +32,28 @@ export function readingLanding(g: ReadingGeometry, pad = READING_TOP_PAD): { top
   if (g.rowHeight + pad <= g.clientHeight) return { top: bottom, held: false };
   const start = Math.max(0, Math.min(bottom, g.rowTop - pad));
   return start < bottom ? { top: start, held: true } : { top: bottom, held: false };
+}
+
+/**
+ * A conversation pinned to its end draws the last screen first. Twenty short rows fill a tall
+ * window. In a long answer or a code block, about three hard line breaks take the space of
+ * another row. Keep at least twelve items even if Markdown collapses lines or a reply is folded.
+ * The rest follow in a transition. A scroll up or a jump always draws the whole page.
+ */
+export function firstTimelineRow(items: readonly TimelineItem[]): number {
+  const target = 20;
+  const minimum = 12;
+  const linesPerRow = 3;
+  const limit = (target - minimum) * linesPerRow;
+  if (items.length <= target) return 0;
+  let breaks = 0;
+  for (let count = 1; count < target; count++) {
+    const item = items[items.length - count];
+    if (item?.kind === "message" && breaks < limit) {
+      const body = item.message.body;
+      for (let at = body.indexOf("\n"); at !== -1 && breaks < limit; at = body.indexOf("\n", at + 1)) breaks++;
+    }
+    if (count >= minimum && count + Math.floor(breaks / linesPerRow) >= target) return items.length - count;
+  }
+  return items.length - target;
 }

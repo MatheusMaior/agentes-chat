@@ -47,7 +47,14 @@ export interface StoredEndpoint {
  */
 export interface StoredModelList {
   at: string;
-  models: { id: string; label?: string; contextWindow?: number; maxOutputTokens?: number }[];
+  models: {
+    id: string;
+    label?: string;
+    contextWindow?: number;
+    maxOutputTokens?: number;
+    efforts?: string[];
+    reasoningContent?: true;
+  }[];
 }
 
 export const providerCredentials = pgTable(
@@ -369,6 +376,11 @@ export const agents = pgTable(
     statusAt: timestamp({ withTimezone: true }),
     /** Its voice in calls (ADR 0298), chosen by the voice service when it first joins one. Null: none yet. */
     voiceId: text(),
+    /**
+     * Who picked `voice_id`: `auto` (the voice service, which may pick again once to match the name's reading) or
+     * `chosen` (a person, never changed). Null with a voice: an older auto pick.
+     */
+    voiceSource: text().$type<"auto" | "chosen">(),
     /** How lively its face is in calls (ADR 0298): it scales how often it nods and glances. */
     callLook: text().$type<"calm" | "natural" | "expressive">().notNull().default("calm"),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),

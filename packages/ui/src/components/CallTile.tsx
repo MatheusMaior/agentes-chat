@@ -3,6 +3,7 @@ import { workAuraColors } from "../agent/aura";
 import type { AgentColorName } from "../agent/engine.js";
 import { cx } from "../cx";
 import { Icon } from "../icons/Icon";
+import { PixelSpinner } from "./PixelSpinner";
 
 /** What an agent in a call is doing, for its chip: people get none. */
 export type CallTileState = "listening" | "thinking" | "speaking" | "joining";
@@ -73,7 +74,12 @@ export function CallTile({
           )}
           <span className="ac-call-tile__who">{name}</span>
         </span>
-        {chip && <span className="ac-call-tile__chip">{chip}</span>}
+        {chip && (
+          <span className="ac-call-tile__chip">
+            {state === "thinking" && <PixelSpinner size={14} />}
+            {chip}
+          </span>
+        )}
       </div>
     </div>
   );

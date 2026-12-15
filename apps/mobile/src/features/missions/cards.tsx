@@ -32,7 +32,7 @@ import {
 } from "@/ui";
 import { router } from "@/ui/navigation";
 import { FoldedBody } from "../chat/FoldedBody";
-import { useCardTop, useMessageCardFrame } from "../chat/look";
+import { useCardTop, useCardWell, useMessageCardFrame } from "../chat/look";
 import { AgentFace } from "../shared/Face";
 import { useColors, useDirectory, useOrgId } from "../shared/hooks";
 import { agentLook, genderOf } from "../shared/logic";
@@ -433,7 +433,7 @@ export function DecisionCardView({ decision: d, mission }: { decision: MissionDe
               accessibilityState={{ selected: on }}
               style={({ pressed }) => [
                 styles.opt,
-                { backgroundColor: on ? c.ink : c.sunken },
+                { backgroundColor: on ? c.ink : frame.well },
                 pressed && styles.pressed,
               ]}
             >
@@ -621,6 +621,8 @@ const FINDING_ICON = { read: "search", data: "chart", decision: "help" } as cons
 function Findings({ findings }: { findings: MissionFinding[] }) {
   const { t } = useTranslation();
   const { colors, fonts } = useTheme();
+  // Each reference a well of the page's color on a message's card, the sunken gray on a raised one.
+  const well = useCardWell();
   return (
     <View style={styles.fd}>
       {findings.map((f, i) => {
@@ -640,7 +642,7 @@ function Findings({ findings }: { findings: MissionFinding[] }) {
               {f.refs && f.refs.length > 0 ? (
                 <View style={styles.refs}>
                   {f.refs.slice(0, 6).map((ref) => (
-                    <View key={ref} style={[styles.ref, { backgroundColor: colors.sunken }]}>
+                    <View key={ref} style={[styles.ref, { backgroundColor: well }]}>
                       <RNText
                         numberOfLines={1}
                         maxFontSizeMultiplier={CHROME_MAX_SCALE}

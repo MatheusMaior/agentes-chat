@@ -177,6 +177,79 @@ describe("no duplicate requests between agents", () => {
 });
 
 describe("asking an agent that is already on it", () => {
+  for (const where of ["missing", "deleted", "a receipt", "interrupted", "in the thread", "here"]) {
+    test(`a finished run's answer is ${where}: the asker gets a truthful result without repeating the work`, async () => {
+      f = await setup({ askAgent: true });
+      const infra = await addInfra();
+      const asked = await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+        body: "@infra check the deploy and @dev review it",
+      });
+      const all = await runs();
+      const dev = all.find((r) => r.agentId === f.agent.id);
+      const other = all.find((r) => r.agentId === infra.id);
+      if (!dev || !other || !f.tools) throw new Error("missing agent");
+      const reply =
+        where === "missing"
+          ? null
+          : await insertMessage(f.db, {
+              orgId: f.org.id,
+              channelId: f.general.id,
+              threadId: where === "in the thread" ? asked.id : null,
+              author: { type: "agent", agentId: infra.id, runId: other.id, hop: 1 },
+              body: "The deployment succeeded.",
+              meta: where === "a receipt" ? { bodyCode: "no_reply" } : where === "interrupted" ? { stepLimit: {} } : {},
+            });
+      if (reply && where === "deleted")
+        await f.db.update(schema.messages).set({ deletedAt: new Date() }).where(eq(schema.messages.id, reply.id));
+      await f.db
+        .update(schema.agentRuns)
+        .set({ status: "done", replyMessageId: reply?.id ?? null })
+        .where(eq(schema.agentRuns.id, other.id));
+      if (where === "here") {
+        // A later job for this agent in the same channel must not replace the answer with its work link.
+        const later = await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+          body: "@infra check the billing queue",
+        });
+        const job = (await runs()).find((r) => r.triggerMessageId === later.id && r.agentId === infra.id);
+        if (!job) throw new Error("no later run");
+        const moved = await moveToBackground({ db: f.db, pubsub: f.pubsub }, job.id, {
+          how: "agent",
+          title: "Check the billing queue",
+          say: "Checking the queue.",
+        });
+        expect(moved).not.toBeNull();
+      }
+      const res = await f.tools.invoke(
+        {
+          db: f.db,
+          orgId: f.org.id,
+          agentId: dev.agentId,
+          runId: dev.id,
+          channelId: dev.channelId,
+          threadRootId: dev.threadRootId,
+          triggerMessageId: dev.triggerMessageId,
+        },
+        {
+          toolUseId: "tu_ask",
+          name: "ask_agent",
+          input: { agent: "@infra", question: "Check the deploy." },
+        },
+      );
+      if (res.type !== "result") throw new Error(res.type);
+      const text = res.output.content;
+      expect(await consultations()).toEqual([]);
+      if (where !== "here" && where !== "in the thread") {
+        expect(text).toContain("no visible reply");
+        expect(text).not.toContain("already answered");
+        expect(text).not.toContain("The deployment succeeded.");
+      } else {
+        expect(text).toContain(`?m=${reply?.id}`);
+        expect(text).toContain("The deployment succeeded.");
+        expect(text).toContain(where === "here" ? "request here" : "in another thread");
+      }
+    });
+  }
+
   test("its work is still running: the asker reads that it is already working on this, with the work's link", async () => {
     f = await setup({ askAgent: true, reply: () => ({ chunks: ["ok"] }) });
     const infra = await addInfra();

@@ -8,6 +8,7 @@ import {
   inArray,
   isNull,
   lt,
+  not,
   rowsOf,
   type SQL,
   schema,
@@ -16,6 +17,7 @@ import {
 import { serverText } from "@agenteschat/i18n";
 import { formatList } from "@agenteschat/i18n/format";
 import type { AppLocale } from "@agenteschat/i18n/locale";
+import { TOOL_CALL } from "./agent-audit";
 import type { Agent } from "./agents";
 import { type AccountNameRow, accountDisplayName } from "./ai-accounts/name";
 import { agentAiState, backgroundAiState } from "./ai-status";
@@ -43,6 +45,7 @@ import { lastGoodRun, outsideRoutineFailure, routineResumeKey } from "./routine-
 import { ROUTINE_FATIGUE_LIMIT } from "./routine-state";
 import { resumeRoutineBySystem } from "./routines";
 import { openOrg } from "./standing";
+import { FRICTION_CAUSES, frictionProblems } from "./team-friction";
 import { answeredSql } from "./team-week";
 import {
   agentBudgetState,
@@ -60,7 +63,10 @@ import {
  *   such a cause gets one more try before anyone is told (`routine-ledger.ts`).
  * - It tells the one person who can fix the rest, through "Esperando você" (`team_watch`), once, with the cause and
  *   the one way out: an AI sign-in that ended, an app, a mailbox or a database to reconnect, a budget used up or
- *   about to be, a computer gone while agents wait for it (`tellProblems`).
+ *   about to be, a computer gone while agents wait for it (`tellProblems`), and where the team trips over itself
+ *   (`team-friction.ts`: an app refusing agents the same access, approvals always given, an archive's stopped
+ *   dashboards, a plan's limit holding several agents). Those come as plain rows, which ring no device, and have their
+ *   own daily limit: they never hold back a row about something broken.
  * - An AI sign-in that ended (a plan's or a computer's own CLI's) is told whatever the switch says and with no right
  *   hand (ADR 0177 addendum): an agent nobody messages would otherwise stay broken without a word. A plan's is told at
  *   once (`queueTeamWatch` when it signs out), and a Claude token that is about to end is told ahead of time.
@@ -95,8 +101,18 @@ export const TEAM_WATCH_CAUSES = [
   "budget_out",
   "budget_low",
   "computer",
+  ...FRICTION_CAUSES,
 ] as const;
 export type TeamWatchCause = (typeof TEAM_WATCH_CAUSES)[number];
+
+const FRICTION: ReadonlySet<TeamWatchCause> = new Set<TeamWatchCause>(FRICTION_CAUSES);
+/** A team watch row about the team rubbing (`FRICTION_CAUSES`), as its `latest.reason` says. */
+const frictionRow = sql`coalesce(${schema.notifications.latest}->>'reason' in (${sql.join(
+  FRICTION_CAUSES.map((c) => sql`${c}`),
+  sql`, `,
+)}), false)`;
+/** Causes told as a plain row that rings no device. */
+const QUIET_CAUSES: ReadonlySet<TeamWatchCause> = new Set<TeamWatchCause>(["budget_low", ...FRICTION_CAUSES]);
 
 /**
  * A computer's own sign-in, an app or a mailbox is told once it stayed wrong this long: a blip tells nobody. Counted
@@ -255,7 +271,7 @@ export async function enqueueTeamWatches(db: Database, now: Date = new Date()): 
     from: sql`machine_accounts ma where ma.org_id = organizations.id and ${planHeld} and ${planInUse}`,
     fresh: isNew(heldSince),
   };
-  // Told whatever the switch says and with no right hand (`Problem.always`).
+  // Told whatever the switch says and with no right hand (`TeamWatchProblem.always`).
   const always = [ownSignIn, planSignIn, planSoon, planHold];
   // What there is to look at, each as rows under the workspace, and which of them are new. The conditions are the
   // check's own (`problemsOf`, `resumeCleared`, `remindUnread`): a row here that the check would pass over costs a
@@ -302,6 +318,22 @@ export async function enqueueTeamWatches(db: Database, now: Date = new Date()): 
       from: sql`routing_decisions rd join channels c on c.id = rd.channel_id
         where rd.org_id = organizations.id and rd.created_at > ${ago(WINDOW_MS * WINDOWS_AN_HOUR)}
           and cardinality(rd.selected_agent_ids) = 0 and c.lead_agent_id is not null`,
+    },
+    // The team rubbing (`team-friction.ts`), read at the hour's look: a connected app's refusal or an approved
+    // action in the last hour, a plan's limit holding agents now, and a week after an archive stopped an agent's
+    // dashboard routines.
+    {
+      from: sql`audit_log al where al.org_id = organizations.id and al.created_at > ${ago(WINDOW_MS * WINDOWS_AN_HOUR)}
+        and al.action = ${TOOL_CALL} and (al.outcome = 'refused' or al.outcome = 'failed' or al.details->>'approvalId' is not null)`,
+    },
+    {
+      from: sql`agent_runs r where r.org_id = organizations.id and r.status = 'waiting_input'
+        and coalesce(r.state, r.transcript)->'waitingForBrain'->>'code' = 'plan_limit'`,
+    },
+    {
+      from: sql`routines rt join agents a on a.id = rt.agent_id where rt.org_id = organizations.id
+        and rt.deleted_at is null and not rt.active and rt.paused_reason = 'agent_archived'
+        and rt.target->>'type' = 'widget' and a.archived_at > ${ago(OLD_NEWS_MS)}`,
     },
     {
       // Nobody is reminded twice a day: the key is `saidKey(orgId, remindKey(userId, day))`, as `remindUnread` writes it.
@@ -366,7 +398,7 @@ export const queueTeamWatch = (db: Executor, orgId: string, key: string) =>
 /**
  * One look at a workspace: what it may fix, what it tells, what it reminds of. With the switch off or the right hand
  * gone it closes the rows it had open (nobody is left with a notice that nothing will ever close) and tells only a
- * computer's own sign-in that ended (`Problem.always`).
+ * computer's own sign-in that ended (`TeamWatchProblem.always`).
  */
 export async function runTeamWatch(deps: JobDeps, orgId: string, now: Date = new Date()): Promise<void> {
   const { db } = deps;
@@ -441,7 +473,7 @@ async function resumeCleared(deps: JobDeps, orgId: string, lodi: Agent, now: Dat
 // ── Tells ─────────────────────────────────────────────────────────────────────
 
 /** One thing wrong: what it is, which time it is wrong (`episode`), and who may fix it. */
-interface Problem {
+export interface TeamWatchProblem {
   cause: TeamWatchCause;
   id: string;
   name: string;
@@ -517,10 +549,10 @@ const saidElsewhere = {
 };
 
 /** Everything wrong in the workspace now, from stored rows only. */
-async function problemsOf(db: Database, orgId: string, now: Date): Promise<Problem[]> {
+async function problemsOf(db: Database, orgId: string, now: Date): Promise<TeamWatchProblem[]> {
   const stale = new Date(now.getTime() - TELL_GRACE_MS);
   const recent = (since: Date) => since.getTime() > now.getTime() - OLD_NEWS_MS;
-  const out: Problem[] = [];
+  const out: TeamWatchProblem[] = [];
   const at = (d: Date) => String(d.getTime());
 
   // A plan's sign-in ended while an agent thinks with it, or a token of one ends soon: whose plan it is hears it, else
@@ -783,10 +815,11 @@ async function problemsOf(db: Database, orgId: string, now: Date): Promise<Probl
       elsewhere: saidElsewhere.computer(orgId, m.id),
     });
   }
+  out.push(...(await frictionProblems(db, orgId, now)));
   return out;
 }
 
-const toldKey = (userId: string, p: Problem) => `team_watch.told:${userId}:${p.cause}:${p.id}:${p.episode}`;
+const toldKey = (userId: string, p: TeamWatchProblem) => `team_watch.told:${userId}:${p.cause}:${p.id}:${p.episode}`;
 
 /** The names a row's sentence says, as a list in the person's language: the first ones, then how many more. */
 export const teamWatchNames = (names: readonly string[], locale: AppLocale) =>
@@ -838,13 +871,13 @@ async function tellProblems(deps: NotificationDeps, orgId: string, lodi: Agent |
     }
     return firstManagers.get(agentId) ?? null;
   };
-  const markTold = async (userId: string, list: Problem[]) => {
+  const markTold = async (userId: string, list: TeamWatchProblem[]) => {
     for (const p of list) await saidOnce(db, orgId, toldKey(userId, p));
   };
 
   // Who each problem is told to, by person and cause. One that another notice of theirs already says is that
   // notice's: told for good, and in no row of the right hand's.
-  const groups = new Map<string, { userId: string; cause: TeamWatchCause; problems: Problem[] }>();
+  const groups = new Map<string, { userId: string; cause: TeamWatchCause; problems: TeamWatchProblem[] }>();
   for (const p of problems) {
     const userIds: string[] = [];
     for (const to of typeof p.to === "string" ? [p.to] : (p.to ?? [])) {
@@ -933,18 +966,20 @@ async function tellProblems(deps: NotificationDeps, orgId: string, lodi: Agent |
           eq(notifications.userId, g.userId),
           eq(notifications.kind, "team_watch"),
           gt(notifications.createdAt, new Date(now.getTime() - DAY_MS)),
+          FRICTION.has(g.cause) ? frictionRow : not(frictionRow),
         ),
       );
-    // Over the day's rows: it waits, untold, for a later look.
+    // Over the day's rows of its kind (the team rubbing has its own, so it never holds back something broken): it
+    // waits, untold, for a later look.
     if ((today?.n ?? 0) >= TEAM_WATCH_DAILY_ROWS) continue;
-    const first = fresh[0] as Problem;
+    const first = fresh[0] as TeamWatchProblem;
     const [made] = await notify(deps, {
       orgId,
       userIds: [g.userId],
       kind: "team_watch",
       groupKey: `team_watch:${g.cause}:${first.id}:${first.episode}`,
-      // A budget about to end stops nothing yet: a plain row, which reaches no device.
-      waiting: g.cause !== "budget_low",
+      // What stops nothing yet (a budget about to end, the team rubbing) is a plain row, which reaches no device.
+      waiting: !QUIET_CAUSES.has(g.cause),
       actor: lodi ? { type: "agent", id: lodi.id } : null,
       source,
       latest,

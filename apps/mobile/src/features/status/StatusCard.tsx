@@ -1,7 +1,8 @@
-import { type AgentStatusIcon, statusEndNote } from "@agenteschat/client/lib/presence";
+import { statusEndNote } from "@agenteschat/client/lib/presence";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
-import { Icon, Text, useTheme } from "@/ui";
+import { Icon, type IconName, Text, useTheme } from "@/ui";
+import { useInCallText } from "../calls/entry";
 import { usePresenceOf } from "./hooks";
 
 /**
@@ -16,7 +17,7 @@ export function StatusCard({
 }: {
   emoji?: string | null | undefined;
   /** In place of the emoji: an agent's line leads with our icon (`agentStatusText`). */
-  icon?: AgentStatusIcon | null | undefined;
+  icon?: IconName | null | undefined;
   text: string;
   note?: string | undefined;
 }) {
@@ -48,17 +49,26 @@ export function StatusCard({
   );
 }
 
-/** Another person's status as a card (the ⋯ of a DM with them): the line, and when it clears; nothing without one. */
+/**
+ * Another person's status as a card (the ⋯ of a DM with them): the call they are in, then their line and when it
+ * clears; nothing without either.
+ */
 export function PersonStatusCard({ userId }: { userId: string }) {
   const { t, i18n } = useTranslation();
   const status = usePresenceOf().person(userId)?.status;
-  if (!status) return null;
+  const inCall = useInCallText("person", userId);
+  if (!status && !inCall) return null;
   return (
-    <StatusCard
-      emoji={status.emoji}
-      text={status.text}
-      note={statusEndNote(t, i18n.language || "en", status.until, false) ?? undefined}
-    />
+    <View style={styles.cards}>
+      {inCall ? <StatusCard icon="call" text={inCall} /> : null}
+      {status ? (
+        <StatusCard
+          emoji={status.emoji}
+          text={status.text}
+          note={statusEndNote(t, i18n.language || "en", status.until, false) ?? undefined}
+        />
+      ) : null}
+    </View>
   );
 }
 
@@ -78,5 +88,6 @@ const styles = StyleSheet.create({
   // On the emoji's 24pt line.
   icon: { paddingVertical: 2 },
   grow: { flex: 1, minWidth: 0 },
+  cards: { gap: 8 },
   text: { fontWeight: "500" },
 });

@@ -42,6 +42,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useOrg } from "@/providers/org";
 import {
   Button,
+  FacePile,
   Glass,
   GROUPED_ROW,
   GroupedFooter,
@@ -836,16 +837,15 @@ function ChangeRow({
   action?: string;
   onPress?: () => void;
 }) {
+  const { colors } = useTheme();
   return (
     <View style={styles.change}>
       {agents.length > 0 ? (
-        <View style={styles.faces}>
-          {agents.map((id, i) => (
-            <View key={id} style={i > 0 ? styles.faceOver : null}>
-              <AgentFace agentId={id} size={CHANGE_FACE} live={false} />
-            </View>
+        <FacePile size={CHANGE_FACE} ground={colors.raised}>
+          {agents.map((id) => (
+            <AgentFace key={id} agentId={id} size={CHANGE_FACE} live={false} />
           ))}
-        </View>
+        </FacePile>
       ) : null}
       <Text variant="subhead" tone="muted">
         {text}
@@ -899,6 +899,7 @@ function EffortDock({
   const { orgId } = useOrg();
   const view = useAgentBrain(orgId, agentId, true, false, scope).data;
   const effort = useEffortChoice(agentId, view?.effort, scope);
+  const catalog = useModels().data?.models;
   const out = useSharedValue(shown ? 0 : 1);
   const height = useSharedValue(0);
   // A drawer's slide (`motion.sheet`); with reduced motion it is simply there or gone.
@@ -918,6 +919,7 @@ function EffortDock({
               view.brain,
               view.brain === "model" ? dir.agentById.get(agentId)?.model : view.effectiveModel,
               view.options,
+              { catalog, provider: view.accounts.find((a) => a.id === view.account)?.provider },
             )
           : []
       }
@@ -1069,8 +1071,6 @@ const styles = StyleSheet.create({
   notes: { marginTop: 12 },
   // A change's row: its faces, its sentence and its button one under the other, on the rows' edges.
   change: { paddingHorizontal: GROUPED_ROW.padX, paddingTop: 14, paddingBottom: 16, gap: 8, alignItems: "flex-start" },
-  faces: { flexDirection: "row" },
-  faceOver: { marginLeft: -6 },
   changeAct: { marginTop: 4 },
   // Floating over the list on the screen's own sides, as everything else on it.
   dock: { position: "absolute", left: SCREEN_X, right: SCREEN_X, borderRadius: 28 },

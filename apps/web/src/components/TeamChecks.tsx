@@ -26,19 +26,19 @@ export function TeamChecks({ message }: { message: Message }) {
   const { t } = useTranslation();
   const box = useRef<HTMLDivElement>(null);
   useMorph(box);
-  const list = teamChecksOf(message.meta);
+  const list = teamChecksOf(message.meta, message.author.id);
   if (message.author.type !== "agent" || list.length === 0) return null;
   return (
     // biome-ignore lint/a11y/useSemanticElements: a labelled group inside a message, not a fieldset
     <div ref={box} className="ag-lines" role="group" aria-label={t("teamChecks.group")}>
       {list.map((c) => (
-        <TeamCheckRow key={c.id} check={c} selfId={message.author.id} />
+        <TeamCheckRow key={c.id} check={c} />
       ))}
     </div>
   );
 }
 
-function TeamCheckRow({ check, selfId }: { check: TeamCheck; selfId: string | null }) {
+function TeamCheckRow({ check }: { check: TeamCheck }) {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
   const match = check.matches[0];
@@ -47,18 +47,14 @@ function TeamCheckRow({ check, selfId }: { check: TeamCheck; selfId: string | nu
   const when = relativeTime(t, i18n.language, match.at);
   const values = { target, when, who: match.agentName ?? "" };
   // Whoever it was can't be shown: a personal workspace (ADR 0159) has no team to name.
-  const key = !match.agentId
-    ? modeKey(org, "teamChecks.someone")
-    : match.agentId === selfId
-      ? "teamChecks.self"
-      : "teamChecks.teammate";
+  const key = !match.agentId ? modeKey(org, "teamChecks.someone") : "teamChecks.teammate";
   const detail = [match.summary, match.channelName ? t("teamChecks.inChannel", { channel: match.channelName }) : null]
     .filter(Boolean)
     .join(" · ");
   const sentence = <Trans i18nKey={key as "teamChecks.teammate"} values={values} components={{ b: <b /> }} />;
   return (
     <EventPill
-      className="cn-pill cn-pill--part"
+      className="cn-pill cn-pill--part ac-eventpill--start"
       mark={<Icon name={ICONS[targetKind(target)]} size={14} />}
       actions={
         match.channelId ? (

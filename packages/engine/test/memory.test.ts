@@ -331,6 +331,116 @@ describe("a channel's period summary", () => {
 });
 
 describe("a long thread's summary beside the turn", () => {
+  test("when the originals fit, a refresh reads them in full instead of repeating a mistaken summary", async () => {
+    f = await setup({ reply: () => ({ chunks: ["Ship on Monday"] }) });
+    const root = await post(f, "Plan delivery");
+    await post(f, `Notes ${"a".repeat(2500)} Ship on Monday`, root.id);
+    await ensureThreadSummary(f.context, f.org.id, root.id, { text: "Ship on Friday" });
+    await post(f, "Confirm the date", root.id);
+    const next = await ensureThreadSummary(f.context, f.org.id, root.id, { force: true });
+    expect(next?.content).toBe("Ship on Monday");
+    const prompt = textOf(f.provider.calls.at(-1)?.request.messages[0]?.content ?? "");
+    expect(prompt).toContain("Ship on Monday");
+    expect(prompt).not.toContain("Ship on Friday");
+  });
+
+  test("a correction survives a refresh past 60k, even when the first reading also spans more than 60k", async () => {
+    const correction = "Exclude cancelled orders per decision 7204";
+    const prompts: string[] = [];
+    f = await setup({
+      reply: (req) => {
+        const prompt = textOf(req.messages[0]?.content ?? "");
+        prompts.push(prompt);
+        return { chunks: [prompt.includes(correction) ? `Still valid. ${correction}` : "No exclusions"] };
+      },
+    });
+    const root = await post(f, "Prepare a list of deliveries");
+    await post(f, correction, root.id);
+    const batch = async (mark: string) => {
+      await f.db.transaction(async (tx) => {
+        for (let i = 0; i < 33; i++)
+          await insertMessage(tx, {
+            orgId: f.org.id,
+            channelId: f.general.id,
+            threadId: root.id,
+            author: { type: "person", userId: f.owner.id },
+            body: (mark + i).padEnd(1900, "x"),
+          });
+      });
+      await post(f, `${mark} done`, root.id);
+      return await ensureThreadSummary(f.context, f.org.id, root.id, { force: true });
+    };
+    const first = await batch("batch one");
+    expect(first?.content).toContain(correction);
+    const next = await batch("batch two");
+    expect(next?.content).toContain(correction);
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).toContain(first?.content ?? "missing");
+    expect(prompts[1]).toContain("batch two done");
+    expect(prompts[1]).not.toContain("batch one done");
+    expect(prompts.every((p) => p.length < 60_050)).toBe(true);
+  });
+
+  test.each(["end_turn", "max_tokens"] as const)(
+    "a thread sealed during generation returns neither the new nor the earlier text on %s",
+    async (stopReason) => {
+      const started = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      f = await setup({
+        reply: () => {
+          started.resolve();
+          return { chunks: ["new version"], hold: release.promise, stopReason };
+        },
+      });
+      const root = await post(f, "Check an order");
+      await ensureThreadSummary(f.context, f.org.id, root.id, { text: "old version" });
+      await post(f, "Check another order", root.id);
+      const pending = ensureThreadSummary(f.context, f.org.id, root.id, { force: true });
+      await started.promise;
+      await f.db.transaction((tx) =>
+        markThreadConfidential(tx, { orgId: f.org.id, channelId: f.general.id, rootId: root.id }),
+      );
+      release.resolve();
+      expect(await pending).toBeNull();
+      expect(await currentThreadSummary(f.db, f.org.id, root.id)).toBeNull();
+      expect(await ensureThreadSummary(f.context, f.org.id, root.id, { force: true })).toBeNull();
+      expect(f.provider.calls).toHaveLength(1);
+    },
+  );
+
+  test("an edit invalidates the stored summary and an answer in flight, even with no later message", async () => {
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    let n = 0;
+    f = await setup({
+      reply: () => {
+        if (++n === 1) {
+          started.resolve();
+          return { chunks: ["obsolete version"], hold: release.promise };
+        }
+        return { chunks: ["corrected version"] };
+      },
+    });
+    const root = await post(f, "Planning");
+    const edit = await post(f, "Friday", root.id);
+    await ensureThreadSummary(f.context, f.org.id, root.id, { text: "Ship Friday" });
+    await post(f, "Confirm the date", root.id);
+    const pending = ensureThreadSummary(f.context, f.org.id, root.id, { force: true });
+    await started.promise;
+    await f.db
+      .update(schema.messages)
+      .set({ body: "Monday", editedAt: new Date() })
+      .where(eq(schema.messages.id, edit.id));
+    release.resolve();
+    expect(await pending).toBeNull();
+    expect(await currentThreadSummary(f.db, f.org.id, root.id)).toBeNull();
+    const corrected = await ensureThreadSummary(f.context, f.org.id, root.id, { force: true });
+    expect(corrected).toMatchObject({ content: "corrected version", version: 2 });
+    const prompt = textOf(f.provider.calls.at(-1)?.request.messages[0]?.content ?? "");
+    expect(prompt).toContain("Monday");
+    expect(prompt).not.toContain("Friday");
+  });
+
   test("runs show the same version while it covers what their history leaves out, so the history stays cached (ADR 0050)", async () => {
     f = await setup({
       reply: (req) =>

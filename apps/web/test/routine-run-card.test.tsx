@@ -89,8 +89,8 @@ describe("a routine the agent started from the conversation", () => {
     const { card, calls } = await open([routine([running])]);
     if (!card) throw new Error("no card");
     expect(card.querySelector(".work-card__title")?.textContent).toBe("Rotina «Erros do Sentry»");
-    expect(card.querySelector(".work-card__badge")?.textContent).toBe("Trabalhando");
-    expect(card.querySelector(".work-card__facts")?.textContent).toBe("3\u00a0min");
+    expect(card.querySelector(".work-card__label")?.textContent).toBe("Trabalhando");
+    expect(card.querySelector(".work-card__state")?.textContent).toContain("Trabalhando · 3\u00a0min");
     expect(card.dataset.tone).toBe("working");
     await act(async () => fireEvent.click(within(card).getByRole("button", { name: "Parar: Erros do Sentry" })));
     await settle(2);
@@ -102,7 +102,7 @@ describe("a routine the agent started from the conversation", () => {
     const run = routineRun({ id: RUN_ID, at: ago(5), finishedAt: ago(1), status: "reported", link });
     const { card, view } = await open([routine([run], { state: "active" })]);
     if (!card) throw new Error("no card");
-    expect(card.querySelector(".work-card__badge")?.textContent).toBe("Pronto");
+    expect(card.querySelector(".work-card__label")?.textContent).toBe("Pronto");
     expect(card.dataset.tone).toBe("done");
     expect(within(card).queryByRole("button", { name: /^Parar/ })).toBeNull();
     await act(async () => fireEvent.click(within(card).getByRole("button", { name: "Ver resultado" })));

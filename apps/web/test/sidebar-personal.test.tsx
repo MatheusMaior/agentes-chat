@@ -4,6 +4,7 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 setupDom();
 
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
+import { groupFaces } from "../stories/chat/group-faces";
 import { ADA_ID, createFakeApi, ENG_ID, ORG_ID, seedState, withRightHand } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
@@ -140,7 +141,6 @@ describe("a personal workspace's sidebar", () => {
       .map((l) => l.querySelector(".ac-menu__label")?.firstChild?.textContent);
     expect(names).toEqual([
       "Início",
-      "Rotinas",
       "Drive",
       "Calendário",
       "Tarefas",
@@ -522,11 +522,35 @@ describe("a personal workspace's sidebar", () => {
     const row = nav().querySelector('.sidebar__item[data-kind="channel"]') as HTMLElement;
     expect(row.classList.contains("sidebar__group-row")).toBe(true);
     expect(row.querySelector(".sidebar__channel-icon")).toBeNull();
-    // #eng's two agents, Ada and Atlas, on a diagonal.
+    // #eng's two agents, Ada and Atlas, together in one portrait.
     expect(row.querySelector(".group-face")?.getAttribute("data-count")).toBe("2");
     expect(row.querySelectorAll(".group-face__cell .ac-avatar")).toHaveLength(2);
     // Its name, with no #, is what its tip says when cut.
     expect(row.querySelector(".sidebar__item-label")?.getAttribute("data-tip-whole")).toBe("eng");
+  });
+
+  test("the sidebar, header and cover keep all four faces when a fifth joins", async () => {
+    await go(groupFaces(personal({ alone: true }), true));
+    const row = (name: string) =>
+      [...nav().querySelectorAll(".sidebar__group-row")].find(
+        (item) => item.querySelector(".sidebar__item-label")?.textContent === name,
+      );
+    for (const [name, count] of [
+      ["product", 2],
+      ["design", 3],
+      ["studio", 4],
+    ] as const) {
+      expect(row(name)?.querySelectorAll(".group-face__cell")).toHaveLength(count);
+      expect(row(name)?.querySelector(".group-face__more")).toBeNull();
+    }
+    for (const where of [
+      row("eng"),
+      document.querySelector(".channel__header"),
+      document.querySelector(".group-cover"),
+    ]) {
+      expect(where?.querySelectorAll(".group-face__cell")).toHaveLength(4);
+      expect(where?.querySelector(".group-face__more")?.textContent).toBe("+1");
+    }
   });
 
   test("its header is its face, its name and who is in it; a cover opens the conversation", async () => {

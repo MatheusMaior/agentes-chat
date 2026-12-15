@@ -493,27 +493,32 @@ describe("agent questions (ask_user)", () => {
     );
     const card = screen().getByRole("group", { name: "Pergunta de Ada" });
     expect(card.textContent).toContain("Faço o deploy agora ou depois das 18h?");
-    // A request card: what kind of request (waiting for me needs no words); the choices in its footer.
+    // A request card: the question as its title, with no kind's mark (waiting for me needs no words); the choices
+    // under it.
     expect(card.getAttribute("data-ask-kind")).toBe("question");
-    expect(card.querySelector(".rq__head .rq__kind")?.textContent).toBe("Pergunta");
-    expect(card.querySelector(".rq__head .profile-trigger--name")?.textContent).toBe("Ada");
+    expect(card.querySelector(".rq__top .rq__mark")).toBeNull();
+    expect(card.querySelector(".rq__top-words")?.textContent).toBe("Faço o deploy agora ou depois das 18h?");
+    // In Bolhas it is one of Ada's bubbles: named over it as any, its first line only what it asks.
+    expect(card.querySelector(".profile-trigger--name")).toBeNull();
+    expect(card.closest("article")?.querySelector(".profile-trigger--name")?.textContent).toBe("Ada");
     // With choices, writing another answer is "Outra resposta": a field opens in the card, focused.
     await click(within(card).getByRole("button", { name: "Outra resposta" }));
     expect(document.activeElement === within(card).getByRole("textbox", { name: "Sua resposta" })).toBe(true);
     await click(within(card).getByRole("button", { name: "Depois das 18h" }));
     await settle(4);
-    // Answered: the same card, the question still its words, the answer bold where the choices were.
+    // Answered: the same card, the question still its title, the answer bold where the choices were.
     const done = screen().getByRole("group", { name: "Pergunta de Ada" });
     expect(done.classList.contains("rq--ended")).toBe(true);
-    expect(done.querySelector(".rq__lead")?.textContent).toBe("Faço o deploy agora ou depois das 18h?");
+    expect(done.querySelector(".rq__top-words")?.textContent).toBe("Faço o deploy agora ou depois das 18h?");
     expect(done.querySelector(".rq__result-text")?.textContent).toBe("Você respondeu: Depois das 18h");
-    // The channel byline still opens the profile. No request actions remain.
+    // No request actions remain (the name over the bubble is the row's, as any message's).
     expect(
       within(done)
         .queryAllByRole("button")
         .map((button) => button.textContent),
-    ).toEqual(["Ada"]);
-    expect(done.querySelector(".rq__result-mark[data-done]")).not.toBeNull();
+    ).toEqual([]);
+    expect(done.querySelector(".rq__result")?.getAttribute("data-tone")).toBe("ok");
+    expect(done.querySelector(".rq__result-mark")).toBeNull();
     expect(done.querySelector("b")?.textContent).toBe("Depois das 18h");
     expect(done.closest("article")?.textContent).toContain("Faço o deploy agora ou depois das 18h?");
     expect(state.calls.find((c) => c.method === "questions.answer")?.args).toEqual([

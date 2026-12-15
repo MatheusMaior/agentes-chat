@@ -985,7 +985,7 @@ export function barApp(run: Pick<LiveRun, "status" | "work">, now = Date.now()):
   const last = toolItemsLive(work)
     .flatMap((i) => (i.kind === "call" ? [i.line] : []))
     .at(-1);
-  if (!last || last.kind !== "consulting" || last.state === "fail" || last.state === "stop") return null;
+  if (last?.kind !== "consulting" || last.state === "fail" || last.state === "stop") return null;
   if (last.state === "run") return last;
   const call = calls.at(-1);
   const ended = call?.since === undefined ? undefined : call.since + (call.ms ?? 0);

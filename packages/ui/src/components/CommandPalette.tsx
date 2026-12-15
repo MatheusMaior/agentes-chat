@@ -1,5 +1,5 @@
 import { Dialog as RDialog } from "radix-ui";
-import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { cx } from "../cx";
 import { Kbd } from "./Kbd";
 
@@ -28,6 +28,26 @@ export interface PaletteItem {
 
 const fold = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 
+// More than two full screens of options, even at the palette's maximum height.
+const PAGE = 32;
+
+function indexPalette(items: PaletteItem[]) {
+  return items.map((item) => ({
+    item,
+    hay: fold(`${item.label} ${item.sub ?? ""} ${item.keywords ?? ""}`),
+    subject: item.subject ? fold(item.subject) : null,
+  }));
+}
+
+function matches(index: ReturnType<typeof indexPalette>, words: string[]) {
+  return index
+    .filter(
+      ({ hay, subject }) =>
+        words.every((word) => hay.includes(word)) && (!subject || !words.every((word) => subject.includes(word))),
+    )
+    .map(({ item }) => item);
+}
+
 /**
  * Items whose label, sub or keywords contain every word of the query (accents and case ignored), but not an option
  * whose `subject` holds every word of it. With no query, everything but the `searchOnly` ones.
@@ -35,12 +55,7 @@ const fold = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,
 export function filterPalette(items: PaletteItem[], query: string): PaletteItem[] {
   const words = fold(query).split(/\s+/).filter(Boolean);
   if (words.length === 0) return items.filter((i) => !i.searchOnly);
-  return items.filter((i) => {
-    const hay = fold(`${i.label} ${i.sub ?? ""} ${i.keywords ?? ""}`);
-    if (!words.every((w) => hay.includes(w))) return false;
-    const subject = i.subject ? fold(i.subject) : null;
-    return !subject || !words.every((w) => subject.includes(w));
-  });
+  return matches(indexPalette(items), words);
 }
 
 /**
@@ -71,15 +86,27 @@ export function CommandPalette({
 }) {
   const [q, setQ] = useState("");
   const [active, setActive] = useState(0);
+  const [limit, setLimit] = useState(PAGE);
   const listId = useId();
   const input = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const movedByKey = useRef(false);
   useEffect(() => {
     if (open) {
       setQ("");
       setActive(0);
+      setLimit(PAGE);
     }
   }, [open]);
-  const shown = useMemo(() => [...filterPalette(items, q), ...(extra ? extra(q) : [])], [items, extra, q]);
+  // Opening needs no search index. Once the person types, fold each label just once across keystrokes.
+  const searching = open && q.trim().length > 0;
+  const indexed = useMemo(() => (searching ? indexPalette(items) : []), [searching, items]);
+  const shown = useMemo(() => {
+    if (!open) return [];
+    const words = fold(q).split(/\s+/).filter(Boolean);
+    const matched = words.length === 0 ? items.filter((i) => !i.searchOnly) : matches(indexed, words);
+    return [...matched, ...(extra ? extra(q) : [])];
+  }, [open, items, indexed, extra, q]);
   const current = Math.min(active, Math.max(0, shown.length - 1));
   const choose = (item: PaletteItem | undefined) => {
     if (!item) return;
@@ -87,6 +114,16 @@ export function CommandPalette({
     item.onSelect();
   };
   const optionId = (i: number) => `${listId}-${i}`;
+  // Search and arrow keys always reach the full result set. Only mount the rows the person can
+  // see soon, including the active descendant in the same commit when an arrow wraps around.
+  const visible = shown.slice(0, limit);
+  const hasMarks = useMemo(() => shown.some((item) => Boolean(item.mark)), [shown]);
+  const activeId = optionId(current);
+  useLayoutEffect(() => {
+    if (!movedByKey.current) return;
+    movedByKey.current = false;
+    document.getElementById(activeId)?.scrollIntoView?.({ block: "nearest" });
+  }, [activeId]);
   return (
     <RDialog.Root open={open} onOpenChange={onOpenChange}>
       <RDialog.Portal>
@@ -111,20 +148,25 @@ export function CommandPalette({
               aria-label={label}
               aria-expanded={shown.length > 0}
               aria-controls={listId}
-              aria-activedescendant={shown.length > 0 ? optionId(current) : undefined}
+              aria-activedescendant={shown.length > 0 ? activeId : undefined}
               aria-autocomplete="list"
               placeholder={placeholder}
               value={q}
               onChange={(e) => {
                 setQ(e.target.value);
                 setActive(0);
+                setLimit(PAGE);
+                if (list.current) list.current.scrollTop = 0;
               }}
               onKeyDown={(e) => {
                 if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                   e.preventDefault();
-                  if (shown.length === 0) return;
+                  if (shown.length < 2) return;
                   const step = e.key === "ArrowDown" ? 1 : -1;
-                  setActive((current + step + shown.length) % shown.length);
+                  const next = (current + step + shown.length) % shown.length;
+                  movedByKey.current = true;
+                  setActive(next);
+                  if (next >= limit) setLimit(next + PAGE);
                 } else if (e.key === "Enter") {
                   e.preventDefault();
                   choose(shown[current]);
@@ -133,14 +175,26 @@ export function CommandPalette({
             />
             <Kbd>{closeHint}</Kbd>
           </div>
-          <div className="ac-palette__list" role="listbox" id={listId} aria-label={listLabel}>
+          <div
+            className="ac-palette__list"
+            role="listbox"
+            ref={list}
+            data-has-marks={hasMarks || undefined}
+            id={listId}
+            aria-label={listLabel}
+            onScroll={(e) => {
+              if (limit >= shown.length) return;
+              const el = e.currentTarget;
+              if (el.scrollHeight - el.scrollTop <= el.clientHeight * 2) setLimit(limit + PAGE);
+            }}
+          >
             {shown.length === 0 ? (
               // "Nothing matches" answers a typed query: with none typed, the list just stays empty.
               q.trim() ? (
                 <p className="ac-palette__empty">{emptyText(q)}</p>
               ) : null
             ) : (
-              shown.map((item, i) => {
+              visible.map((item, i) => {
                 const heading = item.group !== shown[i - 1]?.group;
                 return (
                   <div key={item.key} role="presentation">
@@ -153,10 +207,14 @@ export function CommandPalette({
                       id={optionId(i)}
                       role="option"
                       tabIndex={-1}
+                      aria-posinset={i + 1}
+                      aria-setsize={shown.length}
                       aria-selected={i === current}
                       data-active={i === current || undefined}
                       className={cx("ac-menu__item", "ac-palette__item")}
-                      onPointerMove={() => setActive(i)}
+                      onPointerMove={() => {
+                        if (i !== current) setActive(i);
+                      }}
                       onClick={() => choose(item)}
                       onKeyDown={() => {}}
                     >

@@ -14,6 +14,7 @@ import {
 import { seesFactsOnly } from "@agenteschat/client/lib/agent-facts";
 import { type WorkLine, workLine, workLineText } from "@agenteschat/client/lib/agent-work";
 import { listsAgent, startsDm } from "@agenteschat/client/lib/audience";
+import { inCallWords } from "@agenteschat/client/lib/call-card";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { waitingComputerByAgent } from "@agenteschat/client/lib/machine-outages";
@@ -62,6 +63,7 @@ import {
 import { router } from "@/ui/navigation";
 import { withAlpha } from "@/ui/palette";
 import { usePlanHold } from "../ai/parts";
+import { useCallPresence } from "../calls/queries";
 import { CollapsibleSection, LandRow, useCollapsedSections } from "../chats/HomeSection";
 import { usePins } from "../chats/pins";
 import { useWarm } from "../links/warm";
@@ -74,7 +76,7 @@ import { FirstUse, LoadFailed } from "../shared/FirstUse";
 import { useColors, useDirectory, useNow, useOrgId, usePullRefresh } from "../shared/hooks";
 import { PickMark, successHaptic, Tile } from "../shared/parts";
 import { useWaitingApprovals, useWorkingNow } from "../shared/queries";
-import { StatusWord } from "../shared/StatusBadge";
+import { StatusWord } from "../shared/StatusWord";
 import { useTabHeader } from "../shared/tabHeader";
 import { channelNameIn, useChannelNames, usePresenceOf } from "../status/hooks";
 import { tabCreateAction } from "../tabs/logic";
@@ -224,6 +226,13 @@ function AgentsList() {
   const held = usePlanHold(orgId, org) !== null;
   const channelNames = useChannelNames();
   const keptWork = useRef(new Map<string, WorkLine>());
+  const inCalls = useCallPresence();
+  const inCallOf = (id: string) => {
+    const where = inCalls.get(`agent:${id}`);
+    return where
+      ? inCallWords(t, where, where.channelId ? channelNameIn(channelNames, where.channelId) : undefined)
+      : null;
+  };
   const rowOf = (l: TeamLine): RowProps => {
     const id = l.agent.id;
     const shown = presence.agent(id);
@@ -252,6 +261,7 @@ function AgentsList() {
       outOfOffice: isOutOfOffice(shown?.status?.status),
       statusText: shown?.line?.text ?? null,
       workLine: kept,
+      inCall: inCallOf(id),
       routine,
       now: ticks ? now : 0,
     };
@@ -644,6 +654,8 @@ interface RowPresence {
   statusText: string | null;
   /** Its work for me, workspace-wide, in the web lists' words (`workLine`); null: none. */
   workLine: WorkLine | null;
+  /** The call it is in, in words (`inCallWords`); null: none. */
+  inCall: string | null;
 }
 
 /** A row's props from its line, as the screen reads them for every row (`rowOf`). */
@@ -681,6 +693,7 @@ const AgentRow = memo(function AgentRow({
   outOfOffice,
   statusText,
   workLine: work,
+  inCall,
   now,
   divider,
   live,
@@ -772,8 +785,10 @@ const AgentRow = memo(function AgentRow({
           : state === "routine"
             ? [a.name, t("mobile.agents.state.routineShort")].join(", ")
             : a.name;
+  // What it asks stays under "Waiting on you"; anything else gives way to the call it is in.
+  const calls = state === "asks" ? null : inCall;
   const sub = (
-    <Animated.View key={state} entering={reduced ? undefined : STATE_IN} style={styles.state}>
+    <Animated.View key={calls ? "call" : state} entering={reduced ? undefined : STATE_IN} style={styles.state}>
       {/* Its status in words, as the web's lists say it, then what follows (its time, what it asks). What it asks
           alone under "Waiting on you", whose heading already says it waits (every such row is under it). */}
       {state === "asks" ? (
@@ -781,6 +796,14 @@ const AgentRow = memo(function AgentRow({
         <Text variant="small" tone="ink2" numberOfLines={2} style={[LIST_PREVIEW, styles.shrink]}>
           {asks}
         </Text>
+      ) : calls ? (
+        // In a call, that is what it does: said over its work, as the web's lists.
+        <>
+          <LineIcon name="call" size={15} color={c.ok} variant="small" text={LIST_PREVIEW} />
+          <Text variant="small" tone="muted" numberOfLines={1} style={[LIST_PREVIEW, styles.shrink]}>
+            {calls}
+          </Text>
+        </>
       ) : state === "works" ? (
         <StatusWord
           text={t("agentWork.working")}
@@ -864,6 +887,7 @@ const AgentRow = memo(function AgentRow({
           pinned ? t("sidebarFavorites.marked") : null,
           a.role.trim() || null,
           time,
+          calls,
           state === "waits" && waits ? workLineText(waits) : state === "away" ? null : role,
         ]
           .filter(Boolean)
@@ -893,7 +917,11 @@ const AgentRow = memo(function AgentRow({
         titleLines={2}
         time={time}
         // An agent with no role and nothing on has no second line, never an empty one.
-        sub={(state === "free" || (state === "out" && statusText === null)) && !role && !seesFactsOnly(a) ? null : sub}
+        sub={
+          (state === "free" || (state === "out" && statusText === null)) && !role && !seesFactsOnly(a) && !calls
+            ? null
+            : sub
+        }
       />
     </Animated.View>
   );

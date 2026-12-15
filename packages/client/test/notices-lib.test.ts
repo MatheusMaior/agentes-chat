@@ -11,7 +11,9 @@ import {
   answeredNotices,
   consultationOfNotice,
   isAgentOnlyNotice,
+  isEventLine,
   isReturnLine,
+  isSystemLine,
   isTalkerReply,
   joinLineOf,
   NOTICE_KINDS,
@@ -480,5 +482,30 @@ describe("who joined or left a channel", () => {
       values: { who: "Ana", count: "1" },
     });
     expect(noticeView({ body: "", meta: meta("left", { members: "agent:a1" }) }, names)?.key).toBe("chat.notice.left");
+  });
+});
+
+describe("system lines", () => {
+  test("a call's recap and the voice time used up stand alone, whoever is stored as their author", () => {
+    const recap = { bodyCode: "call_recap", bodyParams: { name: "Standup" }, callRecap: { v: 1 } };
+    const capped = { bodyCode: "call_voice_capped", bodyParams: { date: "2027-01-01" } };
+    expect(isSystemLine(recap)).toBe(true);
+    expect(isSystemLine(capped)).toBe(true);
+    expect(isEventLine(recap)).toBe(true);
+    // An agent's own words in the server's language are its voice.
+    expect(isSystemLine({ bodyCode: "lodi_slowed" })).toBe(false);
+    expect(isSystemLine(undefined)).toBe(false);
+    const items = buildTimeline(
+      [msg("said", 0, ada), msg("recap", 1, ada, recap), msg("again", 2, ada), msg("capped", 3, ada, capped)],
+      [],
+      [],
+    );
+    // Nothing groups with a system line: the agent's next message shows its own header.
+    expect(items.flatMap((i) => (i.kind === "message" ? [[i.message.id, i.grouped]] : []))).toEqual([
+      ["said", false],
+      ["recap", false],
+      ["again", false],
+      ["capped", false],
+    ]);
   });
 });

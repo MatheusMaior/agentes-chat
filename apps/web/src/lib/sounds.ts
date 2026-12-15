@@ -1,4 +1,15 @@
-import { type SoundName, setSoundPlayer } from "@agenteschat/client/lib/sounds";
+import {
+  DEFAULT_SOUND_VOLUME,
+  isSoundVolume,
+  SOUND_GROUP_SAMPLE,
+  SOUND_VOLUME_GAIN,
+  type SoundGroup,
+  type SoundName,
+  type SoundVolume,
+  setSoundPlayer,
+  soundGroupOf,
+  soundsOffOf,
+} from "@agenteschat/client/lib/sounds";
 import { DEFAULT_SOUND_STYLE, isSoundStyle, renderSound, SAMPLE_RATE, type SoundStyle } from "@agenteschat/ui/sfx";
 import { STORAGE_KEYS, sessionStore, storage } from "./storage";
 
@@ -19,8 +30,20 @@ const read = (): SoundChoice => {
   return saved === "off" || isSoundStyle(saved) ? saved : DEFAULT_SOUND_STYLE;
 };
 let choice: SoundChoice = read();
+const readVolume = (): SoundVolume => {
+  const saved = storage.get(STORAGE_KEYS.soundVolume);
+  return isSoundVolume(saved) ? saved : DEFAULT_SOUND_VOLUME;
+};
+
+/** How loud, and the kinds turned off: one object, the same until it changes (`useSyncExternalStore`). */
+export interface SoundPrefs {
+  volume: SoundVolume;
+  off: readonly SoundGroup[];
+}
+let prefs: SoundPrefs = { volume: readVolume(), off: soundsOffOf(storage.get(STORAGE_KEYS.soundsOff)) };
 
 export const soundChoice = () => choice;
+export const soundPrefs = () => prefs;
 export const onSoundChoiceChange = (cb: () => void) => {
   window.addEventListener(CHANGE_EVENT, cb);
   return () => window.removeEventListener(CHANGE_EVENT, cb);
@@ -31,6 +54,24 @@ export function setSoundChoice(next: SoundChoice) {
   storage.set(STORAGE_KEYS.sounds, next);
   window.dispatchEvent(new Event(CHANGE_EVENT));
   play("mention");
+}
+
+/** Saves how loud the sounds play and lets the person hear it. */
+export function setSoundVolume(volume: SoundVolume) {
+  prefs = { ...prefs, volume };
+  storage.set(STORAGE_KEYS.soundVolume, volume);
+  if (out) out.gain.value = VOLUME * SOUND_VOLUME_GAIN[volume];
+  window.dispatchEvent(new Event(CHANGE_EVENT));
+  play("mention");
+}
+
+/** Turns a kind of sound on or off on this device. */
+export function setSoundGroupOn(group: SoundGroup, on: boolean) {
+  const off = prefs.off.filter((g) => g !== group);
+  prefs = { ...prefs, off: on ? off : [...off, group] };
+  storage.set(STORAGE_KEYS.soundsOff, prefs.off.join(","));
+  window.dispatchEvent(new Event(CHANGE_EVENT));
+  if (on) play(SOUND_GROUP_SAMPLE[group]);
 }
 
 let ctx: AudioContext | null = null;
@@ -65,7 +106,7 @@ function audio(): AudioContext | null {
   if (typeof AudioContext === "undefined") return null;
   ctx = new AudioContext();
   out = ctx.createGain();
-  out.gain.value = VOLUME;
+  out.gain.value = VOLUME * SOUND_VOLUME_GAIN[prefs.volume];
   out.connect(ctx.destination);
   return ctx;
 }
@@ -83,7 +124,7 @@ function buffer(c: AudioContext, style: SoundStyle, name: SoundName) {
 }
 
 function play(name: SoundName) {
-  if (choice === "off") return;
+  if (choice === "off" || prefs.off.includes(soundGroupOf(name))) return;
   const c = audio();
   // Before the first click or key the browser keeps audio off: nothing plays (late is worse than none).
   if (!c || !out || !unlocked) return;

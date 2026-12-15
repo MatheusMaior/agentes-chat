@@ -141,7 +141,7 @@ export function ZoomPicture({
     return () => clearTimeout(timer);
   }, [waiting]);
   const picture = fitted(pixels ? pixels.width / pixels.height : null, screen);
-  const max = maxZoom(pixels?.width, screen.width);
+  const max = maxZoom(pixels?.width, picture.width);
   const image = (
     <Image
       key={tries}
@@ -308,6 +308,7 @@ function SystemZoom({
     enabled,
     onDeactivate: (e) => {
       "worklet";
+      if (e.canceled) return;
       scheduleOnRN(onTap, tapOnZoomed({ x: e.x, y: e.y }, picture, screen, scale.value, offset.value));
     },
   });
@@ -325,6 +326,7 @@ function SystemZoom({
     numberOfTaps: 2,
     onDeactivate: (e) => {
       "worklet";
+      if (e.canceled) return;
       // Zoomed: back to the whole picture. Else in at the spot, far enough to fill the screen.
       const rect = zoomed.value
         ? { x: 0, y: 0, width: picture.width, height: picture.height }
@@ -507,6 +509,7 @@ function OwnZoom({
     enabled,
     onDeactivate: (e) => {
       "worklet";
+      if (e.canceled) return;
       scheduleOnRN(
         onTap,
         tapOnPlaced({ x: e.x, y: e.y }, picture, screen, { scale: scale.value, x: x.value, y: y.value }),
@@ -530,6 +533,7 @@ function OwnZoom({
     numberOfTaps: 2,
     onDeactivate: (e) => {
       "worklet";
+      if (e.canceled) return;
       stop();
       settle(
         scale.value > 1.01

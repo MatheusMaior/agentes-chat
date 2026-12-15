@@ -31,7 +31,7 @@ const click = async (el: Element) => {
 /** A row's ⋯ (a kit menu opens on the pointer's press). */
 const openMenu = async (row: HTMLElement) => {
   await act(async () =>
-    fireEvent.pointerDown(row.querySelector(".agora-row__more") as HTMLElement, { button: 0, ctrlKey: false }),
+    fireEvent.pointerDown(row.querySelector(":scope > .agora-row__more") as HTMLElement, { button: 0, ctrlKey: false }),
   );
   await settle(4);
 };

@@ -46,6 +46,7 @@ import {
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
+import { usePageTitle } from "@/lib/page-title";
 import { useTheme } from "@/lib/theme";
 
 /*
@@ -65,6 +66,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 export function GalleryPage() {
   const { t } = useTranslation();
+  usePageTitle([t("gallery.title")]);
   const theme = useTheme();
   const [role, setRole] = useState("member");
   const [check, setCheck] = useState(true);

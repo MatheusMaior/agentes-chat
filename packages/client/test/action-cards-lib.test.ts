@@ -44,6 +44,7 @@ import {
   skillUpdateState,
   stretchCardOf,
   stretchCardText,
+  stretchPauseMessageOf,
   suggestedAiText,
 } from "../src/lib/action-cards";
 import { actionTextValues } from "../src/lib/actions";
@@ -282,6 +283,16 @@ test("a stretch's pause card (ADR 0089): read safely, said with the agents' name
   expect(mayContinueStretch(card, "u-caio", owner, false)).toBe(false);
   expect(mayContinueStretch(card, "u-caio", owner, true)).toBe(true);
   expect(mayContinueStretch(card, null, owner, false)).toBe(false);
+  // The inbox row that tells of the card: Continuar there while it is open.
+  const row = {
+    kind: "agent_reply" as const,
+    doneAt: null,
+    latest: { meta: { bodyCode: "stretch_paused_runs" } },
+    source: { messageId: "m-card" },
+  };
+  expect(stretchPauseMessageOf(row)).toBe("m-card");
+  expect(stretchPauseMessageOf({ ...row, doneAt: "2026-12-15T10:00:00Z" })).toBeNull();
+  expect(stretchPauseMessageOf({ ...row, latest: { text: "Pronto." } })).toBeNull();
 });
 
 test("connect-an-app and invite cards: read from the message, a plain http address dropped, done from live data", () => {

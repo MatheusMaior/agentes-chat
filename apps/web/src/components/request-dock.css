@@ -1,0 +1,227 @@
+/*
+ * The request dock (RequestDock): the requests waiting for the viewer, as a tray that comes out from behind the
+ * composer. One outline with it: the tray's top corners are the composer's, its bottom runs under the composer, its
+ * fill the tray's (a step under the composer's raised field) with the composer's hairline, so the two read as one
+ * place to answer in. Up to two edges of the other requests show over its top, stacked.
+ */
+.channel__composer:has(> .rq-dock--on) {
+  /* The composer's corner (`--composer-r`: its 36 circles' half and the 8 around them). */
+  --rq-dock-r: 26px;
+  isolation: isolate;
+}
+.rq-dock {
+  --rq-tray: color-mix(in srgb, var(--sunken) 70%, var(--raised));
+  position: relative;
+  /* Behind the composer, which comes up over the tray's last 26. */
+  z-index: -1;
+  /* Narrower than the composer: a tray tucked behind it, never a second field as wide as it. */
+  margin-inline: var(--space-6);
+}
+/* Pulled up by the composer, not pushed down by the tray: a read-only notice in its place leaves the tray whole. */
+.rq-dock--on ~ [data-docked-field] {
+  margin-top: calc(var(--rq-dock-r) * -1);
+}
+.rq-dock[hidden] {
+  display: none;
+}
+/* Room for the edges behind: 8 a card, the nearer one 8 under the farther. */
+.rq-dock[data-stack="1"] {
+  padding-top: var(--space-2);
+}
+.rq-dock[data-stack="2"] {
+  padding-top: var(--space-4);
+}
+.rq-dock__peek {
+  position: absolute;
+  top: 0;
+  inset-inline: var(--space-4);
+  height: var(--space-8);
+  border-radius: var(--rq-dock-r) var(--rq-dock-r) 0 0;
+  background: var(--rq-tray);
+  box-shadow: inset 0 0 0 1px var(--composer-edge);
+  opacity: 0.8;
+}
+.rq-dock[data-stack="2"] .rq-dock__peek {
+  top: var(--space-2);
+}
+.rq-dock[data-stack="2"] .rq-dock__peek--far {
+  top: 0;
+  inset-inline: var(--space-8);
+  opacity: 0.5;
+}
+.rq-dock__slot {
+  position: relative;
+}
+.rq-dock__slot[hidden] {
+  display: none;
+}
+
+/* The card is the tray: the dock's width, its words scrolling inside past half the window, its last 26 under the
+   composer. */
+.rq.rq--docked {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  max-height: min(48vh, 480px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--rq-tray);
+  border-radius: var(--rq-dock-r) var(--rq-dock-r) 0 0;
+  box-shadow: inset 0 0 0 1px var(--composer-edge);
+}
+/* With no decision, the card's own room under its words and the composer's last 26. */
+.rq.rq--docked:not(:has(.rq__foot)) {
+  padding-bottom: calc(var(--space-4) + var(--rq-dock-r));
+}
+/* Its decision on the words' edge and 16 over the composer; the other choices white plates with an outline, so they
+   read beside the strong one on the tray's grey (the kit's well takes the place's `--sunken` and `--well-lift`).
+   It holds the tray's foot while the words scroll under it: never scrolled away (the card's padding below it is its
+   own, so `bottom: 0` is the tray's edge). Its plate runs edge to edge, the tray's hairline drawn again on its sides. */
+.rq.rq--docked .rq__foot {
+  --sunken: var(--raised);
+  --well-lift: inset 0 0 0 1px color-mix(in srgb, var(--ink) 18%, transparent);
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin-inline: calc(-1 * var(--rq-x));
+  margin-bottom: 0;
+  padding: var(--space-2) var(--rq-x) calc(var(--space-4) + var(--rq-dock-r));
+  background: var(--rq-tray);
+  box-shadow:
+    inset 1px 0 0 var(--composer-edge),
+    inset -1px 0 0 var(--composer-edge);
+}
+.rq.rq--docked:has(.rq__foot) {
+  padding-bottom: 0;
+}
+/* What is filled in or picked above the decision keeps that same edge. */
+.rq.rq--docked :is(.rq__field, .rq__choices) {
+  margin-inline: 0;
+}
+/* Its first line holds the dock's controls at its end, centred on it without making it taller. */
+.rq--docked > .rq__head {
+  min-height: var(--rq-mark);
+}
+/* The steps and the fold 12 apart, the fold's plate on the card's 16 from its round corner (never tucked into it). */
+.rq-dock__controls {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  height: var(--rq-mark);
+  margin-inline-start: auto;
+  padding-inline-start: var(--space-3);
+}
+.rq--docked .rq__close + .rq-dock__controls {
+  margin-inline-start: 0;
+}
+.rq-dock__steps {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.rq-dock__count {
+  min-width: var(--space-8);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--muted);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* Folded: its first line alone (its sky too goes), the rest kept as it was (what is typed stays). */
+.rq-dock[data-folded] .rq--docked > :not(.rq__head) {
+  display: none;
+}
+.rq-dock[data-folded] .rq.rq--docked {
+  overflow: hidden;
+  padding-bottom: calc(var(--space-3) + var(--rq-dock-r));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rq-dock--on {
+    animation: rq-dock-in 220ms var(--out);
+  }
+  .rq.rq--docked.rq--flash {
+    animation: rq-dock-flash 1.4s var(--out);
+  }
+}
+@keyframes rq-dock-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--space-2));
+  }
+}
+@keyframes rq-dock-flash {
+  0%,
+  30% {
+    background-color: color-mix(in srgb, var(--warn) 12%, var(--rq-tray));
+  }
+}
+
+/*
+ * A docked request's place among the messages (RequestStub): one quiet line, no box, its kind's icon, what it asks in
+ * muted type, and "View" once it is pointed at or focused (always, where nothing hovers). Its plate shows on hover, the
+ * words keeping their place: the padding is taken back by the margin.
+ */
+.rq-stub {
+  display: flex;
+  width: fit-content;
+  align-self: flex-start;
+  align-items: flex-start;
+  gap: var(--space-2);
+  max-width: min(100%, var(--msg-card-w));
+  margin-inline-start: calc(-1 * var(--space-2));
+  padding: var(--space-1) var(--space-2);
+  box-sizing: border-box;
+  background: none;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+  line-height: 20px;
+  text-align: start;
+  color: var(--muted);
+  cursor: pointer;
+}
+.rq-stub__words {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rq-stub__words > b {
+  font-weight: 600;
+  color: var(--ink2);
+}
+.rq-stub__what::before {
+  content: " · ";
+}
+/* On the first line's capitals, however many lines the words take: its 20px line, `lh` where known. */
+.rq-stub__icon {
+  flex: none;
+  translate: 0 calc(10px - var(--cap-mid) - 50%);
+  color: var(--warn);
+}
+@supports (top: 1lh) {
+  .rq-stub__icon {
+    translate: 0 calc(0.5lh - var(--cap-mid) - 50%);
+  }
+}
+.rq-stub__where {
+  flex: none;
+  gap: var(--space-1);
+  margin-inline-start: var(--space-2);
+  font-weight: 600;
+  color: var(--ink);
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+.rq-stub:hover {
+  background: var(--msg-bubble, var(--raised));
+}
+.rq-stub:hover .rq-stub__where,
+.rq-stub:focus-visible .rq-stub__where {
+  opacity: 1;
+}
+@media (hover: none) {
+  .rq-stub__where {
+    opacity: 1;
+    color: var(--muted);
+  }
+}

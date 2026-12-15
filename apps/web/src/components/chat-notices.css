@@ -1,7 +1,22 @@
 /* What reached an agent's conversation (a notice), a stopped task, a part that failed to draw: one event pill
    (`EventPill`) in the messages' text column; what it opens goes under it. */
-.cn-pill {
+/* A system line's card (a call's recap) too: in the messages' text column. */
+.cn-pill,
+.cn-system {
   margin-inline: var(--thread-indent, calc(16px + var(--name-face) + var(--space-3))) 12px;
+}
+/* As far from the rows around it as a message. On a phone, with no face beside it to line up with, it takes the row's
+   whole width from the messages' side padding (`responsive.css`). */
+.cn-system {
+  padding-block: var(--space-2);
+}
+@media (max-width: 760px) {
+  .cn-system {
+    margin-inline: var(--space-3);
+  }
+}
+.cn-system > .call-recap {
+  margin-top: 0;
 }
 /* Inside a message, in place of one of its parts, or under a stopped reply: already in the text's column. */
 .cn-pill--part,
@@ -18,6 +33,67 @@
   font-size: 13.5px;
   line-height: 20px;
   color: var(--ink2);
+}
+
+/* A GitHub event with something to read or answer keeps those controls inside its own frame. */
+.cn-github {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--action-clear);
+  max-width: var(--msg-card-w);
+  margin-inline: auto;
+  padding: var(--action-clear);
+  background: var(--raised);
+  border-radius: var(--bubble-r);
+  box-shadow: inset 0 0 0 1px var(--line2);
+}
+/* Only the first line makes room for the mark and clock. Long names and repositories get the full width below. */
+.cn-github__main {
+  display: flow-root;
+  padding: var(--space-1) var(--space-1) 0;
+  font-size: var(--msg-text);
+  line-height: var(--msg-line-tight);
+  color: var(--ink2);
+  overflow-wrap: anywhere;
+}
+.cn-github__mark {
+  float: inline-start;
+  margin-inline-end: var(--icon-gap);
+}
+.cn-github__time {
+  float: inline-end;
+  margin-inline-start: var(--icon-gap);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+/* Compact measures the clock and the mark from the text column, before the card's padding. */
+[data-look="compact"] .cn-github {
+  margin-inline: 0;
+}
+.cn-github__compact {
+  margin-inline-start: calc(-1 * var(--action-clear));
+  padding-inline-start: var(--action-clear);
+}
+.cn-github__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--action-clear);
+}
+/* Each button needs at least half the row and enough room for its whole label. A long translation gets a row. */
+.cn-github__action {
+  flex: 1 0 max-content;
+  min-width: calc((100% - var(--action-clear)) / 2);
+}
+.cn-github__action[aria-expanded="true"] .cn-github__chevron {
+  rotate: 90deg;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cn-github__chevron {
+    transition: rotate var(--dur-fast) var(--out);
+  }
 }
 
 /* A quiet line outside the chat's events (a consultation's state in its panel) and its inline toggles ("Ver
@@ -57,20 +133,10 @@ html:not([data-pointer]) .cn-line__toggle:focus-visible {
   box-shadow: var(--focus-ring);
 }
 
-/* The routine report an agent's message answers, unfolded under it ("Ver relatório"). */
-.cn-report__toggle {
-  margin-left: 6px;
-  font-size: 12.5px;
-  font-weight: 500;
-}
+/* The routine report an agent's message answers, unfolded under its name's line ("Ver relatório"). */
 .cn-report {
   padding: var(--msg-card-pad);
   font-size: 13.5px;
   line-height: 20px;
   color: var(--ink2);
-}
-
-/* A fast reply while the task kept working: a quiet word next to the agent's name. */
-.msg-talker {
-  font-weight: 400;
 }

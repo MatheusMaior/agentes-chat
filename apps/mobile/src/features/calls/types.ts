@@ -25,6 +25,13 @@ export interface CallView {
   participants: CallParticipant[];
 }
 
+/** Someone in a live call (`GET …/calls/presence`): `channelId` only for a channel I read or may join, never a DM. */
+export interface CallPresence {
+  kind: "person" | "agent";
+  id: string;
+  channelId: string | null;
+}
+
 /** Where and how this device joins the call's room: the media server's address and a short-lived token. */
 export interface CallJoin {
   url: string;
@@ -76,7 +83,8 @@ export interface CallRecapCard {
   decisions: string[];
   sections: { title: string; text: string; atMs: number | null }[];
   words: number;
-  state: "posted" | "tasks_made";
+  /** writing: posted as the call ended, still being summed up; failed: it couldn't be, the transcript stays. */
+  state: "writing" | "posted" | "tasks_made" | "failed";
 }
 
 /** An agent's slow state in the room (its participant attributes, set by the voice service). */

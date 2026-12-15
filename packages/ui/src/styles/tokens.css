@@ -18,6 +18,9 @@
   --line: rgba(23, 23, 22, 0.07);
   --line2: rgba(23, 23, 22, 0.12);
   --line-strong: #82827d;
+  --field-line: rgba(23, 23, 22, 0.13);
+  --field-highlight: transparent;
+  --field-shade: transparent;
   --ink: #151514;
   --ink2: #2a2a28;
   --muted: #5c5c58;
@@ -42,6 +45,12 @@
   /* Chosen: held down into the page like a pressed key (--chosen-shadow below). */
   --chosen-bg: var(--sunken);
   --chosen-press: inset 0 2px 5px rgba(0, 0, 0, 0.16), inset 0 1px 1.5px rgba(0, 0, 0, 0.12);
+  /* Someone else's bubble: the gray a step off the page, and the material of every card in a message. */
+  --msg-bubble: var(--sunken);
+  /* What a request in a bubble holds (its second button, its options) stands on a key: white over the bubble's gray,
+     lifted a step off it (ADR 0273, addendum of 2026-12-14, second round). */
+  --msg-key: #ffffff;
+  --msg-key-lift: 0 1px 2px rgba(23, 23, 22, 0.08), 0 0 0 1px rgba(23, 23, 22, 0.04);
 }
 [data-theme="dark"] {
   --bg: #0f0f0e;
@@ -55,12 +64,15 @@
   --side-chosen: color-mix(in srgb, var(--ink) 14%, var(--side));
   --glass: rgba(30, 30, 28, 0.86);
   --glass-solid: #1e1e1c;
-  /* Edges carry the shapes here, where shadows don't read: a hairline about 1.5:1 on every surface, a strong separator
-     2:1, a control's edge and the focus ring 3:1 even on a chosen row or a hover plate. The two grays for words keep
-     4.5:1 on a hover plate inside a dialog, with a visible step between them. */
+  /* Hairlines about 1.5:1 on every surface, separators 2:1, strong edges and the focus ring 3:1 even on a chosen row
+     or a hover plate. Both grays for words keep 4.5:1 on a hover plate inside a dialog. */
   --line: rgba(255, 255, 255, 0.14);
   --line2: rgba(255, 255, 255, 0.22);
   --line-strong: #7a7a74;
+  /* Fields catch the light along the top, with a narrow shade under the face. */
+  --field-line: rgba(255, 255, 255, 0.07);
+  --field-highlight: rgba(255, 255, 255, 0.035);
+  --field-shade: rgba(0, 0, 0, 0.32);
   --ink: #efefec;
   --ink2: #d6d6d2;
   --muted: #aaaaa5;
@@ -86,6 +98,10 @@
      it still 4.5:1, under light's shadow made deeper. */
   --chosen-bg: #282827;
   --chosen-press: inset 0 2px 5px rgba(0, 0, 0, 0.9), inset 0 1px 1.5px rgba(0, 0, 0, 0.7);
+  --msg-bubble: var(--raised-2);
+  /* A key here is a lighter plate on the bubble: no shadow reads on it. */
+  --msg-key: rgba(255, 255, 255, 0.1);
+  --msg-key-lift: none;
 }
 :root,
 [data-theme] {
@@ -154,18 +170,28 @@
   --dialog-xl: 1200px;
   /* Every card under a message (a receipt, the tools, an approval, a file, a voice message): one width. */
   --msg-card-w: 640px;
+  /*
+   * A request's width, narrower than a card of content since it holds a decision (ADR 0273, addendum of 2026-12-14,
+   * second round): a white card's in the looks without bubbles, its buttons at their words' width; the agent's bubble's
+   * in Bolhas, its buttons halves of it.
+   */
+  --msg-ask-w: 440px;
+  --msg-ask-bubble-w: 340px;
   /* A message's bubble: its corners, and the corner a run's rows share (squared off toward the next row). */
   --bubble-r: var(--radius-xl);
   --bubble-r-joined: var(--radius-sm);
   /*
    * Every card in a message (`.ac-msgcard`): the bubble's corners, the one toward the speaker cut as a run's joined
-   * corner, so the card reads as the turn going on. One face, a step above the page with a hairline, never the bubble's
-   * gray: gray is the words' bubble alone, and wells (code, charts).
+   * corner, so the card reads as the turn going on. The bubbles' own material (ADR 0259, addendum of 2026-12-14):
+   * someone else's bubble's gray with no line, what it holds on wells of the page's color, so a turn reads as one
+   * stack of the same frames.
    */
   --msg-card-r: var(--bubble-r);
   --msg-card-cut: var(--bubble-r-joined);
-  --msg-card-face: var(--raised-2);
-  --msg-card-edge: var(--card-shadow);
+  --msg-card-face: var(--msg-bubble);
+  --msg-card-edge: none;
+  /* What a card holds (a detail, an option, a field, a second button) stands on this: the page's color on the gray. */
+  --msg-card-well: var(--bg);
   --msg-card-pad: var(--space-3) var(--space-4);
   /* The least a button with a plate stands from the edges of its row or card. */
   --action-clear: var(--space-2);

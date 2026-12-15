@@ -164,7 +164,7 @@ describe("the conversation's rows", () => {
     expect(messages).not.toContain("waits");
     // Nor the DM and channel lists, read again with each message: only the thread head's words and count, and the
     // consulted agents' words folded into their askers' quotes, kept until a fold changes (`relaysKey`).
-    expect(messages).toContain("}, [isThread, threadId, list, replyCount, superseded, timeLines, relays, t]);");
+    expect(messages).toContain("}, [isThread, threadId, list, replyCount, superseded, style, relays, t]);");
     expect(chat).toContain("const relays = useMemo(() => relaysNow, [relaysKey]);");
     expect(chat).toContain("[browsing, held, making, waits],");
     expect(chat).toContain('() => messageRows.flatMap((r) => (r.kind === "message" ? [r.message] : [])),');
@@ -495,7 +495,7 @@ describe("a voice message's row", () => {
 
   test("it plays at once with its button spinning; only a failed player asks the server whether the audio is gone", () => {
     expect(row).toContain("const starting = useSyncExternalStore(subscribePlayback, startingId) === clipId;");
-    expect(row).toContain('<ActivityIndicator size="small" color={c.bg} />');
+    expect(row).toContain('<ActivityIndicator size="small" color={own?.fill ?? c.bg} />');
     const toggle = between(row, "const toggle = () => {", "const seek =");
     expect(toggle.indexOf("const failed = (reason?: unknown) => {")).toBeGreaterThan(-1);
     expect(toggle.indexOf("isGone?.()")).toBeGreaterThan(toggle.indexOf("const failed = (reason?: unknown) => {"));

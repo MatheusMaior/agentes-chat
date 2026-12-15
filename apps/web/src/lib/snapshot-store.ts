@@ -11,11 +11,13 @@ const KEY = "chats";
 const chatMemory = new Map<string, string>();
 let shellMemory: string | null = null;
 let seededFromDesktop = false;
+// Never fill memory with the result of a read started before a clear.
+let generation = 0;
 
 function seedDesktopMemory() {
   if (seededFromDesktop) return;
   seededFromDesktop = true;
-  const preloaded = desktopCache.preload();
+  const preloaded = desktopCache.takePreload();
   if (!preloaded) return;
   for (const [k, v] of Object.entries(preloaded)) {
     if (typeof v !== "string") continue;
@@ -65,8 +67,9 @@ async function run<T>(
 
 /** Loads persisted browser IndexedDB tier-2 chats into `chatMemory` in the background so switches hydrate synchronously. */
 async function warmBrowserChats() {
+  const at = generation;
   const conn = await open();
-  if (!conn?.objectStoreNames.contains(CHATS_STORE)) return;
+  if (at !== generation || !conn?.objectStoreNames.contains(CHATS_STORE)) return;
   await new Promise<void>((resolve) => {
     try {
       const tx = conn.transaction(CHATS_STORE, "readonly");
@@ -74,7 +77,7 @@ async function warmBrowserChats() {
       const req = store.openCursor();
       req.onsuccess = () => {
         const cursor = req.result;
-        if (!cursor) return resolve();
+        if (!cursor || at !== generation) return resolve();
         if (typeof cursor.key === "string" && typeof cursor.value === "string" && !chatMemory.has(cursor.key)) {
           chatMemory.set(cursor.key, cursor.value);
         }
@@ -101,39 +104,35 @@ export const snapshotStore: SnapshotStorage = {
   read: async () => {
     seedDesktopMemory();
     if (shellMemory !== null) return shellMemory;
-    if (hasDesktopCache()) {
-      const native = await desktopCache.get("shell");
-      if (native !== null) {
-        shellMemory = native;
-        return native;
-      }
-    }
-    const value = await run<unknown>(STORE, "readonly", (s) => s.get(KEY));
+    const at = generation;
+    const native = hasDesktopCache();
+    const value = native ? await desktopCache.get("shell") : await run<unknown>(STORE, "readonly", (s) => s.get(KEY));
+    if (at !== generation) return null;
+    if (shellMemory !== null) return shellMemory;
     if (typeof value === "string") {
       shellMemory = value;
-      void warmBrowserChats();
+      if (!native) void warmBrowserChats();
       return value;
     }
     return null;
   },
   write: async (value) => {
+    seedDesktopMemory();
     shellMemory = value;
     if (hasDesktopCache()) {
-      const preloaded = desktopCache.preload();
-      if (preloaded) preloaded.shell = value;
       await desktopCache.set("shell", value);
       return;
     }
     await run(STORE, "readwrite", (s) => s.put(value, KEY));
   },
   remove: async () => {
+    generation++;
+    // A device account switch clears before the very first read. Do not seed the previous account later.
+    seededFromDesktop = true;
+    desktopCache.takePreload();
     shellMemory = null;
     chatMemory.clear();
     if (hasDesktopCache()) {
-      const preloaded = desktopCache.preload();
-      if (preloaded) {
-        for (const k of Object.keys(preloaded)) delete preloaded[k];
-      }
       await desktopCache.clear();
       return;
     }
@@ -144,24 +143,27 @@ export const snapshotStore: SnapshotStorage = {
       seedDesktopMemory();
       return chatMemory.get(chat) ?? null;
     },
+    read: async (chat) => {
+      const at = generation;
+      const raw = hasDesktopCache()
+        ? await desktopCache.get(`chat:${chat}`)
+        : await run<unknown>(CHATS_STORE, "readonly", (s) => s.get(chat));
+      return at === generation && typeof raw === "string" ? raw : null;
+    },
     write: async (chat, value) => {
+      seedDesktopMemory();
       chatMemory.set(chat, value);
       if (hasDesktopCache()) {
-        const key = `chat:${chat}`;
-        const preloaded = desktopCache.preload();
-        if (preloaded) preloaded[key] = value;
-        await desktopCache.set(key, value);
+        await desktopCache.set(`chat:${chat}`, value);
         return;
       }
       await run(CHATS_STORE, "readwrite", (s) => s.put(value, chat));
     },
     remove: async (chat) => {
+      seedDesktopMemory();
       chatMemory.delete(chat);
       if (hasDesktopCache()) {
-        const key = `chat:${chat}`;
-        const preloaded = desktopCache.preload();
-        if (preloaded) delete preloaded[key];
-        await desktopCache.remove(key);
+        await desktopCache.remove(`chat:${chat}`);
         return;
       }
       await run(CHATS_STORE, "readwrite", (s) => s.delete(chat));
@@ -177,7 +179,7 @@ export function registerChatHydrator(hydrate: Hydrator) {
   activeHydrator = hydrate;
 }
 
-/** Hydrates a single conversation's cached messages/threads/cards synchronously (<1ms) if saved on this device. */
+/** Hydrate a warm conversation now, or start a cold read without holding up navigation. */
 export function hydrateSavedChat(orgId: string, channelId: string): boolean {
   return activeHydrator?.(orgId, channelId) ?? false;
 }

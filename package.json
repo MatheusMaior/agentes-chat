@@ -11,7 +11,7 @@
     "start": "bun run --filter '@agenteschat/server' start",
     "build": "bun run --filter '@agenteschat/web' build && bun run --filter '@agenteschat/server' build",
     "test": "bun test",
-    "typecheck": "bun run --filter '*' typecheck",
+    "typecheck": "bun run --filter '*' --sequential --no-exit-on-error typecheck",
     "lint": "biome check .",
     "format": "biome check --write .",
     "check:boundaries": "bun scripts/check-boundaries.ts",

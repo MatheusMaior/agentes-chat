@@ -135,7 +135,7 @@ export function AgentHero({
                 <>
                   {/* Archive stands apart from the everyday actions above it. */}
                   <MenuSeparator />
-                  <MenuItem icon="archive" danger onSelect={onArchive}>
+                  <MenuItem icon="archiveBox" danger onSelect={onArchive}>
                     {t("agentPage.archive.action", g)}
                   </MenuItem>
                 </>

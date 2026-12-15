@@ -114,7 +114,10 @@ import type {
   ApprovalRule,
   ApprovalsLevel,
   AppsList,
+  ArchiveChoices,
   ArchivedChannel,
+  ArchiveHandover,
+  ArchiveImpact,
   Artifact,
   ArtifactAccess,
   ArtifactContent,
@@ -1046,7 +1049,10 @@ export interface ApiClient {
     closeSetup(orgId: string, agentId: string): Promise<Agent>;
     /** The mailboxes saving `audience` would take from it (others gave them), taking nothing: ask before widening. */
     mailLoss(orgId: string, agentId: string, audience: AgentAudience): Promise<ForeignMailbox[]>;
-    archive(orgId: string, agentId: string): Promise<void>;
+    /** With `choices` (the archive dialog), other agents take over what depends on it; without, an older server's way. */
+    archive(orgId: string, agentId: string, choices?: ArchiveChoices): Promise<ArchiveHandover | null>;
+    /** What depends on it, for the archive dialog (who manages it). */
+    archiveImpact(orgId: string, agentId: string): Promise<ArchiveImpact>;
     /** An archived agent back in the team (who manages agents); never a deleted one. */
     unarchive(orgId: string, agentId: string): Promise<void>;
     /** Deletes it for good (ADR 0082): owners and admins, archived or not. */

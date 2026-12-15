@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { featureKeysEn } from "../../src/features/i18n/keys.en";
 import { featureKeysPtBR } from "../../src/features/i18n/keys.pt-BR";
+import { workRows } from "../../src/features/me/logic";
 
 // A personal workspace on the phone (ADR 0159): the same screens and data, only what is in sight and its words change.
 const ROOT = join(import.meta.dir, "..", "..");
@@ -52,16 +53,8 @@ describe("You in a personal workspace", () => {
     expect(me).toContain("<WorkspaceMark org={org.org} size={ROW_TILE} />");
   });
 
-  test("Work leads with Routines and ends with Team, then the archived channels; a team's leads with Threads", () => {
-    const list = (name: string) => {
-      const from = me.indexOf(`const ${name}: WorkRow[] = [`);
-      return me
-        .slice(from, me.indexOf("];", from))
-        .match(/"(\w+)"/g)
-        ?.map((k) => k.replaceAll('"', ""));
-    };
-    expect(list("PERSONAL_WORK")).toEqual([
-      "routines",
+  test("Calendar includes routines and leads Work in a personal workspace", () => {
+    expect(workRows(true)).toEqual([
       "calendar",
       "issues",
       "code",
@@ -74,10 +67,12 @@ describe("You in a personal workspace", () => {
       "team",
       "archived",
     ]);
-    expect(list("TEAM_WORK")).toEqual([
+  });
+
+  test("a team's Work starts with Threads and Issues, then one Calendar entry", () => {
+    expect(workRows(false)).toEqual([
       "threads",
       "issues",
-      "routines",
       "calendar",
       "members",
       "store",
@@ -88,6 +83,9 @@ describe("You in a personal workspace", () => {
       "memory",
       "archived",
     ]);
+  });
+
+  test("Work opens the team, members, store, skills and coding screens", () => {
     // The Drive is a tab: no row of its own in You.
     expect(me).not.toContain('open("/drive")');
     expect(me).toContain('onPress={() => open("/team")}');

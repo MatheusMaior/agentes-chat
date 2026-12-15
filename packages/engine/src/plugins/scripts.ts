@@ -9,15 +9,11 @@
  * `command-policy.ts`), and a sign-in that waits for a person runs there in the background (`login/`), read by short
  * checks: the server never holds a command open for a person.
  */
+import { PLUGIN_BIN, PLUGIN_RUN } from "@agenteschat/adapters/command-policy";
 import { type PluginId, type PluginPlatform, type PluginProgram, type PluginRecipe, pluginDir } from "./catalog";
 
-/** Where plugins' programs go: not secret (the agent runs them), never on top of a program it didn't install. */
-export const PLUGIN_BIN = ".local/share/agentes-plugins/bin";
-/**
- * The launchers, under the program's name: of programs that ask the server for short-lived tokens (`serverToken`) and
- * of programs that run with variables of their own (`launcher`).
- */
-export const PLUGIN_RUN = ".local/share/agentes-plugins/run";
+// The runner puts both on each agent's PATH, so they live beside the command policy that both import.
+export { PLUGIN_BIN, PLUGIN_RUN };
 /** What the agent runs: its launcher when the recipe has one, else the program; empty for a plugin with none. */
 export const pluginCommand = (recipe: Pick<PluginRecipe, "program" | "serverToken" | "launcher">) =>
   recipe.program ? `~/${recipe.serverToken || recipe.launcher ? PLUGIN_RUN : PLUGIN_BIN}/${recipe.program.name}` : "";

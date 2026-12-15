@@ -23,6 +23,19 @@ const local = (rule: RecurrenceRule, from = "2026-10-12T00:00:00-03:00", n = 3) 
   );
 
 describe("next occurrences", () => {
+  test("annual event previews include the year and all-day ones omit the midnight clock", () => {
+    const labels = upcomingLabels(
+      "pt-BR",
+      { ...base, freq: "yearly", byWeekday: undefined },
+      new Date("2026-01-01T00:00:00Z"),
+      2,
+      true,
+    );
+    expect(labels[0]).toContain("2026");
+    expect(labels[1]).toContain("2027");
+    expect(labels[0]).not.toContain(":");
+  });
+
   test("every 2 weeks on Monday and Wednesday at 09:00", () => {
     expect(local({ ...base, interval: 2, byWeekday: ["MO", "WE"] }, undefined, 4)).toEqual([
       "2026-10-12 09:00",

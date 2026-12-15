@@ -1,3 +1,4 @@
+import { DATA_SERIES } from "@agenteschat/tokens/data";
 import type { TFunction } from "i18next";
 import type { OrgStanding, WorkspaceLimits } from "../api/types";
 import { billingHoldOf } from "./billing";
@@ -123,6 +124,26 @@ export function storageLevel(limits: WorkspaceLimits | undefined) {
   const { usedBytes, limitBytes } = limits.storage;
   const level = usedBytes >= limitBytes ? "full" : usedBytes >= limitBytes * STORAGE_NEAR ? "near" : "ok";
   return { usedBytes, limitBytes, level } as const;
+}
+
+/**
+ * Storage as people see it, one number (the plan's): Drive's files, none counted on the workspace's own bucket, and
+ * what its Cloud computer's disk holds (`computerStorage`'s `usedGb`). Each store is capped at the number apart, so
+ * `usedBytes` may pass it. Null without a storage limit.
+ */
+/** The storage bar's two parts' colors, each theme's, in the bar's order. */
+export const STORAGE_PARTS = [
+  { key: "files", ...DATA_SERIES[0] },
+  { key: "computer", ...DATA_SERIES[1] },
+] as const;
+
+export function storageUse(limits: WorkspaceLimits | undefined, computerGb: number | null) {
+  if (!limits || limits.storage.limitBytes === null) return null;
+  const { limitBytes } = limits.storage;
+  const filesBytes = limits.storage.ownStorage ? 0 : limits.storage.usedBytes;
+  const computerBytes = (computerGb ?? 0) * 2 ** 30;
+  const usedBytes = filesBytes + computerBytes;
+  return { filesBytes, computerBytes, usedBytes, limitBytes, freeBytes: Math.max(0, limitBytes - usedBytes) };
 }
 
 /**

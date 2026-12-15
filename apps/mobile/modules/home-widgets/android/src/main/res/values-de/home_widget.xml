@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="home_widget_name">Dashboard-Widget</string>
+  <string name="home_widget_choose">Widget auswählen</string>
+  <string name="home_widget_description">Sieh dir die neuesten Daten eines Dashboards an.</string>
+  <string name="home_widget_empty">Öffne ein Widget in agentes und füge es dem Startbildschirm hinzu.</string>
+</resources>

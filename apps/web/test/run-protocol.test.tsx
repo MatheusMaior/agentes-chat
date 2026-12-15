@@ -7,6 +7,7 @@ import type { Message, RunStep } from "@agenteschat/client";
 import { applyChannelEvent, emptyStreams, reconcileRuns, type StreamsState } from "@agenteschat/client";
 import { splitCanceled, stopsMovedOn, workFromSteps } from "@agenteschat/client/lib/work";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
+import { stoppedReplies } from "../stories/chat/stopped";
 import { ADA_ID, createFakeApi, ENG_ID, ORG_ID, seedState, withRightHand } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
@@ -159,6 +160,28 @@ describe("in the channel", () => {
     await settle(3);
     expect(state.calls.find((c) => c.method === "agents.continueRun")?.args).toEqual([ORG_ID, "r-stopped"]);
     expect(within(msg).queryByRole("button", { name: "Continuar" })).toBeNull();
+  });
+
+  test("a stopped reply with no words: its line is the first part under the name, as the kit's rule places it", async () => {
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(stoppedReplies(seedState())) });
+    await settle(5);
+    const lines = [...document.querySelectorAll<HTMLElement>(".ac-msg__body > .run-canceled")];
+    const [atlas, ada, again] = lines;
+    expect(lines.length).toBe(3);
+    // components.css lifts a non-button event line that follows the name (or a grouped row's hidden name).
+    for (const line of [ada, again]) {
+      expect(line?.classList.contains("ac-eventpill")).toBe(true);
+      expect(line?.querySelector(".ac-btn")).toBeNull();
+    }
+    // Continue is the pill's own action, not a kit button: the line with it is lifted too.
+    expect(again?.querySelector(".ac-eventpill__action")?.textContent).toBe("Continuar");
+    // Past the work that says itself on the name's line while it is closed, as the words are.
+    const above = ada?.previousElementSibling;
+    expect(above?.matches(".ac-tools--away:not([data-open])")).toBe(true);
+    expect(above?.previousElementSibling?.matches(".ac-msg__head")).toBe(true);
+    expect(again?.previousElementSibling?.matches(".ac-visually-hidden:first-child")).toBe(true);
+    // After words, the line keeps the gap between parts.
+    expect(atlas?.previousElementSibling?.matches(".ac-msg__text")).toBe(true);
   });
 
   /** Ada's message in the channel, `minutes` ago. */

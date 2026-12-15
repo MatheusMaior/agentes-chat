@@ -622,12 +622,6 @@ test("resizeLanes: a lane that waits doubles within its limit and the total, qui
     quick: 18,
     long: 36,
   });
-  // Limits worked out again under the slots held: growing never shrinks a lane.
-  const lower = { lanes: { quick: 80, long: 100 }, total: 580 };
-  expect(resizeLanes({ quick: 12, long: 144 }, base, lower, { quick: calm, long: waiting })).toEqual({
-    quick: 12,
-    long: 144,
-  });
   // Waiting for nothing and half used at most: half, never below the base; a lane still using more keeps it.
   expect(resizeLanes({ quick: 24, long: 288 }, base, limits, { quick: calm, long: calm })).toEqual({
     quick: 12,
@@ -653,9 +647,6 @@ test("laneLimits: runs as far as half the memory holds them, quick jobs 4 per co
   expect(laneLimits(base, host)).toEqual({ lanes: { quick: 80, long: runs }, total: 160 });
   // The ceiling set says more than the connections.
   expect(laneLimits(base, host, 200).total).toBe(200);
-  // Worked out while runs go: what they hold is counted back as theirs, not the process's.
-  const busy = { ...host, rssBytes: 0.5 * gb + 100 * RUN_MEMORY_BYTES, running: 100 };
-  expect(laneLimits(base, busy).lanes.long).toBe(runs);
   expect(laneLimits(base, { ...host, memoryBytes: gb / 4, rssBytes: gb / 8 }).total).toBe(80 + 36);
   // A small box never goes below where the slots start.
   expect(laneLimits(base, { memoryBytes: gb / 2, rssBytes: gb / 2, dbConnections: 2 })).toEqual({
@@ -902,10 +893,10 @@ test("createOutboxPump.tune: nothing grows while the processor, the database or 
     return [t.quick, t.long, t.braked];
   };
   expect(await step({ lateBeats: 31 })).toEqual([2, 6, ["processor"]]);
-  // No room left under the shed line for one more run: nothing grows.
+  // No room left under the growth line (800) for one more run: nothing grows, nor sheds yet.
   expect(await step({ rssBytes: runs(849.5) })).toEqual([2, 6, ["memory"]]);
   // Room for 4 more: the quick lane takes 2, the long lane the other 2, past where a fixed 70% brake held it.
-  expect(await step({ rssBytes: runs(846) })).toEqual([4, 8, []]);
+  expect(await step({ rssBytes: runs(796) })).toEqual([4, 8, []]);
   const execute = db.execute;
   db.execute = (async (query: Parameters<typeof execute>[0]) => {
     await Bun.sleep(POOL_SLOW_MS + 50);
@@ -942,26 +933,23 @@ test("createOutboxPump.tune: a quiet step while memory brakes keeps the long lan
   expect((await pump.tune({ rssBytes: runs(100) })).long).toBe(6);
 });
 
-test("createOutboxPump.tune: limits worked out at each step from the memory held then", async () => {
-  const seen: { rssBytes: number; running: number }[] = [];
+test("createOutboxPump.tune: a process holding 70% of its memory grows its long lane back after quiet steps", async () => {
+  const runs = (n: number) => n * RUN_MEMORY_BYTES;
+  const limits = { lanes: { quick: 48, long: 108 }, total: 160 };
   const pump = createOutboxPump(
     db,
     {},
-    {
-      workerId: "w",
-      maxInFlight: 8,
-      quickSlots: 2,
-      limits: (now) => {
-        seen.push(now);
-        return { lanes: { quick: 8, long: now.rssBytes > 500 ? 6 : 24 }, total: 32 };
-      },
-    },
+    { workerId: "w", maxInFlight: 48, quickSlots: 12, limits, memoryBytes: runs(1000) },
   );
   await enqueue(db, job("agent_run.execute", { runAt: at(-60_000) }));
-  expect((await pump.tune({ rssBytes: 100 })).long).toBe(12);
-  // The process now holds more: its long lane may grow no further, and keeps what it has.
-  expect((await pump.tune({ rssBytes: 600 })).long).toBe(12);
-  expect(seen.at(-1)).toEqual({ rssBytes: 600, running: 0 });
+  expect((await pump.tune({ rssBytes: runs(100) })).long).toBe(72);
+  expect((await pump.tune({ rssBytes: runs(100) })).long).toBe(108);
+  await db.delete(schema.outbox);
+  expect(await pump.tune({ rssBytes: runs(700) })).toMatchObject({ long: 54, braked: [] });
+  expect((await pump.tune({ rssBytes: runs(700) })).long).toBe(36);
+  await enqueue(db, job("agent_run.execute", { runAt: at(-60_000) }));
+  expect((await pump.tune({ rssBytes: runs(700) })).long).toBe(72);
+  expect((await pump.tune({ rssBytes: runs(700) })).long).toBe(108);
 });
 
 test("createOutboxPump: runs left running past a memory shed keep no quick job waiting", async () => {

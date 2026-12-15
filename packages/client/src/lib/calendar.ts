@@ -1,5 +1,8 @@
-import type { Actor, CalendarEvent, CalendarRange, RoutineTarget } from "../api/types";
-import { formatTime, uses12h } from "./format";
+import { offsetMinutes } from "@agenteschat/ui/timezones";
+import type { Actor, CalendarEvent, CalendarProposal, CalendarRange, RoutineTarget } from "../api/types";
+import { formatTime, toYmd, uses12h } from "./format";
+import { can } from "./permissions";
+import { timezoneName } from "./routines";
 
 export { uses12h };
 
@@ -19,6 +22,35 @@ export type RsvpStatus = CalendarEvent["rsvp"][number]["status"];
 /** The viewer's answer to an event they're invited to; null when they aren't. */
 export const myRsvp = (event: Pick<CalendarEvent, "rsvp"> | undefined, userId: string) =>
   event?.rsvp.find((r) => r.type === "person" && r.id === userId)?.status ?? null;
+
+/** Mirrors the calendar's requireEventEditor for both the editor and the drag handles. */
+export const canEditEvent = (org: Parameters<typeof can>[0], creator: Actor | undefined, meId: string | null) =>
+  (creator?.type === "person" && creator.id === meId) || can(org, "configure");
+
+/** Keep long meeting tokens out of the event summary. A room name stays plain text. */
+export function eventLink(location?: string | null) {
+  if (!location || !/^https?:\/\//i.test(location)) return null;
+  try {
+    const url = new URL(location);
+    return { href: location, label: location.length > 42 || url.username ? url.host : location };
+  } catch {
+    return null;
+  }
+}
+
+/** The card uses the calendar's clock and the editor uses the event's. Label the former when they differ. */
+export function eventZoneNote(
+  event: Pick<CalendarEvent, "allDay" | "timezone" | "start" | "end">,
+  viewZone: string,
+  locale: string,
+) {
+  if (event.allDay || !event.timezone || event.timezone === viewZone) return "";
+  const different = [event.start, event.end].some((iso) => {
+    const at = new Date(iso);
+    return offsetMinutes(viewZone, at) !== offsetMinutes(event.timezone, at);
+  });
+  return different ? ` · ${timezoneName(viewZone, locale)}` : "";
+}
 
 /** Pixels per hour in the day/week grid. */
 export const HOUR_PX = 44;
@@ -129,10 +161,41 @@ export function rangeLabel(locale: string, view: CalendarView, days: Date[], foc
 
 // ── Items ───────────────────────────────────────────────────────────────────
 
-/**
- * Range data → items (events, reminders, issue due dates). The range's routine runs are the Routines page's horizon,
- * never the calendar's: a run is no time anyone keeps (ADR 0053 addendum 2026-11-27).
- */
+/** One forecast per routine for a single day's range. Show its next slot or, after the last one, its last slot.
+ * The server caps slots per routine per range, so a week or month's data can miss later days entirely. */
+export function dayRoutines(slots: CalendarRange["routines"], now: Date) {
+  const instant = now.toISOString();
+  const byId = new Map<string, (typeof slots)[number]>();
+  for (const slot of slots) {
+    const { target, routineId } = slot;
+    if (target.type === "widget" || (target.type === "conversation" && target.reminder)) continue;
+    const previous = byId.get(routineId);
+    if (!previous || (previous.at < instant ? slot.at > previous.at : slot.at >= instant && slot.at < previous.at)) {
+      byId.set(routineId, slot);
+    }
+  }
+  return [...byId.values()].sort((a, b) => a.at.localeCompare(b.at));
+}
+
+/** Keep the next three in sight. Towards the end of the day, fill the remaining places with the most recent. */
+export function routinePreview(slots: CalendarRange["routines"], now: Date) {
+  const sorted = dayRoutines(slots, now);
+  const instant = now.toISOString();
+  const next = sorted.findIndex((slot) => slot.at >= instant);
+  const start = Math.max(0, Math.min(next < 0 ? sorted.length : next, sorted.length - 3));
+  return { total: sorted.length, preview: sorted.slice(start, start + 3) };
+}
+
+/** The date filter uses the very same forecast as the preview, in time order. Keep the full rows' permissions. */
+export function scheduledRoutines<T extends { id: string }>(list: T[], slots: CalendarRange["routines"], now: Date) {
+  const byId = new Map(list.map((routine) => [routine.id, routine]));
+  return dayRoutines(slots, now).flatMap(({ routineId, at }) => {
+    const routine = byId.get(routineId);
+    return routine ? [{ routine, at }] : [];
+  });
+}
+
+/** Only events, reminders and due dates occupy the calendar. Routine forecasts stay separate (ADR 0053). */
 export function toItems(range: CalendarRange | undefined): CalItem[] {
   if (!range) return [];
   return [
@@ -158,7 +221,11 @@ export function toItems(range: CalendarRange | undefined): CalItem[] {
         start,
         end: end > start ? end : addMinutes(start, 30),
         allDay: e.allDay,
-        recurring: Boolean(e.rule && e.rule.freq !== "once") || e.recurrence !== "none" || Boolean(e.seriesId),
+        // Single events also carry their own id in seriesId. A detached occurrence has a different one.
+        recurring:
+          Boolean(e.rule && e.rule.freq !== "once") ||
+          e.recurrence !== "none" ||
+          Boolean(e.seriesId && e.seriesId !== e.id),
         agentId: agentAuthor ? e.createdBy.id : undefined,
         owner: e.createdBy,
         eventId: e.id,
@@ -369,6 +436,59 @@ export function dayEntries(items: CalItem[], day: Date): DayEntry[] {
     .filter((it) => onDay(it, day))
     .map((item): DayEntry => ({ key: item.key, item, at: item.start }))
     .sort((a, b) => Number(b.item.allDay) - Number(a.item.allDay) || a.at.getTime() - b.at.getTime());
+}
+
+/** An all-day row of a day (a task due, an all-day event): first in its day, with no time of its own. */
+export const isAllDayEntry = (e: DayEntry) => e.item.allDay;
+
+/** The agents' proposals still waiting for an answer that fall on `day`, by their start. */
+export const proposalsOn = (proposals: readonly CalendarProposal[], day: Date) =>
+  proposals
+    .filter((p) => p.status === "pending" && sameDay(new Date(p.start), day))
+    .sort((a, b) => a.start.localeCompare(b.start));
+
+/** One row of a day in the order it shows: an item, or an agent's proposed time placed at its start. */
+export type DayRow = { kind: "entry"; entry: DayEntry } | { kind: "proposal"; proposal: CalendarProposal };
+
+/** A day's rows with its proposals among them, by time (all day first). */
+export function dayRows(entries: readonly DayEntry[], proposals: readonly CalendarProposal[]): DayRow[] {
+  const rows: (DayRow & { at: number; allDay: boolean })[] = [
+    ...entries.map((entry) => ({
+      kind: "entry" as const,
+      entry,
+      at: entry.at.getTime(),
+      allDay: isAllDayEntry(entry),
+    })),
+    ...proposals.map((proposal) => ({
+      kind: "proposal" as const,
+      proposal,
+      at: new Date(proposal.start).getTime(),
+      allDay: false,
+    })),
+  ];
+  return rows
+    .sort((a, b) => Number(b.allDay) - Number(a.allDay) || a.at - b.at)
+    .map(({ at: _at, allDay: _allDay, ...row }) => row as DayRow);
+}
+
+/** The rows of one day of a range. */
+export const rowsOn = (items: CalItem[], proposals: readonly CalendarProposal[], day: Date) =>
+  dayRows(dayEntries(items, day), proposalsOn(proposals, day));
+
+/**
+ * The days of a range that have something (an item that falls on them, all its days for one that spans several, or a
+ * proposal waiting), by `YYYY-MM-DD`: one quiet dot each on the grid and the strip.
+ */
+export function busyDays(
+  items: readonly CalItem[],
+  proposals: readonly CalendarProposal[],
+  from: Date,
+  to: Date,
+): Set<string> {
+  const out = new Set<string>();
+  for (let d = startOfDay(from); d < to; d = addDays(d, 1)) if (items.some((it) => onDay(it, d))) out.add(toYmd(d));
+  for (const p of proposals) if (p.status === "pending") out.add(toYmd(new Date(p.start)));
+  return out;
 }
 
 export interface Bar {

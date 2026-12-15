@@ -394,6 +394,10 @@
             "minItems": 1,
             "maxItems": 40
           },
+          "notes": {
+            "type": "string",
+            "maxLength": 8000
+          },
           "maxTokens": {
             "type": "integer",
             "minimum": 1,

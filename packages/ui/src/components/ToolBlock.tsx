@@ -1,7 +1,9 @@
-import { Fragment, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { Fragment, type ReactNode, useContext, useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { cx } from "../cx";
 import { useMorph } from "../motion";
 import type { AgentColor } from "./AgentLook";
+import { WorkPlace } from "./Message";
 import { PixelDone, PixelFail, PixelStop } from "./PixelMarks";
 import { PixelSpinner } from "./PixelSpinner";
 import { Tip } from "./Tip";
@@ -66,6 +68,7 @@ export function ToolBlock({
   onToggle,
   className,
   one = false,
+  quiet = false,
 }: {
   logos: ReactNode[];
   head: ToolBlockHead;
@@ -80,7 +83,13 @@ export function ToolBlock({
   className?: string;
   /** The work is one call: its line in place of the head ("Criou uma rotina", not "Usou 1 ferramenta"). */
   one?: boolean;
+  /**
+   * Done, in a message: one quiet line, `label` (a lone call's own words) and a chevron, on the name's line where the
+   * message has one, else where that line would be; open, its lines are a card under it, before the words.
+   */
+  quiet?: boolean;
 }) {
+  const place = useContext(WorkPlace);
   const [open, setOpen] = useState(defaultOpen);
   // Its work finishing (a head that changes, lines that come and go): the block glides to its new height.
   const box = useRef<HTMLElement>(null);
@@ -91,6 +100,20 @@ export function ToolBlock({
   const only = one ? items.find((i) => i.kind === "line") : undefined;
   // Closed, it is a quiet line under the words; open, a card in the message's one frame.
   const [lineOpen, setLineOpen] = useState(only?.kind === "line" && only.line.defaultOpen === true);
+  if (quiet && place !== undefined) {
+    return (
+      <QuietTools
+        place={place}
+        label={label}
+        head={head}
+        items={items}
+        color={color}
+        onToggle={onToggle}
+        className={className}
+        one={one}
+      />
+    );
+  }
   if (only?.kind === "line") {
     const notes = items.flatMap((i) => (i.kind === "note" ? [i] : []));
     const detail =
@@ -171,6 +194,117 @@ export function ToolBlock({
         </div>
       </div>
     </section>
+  );
+}
+
+/**
+ * A done reply's work in a message (`ToolBlock`'s `quiet`, ADR 0273, addendum of 2026-12-14, second round): one quiet
+ * line, its words and a chevron, faint as the name's line it stands on (the message's `WorkPlace`) or where that line
+ * would be (a grouped row, a conversation with no names, Compact after the words). Open, its lines are a card under it,
+ * before the words; a lone call's line opens on what it was given and answered at once. Its lines stay once opened, so
+ * closing folds them away smoothly; closed on the name's line, it takes no room between the name and the words.
+ */
+function QuietTools({
+  place,
+  label,
+  head,
+  items,
+  color,
+  onToggle,
+  className,
+  one,
+}: {
+  place: HTMLElement | null;
+  label: string;
+  /** What the block's head would say ("Usou 4 ferramentas", "6 s"): the line's description for screen readers. */
+  head: ToolBlockHead;
+  items: ToolBlockItem[];
+  color: AgentColor | undefined;
+  onToggle: ((open: boolean) => void) | undefined;
+  className: string | undefined;
+  one: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [shown, setShown] = useState(false);
+  const box = useRef<HTMLElement>(null);
+  useMorph(box);
+  const id = useId();
+  const only = one ? items.find((i) => i.kind === "line") : undefined;
+  const lone = only?.kind === "line" ? only.line : null;
+  const notes = items.flatMap((i) => (i.kind === "note" ? [i] : []));
+  const lines: ToolBlockItem[] = lone
+    ? [
+        {
+          kind: "line",
+          line: {
+            ...lone,
+            defaultOpen: true,
+            detail:
+              notes.length > 0 ? (
+                <>
+                  {notes.map((n) => (
+                    <p key={n.key} className="ac-tools__note">
+                      {n.node}
+                    </p>
+                  ))}
+                  {lone.detail}
+                </>
+              ) : (
+                lone.detail
+              ),
+          },
+        },
+      ]
+    : items;
+  const via = (
+    <button
+      type="button"
+      className="ac-tools__via"
+      aria-expanded={open}
+      aria-controls={id}
+      aria-description={
+        lone ? undefined : [head.text === label ? null : head.text, head.time].filter(Boolean).join(", ") || undefined
+      }
+      onClick={() => {
+        setOpen(!open);
+        setShown(true);
+        onToggle?.(!open);
+      }}
+    >
+      {lone ? lone.label : label}
+      {lone?.state === "fail" && <Mark state="fail" color={color} />}
+      <Chevron className="ac-tools__chev" />
+    </button>
+  );
+  return (
+    <>
+      {place && createPortal(via, place)}
+      <section
+        ref={box}
+        className={cx("ac-tools ac-tools--quiet", place && "ac-tools--away", className)}
+        aria-label={label}
+        data-open={open || undefined}
+      >
+        {!place && via}
+        <div className={cx("ac-tools__fold", open && "ac-msgcard")} id={id} data-folded={!open || undefined}>
+          <div>
+            {shown && (
+              <ol className="ac-tools__lines">
+                {lines.map((item) =>
+                  item.kind === "note" ? (
+                    <li key={item.key} className="ac-tools__note">
+                      {item.node}
+                    </li>
+                  ) : (
+                    <Line key={item.line.key} line={item.line} color={color} />
+                  ),
+                )}
+              </ol>
+            )}
+          </div>
+        </div>
+      </section>
+    </>
   );
 }
 

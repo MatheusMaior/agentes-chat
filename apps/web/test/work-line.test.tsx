@@ -71,11 +71,28 @@ async function open(view: WorkView) {
   return document.querySelector(".work-card") as HTMLElement;
 }
 
+test("a finished job keeps its status, duration and result link together, without repeating the speaker", async () => {
+  const line = await open(
+    work({
+      status: "done",
+      state: null,
+      startedAt: new Date(60_000).toISOString(),
+      finishedAt: new Date(120_000).toISOString(),
+      resultMessageId: "report",
+      issue: null,
+    }),
+  );
+  expect(line.querySelector(".ac-avatar, img, .work-card__badge")).toBeNull();
+  expect(line.querySelector(".work-card__state")?.textContent).toContain("Pronto · 1\u00a0min");
+  expect(within(line).getByRole("button", { name: "Ver resultado" })).toBeTruthy();
+  expect(within(line).queryByRole("button", { name: /^Parar/ })).toBeNull();
+});
+
 describe("Esperando sua resposta, in the chat", () => {
   test("the card says what it asks, in place of the last update, and Abrir thread opens the panel beside the chat", async () => {
     const line = await open(work());
     expect(line.querySelector(".work-card__title")?.textContent).toBe("Em segundo plano");
-    expect(line.querySelector(".work-card__badge")?.textContent).toBe("Esperando sua resposta");
+    expect(line.querySelector(".work-card__label")?.textContent).toBe("Esperando sua resposta");
     const asked = line.querySelector(".work-card__question") as HTMLElement;
     expect(asked.textContent).toBe(QUESTION);
     expect(asked.getAttribute("title")).toBe(QUESTION);
@@ -108,7 +125,7 @@ describe("Esperando sua resposta, in the chat", () => {
     cleanup();
     const busy = await open(work({ state: "working", question: null }));
     expect(within(busy).queryByRole("button", { name: "Abrir thread" })).toBeNull();
-    expect(busy.querySelector(".work-card__badge")?.textContent).toBe("Trabalhando");
+    expect(busy.querySelector(".work-card__label")?.textContent).toBe("Trabalhando");
     expect(busy.querySelector(".work-card__question")).toBeNull();
     expect(busy.querySelector(".work-card__update")?.textContent).toBe("Revisei a lista.");
     // The stop square says what it stops.

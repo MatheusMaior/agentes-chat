@@ -98,7 +98,7 @@ describe("the paid moment where the return lands", () => {
     expect(screen().getAllByRole("dialog")).toHaveLength(1);
     expect(card()).toBeNull();
     expect(dialog.querySelector(".arrival-lede__title")?.textContent).toBe(ON);
-    expect(dialog.textContent).toContain("Espaço para 3 pessoas e 50 GB de arquivos.");
+    expect(dialog.textContent).toContain("Espaço para 3 pessoas e 50 GB de armazenamento.");
     expect(dialog.querySelector(".paid-scene")).toBeTruthy();
     // Never the words of a team already working: the plan is on, nothing more.
     expect(dialog.textContent).not.toContain("de pé");
@@ -232,7 +232,7 @@ describe("the plan card in Settings", () => {
   test("names the plan and its period first, from the paid return as the moment does, and keeps it for the tab", async () => {
     const { router } = await open(bought(), `${SETTINGS}?paid=1&plan=team&period=year`);
     expect(screen().getByRole("dialog", { name: "Você está no plano Equipe, anual" })).toBeTruthy();
-    expect(rows()).toEqual(["Plano: Equipe, anual", "Pessoas: Sem limite", "Arquivos: Sem limite"]);
+    expect(rows()).toEqual(["Plano: Equipe, anual", "Pessoas: Sem limite", "Armazenamento: Sem limite"]);
     // The address has forgotten the return as the moment showed: the tab still knows what it bought.
     expect((router.state.location.search as Record<string, unknown>).plan).toBeUndefined();
     cleanup();
@@ -247,10 +247,10 @@ describe("the plan card in Settings", () => {
 
   test("a tab that saw no return, or a plan not in force yet: as before, people and files", async () => {
     await open(bought(), SETTINGS);
-    expect(rows()).toEqual(["Pessoas: Sem limite", "Arquivos: Sem limite"]);
+    expect(rows()).toEqual(["Pessoas: Sem limite", "Armazenamento: Sem limite"]);
     cleanup();
     await open(held(bought()), `${SETTINGS}?paid=1&plan=team&period=year`);
-    expect(rows()).toEqual(["Pessoas: Sem limite", "Arquivos: Sem limite"]);
+    expect(rows()).toEqual(["Pessoas: Sem limite", "Armazenamento: Sem limite"]);
   });
 });
 
@@ -323,7 +323,7 @@ describe("with the arrival (a workspace that opens right after its onboarding)",
     const paid = screen().getByRole("dialog", { name: ON });
     expect(screen().getAllByRole("dialog")).toHaveLength(1);
     expect(card()).toBeNull();
-    expect(paid.textContent).toContain("Sem limite de pessoas nem de arquivos.");
+    expect(paid.textContent).toContain("Sem limite de pessoas nem de armazenamento.");
     await click(within(paid).getByRole("button", { name: /Continuar/ }));
     const welcome = screen().getByRole("dialog", { name: WELCOME });
     expect(screen().getAllByRole("dialog")).toHaveLength(1);
@@ -359,7 +359,7 @@ describe("the worst case (measured by CI's geometry capture)", () => {
     const dialog = screen().getByRole("dialog", { name: `Du nutzt jetzt ${plan}, jährlich` });
     expect(dialog.textContent).toContain("Hallo, Aleksandra");
     // The seats as German writes the number.
-    expect(dialog.textContent).toContain("Platz für 1.284 Personen und 2 TB an Dateien.");
+    expect(dialog.textContent).toContain("Platz für 1.284 Personen und 2 TB Speicher.");
     expect(dialog.textContent).toContain("Dein Computer wird vorbereitet. Wir sagen dir Bescheid, sobald er läuft.");
     expect(
       within(dialog).getByRole("button", { name: /Mit Maximiliana Bartholomew-Fitzgerald sprechen/ }),

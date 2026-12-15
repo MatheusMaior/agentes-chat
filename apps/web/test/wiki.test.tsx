@@ -5,7 +5,9 @@ setupDom();
 
 import { ApiError, type WikiGraph } from "@agenteschat/client";
 import {
+  labelWidth,
   outlineOf,
+  placeLabels,
   prefixLines,
   resolveWikiLink,
   splitSection,
@@ -143,10 +145,120 @@ describe("wiki rules", () => {
     expect([...neighborsOf(g, "a")].sort()).toEqual(["b", "c"]);
   });
 
+  test("graph layout: 40 pages spread inside the padded box, no dot on another, none on the walls; 1 sits in the middle, 0 is empty", () => {
+    const nodes = Array.from({ length: 40 }, (_, i) => ({ slug: `p${i}` }));
+    const edges = [
+      ...[1, 2, 3, 4, 5, 6].map((i) => ({ from: "p0", to: `p${i}` })),
+      { from: "p7", to: "p8" },
+      { from: "p8", to: "p9" },
+      { from: "p10", to: "p11" },
+    ];
+    const pad = { top: 60, right: 48, bottom: 60, left: 48 };
+    for (const [w, h] of [
+      [560, 560],
+      [1248, 560],
+      [400, 560],
+    ] as const) {
+      const placed = layoutGraph({ nodes, edges }, w, h, 240, pad);
+      expect(placed).toHaveLength(40);
+      const xs = placed.map((p) => p.x);
+      const ys = placed.map((p) => p.y);
+      expect(Math.min(...xs)).toBeGreaterThanOrEqual(pad.left);
+      expect(Math.max(...xs)).toBeLessThanOrEqual(w - pad.right);
+      expect(Math.min(...ys)).toBeGreaterThanOrEqual(pad.top);
+      expect(Math.max(...ys)).toBeLessThanOrEqual(h - pad.bottom);
+      // The cloud uses the box: most of its width and height, not a corner or a line on one wall.
+      expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan((w - pad.left - pad.right) * 0.6);
+      expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan((h - pad.top - pad.bottom) * 0.6);
+      // Only a few on the box's edges, as the old layout pinned every unlinked page to the walls.
+      const onWall = placed.filter((p) => p.x <= pad.left + 2 || p.x >= w - pad.right - 2).length;
+      expect(onWall).toBeLessThanOrEqual(4);
+      let closest = Number.POSITIVE_INFINITY;
+      for (const a of placed)
+        for (const b of placed) if (a !== b) closest = Math.min(closest, Math.hypot(a.x - b.x, a.y - b.y));
+      expect(closest).toBeGreaterThanOrEqual(18);
+      // Linked pages keep a name's line between them, whatever the box's shape.
+      const linked = new Set(edges.flatMap((e) => [e.from, e.to]));
+      const hubs = placed.filter((p) => linked.has(p.slug));
+      for (const p of hubs)
+        for (const q of hubs) if (p !== q) expect(Math.hypot(p.x - q.x, p.y - q.y)).toBeGreaterThanOrEqual(44);
+    }
+    expect(layoutGraph({ nodes: [{ slug: "solo" }], edges: [] }, 600, 400, 240, pad)).toEqual([
+      { slug: "solo", x: 300, y: 200 },
+    ]);
+    expect(layoutGraph({ nodes: [], edges: [] }, 600, 400)).toEqual([]);
+  });
+
+  test("graph labels: the first ones win, under, over or beside the dot, never over a label or a dot, inside the box", () => {
+    const hub = { id: "hub", x: 200, y: 100, r: 10, width: labelWidth("Product overview") };
+    const near = { id: "near", x: 250, y: 96, r: 6, width: labelWidth("Pricing and plans") };
+    const edge = { id: "edge", x: 395, y: 40, r: 6, width: labelWidth("A long page title at the edge") };
+    const out = { id: "out", x: 900, y: 40, r: 6, width: 40 };
+    const at = placeLabels([hub, near, edge, out], 400, 300);
+    // Under the hub.
+    expect(at.get("hub")).toEqual({ x: 200, top: 112 });
+    // Under it would cross the hub's label: over its dot instead.
+    expect(at.get("near")).toEqual({ x: 250, top: 72 });
+    // Its dot is outside the box.
+    expect(at.has("out")).toBe(false);
+    // Beside its own dot at the box's side, moved in, it would cover that dot: never.
+    const side = { id: "side", x: 392, y: 280, r: 6, width: 120 };
+    const sideAt = placeLabels([side], 400, 300).get("side");
+    expect(sideAt?.top).toBe(256);
+    expect(sideAt && Math.abs(sideAt.x - 392) < 6 + 60 && sideAt.top + 16 > 274 && sideAt.top < 286).toBe(false);
+    // Moved in from the right side, whole.
+    expect((at.get("edge")?.x ?? 0) + edge.width / 2).toBeLessThanOrEqual(400);
+    // A dot under it: the label goes over.
+    expect(placeLabels([hub, { ...out, x: 200, y: 122 }], 400, 300).get("hub")).toEqual({ x: 200, top: 72 });
+    // Boxed in on every side: none.
+    const ring = [
+      { ...out, id: "s", x: 200, y: 122 },
+      { ...out, id: "n", x: 200, y: 78 },
+      { ...out, id: "e", x: 260, y: 100 },
+      { ...out, id: "w", x: 140, y: 100 },
+    ];
+    expect(placeLabels([hub, ...ring], 400, 300).has("hub")).toBe(false);
+    // The hovered page's label shows whatever it covers.
+    expect(placeLabels([{ ...hub, always: true }, ...ring], 400, 300).has("hub")).toBe(true);
+    expect(labelWidth("页面")).toBe(24);
+  });
+
+  test("graph labels: the biggest hub always gets one; on hover the others stay where they were", () => {
+    const hub = { id: "hub", x: 200, y: 100, r: 10, width: 90, always: true };
+    const ring = [
+      { id: "s", x: 200, y: 122, r: 6, width: 40 },
+      { id: "n", x: 200, y: 78, r: 6, width: 40 },
+      { id: "e", x: 235, y: 100, r: 6, width: 40 },
+      { id: "w", x: 165, y: 100, r: 6, width: 40 },
+      { id: "se", x: 240, y: 125, r: 6, width: 40 },
+      { id: "sw", x: 160, y: 125, r: 6, width: 40 },
+      { id: "ne", x: 240, y: 75, r: 6, width: 40 },
+      { id: "nw", x: 160, y: 75, r: 6, width: 40 },
+    ];
+    expect(placeLabels([hub, ...ring], 400, 300).has("hub")).toBe(true);
+    expect(placeLabels([{ ...hub, always: false }, ...ring], 400, 300).has("hub")).toBe(false);
+
+    const a = { id: "a", x: 100, y: 100, r: 6, width: 60 };
+    const b = { id: "b", x: 300, y: 100, r: 6, width: 60 };
+    const c = { id: "c", x: 100, y: 200, r: 6, width: 60 };
+    const resting = placeLabels([a, b, c], 400, 300);
+    // Hovering a: b, not lit, keeps its spot; a dot lit by the hover may cover a dimmed one.
+    const lit = { ...a, always: true, lit: true };
+    const hovered = placeLabels([lit, b, c], 400, 300, { dots: [lit], prior: resting });
+    expect(hovered.get("b")).toEqual(resting.get("b"));
+    expect(hovered.get("a")).toEqual(resting.get("a"));
+    // A label that isn't lit never moves to a new spot: it hides when its own is taken.
+    const taker = { id: "t", x: 100, y: 170, r: 6, width: 200, always: true, lit: true };
+    const moved = placeLabels([taker, c], 400, 300, { dots: [taker], prior: new Map([["c", { x: 100, top: 172 }]]) });
+    expect(moved.has("c")).toBe(false);
+  });
+
   test("the full graph draws in its box's shape: a wide box gets a wide drawing, not side bands", () => {
     expect(graphWidth(1516, 680)).toBe(1248);
     expect(graphWidth(2200, 1220)).toBe(1010);
-    expect(graphWidth(400, 560)).toBe(560);
+    // A phone's tall box: a tall drawing, never one shrunk into its middle.
+    expect(graphWidth(400, 560)).toBe(400);
+    expect(graphWidth(200, 900)).toBe(280);
     expect(graphWidth(9000, 420)).toBe(2240);
     expect(graphWidth(0, 0)).toBe(960);
     // The home's preview, drawn 200 tall in a narrow column's 248x180 box: its own shape, not a wide strip shrunk.
@@ -463,6 +575,32 @@ describe("the wiki", () => {
     await act(async () => fireEvent.pointerEnter(node));
     expect(within(graph).getByRole("link", { name: "Glossário" }).hasAttribute("data-lit")).toBe(true);
     expect(within(graph).getByRole("link", { name: "Onboarding" }).hasAttribute("data-lit")).toBe(true);
+    // Fitted, nothing to undo; Ctrl + wheel zooms in, Ajustar fits it again.
+    const fit = within(graph).getByRole("button", { name: "Ajustar" }) as HTMLButtonElement;
+    expect(fit.disabled).toBe(true);
+    const svg = graph.querySelector(".wiki-graph__svg") as SVGSVGElement;
+    // happy-dom's WheelEvent drops ctrlKey from its init.
+    const pinch = new WheelEvent("wheel", { deltaY: -100, cancelable: true });
+    Object.defineProperty(pinch, "ctrlKey", { value: true });
+    await act(async () => fireEvent(svg, pinch));
+    expect(fit.disabled).toBe(false);
+    expect(svg.hasAttribute("data-zoomed")).toBe(true);
+    await click(fit);
+    expect(fit.disabled).toBe(true);
+    // Fitted, the wheel alone scrolls the page: the graph stays as it is.
+    await act(async () => fireEvent.wheel(svg, { deltaY: 100 }));
+    expect(svg.hasAttribute("data-zoomed")).toBe(false);
+  });
+
+  test("Grafo of an empty wiki: its title stays, and whoever edits gets a way to start", async () => {
+    await go("wiki", seedState(), false);
+    await click(screen().getByRole("button", { name: /^Grafo/ }));
+    await settle(4);
+    const graph = screen().getByRole("region", { name: "Grafo" });
+    expect(within(graph).getByRole("heading", { name: "Grafo" })).toBeTruthy();
+    expect(within(graph).getByRole("button", { name: "Nova página" })).toBeTruthy();
+    expect(within(graph).getByRole("button", { name: "Importar" })).toBeTruthy();
+    expect(graph.textContent).not.toContain("Quem edita a wiki");
   });
 
   test("a link's hover card shows a page's ```mermaid as code: it has only the page's first lines", async () => {

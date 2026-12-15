@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, mock, setSystemTime, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, setSystemTime, spyOn, test } from "bun:test";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
@@ -16,6 +16,8 @@ import type {
 import { ApiError, keys } from "@agenteschat/client";
 import { SHARED_SEAT } from "@agenteschat/client/lib/seat";
 import { SeatContext } from "@agenteschat/client/lib/seat-context";
+import { nightTones, type SkyOptions } from "@agenteschat/ui";
+import * as sky from "@agenteschat/ui/sky/engine";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { ComputerDialog } from "@/components/computer/ComputerDialog";
 import type { OpenComputerOptions } from "@/components/computer/open";
@@ -1129,5 +1131,43 @@ describe("full screen's dock (ADR 0058 §19)", () => {
     await click(within(dock()).getByRole("button", { name: "Sair da tela cheia" }));
     expect(t.closed()).toBe(0);
     expect(box().classList.contains("is-full")).toBe(false);
+  });
+});
+
+describe("full screen's night (ADR 0058 §19)", () => {
+  /** The night's sky as the dialog draws it now: what the engine reads on its next frame. */
+  const nightOf = (started: ReturnType<typeof spyOn<typeof sky, "startSky">>) => {
+    const call = started.mock.calls.findLast(([canvas]) => canvas.classList.contains("ac-night"));
+    return (call?.[1] as (() => SkyOptions) | undefined)?.();
+  };
+
+  test("full screen stands on the night, behind everything else there; the window has none", async () => {
+    await dialog({ start: { full: true } });
+    expect(box().querySelector(":scope > canvas.ac-night")).not.toBeNull();
+    await click(
+      within(document.querySelector(".cmp-dock") as HTMLElement).getByRole("button", { name: "Sair da tela cheia" }),
+    );
+    expect(box().querySelector(".ac-night")).toBeNull();
+  });
+
+  test("in the agent's color while she works or waits, graphite and still while the person holds her computer", async () => {
+    const started = spyOn(sky, "startSky");
+    try {
+      await dialog({ start: { full: true } });
+      const watching = nightOf(started);
+      expect(watching?.still).toBe(false);
+      expect(watching?.palette).not.toEqual(nightTones("graphite"));
+      cleanup();
+      await dialog({
+        start: { full: true },
+        handoff: screenAsk({ status: "active", controllerUserId: "u-walter", expiresAt: null }),
+      });
+      const held = nightOf(started);
+      expect(held?.still).toBe(true);
+      expect(held?.palette).toEqual(nightTones("graphite"));
+      expect(held?.sprites).toBe(0);
+    } finally {
+      started.mockRestore();
+    }
   });
 });

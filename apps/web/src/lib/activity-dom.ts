@@ -10,8 +10,11 @@ export function isVisibleInActivity(el: HTMLElement): boolean {
 }
 
 /** Queries the first matching element that is not inside a hidden `<Activity>` pane (zero forced layout). */
-export function queryVisible<T extends HTMLElement = HTMLElement>(selector: string): T | null {
-  for (const el of document.querySelectorAll<T>(selector)) {
+export function queryVisible<T extends HTMLElement = HTMLElement>(
+  selector: string,
+  root: ParentNode = document,
+): T | null {
+  for (const el of root.querySelectorAll<T>(selector)) {
     if (isVisibleInActivity(el)) return el;
   }
   return null;

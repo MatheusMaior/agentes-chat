@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { artifactRefs, documentStart, parseDelimited, talkFileOf } from "../src/lib/artifacts";
+import { artifactRefs, documentStart, messageAlbum, parseDelimited, talkFileOf } from "../src/lib/artifacts";
 
 describe("a message's files (`meta.artifacts`)", () => {
   test("a file listed twice shows once, at its newest version", () => {
@@ -67,5 +67,26 @@ describe("documentStart (a document's tile cover)", () => {
     expect(documentStart(long, 100)).toBe(`# Título\n\n${"a".repeat(60)}`);
     // No line break in the second half: cut at the limit.
     expect(documentStart("x".repeat(150), 100)).toBe("x".repeat(100));
+  });
+});
+
+describe("a message's media album", () => {
+  const media = (name: string) => /\.(png|mp4)$/.test(name);
+  test("a single photo or video keeps its own view, even with other files beside it", () => {
+    expect(messageAlbum(["still.png", "plan.pdf"], media)).toBeNull();
+    expect(messageAlbum(["plan.pdf", "demo.mp4"], media)).toBeNull();
+    expect(messageAlbum([], media)).toBeNull();
+  });
+
+  test("the gallery skips documents while the complete list keeps the original order", () => {
+    const files = Object.freeze(["1.png", "plan.pdf", "2.mp4", "3.png", "notes.txt", "4.mp4", "5.png", "map.pdf"]);
+    expect(messageAlbum(files, media)).toEqual({
+      media: ["1.png", "2.mp4", "3.png", "4.mp4", "5.png"],
+      tiles: ["1.png", "2.mp4", "3.png", "4.mp4"],
+      rows: ["plan.pdf", "notes.txt"],
+      moreMedia: 1,
+      moreFiles: 1,
+    });
+    expect(files[1]).toBe("plan.pdf");
   });
 });

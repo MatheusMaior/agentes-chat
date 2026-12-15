@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { photoSource } from "@/lib/photo";
 import { serverUrl } from "@/lib/server";
-import { Icon, PressScale, Sky, Text, textLineOf, useToast } from "@/ui";
+import { Icon, PressScale, RADIUS, Sky, Text, textLineOf, useToast } from "@/ui";
 import { useFontScale } from "@/ui/text-scale";
 import { leadBox } from "@/ui/type-scale";
 import { useMessageCardFrame } from "../chat/look";
@@ -112,7 +112,7 @@ export function PollCard({ id, version }: { id: string; version?: number }) {
                   onError: () => toast({ title: t("mobile.blocks.voteFailed"), icon: "x" }),
                 });
               }}
-              style={[styles.option, { borderColor: c.line2 }]}
+              style={[styles.option, { backgroundColor: card.well }]}
               contentStyle={styles.optionIn}
             >
               {/* The share fills the option up to its faces, never under them: their rings stay the card's face. */}
@@ -196,9 +196,10 @@ const styles = StyleSheet.create({
   bold: { fontWeight: "600" },
   // An option's word, as every card's options: the card's text (15), medium.
   medium: { fontWeight: "500" },
-  options: { gap: 6, padding: 14, paddingTop: 10 },
-  // The option's plate (its border, corners and the share's fill cut to them) around the press area.
-  option: { overflow: "hidden", borderWidth: 1, borderRadius: 12, borderTopLeftRadius: 4 },
+  // Each option a well of the card, 8 from its edge and 4 apart (ADR 0259, addendum of 2026-12-14).
+  options: { gap: 4, padding: 8, paddingTop: 8 },
+  // The option's well (its corners and the share's fill cut to them) around the press area.
+  option: { overflow: "hidden", borderRadius: RADIUS.md },
   // Top-aligned with 12 above and below: one line is 46 tall and centred as before, a wrapping label grows down.
   optionIn: {
     flexDirection: "row",

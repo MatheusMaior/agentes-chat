@@ -6,22 +6,12 @@ import { type LightboxItem, openLightbox } from "./store";
 /**
  * Opens a message's picture or video in the lightbox among the message's pictures and videos (`siblings`, in the
  * order they show), each under its tile's key: the same version its tile drew, so the picture already drawn there
- * (and a video's cover) is the lightbox's first frame. `onShown`: the person paged to another (a deck turns to it, so
- * it is the one the picture lands back in). With no lightbox mounted, the viewer's screen opens instead.
+ * (and a video's cover) is the lightbox's first frame. With no lightbox mounted, the viewer screen opens instead.
  */
-export function openMedia(file: FileRef, siblings: readonly FileRef[], onShown?: (file: FileRef) => void) {
+export function openMedia(file: FileRef, siblings: readonly FileRef[]) {
   const items = mediaItems(file, siblings);
   const at = items.findIndex((it) => it.file.id === file.id);
-  const opened = openLightbox(
-    items,
-    at,
-    onShown
-      ? (index) => {
-          const shown = items[index];
-          if (shown) onShown(shown.file);
-        }
-      : undefined,
-  );
+  const opened = openLightbox(items, at);
   if (!opened) openFile(file, siblings);
 }
 

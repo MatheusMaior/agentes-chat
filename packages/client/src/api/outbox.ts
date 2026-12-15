@@ -96,12 +96,16 @@ export const outbox = {
   },
 };
 
-/** This message (its `clientId`) waits for the connection. */
+const noop = () => {};
+const skipOutbox = () => noop;
+const notWaiting = () => false;
+
+/** Only a locally failed message can be waiting. A page of delivered rows needs no outbox listeners. */
 export function useWaiting(clientId: string | null | undefined) {
   return useSyncExternalStore(
-    outbox.subscribe,
-    () => outbox.has(clientId),
-    () => false,
+    clientId ? outbox.subscribe : skipOutbox,
+    clientId ? () => outbox.has(clientId) : notWaiting,
+    notWaiting,
   );
 }
 

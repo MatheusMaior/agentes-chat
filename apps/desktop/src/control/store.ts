@@ -89,9 +89,11 @@ export class DesktopStore {
   private readonly listeners = new Set<() => void>();
   private readonly eventListeners = new Set<StoreEventListener>();
   private stops: (() => void)[] = [];
-  /** Logos already fetched, by `homeId + etag` (a new etag means a new logo). */
-  private readonly logos = new Map<string, string | null>();
+  /** Only the current logo per home. A new etag replaces the old image. */
+  private readonly logos = new Map<string, { etag: string; logo: string | null }>();
   private readonly askingLogo = new Set<string>();
+  /** The app layer catches up on show. Replies to outstanding actions must still reach the client. */
+  private layerHidden = false;
   /**
    * The newest `status.seq` seen per home (runner process). A reply asked before an event can be
    * read after it; whatever is older than what we have is dropped. Forgotten when the runner restarts.
@@ -115,6 +117,7 @@ export class DesktopStore {
       this.host.onRunnerState((c) => {
         if (c.removed) {
           this.statusSeq.delete(c.homeId);
+          this.logos.delete(c.homeId);
           this.client.closeHome(c.homeId);
           this.set({ homes: this.snap.homes.filter((h) => h.homeId !== c.homeId) });
           return;
@@ -134,13 +137,15 @@ export class DesktopStore {
         if (message.kind === "hello") {
           // A new runner process: its seq starts over.
           this.statusSeq.delete(homeId);
+          if (this.layerHidden) return;
           if (!this.home(homeId))
             this.set({ homes: [...this.snap.homes, emptyHome({ homeId, dir: "", running: true, hello: null })] });
           this.patch(homeId, { hello: message.hello, running: true });
           void this.refresh(homeId);
           return;
         }
-        this.apply(homeId, message.event);
+        // Pairing can finish after its sheet steps aside. The listener still needs to apply the chosen tools.
+        if (!this.layerHidden || message.event.kind.startsWith("pair.")) this.apply(homeId, message.event);
       }),
     );
     // Brought up (windows start hidden and stay alive): read everything again, so nothing missed
@@ -152,14 +157,15 @@ export class DesktopStore {
         }),
       );
     }
-    // The app layer is a web view that stays alive in the main window: each route it puts on screen reads again.
+    // The layer stays alive under the site. Each new route reads the state it missed while hidden.
     if (this.host.window === "app" && typeof this.host.onLayer === "function") {
       let seq: number | null = null;
       this.stops.push(
         this.host.onLayer((state) => {
-          if (state.mode === "hidden" || state.seq === seq) return;
+          if (seq !== null && state.seq <= seq) return;
           seq = state.seq;
-          void this.reload();
+          this.layerHidden = state.mode === "hidden";
+          if (!this.layerHidden) void this.reload();
         }),
       );
     }
@@ -186,34 +192,43 @@ export class DesktopStore {
         ? { ...prev, running: info.running, hello: info.hello ?? prev.hello, dir: info.dir }
         : emptyHome(info);
     });
+    for (const id of this.logos.keys()) if (!homes.some((h) => h.homeId === id)) this.logos.delete(id);
     this.set({ loaded: true, homes });
     await Promise.all(homes.filter((h) => h.running).map((h) => this.refresh(h.homeId)));
   }
 
-  /** Status, jobs, requests and access of one home. */
+  /** Status, jobs, requests and access of one home (batched to minimize re-render cascades). */
   async refresh(homeId: string): Promise<void> {
     try {
       const reply = await this.client.request(homeId, { type: "status" });
       if (this.acceptStatus(homeId, reply)) {
         this.patch(homeId, { status: reply, access: reply.access ?? this.home(homeId)?.access ?? null });
-        void this.syncLogo(homeId, reply);
+        if (!this.layerHidden) void this.syncLogo(homeId, reply);
       }
+      if (this.layerHidden) return;
       // A newer status may have arrived meanwhile: go on with whichever is current.
-      const status = this.home(homeId)?.status ?? reply;
+      const home = this.home(homeId);
+      if (!home) return;
+      const status = home.status ?? reply;
       if (!status.paired) {
         this.patch(homeId, { jobs: [], requests: [] });
         return;
       }
-      const [jobs, pending] = await Promise.allSettled([
+      const [jobs, pending, access] = await Promise.allSettled([
         this.client.request(homeId, { type: "jobs" }),
         this.client.request(homeId, { type: "access.pending" }),
+        status.access ? Promise.resolve(null) : this.client.request(homeId, { type: "access.get" }),
       ]);
-      if (jobs.status === "fulfilled") this.patch(homeId, { jobs: jobs.value.jobs });
-      if (pending.status === "fulfilled") this.patch(homeId, { requests: pending.value.requests });
-      if (!status.access) {
-        const access = await this.client.request(homeId, { type: "access.get" }).catch(() => null);
-        if (access) this.patch(homeId, { access });
-      }
+      // A job or permission event may have arrived while a slower read was still pending.
+      const current = this.home(homeId);
+      if (!current?.running || this.layerHidden) return;
+      const changes: Partial<Home> = {};
+      if (jobs.status === "fulfilled" && current.jobs === home.jobs) changes.jobs = jobs.value.jobs;
+      if (pending.status === "fulfilled" && current.requests === home.requests)
+        changes.requests = pending.value.requests;
+      if (access.status === "fulfilled" && access.value && current.access === home.access)
+        changes.access = access.value;
+      if (Object.keys(changes).length > 0) this.patch(homeId, changes);
     } catch {
       // The runner is starting or gone: its `hello` or state change triggers another refresh.
     }
@@ -252,6 +267,7 @@ export class DesktopStore {
 
   async removeHome(homeId: string): Promise<void> {
     await this.host.removeRunner(homeId);
+    this.logos.delete(homeId);
     this.set({ homes: this.snap.homes.filter((h) => h.homeId !== homeId) });
   }
 
@@ -343,15 +359,18 @@ export class DesktopStore {
 
   /** Asks the runner for the logo when its etag is one this store hasn't fetched for the home. */
   private async syncLogo(homeId: string, status: ControlStatus) {
+    // Notch never renders organization logos: avoid fetching & retaining base64 images in its heap.
+    if (this.host.window === "notch") return;
     const etag = status.paired ? status.org?.logoEtag : undefined;
     if (!etag) {
+      this.logos.delete(homeId);
       if (this.home(homeId)?.logo) this.patch(homeId, { logo: null });
       return;
     }
     const key = `${homeId}\n${etag}`;
-    if (this.logos.has(key)) {
-      const logo = this.logos.get(key) ?? null;
-      if (this.home(homeId)?.logo !== logo) this.patch(homeId, { logo });
+    const cached = this.logos.get(homeId);
+    if (cached?.etag === etag) {
+      if (this.home(homeId)?.logo !== cached.logo) this.patch(homeId, { logo: cached.logo });
       return;
     }
     if (this.askingLogo.has(key)) return;
@@ -359,9 +378,10 @@ export class DesktopStore {
     try {
       const { logo } = await this.client.request(homeId, { type: "org.logo" });
       const safe = typeof logo === "string" && /^data:image\/(png|jpeg|webp);base64,/.test(logo) ? logo : null;
-      this.logos.set(key, safe);
-      // Still the logo the runner reports (another may have arrived meanwhile).
-      if (this.home(homeId)?.status?.org?.logoEtag === etag) this.patch(homeId, { logo: safe });
+      // A late reply must not replace a newer logo or repopulate a removed home's cache.
+      if (this.home(homeId)?.status?.org?.logoEtag !== etag) return;
+      this.logos.set(homeId, { etag, logo: safe });
+      this.patch(homeId, { logo: safe });
     } catch {
       // Asked again on the next status with this etag.
     } finally {

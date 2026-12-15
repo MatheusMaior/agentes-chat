@@ -4,6 +4,12 @@
     "NSCameraUsageDescription": "Para tomar fotos para tus conversaciones, escanear códigos QR y mostrarte en cámara en las llamadas.",
     "NSPhotoLibraryAddUsageDescription": "Para guardar imágenes de tus conversaciones en Fotos.",
     "NSMicrophoneUsageDescription": "Para grabar mensajes de voz y hablar en las llamadas.",
-    "NSLocationWhenInUseUsageDescription": "Para compartir tu ubicación con un agente, solo cuando tocas Compartir en su solicitud."
+    "NSLocationWhenInUseUsageDescription": "Para compartir tu ubicación con un agente, solo cuando tocas Compartir en su solicitud.",
+    "Localizable.strings": {
+      "Dashboard widget": "Widget del panel",
+      "Choose a widget": "Elige un widget",
+      "See the latest data from a dashboard.": "Consulta los últimos datos de un panel.",
+      "Open a widget in agentes and add it to your Home Screen.": "Abre un widget en agentes y añádelo a la pantalla de inicio."
+    }
   }
 }

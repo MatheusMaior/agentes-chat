@@ -42,7 +42,7 @@ const click = async (el: HTMLElement, rounds = 6) => {
 const cardRow = (title: string) =>
   screen()
     .getAllByRole("article")
-    .find((a) => a.querySelector(".rq-open, .rq-done")?.textContent?.includes(title)) as HTMLElement;
+    .find((a) => a.querySelector(".rq-open, .rq-done, .rq")?.textContent?.includes(title)) as HTMLElement;
 const dialog = (name: string) => screen().queryByRole("dialog", { name });
 const withBrain = (state: State, agentId: string, kind: NonNullable<Agent["brain"]>["kind"]) => {
   const agent = state.agents.find((a) => a.id === agentId);
@@ -982,7 +982,7 @@ describe("an agent's event proposal", () => {
     createdAt: NOW.toISOString(),
   });
 
-  test("a card in the conversation: Confirmar e convidar makes the event; then it says what was decided", async () => {
+  test("a request card in the conversation: Confirmar e convidar makes the event; then it says what was decided", async () => {
     const state = seedState();
     state.messages.push(proposalCard("pending"));
     const api = createFakeApi(state);
@@ -994,7 +994,17 @@ describe("an agent's event proposal", () => {
     await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
     await settle(5);
     const row = cardRow("Revisão do PR");
-    expect(row.textContent).toContain("João");
+    // The chat's request card (ADR 0273, addendum of 2026-12-14, second round): the event on its first line, with no
+    // mark before it, when and who under it, the decision. What it is stays its name.
+    const card = row.querySelector('.rq[data-ask-kind="event"]') as HTMLElement;
+    expect(card.getAttribute("aria-label")).toContain("Revisão do PR");
+    expect(card.querySelector(".rq__top .rq__mark")).toBeNull();
+    expect(card.querySelector(".rq__top-words")?.textContent).toBe("Revisão do PR");
+    expect(card.textContent).toContain("João");
+    expect([...card.querySelectorAll(".rq__foot button")].map((b) => b.textContent)).toEqual([
+      "Confirmar e convidar",
+      "Outro horário",
+    ]);
     await click(within(row).getByRole("button", { name: "Confirmar e convidar" }));
     expect(confirmed).toEqual(["p-cal"]);
     expect(cardRow("Revisão do PR").textContent).toContain("Evento criado");
@@ -1007,7 +1017,7 @@ describe("an agent's event proposal", () => {
     state.messages.push(proposalCard("pending", "u-joao"));
     await open(state);
     const row = cardRow("Revisão do PR");
-    expect(row.textContent).toContain("João confirma");
+    expect(row.textContent).toContain("Esperando João");
     expect(within(row).queryByRole("button", { name: "Confirmar e convidar" })).toBeNull();
   });
 });

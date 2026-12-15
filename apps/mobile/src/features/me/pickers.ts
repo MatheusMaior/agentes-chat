@@ -1,11 +1,12 @@
+import { SOUND_VOLUMES, type SoundVolume } from "@agenteschat/client/lib/sounds";
 import { useTranslation } from "react-i18next";
-import { type SoundChoice, setSoundChoice, useSoundChoice } from "@/lib/sounds";
+import { type SoundChoice, setSoundChoice, setSoundVolume, useSoundChoice, useSoundPrefs } from "@/lib/sounds";
 import { type ThemePreference, useTheme } from "@/ui";
 import { pickOne } from "../shared/PickerSheet";
 import { useSoundLabel } from "./PreferencePages";
 
 /**
- * Sons and Aparência, a few fixed choices each, change through the app's picker (the one in use checked), with no
+ * Sons (its style and volume) and Aparência, a few fixed choices each, change through the app's picker (the one in use checked), with no
  * screen of their own: from their rows in Você, and from a setting found by the search. Their values, as the rows
  * show them.
  */
@@ -13,6 +14,7 @@ export function useMePickers() {
   const { t } = useTranslation();
   const theme = useTheme();
   const sounds = useSoundChoice();
+  const { volume } = useSoundPrefs();
   const styleLabel = useSoundLabel();
   const pickSound = () => {
     const choices: SoundChoice[] = ["tactile", "sky", "pixel", "off"];
@@ -27,6 +29,15 @@ export function useMePickers() {
       if (key) setSoundChoice(key as SoundChoice);
     });
   };
+  const pickVolume = () => {
+    void pickOne({
+      title: t("settings.sounds.volume"),
+      value: volume,
+      options: SOUND_VOLUMES.map((v) => ({ key: v, label: t(VOLUME_LABEL[v]) })),
+    }).then((key) => {
+      if (key) setSoundVolume(key as SoundVolume);
+    });
+  };
   const pickTheme = () => {
     const choices: ThemePreference[] = ["system", "light", "dark"];
     void pickOne({
@@ -39,8 +50,16 @@ export function useMePickers() {
   };
   return {
     pickSound,
+    pickVolume,
     pickTheme,
     soundValue: sounds === "off" ? t("mobile.me.soundsOff") : styleLabel(sounds),
+    volumeValue: t(VOLUME_LABEL[volume]),
     themeValue: t(`mobile.theme.${theme.preference}`),
   };
 }
+
+const VOLUME_LABEL = {
+  quiet: "settings.sounds.volumeQuiet",
+  normal: "settings.sounds.volumeNormal",
+  loud: "settings.sounds.volumeLoud",
+} as const satisfies Record<SoundVolume, string>;

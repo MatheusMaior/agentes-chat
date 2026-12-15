@@ -1,0 +1,76 @@
+import { useRef } from "react";
+import type { AgentColorName } from "../agent/engine.js";
+import { gradientOf } from "../agent/engine.js";
+import type { SkyOptions } from "../sky/engine";
+import { pixelOf, softTones } from "../sky/math";
+import { type RippleMode, ripplesField, ripplesMotes } from "../sky/ripples";
+import type { CallTileState } from "./CallTile";
+import { PixelSky } from "./PixelSky";
+
+const MODE: Record<CallTileState, RippleMode> = {
+  speaking: "speaking",
+  listening: "listening",
+  thinking: "thinking",
+  joining: "quiet",
+};
+
+const SILENT = { current: 0 };
+
+/** The sky's options for one agent's tile: read again on every frame, so its state and voice change it live. */
+function callTileSkyOptions(
+  color: AgentColorName,
+  mode: RippleMode,
+  level: { current: number },
+  aspect: () => number,
+): SkyOptions {
+  const mote = pixelOf(gradientOf(color)[0]);
+  const ratio = aspect();
+  return {
+    pixel: 3,
+    surface: "--sunken",
+    palette: (surface) => softTones(color, surface),
+    light: 0,
+    base: (u, v, t) => ripplesField(u, v, t, mode, Math.min(1, Math.max(0, level.current)), ratio),
+    after:
+      mode === "thinking"
+        ? (f) => {
+            for (const [x, y] of ripplesMotes(f.still ? 0 : f.t, f.w, f.h))
+              for (let dy = 0; dy < 2; dy++)
+                for (let dx = 0; dx < 2; dx++) {
+                  const px = x + dx;
+                  const py = y + dy;
+                  if (px >= 0 && py >= 0 && px < f.w && py < f.h) f.buf[py * f.w + px] = mote;
+                }
+          }
+        : undefined,
+  };
+}
+
+/**
+ * An agent's call tile backdrop, "voice ripples": a soft sky in the agent's color that follows the theme, rings
+ * travelling out from behind the face with its voice, three pixel motes circling it while it thinks (`sky/ripples`).
+ * One canvas on the shared sky loop: held off screen and while nobody looks, drawn once with reduced motion.
+ */
+export function CallTileSky({
+  color = "sky",
+  state,
+  level = SILENT,
+}: {
+  color?: AgentColorName;
+  /** The tile's state: speaking, listening, thinking; joining (or none) shows the field alone. */
+  state?: CallTileState;
+  /** The voice's level, 0..1 (a ref the media layer writes), read on every frame while it speaks. */
+  level?: { current: number };
+}) {
+  const box = useRef<HTMLSpanElement>(null);
+  const mode = state ? MODE[state] : "quiet";
+  const aspect = () => {
+    const el = box.current;
+    return el?.clientHeight ? el.clientWidth / el.clientHeight : 16 / 9;
+  };
+  return (
+    <span ref={box} className="ac-call-sky" aria-hidden="true" data-mode={mode}>
+      <PixelSky options={() => callTileSkyOptions(color, mode, level, aspect)} />
+    </span>
+  );
+}

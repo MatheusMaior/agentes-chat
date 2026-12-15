@@ -386,6 +386,9 @@
     "headerAgent": "{{who}}. Ouvrir le profil",
     "headerChannel": "{{who}}. Options",
     "headerMembers": "{{who}}. Voir qui est là",
+    "inPortrait": "Sur l’image du groupe",
+    "otherParticipants": "Autres participants ({{count}})",
+    "seeParticipants": "Voir tous les participants ({{count}})",
     "switchHint": "Maintenez pour changer de conversation",
     "switchTitle": "Changer de conversation",
     "switchSearch": "Rechercher des conversations",
@@ -2873,7 +2876,16 @@
       "routine": "Sa routine",
       "title": "Titre",
       "titlePlaceholder": "Un nom court pour le widget",
-      "titleSaved": "Titre enregistré"
+      "titleSaved": "Titre enregistré",
+      "screenAdd": "Ajouter à l’écran d’accueil",
+      "screenTitle": "Widget de l’écran d’accueil",
+      "screenPrivacy": "Ce widget apparaîtra dans la galerie de widgets du téléphone. Toute personne qui voit votre écran d’accueil pourra lire ses données.",
+      "screenAllow": "Autoriser ce widget",
+      "screenStop": "Masquer les données",
+      "screenIos": "Appuyez longuement sur une zone vide de l’écran d’accueil. Touchez Modifier puis Ajouter un widget, ou touchez +. Recherchez agentes et ajoutez le widget.",
+      "screenChoose": "Pour choisir le contenu, appuyez longuement sur le widget et touchez Modifier le widget.",
+      "screenLatest": "Cet iPhone affiche le dernier widget autorisé.",
+      "screenAndroid": "Appuyez longuement sur une zone vide de l’écran d’accueil. Touchez Widgets, recherchez agentes et choisissez votre widget."
     },
     "example": {
       "stats1": "Visiteurs",
@@ -3468,7 +3480,6 @@
     "ringing": "Vous appelle",
     "ringingIn": "Un appel dans {{place}}",
     "decline": "Refuser",
-    "reply": "Écrire",
     "answer": "Répondre",
     "endedTitle": "Appel terminé",
     "endedIdle": "L'appel s'est terminé après un moment de silence.",
@@ -3503,7 +3514,10 @@
       "tabRecap": "Compte rendu",
       "tabTranscript": "Transcription",
       "noTranscript": "Cet appel n'a pas de transcription",
-      "missing": "Ouvrez le compte rendu depuis son message dans le chat"
+      "missing": "Ouvrez le compte rendu depuis son message dans le chat",
+      "writing": "Rédaction du résumé",
+      "failed": "Le résumé n'a pas pu être rédigé",
+      "readTranscript": "Lire la transcription"
     },
     "voice": {
       "title": "Voix et appels",

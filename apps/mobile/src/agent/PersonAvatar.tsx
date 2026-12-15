@@ -10,6 +10,8 @@ import { initialText } from "@/ui/type-scale";
 export interface PersonAvatarProps {
   name: string;
   size: number;
+  /** A person's full-height column in a three-member mosaic. */
+  height?: number | undefined;
   /** The person's photo; while it loads, or if it fails, the initial shows. */
   photo?: PhotoSource | null;
   /** The tile's corner. Default 30% of the side; `size / 2` inside a fully round pill. */
@@ -22,7 +24,7 @@ export interface PersonAvatarProps {
  * on disk (its address changes with its content) and drawn at once, with no fade: a face seen in every list must not
  * flicker in each time a row comes back.
  */
-export function PersonAvatar({ name, size, photo, radius = size * 0.3 }: PersonAvatarProps) {
+export function PersonAvatar({ name, size, height = size, photo, radius = size * 0.3 }: PersonAvatarProps) {
   const { scheme } = useTheme();
   const dark = scheme === "dark";
   // The first of the web's initials: an emoji before the name gives way to it, and no character is cut in half.
@@ -40,7 +42,7 @@ export function PersonAvatar({ name, size, photo, radius = size * 0.3 }: PersonA
       end={{ x: 0.7, y: 1 }}
       style={{
         width: size,
-        height: size,
+        height,
         borderRadius: radius,
         alignItems: "center",
         justifyContent: "center",
@@ -52,7 +54,13 @@ export function PersonAvatar({ name, size, photo, radius = size * 0.3 }: PersonA
     >
       <RNText
         allowFontScaling={false}
-        style={{ ...initialText(size), fontWeight: "600", color: dark ? "#efefec" : "#2a2a28" }}
+        style={{
+          ...initialText(size),
+          // A square-cut mosaic cell shares the picture's outer corners. Enlarge its single letter.
+          ...(radius === 0 ? { fontSize: size * (height > size ? 0.65 : 0.56) } : null),
+          fontWeight: "600",
+          color: dark ? "#efefec" : "#2a2a28",
+        }}
       >
         {initial}
       </RNText>

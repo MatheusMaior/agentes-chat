@@ -1340,8 +1340,8 @@ async function loadArtifact(db: Database, orgId: string, id: string) {
   return a ?? null;
 }
 
-/** The SQL twin of `closedTo`, shared by Drive listings and a public selection requested by an agent. */
-export function fileClosedToAgent(agentId: string) {
+/** The SQL twin of `closedTo` for Drive listings. */
+function fileClosedToAgent(agentId: string) {
   const named = sql`(${agentId}::uuid = any(${artifacts.agentViewIds}) or ${agentId}::uuid = any(${artifacts.agentEditIds}))`;
   return sql`(coalesce(${artifacts.agentBase}, '') = 'none' and not ${named}
     and (${artifacts.createdByType} <> 'agent' or ${artifacts.createdById} <> ${agentId}))`;
@@ -3460,25 +3460,6 @@ async function cleanSharing(db: Database, orgId: string, input: Partial<FileShar
   return { mode: "people", userIds, roleIds };
 }
 
-/** Making a file private removes it from shared collections for good, even if it is shared again later.
- * Its independent, explicitly created file link stays under the file's own control. */
-async function leavePublicCollections(tx: Executor, orgId: string, fileId: string) {
-  const { drivePublicLinks: links, drivePublicItems: items } = schema;
-  await tx.delete(items).where(
-    and(
-      eq(items.orgId, orgId),
-      eq(items.artifactId, fileId),
-      inArray(
-        items.linkId,
-        tx
-          .select({ id: links.id })
-          .from(links)
-          .where(and(eq(links.orgId, orgId), isNull(links.artifactId))),
-      ),
-    ),
-  );
-}
-
 /**
  * "Compartilhar" (ADR 0157): who sees a file on top of the conversation it lives in. Whoever reads it there may change
  * it (a DM's participants, a channel's members and administrators, whoever sees a task for its conversation); someone
@@ -3523,7 +3504,6 @@ export async function setFileSharing(
       .where(and(eq(artifacts.id, a.id), eq(artifacts.orgId, orgId)))
       .returning();
     if (!saved) throw new NotFoundError("Artifact not found");
-    if (a.share === "everyone" && saved.share !== "everyone") await leavePublicCollections(tx, orgId, a.id);
     await enqueueIndex(tx, { orgId, kind: "file", sourceId: a.id });
     await recordAudit(tx, {
       orgId,
@@ -3667,7 +3647,6 @@ export async function setFileAccess(
       .where(and(eq(artifacts.id, a.id), eq(artifacts.orgId, orgId)))
       .returning();
     if (!saved) throw new NotFoundError("Artifact not found");
-    if (a.share === "everyone" && saved.share !== "everyone") await leavePublicCollections(tx, orgId, a.id);
     await enqueueIndex(tx, { orgId, kind: "file", sourceId: a.id });
     await recordAudit(tx, {
       orgId,
@@ -3798,9 +3777,6 @@ export async function deleteArtifact(
     await tx
       .delete(schema.drivePublicLinks)
       .where(and(eq(schema.drivePublicLinks.orgId, orgId), eq(schema.drivePublicLinks.artifactId, a.id)));
-    await tx
-      .delete(schema.drivePublicItems)
-      .where(and(eq(schema.drivePublicItems.orgId, orgId), eq(schema.drivePublicItems.artifactId, a.id)));
     await enqueueIndex(tx, { orgId, kind: "file", sourceId: a.id });
     await recordAudit(tx, {
       orgId,

@@ -18,7 +18,8 @@ import {
   receiptLayout,
   targetHref,
 } from "../../src/features/chat/actions";
-import { translator } from "./fixtures";
+import { bubbleAt, replyCards } from "../../src/features/chat/logic";
+import { message, translator } from "./fixtures";
 
 const action = (over: Partial<AgentAction> = {}): AgentAction => ({
   id: "a1",
@@ -42,6 +43,47 @@ describe("receipts under an agent's reply", () => {
     expect(receiptLayout([])).toBe("none");
     expect(receiptLayout([action()])).toBe("one");
     expect(receiptLayout([action(), action({ id: "a2" })])).toBe("group");
+  });
+
+  test("one or several changes end a reply in a single bubble, hidden changes leave the text last", () => {
+    const author = { type: "agent", id: "ag" } as const;
+    const merge = action({
+      kind: "pr.merged",
+      target: { type: "repository", id: "acme/app", title: "acme/app" },
+      params: { repo: "acme/app", number: 42 },
+    });
+    const hidden = action({ id: "note", kind: "memory.saved" });
+    for (const actions of [[merge], [merge, hidden, action({ id: "second" })]]) {
+      const cards = replyCards(message({ id: "m1", author, actions }), 0);
+      expect(cards.receipts).toEqual(actions.filter((a) => a !== hidden));
+      expect(cards.cardCount).toBe(1);
+      const count = 1 + cards.cardCount;
+      expect([bubbleAt("solo", 0, count), bubbleAt("solo", 1, count)]).toEqual(["start", "end"]);
+    }
+    const cards = replyCards(message({ id: "m1", author, actions: [hidden] }), 0);
+    expect(cards.cardCount).toBe(0);
+    expect(bubbleAt("solo", 0, 1 + cards.cardCount)).toBe("solo");
+  });
+
+  test("a receipt precedes routine runs and the final request keeps the last position", () => {
+    const reply = message({
+      id: "m1",
+      author: { type: "agent", id: "ag" },
+      actions: [action(), action({ id: "second" })],
+      meta: {
+        routineRuns: [
+          { routineId: "one", runId: "r1" },
+          { routineId: "two", runId: "r2" },
+        ],
+      },
+    });
+    const cards = replyCards(reply, 1);
+    expect(cards).toMatchObject({ workIndex: 1, routineIndex: 1, requestIndex: 3, cardCount: 4 });
+    expect(bubbleAt("solo", cards.requestIndex, cards.cardCount)).toBe("end");
+    const withSummary = replyCards(reply, 1, true);
+    expect(withSummary).toMatchObject({ summaryIndex: 3, requestIndex: 4, cardCount: 5 });
+    expect(bubbleAt("solo", withSummary.summaryIndex, withSummary.cardCount)).toBe("mid");
+    expect(bubbleAt("solo", withSummary.requestIndex, withSummary.cardCount)).toBe("end");
   });
 
   test("the group's age is its first change", () => {
@@ -161,8 +203,6 @@ describe("receipts as on the web", () => {
     expect(sheet).toContain("<ActionList");
     expect(sheet).not.toContain("<Card>");
     expect(src).not.toContain("WhoSeesLine");
-    const row = readFileSync(join(import.meta.dir, "../../src/features/chat/MessageRow.tsx"), "utf8");
-    expect(row).toContain("<Receipts message={m} onTap={onTap} onLongPress={press} />");
   });
 
   test("the sheet ends with the row's own lines whole: what a routine does alone, who undid it", async () => {

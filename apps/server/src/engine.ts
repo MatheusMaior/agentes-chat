@@ -990,7 +990,16 @@ export function buildEngine(o: EngineOptions) {
                 },
                 apiKey: config.VOICE_REPLY_API_KEY,
                 model: config.VOICE_REPLY_MODEL,
-                prices: endpointPricesFromUsd(config.VOICE_REPLY_PRICES),
+                prices: endpointPricesFromUsd({
+                  // That API's 5-minute cache: a read at a tenth of the input price, a write at 1.25 times it.
+                  ...(config.VOICE_REPLY_STYLE === "anthropic"
+                    ? {
+                        cacheRead: config.VOICE_REPLY_PRICES.input / 10,
+                        cacheWrite: config.VOICE_REPLY_PRICES.input * 1.25,
+                      }
+                    : {}),
+                  ...config.VOICE_REPLY_PRICES,
+                }),
               },
             }
           : {}),

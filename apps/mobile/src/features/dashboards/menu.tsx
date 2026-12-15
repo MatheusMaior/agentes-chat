@@ -1,13 +1,18 @@
 import {
+  canSetDefaultDashboard,
   type Dashboard,
+  type DashboardList,
+  type DashboardSummary,
   useDashboards,
   useDeleteDashboard,
+  useSetDefaultDashboard,
   useSetHomeDashboard,
   useUpdateDashboard,
 } from "@agenteschat/client";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert } from "react-native";
+import { useOrg } from "@/providers/org";
 import { type HeaderAction, type HeaderMenuItem, type SFSymbolName, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
 import { useFailed } from "../routines/hooks";
@@ -29,6 +34,43 @@ const SF: Record<BoardMenuKey, SFSymbolName> = {
   delete: "trash",
 };
 
+/** Home's picker and the dashboard's menu confirm the same workspace-wide change. */
+export function useDefaultDashboardAction(
+  board: DashboardSummary | undefined,
+  list: DashboardList | undefined,
+): HeaderMenuItem | null {
+  const { t } = useTranslation();
+  const { org, orgId } = useOrg();
+  const save = useSetDefaultDashboard(orgId);
+  const toast = useToast();
+  const failed = useFailed();
+  if (!org || !board || list?.defaultDashboardId === undefined || !canSetDefaultDashboard(org, board)) return null;
+  const clear = list.defaultDashboardId === board.id;
+  const label = t(clear ? "dashboards.clearDefault" : "dashboards.makeDefault");
+  return {
+    icon: "globe",
+    sf: "globe",
+    label,
+    onPress: () => {
+      if (save.isPending) return;
+      Alert.alert(board.title, t(clear ? "dashboards.clearDefaultHint" : "dashboards.defaultHint"), [
+        { text: t("mobile.common.cancel"), style: "cancel" },
+        {
+          text: label,
+          onPress: () =>
+            save.mutate(clear ? null : board.id, {
+              onSuccess: () => {
+                successHaptic();
+                toast({ title: t("common.saved") });
+              },
+              onError: failed,
+            }),
+        },
+      ]);
+    },
+  };
+}
+
 /**
  * A board's "…" (ADR 0135): Use on Home or Remove from Home (§18), Organize, Share, Rename, Pin to the top or Unpin,
  * and Delete (with the system's confirmation), only what the viewer may do. On iOS the system's own menu opens from
@@ -44,6 +86,7 @@ export function useBoardMenu(board: Dashboard | undefined): HeaderAction | null 
   const remove = useDeleteDashboard(orgId);
   const list = useDashboards(orgId);
   const setHome = useSetHomeDashboard(orgId);
+  const workspaceDefault = useDefaultDashboardAction(board, list.data);
   if (!board) return null;
   const home = board.kind === "home";
   const chosen = list.data?.homeDashboardId ?? null;
@@ -108,6 +151,7 @@ export function useBoardMenu(board: Dashboard | undefined): HeaderAction | null 
     delete: { icon: "trash", label: t("dashboards.delete.action"), destructive: true, onPress: confirmDelete },
   };
   const items: HeaderMenuItem[] = boardMenuKeys(board, onHome).map((key) => ({ ...all[key], sf: SF[key] }));
+  if (workspaceDefault) items.splice(1, 0, workspaceDefault);
   if (items.length === 0) return null;
   return {
     icon: "more",

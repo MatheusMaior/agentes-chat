@@ -18,7 +18,7 @@ import {
 import { allowedRelations, guardSql, hiddenColumnsOf, relationAllowed } from "./guard";
 import { identPath, parseIdentPath, quoteIdent } from "./identifiers";
 import { agentDatabasePolicies, type DatabasePolicy } from "./policies";
-import { formatRows, MAX_ROWS, wrapRows } from "./text";
+import { cellValue, formatRows, MAX_ROWS, wrapRows } from "./text";
 
 const { dbQueries } = schema;
 
@@ -377,6 +377,11 @@ export function createDatabaseToolSource(deps: DatabaseToolDeps): ToolSource {
             );
             const ms = Date.now() - started;
             const out = formatRows(result);
+            // A widget verifies a single cell from the driver, never by parsing its untrusted display text.
+            const scalar =
+              ctx.background && result.rows.length === 1 && result.columns.length === 1
+                ? cellValue(result.rows[0]?.[0])
+                : null;
             await log(ctx.db, ctx, connection, {
               kind: "query",
               statement: g.body,
@@ -391,6 +396,9 @@ export function createDatabaseToolSource(deps: DatabaseToolDeps): ToolSource {
               content: `${label} ${count}, ${ms} ms.\n${wrapRows(out.text)}`,
               data: {
                 dbConnectionId: connection.id,
+                ...(typeof scalar === "number" || (typeof scalar === "string" && /^-?\d+(?:\.\d+)?$/.test(scalar))
+                  ? { column: result.columns[0]?.name, scalar }
+                  : {}),
                 rows: out.shown,
                 cut: out.cut,
                 ms,

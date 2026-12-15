@@ -54,6 +54,7 @@ import {
   thisMac,
 } from "@/lib/desktop";
 import { useHumanCheck } from "@/lib/human-check";
+import { usePageTitle } from "@/lib/page-title";
 import { ownOrigins, publicOrigin } from "@/lib/public-origin";
 import { softBreaks } from "@/lib/soft-breaks";
 import { STORAGE_KEYS, sessionStore, storage } from "@/lib/storage";
@@ -228,6 +229,7 @@ export function AuthPage({
   startWith?: BrowserStartProvider;
 }) {
   const { t } = useTranslation();
+  usePageTitle([start === "up" ? t("auth.createAccount") : t("auth.signIn")]);
   const api = useApi();
   const auth = useAuth();
   const navigate = useNavigate();
