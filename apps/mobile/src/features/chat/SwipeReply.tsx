@@ -1,6 +1,6 @@
 import { type ReactNode, useMemo, useState } from "react";
 import { Platform, StyleSheet, View } from "react-native";
-import { GestureDetector, type PanGestureConfig, usePanGesture } from "react-native-gesture-handler";
+import { GestureDetector, type PanGesture, type PanGestureConfig, usePanGesture } from "react-native-gesture-handler";
 import Animated, {
   Easing,
   interpolate,
@@ -32,15 +32,20 @@ const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
  * Off (`enabled` false, a message still on its way) the same views stand around the row with the gesture disabled:
  * a message turning from sending to sent keeps its row mounted instead of being drawn again.
  *
+ * `waitFor` is the row's hold (ADR 0310): the swipe starts only once it failed, which a finger moving does at once, so
+ * a finger dragged sideways from a held message to its menu never answers it as well.
+ *
  * The mark mounts only on the first real swipe. Scrolling through the conversation never asks JS to draw it.
  */
 export function SwipeReply({
   enabled,
   onReply,
+  waitFor,
   children,
 }: {
   enabled: boolean;
   onReply: () => void;
+  waitFor?: PanGesture | undefined;
   children: ReactNode;
 }) {
   const { reducedMotion } = useTheme();
@@ -59,6 +64,7 @@ export function SwipeReply({
     };
     return {
       enabled,
+      ...(waitFor ? { requireToFail: waitFor } : {}),
       // Offsets are [start, end]: the pan activates past `end` to the right (or before `start` to the left, never
       // here), so only a rightward move of 20 takes the row. A move left, or 8 up or down before that, fails it at once
       // and the list keeps the scroll: vertical motion is always the list's.
@@ -97,7 +103,7 @@ export function SwipeReply({
             });
       },
     };
-  }, [enabled, onReply, reducedMotion, x, armed]);
+  }, [enabled, onReply, waitFor, reducedMotion, x, armed]);
   const pan = usePanGesture(config);
   const slide = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
   return (

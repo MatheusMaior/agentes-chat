@@ -1078,6 +1078,30 @@
   "chat.react": {
     "value": "React"
   },
+  "chat.hold.more": {
+    "value": "More"
+  },
+  "chat.hold.moreReactions": {
+    "value": "More reactions"
+  },
+  "chat.hold.seePhotos": {
+    "value": {
+      "one": "See the photo",
+      "other": "See all {{count}} photos"
+    }
+  },
+  "chat.hold.seeVideos": {
+    "value": {
+      "one": "See the video",
+      "other": "See all {{count}} videos"
+    }
+  },
+  "chat.hold.seeAll": {
+    "value": {
+      "one": "See it",
+      "other": "See all {{count}}"
+    }
+  },
   "chat.attach.remove": {
     "value": "Remove {{name}}"
   },
@@ -3086,6 +3110,9 @@
   "files.drive": {
     "value": "View in Drive"
   },
+  "files.showInChat": {
+    "value": "Show in conversation"
+  },
   "files.saved": {
     "value": "Saved to Photos"
   },
@@ -3124,6 +3151,39 @@
   },
   "files.noPreview": {
     "value": "This file doesn't open in the app. Send it to another app to open it."
+  },
+  "files.album.photos": {
+    "value": {
+      "one": "{{count}} photo",
+      "other": "{{count}} photos"
+    }
+  },
+  "files.album.videos": {
+    "value": {
+      "one": "{{count}} video",
+      "other": "{{count}} videos"
+    }
+  },
+  "files.album.both": {
+    "value": "{{photos}}, {{videos}}"
+  },
+  "files.album.videoOf": {
+    "value": "Video {{index}} of {{count}}"
+  },
+  "files.album.saveAll": {
+    "value": {
+      "one": "Save to Photos",
+      "other": "Save all {{count}} to Photos"
+    }
+  },
+  "files.album.saving": {
+    "value": "Saving to Photos…"
+  },
+  "files.album.savedAll": {
+    "value": {
+      "one": "Saved to Photos",
+      "other": "{{count}} saved to Photos"
+    }
   },
   "files.video.play": {
     "value": "Play"

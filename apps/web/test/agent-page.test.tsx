@@ -129,7 +129,7 @@ describe("agent page: tabs and the URL", () => {
     // No status pill.
     expect(hero.textContent).not.toContain("Esperando aprovação");
     expect(hero.querySelector(".agp-face")).toBeTruthy();
-    // How it works is the overview's Ficha, never under the name; its usage row says the money.
+    // How it works is a card of the overview, never under the name; its budget row says the money.
     const work = screen().getByRole("region", { name: "Como trabalha" });
     expect(hero.contains(work)).toBe(false);
     expect(work.closest(".agp-overview")).toBeTruthy();
@@ -142,7 +142,9 @@ describe("agent page: tabs and the URL", () => {
     expect(within(cover).getByRole("button", { name: "Mais ações" })).toBeTruthy();
     expect(screen().getByRole("heading", { level: 1 }).textContent).toBe("Ada");
     expect(hero.querySelector(".agp-handle")?.textContent).toContain("@ada");
-    expect(work.textContent).toContain("Pela API");
+    // Who thinks: its model chosen right there, and the key it thinks with on the account's row, which opens the rest.
+    expect(within(work).getByRole("combobox", { name: "Modelo" }).textContent).toContain("Claude Sonnet 5.5");
+    expect(within(work).getByRole("button", { name: /^Conta/ }).textContent).toContain("Claude da Acme");
   });
 });
 
@@ -345,16 +347,16 @@ describe("agent page: its usage (ADR 0063)", () => {
 });
 
 describe("agent page: the budget on the overview", () => {
-  test("the Ficha's budget row opens Orçamento in a dialog: Save saves it, Cancel puts it back", async () => {
+  test("the budget row of Como trabalha opens Orçamento in a dialog: Save saves it, Cancel puts it back", async () => {
     const { state } = await go("?tab=overview");
     const work = screen().getByRole("region", { name: "Como trabalha" });
-    await click(within(work).getByRole("button", { name: "Orçamento" }));
+    await click(within(work).getByRole("button", { name: /^Orçamento/ }));
     const dialog = screen().getByRole("dialog", { name: "Orçamento" });
     await type(within(dialog).getByRole("textbox", { name: /^Orçamento mensal/ }), "55,5");
     await click(within(dialog).getByRole("button", { name: "Cancelar" }));
     expect(screen().queryByRole("dialog", { name: "Orçamento" })).toBeNull();
     expect(saveBar()).toBeNull();
-    await click(within(work).getByRole("button", { name: "Orçamento" }));
+    await click(within(work).getByRole("button", { name: /^Orçamento/ }));
     const again = screen().getByRole("dialog", { name: "Orçamento" });
     await type(within(again).getByRole("textbox", { name: /^Orçamento mensal/ }), "55,5");
     await click(within(again).getByRole("button", { name: "Salvar" }));
@@ -363,32 +365,26 @@ describe("agent page: the budget on the overview", () => {
     expect(screen().queryByRole("dialog", { name: "Orçamento" })).toBeNull();
   });
 
-  test("the Ficha's rows open their dialogs: who answers, who may talk, channels, what it may use", async () => {
-    const { router } = await go("?tab=overview");
+  test("Com quem's rows open their dialogs: who answers, who may talk, its channels", async () => {
+    await go("?tab=overview");
     const work = screen().getByRole("region", { name: "Como trabalha" });
     const team = screen().getByRole("region", { name: "Com quem" });
-    // Its channels are names as written: no capital on the letter after the # (a sentence's value gets one).
-    const channels = within(team).getByRole("button", { name: "Canais" }).querySelector(".agp-cell__value");
-    expect(channels?.textContent).toMatch(/^#/);
-    expect(channels?.hasAttribute("data-name")).toBe(true);
-    expect(within(team).getByRole("button", { name: "Responsável" }).querySelector("[data-name]")).toBeNull();
+    // Its channels are names as written, under the row's title.
+    const channels = within(team).getByRole("button", { name: /^Canais/ });
+    expect(channels.querySelector(".ac-setrow__status")?.textContent).toMatch(/^#/);
     for (const [row, title] of [
-      ["Responsável", "Responsável"],
-      ["Quem pode falar", "Quem pode falar com a Ada"],
-      ["Canais", "Canais"],
+      [/^Responsável/, "Responsável"],
+      [/^Quem pode falar/, "Quem pode falar com a Ada"],
+      [/^Canais/, "Canais"],
     ] as const) {
-      const button = within(team).getByRole("button", { name: row });
-      await click(button);
-      expect(button.getAttribute("data-open")).toBe("true");
+      await click(within(team).getByRole("button", { name: row }));
       const dialog = screen().getByRole("dialog", { name: title });
       await click(within(dialog).getByRole("button", { name: "Cancelar" }));
       expect(screen().queryByRole("dialog", { name: title })).toBeNull();
     }
-    // What it may use is in the open on the overview (no row of the Ficha), and its card opens the Aplicativos tab.
-    expect(within(work).queryByRole("button", { name: "Pode usar" })).toBeNull();
-    const apps = screen().getByRole("region", { name: "Aplicativos" });
-    await click(within(apps).getByRole("button", { name: "Mudar acessos" }));
-    expect(router.state.location.search).toMatchObject({ tab: "access" });
+    // What it may use is a card of its own: no row of Como trabalha says it.
+    expect(within(work).queryByRole("button", { name: /^Pode usar/ })).toBeNull();
+    expect(screen().getByRole("region", { name: "Aplicativos" })).toBeTruthy();
   });
 
   test("a member reads who thinks from the agent (no computer)", async () => {
@@ -397,10 +393,218 @@ describe("agent page: the budget on the overview", () => {
     if (ada) ada.brain = { kind: "claude_code", model: "Sonnet" };
     await go("", state);
     const work = screen().getByRole("region", { name: "Como trabalha" });
-    // The plan that pays for it in the label, the model under it.
+    // The plan that pays for it in the title, the model as its value; nothing to pick.
     expect(work.textContent).toContain("Pensa com ClaudeSonnet");
+    expect(within(work).queryByRole("combobox")).toBeNull();
     // A member doesn't see where it works or its browser.
     expect(work.textContent).not.toContain("Trabalha");
+    expect(work.textContent).not.toContain("Navegador");
+  });
+});
+
+describe("agent page: quick edits on the overview", () => {
+  /** The chosen option of a segmented control. */
+  const chosen = (group: HTMLElement) =>
+    within(group)
+      .getAllByRole("radio")
+      .find((r) => r.getAttribute("aria-checked") === "true")?.textContent;
+  const writes = (state: ReturnType<typeof seedState>) => state.calls.filter((c) => c.method === "access.set");
+  /** Ada at "Ler e escrever" in GitHub, the page open on its overview. */
+  const withGitHub = async (state = seedState()) => {
+    const api = createFakeApi(state);
+    await api.access.set(ORG_ID, ADA_ID, {
+      all: false,
+      connectors: { "conn-gh": true },
+      scopes: [{ connectionId: null, scope: "memory:write" }],
+      tools: { allow: [], deny: [] },
+    });
+    state.calls.length = 0;
+    await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}`, { api });
+    await settle(8);
+    return state;
+  };
+
+  test("Aplicativos: a level changes right there, saved at once, and the toast's Desfazer puts it back", async () => {
+    const state = await withGitHub();
+    const apps = screen().getByRole("region", { name: "Aplicativos" });
+    const github = () => within(apps).getByRole("radiogroup", { name: "Nível em GitHub" });
+    expect(chosen(github())).toBe("Ler e escrever");
+    await click(within(github()).getByRole("radio", { name: "Ler" }));
+    await settle(6);
+    // Saved at once, outside the save bar.
+    expect(writes(state)).toHaveLength(1);
+    expect(saveBar()).toBeNull();
+    expect(chosen(github())).toBe("Ler");
+    expect(document.body.textContent).toContain("Ada agora só lê em GitHub.");
+    await click(screen().getByRole("button", { name: "Desfazer" }));
+    await settle(6);
+    expect(writes(state)).toHaveLength(2);
+    const undone = writes(state)[1]?.args[2] as { connectors: Record<string, boolean> } | undefined;
+    expect(undone?.connectors).toEqual({ "conn-gh": true });
+    expect(chosen(github())).toBe("Ler e escrever");
+  });
+
+  test("GitHub says under its name which repositories it reaches, and nothing once taken off", async () => {
+    const state = seedState();
+    state.agentRepos = { [ADA_ID]: ["acme/web", "acme/api"] };
+    await withGitHub(state);
+    const apps = screen().getByRole("region", { name: "Aplicativos" });
+    const github = () => within(apps).getByRole("radiogroup", { name: "Nível em GitHub" });
+    const facts = () => github().closest(".level-row")?.querySelector(".ac-mediarow__meta")?.textContent ?? null;
+    expect(facts()).toBe("2 repositórios");
+    await click(within(github()).getByRole("radio", { name: "Sem acesso" }));
+    await settle(6);
+    expect(facts()).toBeNull();
+  });
+
+  test("an app taken off stays in the list at Sem acesso until the page is left", async () => {
+    await withGitHub();
+    const apps = screen().getByRole("region", { name: "Aplicativos" });
+    await click(
+      within(within(apps).getByRole("radiogroup", { name: "Nível em GitHub" })).getByRole("radio", {
+        name: "Sem acesso",
+      }),
+    );
+    await settle(6);
+    expect(chosen(within(apps).getByRole("radiogroup", { name: "Nível em GitHub" }))).toBe("Sem acesso");
+    expect(document.body.textContent).toContain("Ada não usa mais GitHub.");
+  });
+
+  test("no app yet: one way in, Adicionar app, with the workspace's apps and then the store", async () => {
+    const { state } = await go();
+    const apps = screen().getByRole("region", { name: "Aplicativos" });
+    expect(apps.textContent).toContain("A Ada ainda não usa nenhum app");
+    const add = within(apps).getAllByRole("button", { name: "Adicionar app" });
+    expect(add).toHaveLength(1);
+    await act(async () => fireEvent.pointerDown(add[0] as HTMLElement, { button: 0, ctrlKey: false }));
+    await settle(2);
+    const menu = screen().getByRole("menu", { name: "Adicionar app" });
+    expect(menu.textContent).toContain("No workspace");
+    const items = within(menu).getAllByRole("menuitem");
+    expect(items.at(-1)?.textContent).toContain("Conectar outro app");
+    // Given at once at its first level: reading.
+    await click(within(menu).getByRole("menuitem", { name: "GitHub" }));
+    await settle(6);
+    expect(writes(state)).toHaveLength(1);
+    expect(chosen(within(apps).getByRole("radiogroup", { name: "Nível em GitHub" }))).toBe("Ler");
+    // With an app in the list, Adicionar app is the card's quiet action.
+    expect(within(apps).getByRole("button", { name: "Adicionar app" }).closest(".ac-card__action")).toBeTruthy();
+  });
+
+  test("Nativos: one level per area in a dialog, saved together with Salvar, and Desfazer", async () => {
+    const { state } = await go();
+    const apps = screen().getByRole("region", { name: "Aplicativos" });
+    expect(apps.textContent).toMatch(/Nativos do agentes\d+ de \d+ ligados?/);
+    await click(within(apps).getByRole("button", { name: "Mudar" }));
+    const dialog = screen().getByRole("dialog", { name: "Nativos do agentes" });
+    expect(within(dialog).getByRole("button", { name: "Salvar" }).hasAttribute("disabled")).toBe(true);
+    const drive = within(dialog).getByRole("radiogroup", { name: "Nível em Drive" });
+    const other = within(drive)
+      .getAllByRole("radio")
+      .find((r) => r.getAttribute("aria-checked") !== "true") as HTMLElement;
+    await click(other);
+    // Nothing is saved before Salvar.
+    expect(writes(state)).toHaveLength(0);
+    await click(within(dialog).getByRole("button", { name: "Salvar" }));
+    await settle(6);
+    expect(writes(state)).toHaveLength(1);
+    expect(screen().queryByRole("dialog", { name: "Nativos do agentes" })).toBeNull();
+    expect(document.body.textContent).toContain("Nativos da Ada salvos.");
+    await click(screen().getByRole("button", { name: "Desfazer" }));
+    await settle(6);
+    expect(writes(state)).toHaveLength(2);
+  });
+
+  test("Perguntar antes de agir: a choice saves at once, Nunca's exception behind the ⓘ, and Desfazer", async () => {
+    const { state } = await go();
+    const work = screen().getByRole("region", { name: "Como trabalha" });
+    const asks = () => within(work).getByRole("radiogroup", { name: "Perguntar antes de agir" });
+    expect(chosen(asks())).toBe("Só o arriscado");
+    expect(within(work).queryByRole("button", { name: "Sobre Perguntar antes de agir" })).toBeNull();
+    await click(within(asks()).getByRole("radio", { name: "Nunca" }));
+    await settle(6);
+    expect(updates(state)).toEqual([{ approvalsLevel: "never" }]);
+    expect(chosen(asks())).toBe("Nunca");
+    expect(work.textContent).toContain("Não pergunta nada, nem em merge, deploy e pagamentos.");
+    expect(hintText(work, "Perguntar antes de agir")).toStartWith("Exceção:");
+    expect(document.body.textContent).toContain("Ada agora: Nunca perguntar.");
+    await click(screen().getByRole("button", { name: "Desfazer" }));
+    await settle(6);
+    expect(updates(state)).toHaveLength(2);
+    expect(chosen(asks())).toBe("Só o arriscado");
+  });
+
+  test("O que faz: Editar opens the instructions right there; Cancelar puts them back, Salvar saves them", async () => {
+    const { state } = await go();
+    const does = screen().getByRole("region", { name: "O que a Ada faz" });
+    await click(within(does).getByRole("button", { name: "Editar" }));
+    await type(within(does).getByRole("textbox", { name: "Instruções" }), "Revisa PRs pequenos.");
+    await click(within(does).getByRole("button", { name: "Cancelar" }));
+    expect(within(does).queryByRole("textbox")).toBeNull();
+    expect(saveBar()).toBeNull();
+    await click(within(does).getByRole("button", { name: "Editar" }));
+    await type(within(does).getByRole("textbox", { name: "Instruções" }), "Revisa PRs pequenos.");
+    await click(within(does).getByRole("button", { name: "Salvar" }));
+    await settle(6);
+    expect(updates(state)).toEqual([{ instructions: "Revisa PRs pequenos." }]);
+    expect(within(does).queryByRole("textbox")).toBeNull();
+    expect(does.textContent).toContain("Revisa PRs pequenos.");
+  });
+
+  test("the worst case: long names and three apps, every name whole with its own levels", async () => {
+    const state = seedState();
+    const ada = state.agents.find((a) => a.id === ADA_ID);
+    if (ada) {
+      ada.name = "Ada Beatriz Albuquerque Nogueira";
+      ada.role = "Engenheira de plataforma, confiabilidade e segurança da informação";
+    }
+    const joao = state.members.find((m) => m.userId === "u-joao");
+    if (joao) joao.name = "João Pedro de Alcântara Figueiredo";
+    const api = createFakeApi(state);
+    const names = [
+      "Base de conhecimento do Customer Success para contas Enterprise",
+      "Manuais de operação e runbooks de plantão",
+    ];
+    const ids: string[] = [];
+    for (const [n, label] of names.entries()) {
+      const made = await api.customConnectors.connect(ORG_ID, {
+        serverUrl: `https://mcp-${n}.example.com/mcp`,
+        label,
+        apiKey: "key",
+        returnTo: `/org/${ORG_ID}/agents/${ADA_ID}`,
+        personal: false,
+        initialAgentIds: [],
+      });
+      if (made.status === "connected") ids.push(made.server.id);
+    }
+    await api.access.set(ORG_ID, ADA_ID, {
+      all: false,
+      connectors: { "conn-gh": true, ...Object.fromEntries(ids.map((id) => [id, true])) },
+      scopes: [{ connectionId: null, scope: "memory:write" }],
+      tools: { allow: [], deny: [] },
+    });
+    await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}`, { api });
+    await settle(8);
+    const apps = screen().getByRole("region", { name: "Aplicativos" });
+    for (const name of ["GitHub", ...names])
+      expect(chosen(within(apps).getByRole("radiogroup", { name: `Nível em ${name}` }))).toBe("Ler e escrever");
+    expect(screen().getByRole("region", { name: "O que a Ada Beatriz Albuquerque Nogueira faz" })).toBeTruthy();
+    expect(screen().getByRole("region", { name: "Com quem" }).textContent).toContain(
+      "João Pedro de Alcântara Figueiredo",
+    );
+  });
+
+  test("a member reads every level: no choices, no Adicionar app, no Editar", async () => {
+    await withGitHub(asMember());
+    const apps = screen().getByRole("region", { name: "Aplicativos" });
+    expect(within(apps).queryByRole("radiogroup")).toBeNull();
+    expect(within(apps).queryByRole("button", { name: "Adicionar app" })).toBeNull();
+    expect(apps.textContent).toContain("Ler e escrever");
+    const work = screen().getByRole("region", { name: "Como trabalha" });
+    expect(within(work).queryByRole("radiogroup")).toBeNull();
+    expect(work.textContent).toContain("Só o arriscado");
+    const does = screen().getByRole("region", { name: "O que a Ada faz" });
+    expect(within(does).queryByRole("button", { name: "Editar" })).toBeNull();
   });
 });
 
@@ -438,8 +642,8 @@ describe("agent page: a plan's limits where the budget was (ADR 0063 §5)", () =
     expect(within(work).getByRole("meter", { name: "Semana" }).getAttribute("aria-valuenow")).toBe("40");
     expect(work.textContent).not.toMatch(/orçamento|US\$/);
     // Its row's dialog: the same line, nothing called a budget, and the rest in Uso.
-    expect(within(work).queryByRole("button", { name: "Orçamento" })).toBeNull();
-    await click(within(work).getByRole("button", { name: "Uso" }));
+    expect(within(work).queryByRole("button", { name: /^Orçamento/ })).toBeNull();
+    await click(within(work).getByRole("button", { name: /^Uso/ }));
     const card = screen().getByRole("dialog", { name: "Uso" });
     expect(line(card)).toBe("Claude Team · semana 40% · 5h 12%");
     expect(card.textContent).not.toMatch(/orçamento|US\$/);
@@ -449,10 +653,11 @@ describe("agent page: a plan's limits where the budget was (ADR 0063 §5)", () =
 
   test("on a plan that also spent through the API: the plan's limits first, the budget after them", async () => {
     await go("", onPlan(12.3));
-    const work = screen().getByRole("region", { name: "Como trabalha" }).textContent ?? "";
-    expect(work.indexOf("Claude Team · semana 40%")).toBeGreaterThanOrEqual(0);
-    expect(work.indexOf("Claude Team · semana 40%")).toBeLessThan(work.indexOf("US$\u00a012,30 de US$\u00a040"));
-    await click(screen().getByRole("button", { name: "Uso" }));
+    const work = screen().getByRole("region", { name: "Como trabalha" });
+    const text = work.textContent ?? "";
+    expect(text.indexOf("Claude Team · semana 40%")).toBeGreaterThanOrEqual(0);
+    expect(text.indexOf("Claude Team · semana 40%")).toBeLessThan(text.indexOf("US$\u00a012,30 de US$\u00a040"));
+    await click(within(work).getByRole("button", { name: /^Uso/ }));
     const card = screen().getByRole("dialog", { name: "Uso" });
     expect(card.textContent).toMatch(/Claude Team · semana 40% · 5h 12%.*US\$\u00a012,30 de US\$\u00a040 em /);
   });
@@ -462,8 +667,8 @@ describe("agent page: a plan's limits where the budget was (ADR 0063 §5)", () =
     const work = screen().getByRole("region", { name: "Como trabalha" });
     expect(work.querySelector(".ac-planmeter")).toBeNull();
     expect(work.textContent).toContain("US$\u00a012,30");
-    expect(within(work).getByRole("button", { name: "Orçamento" })).toBeTruthy();
-    expect(within(work).queryByRole("button", { name: "Uso" })).toBeNull();
+    expect(within(work).getByRole("button", { name: /^Orçamento/ })).toBeTruthy();
+    expect(within(work).queryByRole("button", { name: /^Uso/ })).toBeNull();
   });
 
   test("a plan whose windows aren't known yet shows nothing rather than 0%", async () => {
@@ -471,8 +676,8 @@ describe("agent page: a plan's limits where the budget was (ADR 0063 §5)", () =
     const work = screen().getByRole("region", { name: "Como trabalha" });
     expect(work.querySelector(".ac-planmeter")).toBeNull();
     expect(work.textContent).not.toMatch(/orçamento|US\$/);
-    expect(within(work).queryByRole("button", { name: "Uso" })).toBeNull();
-    expect(within(work).queryByRole("button", { name: "Orçamento" })).toBeNull();
+    expect(within(work).queryByRole("button", { name: /^Uso/ })).toBeNull();
+    expect(within(work).queryByRole("button", { name: /^Orçamento/ })).toBeNull();
   });
 
   test("near the limit it says when the window renews", async () => {
@@ -481,7 +686,7 @@ describe("agent page: a plan's limits where the budget was (ADR 0063 §5)", () =
       windows: [{ kind: "five_hour", usedPercent: 92, resetsAt: new Date(Date.now() + 90 * 60_000).toISOString() }],
     };
     await go("", onPlan(0, almost));
-    await click(screen().getByRole("button", { name: "Uso" }));
+    await click(within(screen().getByRole("region", { name: "Como trabalha" })).getByRole("button", { name: /^Uso/ }));
     const card = screen().getByRole("dialog", { name: "Uso" });
     expect(line(card)).toBe("Claude Team · 5h 92%");
     expect(card.querySelector(".ac-planmeter__state")?.textContent).toMatch(

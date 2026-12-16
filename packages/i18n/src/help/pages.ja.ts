@@ -289,7 +289,7 @@ export const helpJa: Partial<Record<HelpSlug, HelpDocument>> = {
       "次の内容を `SKILL.md` にコピーし、そのファイルだけを `create-agent-package.zip` に圧縮します。ウェブでは **スキル › 新しいことを教える › .zipファイル**、スマートフォンでは **スキル › スキルをインストール › .zipをアップロード** で ZIP を選び、スキルをインストールして使用するエージェントを選択します。",
     ask: "例えば「動画担当の 2 人用に .agentes を作成して。編集ボードと Wiki ガイドを追加し、脚本担当だけが Notion を使えるようにして」と頼みます。",
     description:
-      "Lodi 用にエージェント、スキル、Wiki、ボード、ルーチン、MCP リクエストを含む .agentes を作成、確認、修正するときに使う。",
+      "Lodi 用にエージェント、スキル、Wiki、ボード、ルーチン、MCP リクエスト、プラグインを含む .agentes を作成、確認、修正するときに使う。",
     plan: "各エージェントの役割と成果物、タイムゾーン、各アプリの利用者を確認する。このチーム用のファイルだけを使う。",
     optional:
       "スキルの例には任意項目もある。依頼のないものは省く。上限はスキル 40 件、ページ 100 件、列 40 件、タスク 100 件、ルーチン 20 件。stage は todo、in_progress、in_review、done、canceled のいずれか。時刻は HH:mm、タイムゾーンは IANA 形式。毎日実行する場合は weekdays を省く。",
@@ -310,6 +310,12 @@ export const helpJa: Partial<Record<HelpSlug, HelpDocument>> = {
       "mcps で最大 10 件の接続を依頼する。agents に対象のハンドル、why に理由を書く。connector にカタログ ID、または url にパラメーターのない公開 HTTPS アドレスを指定する。キー、トークン、パスワード、ヘッダー、コマンドを含めない。",
     signIn:
       "インストール後、Lodi のカードで **接続** を選びログインします。キーは必要な場合に接続フォームだけに入力します。新しい個人アカウントでは指定したエージェントに読み書きの権限が付与されます。既存のアカウントでは **アクセスを確認** を選びます。後でカードに戻ることもできます。",
+    plugins: "プラグインをリクエストする",
+    pluginRule:
+      "plugins で最大 10 件のプラグインを依頼する。1 件につきエージェントは 1 人。plugin に ID（heygen、whatsapp、x-api、telegram、app-store-connect、google-play）、agent にハンドル、why に理由を書く。キー、アカウント、電話番号、コマンドを含めない。",
+    pluginInstall:
+      "インストール後、Lodi のカードで各プラグインの横にある **インストール** を選び、手順を進めます。プラグインをインストールすると、そのエージェントの **コードを実行** がオンになります。",
+    video: "承認済みの脚本をアバター動画にする。",
     send: "圧縮して Lodi に送信する",
     archive:
       "team の中身を manifest.json が直下に来るように圧縮し、`team.agentes` として保存します。team の親フォルダーで次のコードを Python 3 で実行する方法もあります。",

@@ -289,7 +289,7 @@ export const helpIt: Partial<Record<HelpSlug, HelpDocument>> = {
       "Copia il blocco in `SKILL.md`. Comprimi solo quel file in `create-agent-package.zip`. In **Skill › Insegna qualcosa di nuovo › File .zip** sul web o **Skill › Installa skill › Carica .zip** sul telefono scegli lo ZIP, installa la skill e seleziona l’agente che la userà.",
     ask: "Prova a chiedere “Crea un file .agentes per due agenti video con bacheca di montaggio, guida nella wiki e accesso a Notion solo per chi scrive il copione”.",
     description:
-      "Usa per creare, verificare o correggere un pacchetto .agentes con agenti, skill, wiki, bacheca, routine e richieste MCP per Lodi.",
+      "Usa per creare, verificare o correggere un pacchetto .agentes con agenti, skill, wiki, bacheca, routine, richieste MCP e plugin per Lodi.",
     plan: "Concorda il ruolo e i risultati di ogni agente, il fuso orario e chi necessita di ogni app. Usa solo i file destinati al team.",
     optional:
       "L’esempio della skill mostra i campi facoltativi. Ometti ciò che non è richiesto. Puoi includere fino a 40 skill, 100 pagine, 40 colonne, 100 attività e 20 routine. Per stage usa todo, in_progress, in_review, done o canceled. Usa HH:mm e un fuso IANA. Ometti weekdays per l’esecuzione giornaliera.",
@@ -310,6 +310,12 @@ export const helpIt: Partial<Record<HelpSlug, HelpDocument>> = {
       "Richiedi fino a 10 connessioni in mcps. Indica gli identificativi in agents e lo scopo in why. Usa connector per l’ID del catalogo oppure url per un indirizzo HTTPS pubblico senza parametri. Escludi chiavi, token, password, intestazioni e comandi.",
     signIn:
       "Dopo l’installazione scegli **Collega** nella scheda di Lodi e accedi al servizio. Se serve una chiave, inseriscila solo nel modulo di connessione. Un nuovo account personale dà lettura e scrittura agli agenti indicati. Per un account esistente scegli **Verifica accesso**. Puoi tornare più tardi.",
+    plugins: "Richiedi plugin",
+    pluginRule:
+      "Richiedi fino a 10 plugin in plugins, ognuno per un solo agente. Indica l’ID in plugin (heygen, whatsapp, x-api, telegram, app-store-connect o google-play), l’identificativo in agent e lo scopo in why. Escludi chiavi, account, numeri di telefono e comandi.",
+    pluginInstall:
+      "Dopo l’installazione scegli **Installa** accanto a ogni plugin nella scheda di Lodi e segui i passaggi. Installare un plugin attiva **Eseguire codice** per il suo agente.",
+    video: "Trasformare i copioni approvati in video con avatar.",
     send: "Comprimi e invia a Lodi",
     archive:
       "Comprimi il contenuto di team con manifest.json alla radice e salva `team.agentes`. Puoi anche eseguire il codice con Python 3 dalla cartella che contiene team.",

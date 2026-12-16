@@ -291,7 +291,7 @@ export const helpId: Partial<Record<HelpSlug, HelpDocument>> = {
       "Salin blok ini ke `SKILL.md`. Kompres file itu saja menjadi `create-agent-package.zip`. Di **Skill › Ajarkan hal baru › File .zip** di web atau **Skill › Pasang skill › Unggah .zip** di ponsel, pilih ZIP, instal skill, lalu pilih agen yang akan memakainya.",
     ask: "Coba minta “Buat paket .agentes untuk dua agen video dengan papan penyuntingan, panduan wiki, dan akses Notion hanya untuk penulis naskah.”",
     description:
-      "Gunakan untuk membuat, memeriksa, atau memperbaiki paket .agentes dengan agen, skill, wiki, papan, rutinitas, dan permintaan MCP untuk Lodi.",
+      "Gunakan untuk membuat, memeriksa, atau memperbaiki paket .agentes dengan agen, skill, wiki, papan, rutinitas, permintaan MCP, dan plugin untuk Lodi.",
     plan: "Sepakati peran dan hasil setiap agen, zona waktu, serta siapa yang perlu tiap aplikasi. Gunakan hanya file yang ditujukan untuk tim ini.",
     optional:
       "Contoh di skill menampilkan kolom opsional. Hapus yang tidak diminta. Batasnya 40 skill, 100 halaman, 40 kolom, 100 tugas, dan 20 rutinitas. Isi stage dengan todo, in_progress, in_review, done, atau canceled. Gunakan HH:mm dan zona waktu IANA. Hilangkan weekdays untuk rutinitas harian.",
@@ -312,6 +312,12 @@ export const helpId: Partial<Record<HelpSlug, HelpDocument>> = {
       "Minta hingga 10 koneksi dalam mcps. Isi agents dengan handle dan why dengan alasan. Gunakan connector untuk ID katalog atau url untuk alamat HTTPS publik tanpa parameter. Jangan masukkan kunci, token, sandi, header, atau perintah.",
     signIn:
       "Setelah instalasi, pilih **Hubungkan** di kartu Lodi dan masuk. Jika diminta, masukkan kunci hanya di formulir koneksi. Akun pribadi baru memberi agen yang dipilih akses baca dan tulis. Untuk akun lama, pilih **Tinjau akses**. Anda bisa kembali nanti.",
+    plugins: "Minta plugin",
+    pluginRule:
+      "Minta hingga 10 plugin dalam plugins, masing-masing untuk satu agen. Isi plugin dengan ID (heygen, whatsapp, x-api, telegram, app-store-connect, atau google-play), agent dengan handle, dan why dengan alasan. Jangan masukkan kunci, akun, nomor telepon, atau perintah.",
+    pluginInstall:
+      "Setelah instalasi, pilih **Pasang** di samping setiap plugin di kartu Lodi dan ikuti langkahnya. Memasang plugin menyalakan **Jalankan kode** untuk agennya.",
+    video: "Mengubah naskah yang disetujui menjadi video avatar.",
     send: "Kemas dan kirim ke Lodi",
     archive:
       "Kompres isi team dengan manifest.json di akar dan simpan sebagai `team.agentes`. Anda juga bisa menjalankan kode ini dengan Python 3 dari folder induk team.",

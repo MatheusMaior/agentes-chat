@@ -78,4 +78,16 @@ export type VoiceEvent =
       items: { speaker: string; startMs: number; endMs: number; text: string; lang: string | null }[];
     }
   | { id: string; type: "transcript_closed"; callId: string }
-  | { id: string; type: "room_finished"; callId: string };
+  | { id: string; type: "room_finished"; callId: string }
+  | {
+      /** A UUID: the usage row's own id, so a batch sent again writes it once. */
+      id: string;
+      type: "speech";
+      callId: string;
+      agentId: string;
+      /** A hosted voice's provider and model: the service's own names. */
+      provider: string;
+      model: string;
+      characters: number;
+      costNanoUsd: number;
+    };

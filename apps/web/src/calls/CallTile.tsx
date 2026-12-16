@@ -57,6 +57,7 @@ export function CallTile({ member, me = false, joining = false, voiceBackOn = ""
   const dir = useDirectory(org.id);
   const name = useCallName()(member.kind, member.id);
   const face = useCallState((s) => s.faces[member.identity]);
+  const status = useCallState((s) => s.status);
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const gaze = useGaze(box, face?.gaze, `u:${account.user.id}`);
   const video = useRef<HTMLVideoElement>(null);
@@ -113,6 +114,13 @@ export function CallTile({ member, me = false, joining = false, voiceBackOn = ""
         speaking={speaking}
         color={member.kind === "agent" ? color : undefined}
         muted={muted}
+        dropped={
+          status === "reconnecting"
+            ? { words: t("call.reconnecting"), trying: true }
+            : status === "lost"
+              ? { words: t("call.drop.lost"), trying: false }
+              : undefined
+        }
         backdrop={member.kind === "agent" ? <CallTileSky color={color} state={state} level={level} /> : undefined}
         video={showVideo ? <video ref={video} autoPlay playsInline muted /> : undefined}
         face={

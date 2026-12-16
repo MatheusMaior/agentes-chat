@@ -1,23 +1,5 @@
 /* ---------- the agent's computer: one entry on its page, one dialog everywhere ---------- */
 
-/* The entry: one row, the size of the browser's row it replaced. A card of its own where it stands alone; on the
-   agent's page it is one of the page's rows (`.agp-ficha__card .agp-frow` in layout.css, a layer under this sheet). */
-.cmp-entry {
-  position: relative;
-}
-.cmp-entry:where(:not(.agp-ficha__card .cmp-entry)) {
-  overflow: hidden;
-  border-radius: var(--radius-section) var(--radius-section) var(--radius-section) var(--radius-cut);
-  /* The root card's face, like the sections under it. */
-  background: linear-gradient(180deg, var(--card-face-top), var(--surface-raised) 64px);
-  box-shadow: var(--card-shadow);
-}
-.cmp-entry[data-tone="warn"]:where(:not(.agp-ficha__card .cmp-entry)) {
-  background: var(--raised);
-  box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--warn) 35%, transparent),
-    var(--e1);
-}
 /*
  * The title and the line under it, together, centred on the computer's icon: not an `.ac-faceline`, whose first line
  * rises to the picture's top.
@@ -39,15 +21,16 @@
   font-size: 14px;
   font-weight: 600;
 }
+/* The computer's line under its row's title (How it works), its icon (a pause, a clock) on the first line's capitals. */
 .cmp-entry__line {
   display: flex;
   align-items: flex-start;
   gap: 6px;
   min-width: 0;
 }
-.cmp-entry__line:where(:not(.agp-ficha__card .agp-frow__value .cmp-entry__line)) {
-  color: var(--muted);
-  font-size: 12.5px;
+/* A request that waits for this person: the line in the warning's ink, beside its Ajudar. */
+.cmp-entry__line[data-tone="warn"] {
+  color: var(--warn);
 }
 /* Its status wraps whole, as every value beside it does ("Não usa tela neste momento"). */
 .cmp-entry__line > span:last-child {

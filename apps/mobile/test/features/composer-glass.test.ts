@@ -113,10 +113,10 @@ describe("the message field is one raised capsule on both systems", () => {
       // biome-ignore lint/suspicious/noTemplateCurlyInString: the component's source, as written
       "<View style={[styles.bar, { backgroundColor: colors.raised, boxShadow: `${shadows.e2}, ${shadows.top}` }]}>",
     );
+    // A waiting file: a card on the field's quiet tray (the web's), a document's paper or its picture in it.
     const strip = src("features/chat/AttachmentStrip.tsx");
-    expect(strip).toContain("{ width: tileWidth(f), backgroundColor: c.sunken, borderColor: c.line2 },");
-    expect(strip.match(/<FileTile ext=\{extLabel\(extensionOf\(f\.name\)\)\} \/>/g)).toHaveLength(2);
-    expect(strip).toContain("hitSlop={X_SLOP}");
+    expect(strip).toContain("<View style={[styles.card, { backgroundColor: c.chip }]}>");
+    expect(strip).toContain("ground={[c.raised, c.chip]}");
     // A plain send until it acts.
     const widget = src("features/dashboards/WidgetScreen.tsx");
     expect(widget).toContain("style={[styles.send, { backgroundColor: ready ? c.ink : c.plate }]}");

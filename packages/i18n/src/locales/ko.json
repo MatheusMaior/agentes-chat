@@ -2856,6 +2856,8 @@
     "emoji": "이모지",
     "uploading": "업로드 중…",
     "uploadFailed": "업로드되지 않았어요",
+    "fileUploading": "업로드 중…",
+    "fileNotSent": "보내지 못했어요",
     "removeFile": "{{name}} 삭제",
     "dropFileTitle": "놓아서 첨부",
     "dropFileNote": "보내기 전까지 파일은 이 대화의 임시 저장 메시지에 남아 있어요.",
@@ -4019,7 +4021,9 @@
     "never": {
       "title": "묻지 않기",
       "text": "머지, 배포, 결제를 포함해 아무것도 묻지 않습니다. 예외: 루틴의 웹훅이나 연동 앱으로 시작된 실행에서는 웹훅이 우리 시스템에서 온 것이 아니면 컴퓨터에서 명령을 실행하지 않고, 루틴 자체의 작업 말고는 연결된 앱을 바꾸지 않습니다.",
-      "when": "안 함"
+      "when": "안 함",
+      "short": "머지, 배포, 결제를 포함해 아무것도 묻지 않습니다.",
+      "exception": "예외: 루틴의 웹훅이나 연동 앱으로 시작된 실행에서는 웹훅이 우리 시스템에서 온 것이 아니면 컴퓨터에서 명령을 실행하지 않고, 루틴 자체의 작업 말고는 연결된 앱을 바꾸지 않습니다."
     },
     "change": "묻는 시점 바꾸기",
     "whenAsks": "실행 전에 묻기",
@@ -6264,10 +6268,8 @@
       },
       "offline": "{{computer}}이(가) 오프라인이에요. 돌아오면 {{name}}이(가) 다시 답해요.",
       "open": {
-        "brain": "생각하는 AI 바꾸기",
         "computer": "작업 위치 바꾸기",
-        "computer_female": "작업 위치 바꾸기",
-        "browser": "브라우저 바꾸기"
+        "computer_female": "작업 위치 바꾸기"
       },
       "saved": {
         "brain": "이제 {{name}}은(는) {{brain}}(으)로 생각해요.",
@@ -6690,16 +6692,9 @@
       "seeApprovals": "요청 보기",
       "does": "{{name}}이(가) 하는 일",
       "readAll": "전체 읽기",
-      "recent": "최근 작업",
       "seeAll": "모두 보기",
-      "uses": "사용 가능 항목",
       "changeAccess": "접근 권한 변경",
-      "levelRead": "{{name}} · 보기만 해요",
-      "levelWrite": "{{name}} · 보고 변경하며, 민감한 작업 전에는 물어봐요",
-      "levelCustom": "{{name}} · 일부 작업",
       "seeAccess": "접근 권한 보기",
-      "noConnectors": "허용된 앱이 없어요.",
-      "andMore": "외 {{count}}개",
       "who": "책임자",
       "who_female": "책임자",
       "ownerRole": "소유자 · 승인 요청과 예산 알림을 받아요",
@@ -6711,7 +6706,21 @@
       "paused": "일시 중지됨",
       "spentOf": "{{month}} {{limit}} 중 {{spent}}",
       "percent": "에이전트 예산의 {{percent}}",
-      "percentDefault": "워크스페이스 기본 예산의 {{percent}}"
+      "percentDefault": "워크스페이스 기본 예산의 {{percent}}",
+      "appsNow": {
+        "read": "{{agent}}은(는) 이제 {{name}}에서 읽기만 해요.",
+        "write": "{{agent}}은(는) 이제 {{name}}에서 읽고 쓸 수 있어요.",
+        "none": "{{agent}}은(는) 이제 {{name}}을(를) 사용하지 않아요."
+      },
+      "addFromWorkspace": "이 워크스페이스",
+      "opensStore": "앱 스토어를 열어요",
+      "noAppsTitle": "{{name}}은(는) 아직 앱을 사용하지 않아요",
+      "noAppsText": "앱을 주면 그 앱에서 대신 일해요.",
+      "builtinCount_zero": "{{total}}개 모두 꺼짐",
+      "builtinCount_other": "{{total}}개 중 {{count}}개 켜짐",
+      "builtinChange": "변경",
+      "builtinSaved": "{{name}}의 기본 제공 도구를 저장했어요.",
+      "openInInstructions": "지침 탭에서 열기"
     },
     "instructions": {
       "showDiff": "변경 내용 보기",
@@ -14065,7 +14074,6 @@
     },
     "label": "저장소",
     "all": "모든 저장소",
-    "allLower": "모든 저장소",
     "none": "저장소 없음",
     "noneChosen": "선택한 저장소가 없어요.",
     "count_other": "저장소 {{count}}개",
@@ -15878,10 +15886,6 @@
       "preset_ask": "크레딧을 쓰거나 사람에게 닿거나 무엇이든 바꿀 수 있어요"
     },
     "asks_other": "작업 {{count}}개는 먼저 내 승인을 요청해요",
-    "see": "보기",
-    "seeAsks": "승인을 요청하는 항목 보기",
-    "agentTitle": "{{name}}이(가) 사용할 수 있는 것",
-    "agentSub": "앱과 주제별이에요. 기본적으로 민감한 작업은 승인을 요청해요.",
     "instructions": {
       "title": "서버 지침",
       "hint": "이 도구를 쓰는 에이전트는 자신의 지침 다음에 이 텍스트를 받아요.",
@@ -22935,6 +22939,9 @@
     "showApps": "앱 {{total}}개 모두 보기",
     "fewer": "간략히 보기",
     "unavailable": "사용할 수 없음",
+    "pluginAsk": "관리자가 설치해요",
+    "installPlugin": "설치",
+    "pluginsRunCode": "플러그인을 설치하면 해당 에이전트의 코드 실행이 켜져요.",
     "title": "에이전트 패키지",
     "install": "패키지 설치",
     "review": "내용 확인",
@@ -25363,6 +25370,12 @@
     "stage": "통화",
     "connecting": "연결 중",
     "reconnecting": "다시 연결 중",
+    "drop": {
+      "title": "다시 연결하는 중…",
+      "body": "있던 곳으로 다시 돌아갑니다.",
+      "lost": "다시 연결하지 못했습니다",
+      "lostBody": "2분 안에 연결이 돌아오지 않았습니다."
+    },
     "chip": {
       "thinking": "생각 중"
     },

@@ -1,3 +1,4 @@
+import { type Rejoiner, rejoinIsOver, startReconnectSounds, startRejoin } from "@agenteschat/client/lib/call-reconnect";
 import {
   callSoundsBetween,
   RING_BACK_FIRST_MS,
@@ -8,6 +9,7 @@ import {
 import { playSound } from "@agenteschat/client/lib/sounds";
 import { requestRecordingPermissionsAsync } from "expo-audio";
 import { Camera } from "expo-camera";
+import * as Network from "expo-network";
 import * as Notifications from "expo-notifications";
 import { useSyncExternalStore } from "react";
 import { AppState } from "react-native";
@@ -36,7 +38,11 @@ import type { CallJoin } from "./types";
  * joining another leaves this one first.
  */
 
-export type CallStatus = "connecting" | "connected" | "reconnecting" | "ended";
+/**
+ * `reconnecting`: the connection dropped and comes back by itself (`call-reconnect.ts`); `lost`: it didn't within the
+ * limit, and the person chooses Try again or Leave.
+ */
+export type CallStatus = "connecting" | "connected" | "reconnecting" | "lost" | "ended";
 export type CallEnd = "left" | "idle" | "ended" | "failed";
 
 export interface FaceState {
@@ -55,6 +61,8 @@ export interface CallSession {
   me: string;
   startedAt: number;
   status: CallStatus;
+  /** When the connection dropped (ms since the epoch), while it reconnects. */
+  droppedAt: number | null;
   end: CallEnd | null;
   members: RoomMember[];
   mic: boolean;
@@ -80,6 +88,12 @@ let startedKind: string | null = null;
 /** Someone besides me was in the room: no more ringing back, even if they leave. */
 let met = false;
 let ringBack: { first: ReturnType<typeof setTimeout>; every: ReturnType<typeof setInterval> } | null = null;
+/** Our own rejoin while it runs. */
+let rejoiner: Rejoiner | null = null;
+/** Each room connected gets the next number: a room let go of can't move the call any more. */
+let generation = 0;
+let stopDropSounds: ((back: boolean) => void) | null = null;
+let networkWatch: { remove(): void } | null = null;
 
 /** The caller's ring, while I wait alone in a DM I called (stops by itself when the server would have given up). */
 function ringBackWhile(on: boolean) {
@@ -103,6 +117,12 @@ const set = (patch: Partial<CallSession>) => {
   current = { ...current, ...patch };
   // The call's sounds: in, out, who came or went, and the caller's ring.
   for (const sound of callSoundsBetween(prev, current, current.me)) playSound(sound);
+  if (current.status === "reconnecting" && prev.status !== "reconnecting")
+    stopDropSounds = startReconnectSounds(playSound, { heard: prev.status === "lost" });
+  else if (prev.status === "reconnecting" && current.status !== "reconnecting") {
+    stopDropSounds?.(current.status === "connected");
+    stopDropSounds = null;
+  }
   if (current.members.some((m) => m.identity !== current?.me)) met = true;
   ringBackWhile(!met && ringsBack(startedKind, current, current.me));
   for (const l of listeners) l();
@@ -199,6 +219,7 @@ export async function joinCall(input: {
     me: `u:${input.meId}`,
     startedAt: now,
     status: "connecting",
+    droppedAt: null,
     end: null,
     members: [],
     mic: true,
@@ -220,19 +241,7 @@ export async function joinCall(input: {
   if (!mic.granted) set({ micBlocked: true, mic: false });
   callAudio(stopPlayback);
   try {
-    const { connectRoom } = require("./room") as typeof import("./room");
-    const joined = await connectRoom(input.join.url, input.join.token, mic.granted, {
-      onMembers: (members) => {
-        if (!stale()) set({ members });
-      },
-      onLocalSpeech: markActive,
-      onData,
-      onStatus: (status) => {
-        if (stale()) return;
-        if (status === "ended") void leaveCall("ended");
-        else set({ status });
-      },
-    });
+    const joined = await connectMedia(input.join, mic.granted);
     if (stale()) {
       await joined.disconnect().catch(() => undefined);
       return;
@@ -245,13 +254,127 @@ export async function joinCall(input: {
   }
 }
 
+/** The room for a join, its events moving the call until another room takes over. */
+function connectMedia(join: CallJoin, mic: boolean): Promise<RoomControl> {
+  const gen = ++generation;
+  const live = () => gen === generation && current !== null && current.status !== "ended";
+  const { connectRoom } = require("./room") as typeof import("./room");
+  return connectRoom(join.url, join.token, mic, {
+    onMembers: (members) => {
+      if (live()) set({ members });
+    },
+    onLocalSpeech: () => {
+      if (live()) markActive();
+    },
+    onData: (topic, from, text) => {
+      if (live()) onData(topic, from, text);
+    },
+    // While a rejoin runs, a room that failed to connect is that try's failure, not a new drop.
+    onStatus: (status) => {
+      if (live() && !rejoiner) onRoomStatus(status);
+    },
+  });
+}
+
+function onRoomStatus(status: "connected" | "reconnecting" | "lost" | "gone" | "ended") {
+  const now = current;
+  if (!now) return;
+  if (status === "reconnecting") {
+    if (now.status === "connected") set({ status: "reconnecting", droppedAt: Date.now() });
+  } else if (status === "connected") {
+    set({ status: "connected", droppedAt: null });
+  } else if (status === "ended") {
+    void leaveCall("ended");
+  } else if (status === "lost") {
+    rejoin(now.droppedAt ?? Date.now());
+  } else if (api) {
+    // Core deletes the room when the call ends: asked first, a normal end never shows as a drop. A room gone while the
+    // call is live (the media server restarted) is rejoined.
+    const since = now.droppedAt ?? Date.now();
+    const same = () => current?.callId === now.callId && current.status !== "ended";
+    api.get(now.orgId, now.callId).then(
+      (call) => {
+        if (!same()) return;
+        if (call.state === "live") rejoin(since);
+        else void leaveCall("ended");
+      },
+      (error: unknown) => {
+        if (!same()) return;
+        if (rejoinIsOver(error)) void leaveCall("ended");
+        else rejoin(since);
+      },
+    );
+  }
+}
+
+function stopRejoin() {
+  rejoiner?.stop();
+  rejoiner = null;
+  networkWatch?.remove();
+  networkWatch = null;
+}
+
+/**
+ * Back into the same call after the room was lost: a fresh join from core and a new room, with the mic, camera and
+ * speaker as they were and the captions kept, retried with a growing wait up to the limit (then Couldn't reconnect).
+ */
+function rejoin(since: number) {
+  const was = current;
+  const calls = api;
+  if (!was || !calls || was.status === "ended") return;
+  stopRejoin();
+  generation++;
+  const old = room;
+  room = null;
+  void old?.disconnect().catch(() => undefined);
+  set({ status: "reconnecting", droppedAt: since });
+  const same = () => current?.callId === was.callId && current.status !== "ended";
+  rejoiner = startRejoin({
+    since,
+    attempt: async () => {
+      const join = await calls.token(was.orgId, was.callId);
+      if (!same() || !current) return;
+      const joined = await connectMedia(join, !current.micBlocked && current.mic);
+      if (!same() || !current) {
+        await joined.disconnect().catch(() => undefined);
+        return;
+      }
+      room = joined;
+      if (current.camera) await joined.setCamera(true).catch(() => set({ camera: false }));
+      if (!current.speaker) await joined.setSpeaker(false).catch(() => undefined);
+    },
+    onBack: () => {
+      stopRejoin();
+      set({ status: "connected", droppedAt: null });
+    },
+    onOver: () => {
+      stopRejoin();
+      void leaveCall("ended");
+    },
+    onGiveUp: () => {
+      stopRejoin();
+      set({ status: "lost" });
+    },
+  });
+  // Back on a network: the next try goes at once instead of waiting out its backoff.
+  networkWatch = Network.addNetworkStateListener((state) => {
+    if (state.isConnected) rejoiner?.now();
+  });
+}
+
+/** Try again after Couldn't reconnect: another round of rejoins, as long as the first. */
+export function reconnectCall() {
+  if (current?.status === "lost") rejoin(Date.now());
+}
+
 /** Leaves the call: the room, the server, the audio session back to the app's sounds, the notification gone. */
 export async function leaveCall(reason: CallEnd = "left") {
   const was = current;
   if (!was || was.status === "ended") return;
   if (idleTimer) clearInterval(idleTimer);
   idleTimer = null;
-  set({ status: "ended", end: reason, idle: "awake" });
+  stopRejoin();
+  set({ status: "ended", end: reason, idle: "awake", droppedAt: null });
   const r = room;
   room = null;
   await r?.disconnect().catch(() => undefined);
@@ -274,22 +397,27 @@ export function forgetCall() {
   for (const l of listeners) l();
 }
 
+/** The connection dropped: what the person turns on or off now applies when the call comes back. */
+const dropped = () => current?.status === "reconnecting" || current?.status === "lost";
+
 export async function setMic(on: boolean) {
-  if (!room || !current || current.micBlocked) return;
+  if (!current || current.micBlocked || (!room && !dropped())) return;
   playSound(on ? "unmute" : "mute");
+  if (!room) return set({ mic: on });
   set({ mic: on });
   markActive();
   await room.setMic(on).catch(() => set({ mic: !on }));
 }
 
 export async function setCamera(on: boolean) {
-  if (!room || !current) return;
+  if (!current || (!room && !dropped())) return;
   if (on) {
     const access = await Camera.requestCameraPermissionsAsync().catch(() => ({ granted: false }));
     if (!access.granted) return false;
   }
   set({ camera: on });
   markActive();
+  if (!room) return true;
   await room.setCamera(on).catch(() => set({ camera: !on }));
   // The ongoing notification's types follow what the call uses: Android lets a camera run in the background only so.
   startCallService(i18n.t("mobile.phoneCall.ongoing"), !current.micBlocked, current.camera);

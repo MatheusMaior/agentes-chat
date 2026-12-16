@@ -1,7 +1,7 @@
 import type { ApiClient, BrowserHandoff, BrowserHandoffStatus } from "@agenteschat/client";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { ADA_ID, ENG_ID, fakeBrowserOf, fakeMachinesOf, NOW, ORG_ID } from "../../test/fake-api";
-import { dialogOpen, press } from "../plays";
+import { dialogOpen, press, pressRow } from "../plays";
 import { filesScreen as screen } from "./page";
 
 const meta = {
@@ -41,11 +41,11 @@ const pairMac = async (api: ApiClient) => {
 /** The same agent on a connected MacBook, with a browser. */
 export const AgentOnMac: StoryObj = screen(agent, { prepare: (api) => pairMac(api) });
 
-/** Change where the agent works. */
+/** Change where the agent works: its row in How it works. */
 export const ChangeComputerDialog: StoryObj = screen(agent, {
   prepare: (api) => pairMac(api),
   play: async () => {
-    await press(/Change where (he|she) works/);
+    await pressRow("Works on");
     await dialogOpen();
   },
 });
@@ -54,16 +54,16 @@ export const ChangeComputerDialog: StoryObj = screen(agent, {
 export const ChangeBrowserDialog: StoryObj = screen(agent, {
   prepare: (api) => pairMac(api),
   play: async () => {
-    await press("Change the browser");
+    await pressRow("Browser");
     await dialogOpen();
   },
 });
 
-/** Change who thinks. */
+/** Change who thinks: the account's row under the model opens it. */
 export const ChangeBrainDialog: StoryObj = screen(agent, {
   prepare: (api) => pairMac(api),
   play: async () => {
-    await press("Change who thinks");
+    await pressRow("Account", "Thinks with");
     await dialogOpen();
   },
 });

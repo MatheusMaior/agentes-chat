@@ -319,7 +319,7 @@ export function callRoutes(deps: AppDeps) {
       const user = c.get("user");
       if (!(await allowed("read", user.id, READS))) return slow(c);
       await requireMember(user.id, orgId);
-      return c.json(await engine().voice.voices(), 200);
+      return c.json(await engine().voice.voices(orgId), 200);
     },
   );
 
@@ -343,7 +343,7 @@ export function callRoutes(deps: AppDeps) {
       const user = c.get("user");
       if (!(await allowed("read", user.id, READS))) return slow(c);
       await requireMember(user.id, orgId);
-      const sample = await engine().voice.preview(voiceId, lang);
+      const sample = await engine().voice.preview(orgId, voiceId, lang);
       if (!sample) throw new NotFoundError("No such voice", "call.voice_not_found");
       return new Response(sample.body, {
         headers: { "content-type": sample.contentType, "cache-control": "private, max-age=86400" },

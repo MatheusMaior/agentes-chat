@@ -4,11 +4,11 @@ import { expect, fn, userEvent, within } from "storybook/test";
 import {
   Composer,
   type ComposerAddLabels,
-  ComposerFile,
   type ComposerFormatLabels,
   type ComposerProps,
   ComposerStart,
 } from "../src/components/Composer";
+import { ComposerFile, ComposerFiles } from "../src/components/ComposerFile";
 
 const FORMAT: ComposerFormatLabels = {
   toolbar: "Formatting",
@@ -65,6 +65,28 @@ const PEOPLE = [
   },
 ];
 
+/** A picked picture as the apps hand it over: a local object URL of a drawing, so the story needs no network. */
+const local = (svg: string) =>
+  typeof URL.createObjectURL === "function"
+    ? URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }))
+    : undefined;
+const SUNSET = local(`<svg xmlns="http://www.w3.org/2000/svg" width="480" height="360" viewBox="0 0 160 120">
+  <defs><linearGradient id="s" x2="0" y2="1"><stop stop-color="#e58f6f"/><stop offset="1" stop-color="#f7d29a"/></linearGradient></defs>
+  <rect width="160" height="120" fill="url(#s)"/><circle cx="108" cy="52" r="14" fill="#fff1c9"/>
+  <path d="M0 78 38 62 70 80 112 58 160 76V120H0Z" fill="#7a4a63"/><path d="M0 94 44 82 92 98 160 86V120H0Z" fill="#4b2f4d"/>
+</svg>`);
+const PORTRAIT = local(`<svg xmlns="http://www.w3.org/2000/svg" width="360" height="480" viewBox="0 0 90 120">
+  <rect width="90" height="120" fill="#9bb7d4"/><path d="M0 70h90v50H0z" fill="#5d7d99"/>
+  <path d="M14 120V44h20v76M40 120V26h22v94M66 120V54h16v66" fill="#2f4358"/>
+</svg>`);
+/** A PDF's first page as the app draws it on the paper (`page`): a white sheet with a title and lines. */
+const PAGE = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="210" height="297" viewBox="0 0 210 297">
+  <rect width="210" height="297" fill="#fff"/><rect x="18" y="22" width="120" height="14" rx="3" fill="#1f1f1d"/>
+  <rect x="18" y="46" width="170" height="6" rx="3" fill="#b9b9b4"/><rect x="18" y="58" width="150" height="6" rx="3" fill="#b9b9b4"/>
+  <rect x="18" y="80" width="174" height="60" rx="4" fill="#ecebe6"/><rect x="18" y="152" width="160" height="6" rx="3" fill="#b9b9b4"/>
+</svg>`)}`;
+const page = <img src={PAGE} alt="" style={{ display: "block", width: "100%" }} />;
+
 // A controlled box holding its own text: what is typed stays, as in the app.
 function Box(props: ComposerProps) {
   const [value, setValue] = useState(props.value);
@@ -74,7 +96,7 @@ function Box(props: ComposerProps) {
 const meta = {
   title: "Kit/Chat/Composer",
   component: Composer,
-  subcomponents: { ComposerFile, ComposerStart },
+  subcomponents: { ComposerFile, ComposerFiles, ComposerStart },
   parameters: { layout: "padded" },
   render: (args) => <Box {...args} />,
   args: {
@@ -157,28 +179,80 @@ export const Attachments: Story = {
     attachments: (
       <>
         <ComposerFile
-          name="report-q3.pdf"
-          detail="1.2 MB"
+          name="Launch film_1080p_light.mp4"
+          detail="11 MB"
+          length="1:24"
           status="done"
-          removeLabel="Remove report-q3.pdf"
+          removeLabel="Remove Launch film_1080p_light.mp4"
+          onRemove={fn()}
+        />
+        <ComposerFile
+          name="sunset.png"
+          preview={SUNSET}
+          detail="2.4 MB"
+          status="done"
+          removeLabel="Remove sunset.png"
+          onRemove={fn()}
+        />
+        <ComposerFile
+          name="Sales proposal 2027.pdf"
+          page={page}
+          detail="184 kB"
+          status="done"
+          removeLabel="Remove Sales proposal 2027.pdf"
+          onRemove={fn()}
+        />
+        <ComposerFile
+          name="budget-q1.xlsx"
+          detail="48 kB"
+          status="done"
+          removeLabel="Remove budget-q1.xlsx"
+          onRemove={fn()}
+        />
+      </>
+    ),
+  },
+};
+export const AttachmentStates: Story = {
+  name: "Attachment states",
+  args: {
+    canSendEmpty: true,
+    sendBlocked: true,
+    attachments: (
+      <>
+        <ComposerFile
+          name="city.jpg"
+          preview={PORTRAIT}
+          statusLabel="Uploading…"
+          status="uploading"
+          progress={0.42}
+          removeLabel="Remove city.jpg"
           onRemove={fn()}
         />
         <ComposerFile
           name="notes.txt"
-          statusLabel="uploading…"
+          statusLabel="Uploading…"
           status="uploading"
-          progress={0.4}
           removeLabel="Remove notes.txt"
           onRemove={fn()}
         />
         <ComposerFile
-          name="budget.xlsx"
-          statusLabel="not sent"
+          name="Sales proposal 2027.pdf"
+          statusLabel="Not sent"
           status="failed"
-          removeLabel="Remove budget.xlsx"
+          retryLabel="Try again"
+          onRetry={fn()}
+          removeLabel="Remove Sales proposal 2027.pdf"
           onRemove={fn()}
         />
-        <ComposerFile name="uploading-no-progress.png" status="uploading" removeLabel="Remove" onRemove={fn()} />
+        <ComposerFile
+          name="budget-q1.xlsx"
+          statusLabel="Uploading…"
+          status="uploading"
+          progress={0.08}
+          removeLabel="Remove budget-q1.xlsx"
+          onRemove={fn()}
+        />
       </>
     ),
   },
@@ -188,13 +262,66 @@ export const LongAttachmentName: Story = {
   args: {
     canSendEmpty: true,
     attachments: (
-      <ComposerFile
-        name="acme-quarterly-planning-review-walter-joao-ada-atlas-lodi-final-final-v12.pdf"
-        detail="48.3 MB"
-        status="done"
-        removeLabel="Remove file"
-        onRemove={fn()}
-      />
+      <>
+        <ComposerFile
+          name="acme-quarterly-planning-review-walter-joao-ada-atlas-lodi-final-final-v12.pdf"
+          detail="48.3 MB"
+          status="done"
+          removeLabel="Remove acme-quarterly-planning-review-walter-joao-ada-atlas-lodi-final-final-v12.pdf"
+          onRemove={fn()}
+        />
+        <ComposerFile
+          name="IMG20261216123456789012345678.webm"
+          detail="120.5 MB"
+          length="1:02:09"
+          status="done"
+          removeLabel="Remove IMG20261216123456789012345678.webm"
+          onRemove={fn()}
+        />
+        <ComposerFile
+          name="acme-quarterly-planning-review-walter-joao-ada-atlas-lodi-final-final-v12.docx"
+          statusLabel="Not sent"
+          status="failed"
+          retryLabel="Try again"
+          onRetry={fn()}
+          removeLabel="Remove acme-quarterly-planning-review-walter-joao-ada-atlas-lodi-final-final-v12.docx"
+          onRemove={fn()}
+        />
+        <ComposerFile name="README" detail="2 kB" status="done" removeLabel="Remove README" onRemove={fn()} />
+      </>
+    ),
+  },
+};
+/** Ten files, the most a message takes: three rows in sight, the rest a scroll away under a fade. */
+export const ManyAttachments: Story = {
+  name: "Many attachments",
+  args: {
+    canSendEmpty: true,
+    attachments: (
+      <>
+        {[
+          "Launch film_1080p_light.mp4",
+          "sunset.png",
+          "city.jpg",
+          "Sales proposal 2027.pdf",
+          "budget-q1.xlsx",
+          "script.docx",
+          "sales-data.csv",
+          "logo.svg",
+          "contract-signed.pdf",
+          "notes.txt",
+        ].map((name) => (
+          <ComposerFile
+            key={name}
+            name={name}
+            preview={name === "sunset.png" ? SUNSET : name === "city.jpg" ? PORTRAIT : undefined}
+            detail="1.2 MB"
+            status="done"
+            removeLabel={`Remove ${name}`}
+            onRemove={fn()}
+          />
+        ))}
+      </>
     ),
   },
 };

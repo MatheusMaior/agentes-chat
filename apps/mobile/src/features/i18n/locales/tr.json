@@ -450,6 +450,16 @@
     "uploadFailed": "Dosya gönderilemedi.",
     "doubleTapHint": "Çift dokunuş = 👍",
     "react": "Tepki ver",
+    "hold": {
+      "more": "Daha fazla",
+      "moreReactions": "Diğer tepkiler",
+      "seePhotos_one": "Fotoğrafı gör",
+      "seePhotos_other": "{{count}} fotoğrafın hepsini gör",
+      "seeVideos_one": "Videoyu gör",
+      "seeVideos_other": "{{count}} videonun hepsini gör",
+      "seeAll_one": "Gör",
+      "seeAll_other": "{{count}} öğenin hepsini gör"
+    },
     "attach": {
       "remove": "{{name}} öğesini kaldır",
       "waiting": "{{name}}, gönderilmeyi bekliyor",
@@ -1258,6 +1268,7 @@
     "sendCopy": "Kopya gönder",
     "savePhotos": "Fotoğraflar'a kaydet",
     "drive": "Drive'da görüntüle",
+    "showInChat": "Sohbette göster",
     "saved": "Fotoğraflar'a kaydedildi",
     "photosDenied": "Fotoğraflar'a erişim yok",
     "photosDeniedSub": "Görselleri kaydetmek için Ayarlar'dan izin verin.",
@@ -1271,6 +1282,19 @@
     "next": "Sonraki görsel",
     "noPreviewTitle": "Önizleme yok",
     "noPreview": "Bu dosya uygulamada açılmıyor. Açmak için başka bir uygulamaya gönderin.",
+    "album": {
+      "photos_one": "{{count}} fotoğraf",
+      "photos_other": "{{count}} fotoğraf",
+      "videos_one": "{{count}} video",
+      "videos_other": "{{count}} video",
+      "both": "{{photos}}, {{videos}}",
+      "videoOf": "Video {{index}} / {{count}}",
+      "saveAll_one": "Fotoğraflar'a kaydet",
+      "saveAll_other": "{{count}} öğeyi Fotoğraflar'a kaydet",
+      "saving": "Fotoğraflar'a kaydediliyor…",
+      "savedAll_one": "Fotoğraflar'a kaydedildi",
+      "savedAll_other": "{{count}} öğe Fotoğraflar'a kaydedildi"
+    },
     "video": {
       "play": "Oynat",
       "pause": "Duraklat",

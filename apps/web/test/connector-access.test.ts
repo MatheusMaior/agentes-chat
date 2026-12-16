@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import type { AgentAccess, Connection, CustomServer, ToolDecision } from "@agenteschat/client";
+import type { AccessInput, AgentAccess, Connection, CustomServer, ScopeGrant, ToolDecision } from "@agenteschat/client";
 import {
   catalogToolClass,
   inputFromAccess,
   inputWithLevels,
   levelIn,
   resourcesOf,
+  saveLevelsUndoable,
 } from "@agenteschat/client/lib/access-levels";
 import { connectedIds, connectedItems } from "@agenteschat/client/lib/connected";
 import { exposedTools, humanize, toolsToReview } from "@agenteschat/client/lib/custom-tools";
@@ -239,6 +240,35 @@ describe("one level per agent and connection", () => {
       connectionId: null,
       scope: "desktop:use",
     });
+  });
+
+  test("a level saved at once keeps how it was for Undo, tools picked one by one included", async () => {
+    // GitHub tool by tool: merging on, reading files off ("Personalizado"), and everything else as it is.
+    const access = tree((a) => {
+      const merge = a.connectors[0]?.scopes[1]?.tools[0];
+      if (merge) merge.state = "granted";
+      const s1 = a.connectors[1];
+      if (s1) s1.state = "granted";
+    });
+    expect(levelIn(access, "connector:conn-gh")).toBe("custom");
+    const raw: ScopeGrant[] = [{ connectionId: "s1", scope: "connector:*" }];
+    const sent: AccessInput[] = [];
+    const api = {
+      access: {
+        get: async () => access,
+        set: async (_org: string, _agent: string, body: AccessInput) => {
+          sent.push(body);
+          return access;
+        },
+      },
+      scopes: { get: async () => raw },
+    } as unknown as Parameters<typeof saveLevelsUndoable>[0];
+    const { before } = await saveLevelsUndoable(api, "org", "agent", { "connector:conn-gh": "write" });
+    expect(sent[0]?.connectors).toEqual({ s1: true, "conn-gh": true });
+    // Undo puts back the one tool, not a level.
+    expect(before).toEqual(inputFromAccess(access, raw));
+    expect(before.connectors).toEqual({ s1: true });
+    expect(before.tools.allow).toEqual([{ connectionId: "conn-gh", name: "github_merge" }]);
   });
 
   test("our tools by scope: sensitive ones always ask, *.read only reads", () => {

@@ -9,7 +9,7 @@ const meta = {
   parameters: {
     covers: {
       route: "/org/$orgId/agents/$agentId/",
-      files: ["pages/agent/AgentTools.tsx", "pages/agent/Repos.tsx", "pages/agent/SaveBar.tsx", "chat/AccountRef.tsx"],
+      files: ["pages/agent/Repos.tsx", "pages/agent/SaveBar.tsx", "chat/AccountRef.tsx"],
     },
   },
 } satisfies Meta;
@@ -37,15 +37,6 @@ const click = async (name: string | RegExp) => {
   await userEvent.click(buttons.at(-1) as HTMLElement);
 };
 const dialog = (name: string | RegExp) => body().findByRole("dialog", { name }, { timeout: 5000 });
-
-/** "See" under Apps on the overview: what of it asks for approval, by connector. */
-export const WhatAsksForApproval: StoryObj = screen(page(), {
-  prepare: withGitHub,
-  play: async () => {
-    await click("See what asks for approval");
-    await dialog("What Ada can use");
-  },
-});
 
 const repo = (fullName: string, priv = true) => {
   const [owner = "", name = ""] = fullName.split("/");

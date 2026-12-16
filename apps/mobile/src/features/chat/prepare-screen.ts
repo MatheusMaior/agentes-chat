@@ -12,7 +12,6 @@ export const prepareScreen = idleModules([
   () => require("./screen/pills"),
   () => require("./screen/HeaderWho"),
   () => require("./sheets"),
-  () => require("./MessageMenu"),
   () => require("./MessageText"),
   () => require("./SwipeReply"),
 ]);

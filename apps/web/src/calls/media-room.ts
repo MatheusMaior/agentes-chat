@@ -10,8 +10,16 @@ import {
 } from "@agenteschat/client/lib/call-faces";
 import type { CallAgentActivity, CallMember } from "@agenteschat/client/lib/call-store";
 import { followLevel } from "@agenteschat/ui/agent/engine";
-import { type Participant, type RemoteParticipant, type RemoteTrack, Room, RoomEvent, Track } from "livekit-client";
-import { type CallMedia, CallMediaError, type CallMediaHandlers, isMicBlocked } from "./media";
+import {
+  DisconnectReason,
+  type Participant,
+  type RemoteParticipant,
+  type RemoteTrack,
+  Room,
+  RoomEvent,
+  Track,
+} from "livekit-client";
+import { type CallMedia, CallMediaError, type CallMediaHandlers, type CallMediaStatus, isMicBlocked } from "./media";
 
 /** How often voices' levels are measured (ms). */
 const LEVEL_EVERY_MS = 20;
@@ -33,6 +41,13 @@ function memberOf(p: Participant): CallMember | null {
     activity: agent ? (ACTIVITIES.has(state) ? (state as CallAgentActivity) : "listening") : null,
     voice: agent ? (p.attributes.voice === "capped" ? "capped" : "on") : null,
   };
+}
+
+/** Why the room let go of me, for what comes next: final, the room gone, or a connection worth rejoining. */
+function closedBy(reason: DisconnectReason | undefined): CallMediaStatus {
+  if (reason === DisconnectReason.PARTICIPANT_REMOVED || reason === DisconnectReason.DUPLICATE_IDENTITY) return "ended";
+  if (reason === DisconnectReason.ROOM_DELETED || reason === DisconnectReason.ROOM_CLOSED) return "gone";
+  return "lost";
 }
 
 /** Joins the call's room on the media server: everyone's audio plays, my mic publishes, faces and captions arrive. */
@@ -130,8 +145,8 @@ export async function connectRoom(join: CallJoin, options: { on: CallMediaHandle
       on.status("connected");
       publish();
     })
-    .on(RoomEvent.Disconnected, () => {
-      if (!leaving) on.status("ended");
+    .on(RoomEvent.Disconnected, (reason) => {
+      if (!leaving) on.status(closedBy(reason));
     });
 
   const cleanup = () => {

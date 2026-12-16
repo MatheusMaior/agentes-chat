@@ -445,6 +445,11 @@ export function agentRoutes(deps: AppDeps) {
         200: json(
           z.object({
             agents: z.array(z.record(z.string(), z.unknown())),
+            mcps: z.array(z.record(z.string(), z.unknown())).optional(),
+            plugins: z
+              .array(z.object({ plugin: z.string(), agent: z.string(), why: z.string() }))
+              .optional()
+              .openapi({ description: "Plugins asked for, each on one agent by handle (ADR 0301, 2026-12-15)." }),
             skills: z.array(z.record(z.string(), z.unknown())),
             wiki: z.array(z.record(z.string(), z.unknown())),
             board: z.record(z.string(), z.unknown()).optional(),

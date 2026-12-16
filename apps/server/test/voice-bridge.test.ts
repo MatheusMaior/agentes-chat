@@ -145,6 +145,41 @@ test("a spoken answer streams as NDJSON and is recorded as voice usage with the 
   expect(refused.status).toBe(403);
 });
 
+test("a hosted voice's speech is one voice usage row per event, written once, the agent kept only while it is in the call", async () => {
+  const id = crypto.randomUUID();
+  const speech = (agentId: string, rowId: string) => ({
+    id: rowId,
+    type: "speech",
+    callId,
+    agentId,
+    provider: "hosted-voice",
+    model: "voice-model-1",
+    characters: 120,
+    costNanoUsd: 1_800_000,
+  });
+  for (let i = 0; i < 2; i++) {
+    const res = await call(`${VOICE_PREFIX}/events`, VOICE, { json: { events: [speech(org.agentId, id)] } });
+    expect(await res.json()).toEqual({ ok: true });
+  }
+  const stranger = crypto.randomUUID();
+  await call(`${VOICE_PREFIX}/events`, VOICE, { json: { events: [speech(crypto.randomUUID(), stranger)] } });
+  const rows = await t.db
+    .select()
+    .from(schema.usageRecords)
+    .where(and(eq(schema.usageRecords.orgId, org.orgId), eq(schema.usageRecords.provider, "hosted-voice")));
+  expect(
+    rows.map((r) => [r.id, r.agentId, r.kind, r.model, r.inputTokens, r.outputTokens, r.costNanoUsd, r.billedTo]),
+  ).toEqual(
+    expect.arrayContaining([
+      [id, org.agentId, "voice", "voice-model-1", 120, 0, 1_800_000, "org"],
+      [stranger, null, "voice", "voice-model-1", 120, 0, 1_800_000, "org"],
+    ]),
+  );
+  expect(rows).toHaveLength(2);
+  const bad = await call(`${VOICE_PREFIX}/events`, VOICE, { json: { events: [speech(org.agentId, "not-a-uuid")] } });
+  expect(bad.status).toBe(400);
+});
+
 test("work asked out loud is posted as the person, naming the agent, and starts its run", async () => {
   const me = (await (await owner("/api/app/me")).json()) as { id?: string; user?: { id: string } };
   const userId = me.user?.id ?? me.id ?? "";

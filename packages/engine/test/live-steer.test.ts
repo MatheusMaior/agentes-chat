@@ -2,6 +2,7 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import {
   BRAIN_PROTOCOL,
   brainTopic,
+  channelTopic,
   createMemoryPubSub,
   MACHINE_PROTOCOL_VERSION,
   type MachineRequest,
@@ -790,6 +791,31 @@ test("an answer the brain finished before reading a message goes out at once, on
   expect(first).toBeLessThan(read);
   expect(read).toBeLessThan(last);
   expect(said[last]?.text).not.toContain("Oi! Tudo certo");
+});
+
+test("an early answer tells the apps its run goes on (`goesOn`), so its working row stays; the last one ends it", async () => {
+  f = await setup();
+  const fx = f;
+  await computerAgent(fx);
+  const b = answeringBrain(fx, "Oi! Tudo certo por aqui.", "Recebi: já olho o deploy.");
+  const handlers = createJobHandlers({
+    ...fx.jobDeps,
+    brains: { claude_code: () => b.brain },
+    machines: { status: async (id) => statusOf(id) },
+  });
+  const heard: { body?: string; goesOn?: true }[] = [];
+  fx.pubsub.subscribe(channelTopic(fx.general.id), (e) => {
+    const ev = e as { type: string; message?: { body: string; author: { type: string } }; goesOn?: true };
+    if (ev.type === "message.created" && ev.message?.author.type === "agent")
+      heard.push({ body: ev.message.body, ...(ev.goesOn ? { goesOn: ev.goesOn } : {}) });
+  });
+  await post(fx, "@dev oi, tudo bem?");
+  const drained = drainOutbox(fx.db, handlers);
+  await b.sent.promise;
+  await post(fx, "@dev e o deploy?");
+  await drained;
+
+  expect(heard).toEqual([{ body: "Oi! Tudo certo por aqui.", goesOn: true }, { body: "Recebi: já olho o deploy." }]);
 });
 
 test("an answer the turn's end would hold back (a secret asked in the chat) never goes out early", async () => {

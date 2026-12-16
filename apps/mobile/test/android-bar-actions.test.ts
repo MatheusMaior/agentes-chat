@@ -47,7 +47,7 @@ describe("a bar button's menu on Android is Material 3's, from the button itself
     expect(menu).toContain("selected={m.checked}");
     expect(menu).toContain("colors={{ containerColor: colors.chrome, selectedContainerColor: colors.tonal }}");
     expect(menu).toContain('{glyph("check", m.destructive ? colors.danger : colors.ink)}');
-    expect(menu).toContain("<DropdownMenuItem key={m.label} onClick={choose(j)}>");
+    expect(menu).toContain("<DropdownMenuItem key={m.label} enabled={!m.disabled} onClick={choose(j)}>");
     expect(menu).toContain("(m.destructive ? colors.danger : colors.muted)");
     // A pick closes the menu, then does its thing.
     expect(menu).toMatch(/const choose = \(j: number\) => \(\) => \{\s*setOpen\(false\);\s*onPick\(j\);/);

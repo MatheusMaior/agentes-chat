@@ -9,13 +9,19 @@ import { createContext } from "react";
  * carries none of it; tests and stories pass their own through `CallProvider`'s `connect`.
  */
 
+export type CallMediaStatus = "reconnecting" | "connected" | "lost" | "gone" | "ended";
+
 export interface CallMediaHandlers {
   /** Everyone in the room now (me first), after any change. */
   members(list: CallMember[]): void;
   face(identity: string, event: FaceEvent): void;
   caption(caption: Caption): void;
-  /** The media connection dropped and is coming back, came back, or ended (the room closed, or I was removed). */
-  status(status: "reconnecting" | "connected" | "ended"): void;
+  /**
+   * The media connection dropped and the library is bringing it back (`reconnecting`), or did (`connected`). Past its
+   * own retries the room is `lost` (worth our own rejoin) or `gone` (deleted or closed: the call may have ended, or the
+   * media server lost it). `ended`: I was removed, or the same person joined elsewhere.
+   */
+  status(status: CallMediaStatus): void;
   /** I am speaking (for idle auto-end). */
   speaking(): void;
 }

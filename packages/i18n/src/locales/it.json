@@ -3084,6 +3084,8 @@
     "emoji": "Emoji",
     "uploading": "caricamento…",
     "uploadFailed": "non è stato caricato",
+    "fileUploading": "Caricamento…",
+    "fileNotSent": "Non inviato",
     "removeFile": "Rimuovi {{name}}",
     "dropFileTitle": "Rilascia per allegare",
     "dropFileNote": "I file restano nella bozza di questa conversazione finché non li invii.",
@@ -4363,7 +4365,9 @@
     "never": {
       "title": "Non chiedere mai",
       "text": "Non chiede mai, nemmeno per merge, deploy e pagamenti. Eccezione: in un'esecuzione avviata dal webhook di una routine o da un'app integrata, non esegue comandi sul computer e non modifica le app collegate oltre alle azioni della routine, a meno che il webhook arrivi da un vostro sistema.",
-      "when": "Mai"
+      "when": "Mai",
+      "short": "Non chiede mai, nemmeno per merge, deploy e pagamenti.",
+      "exception": "Eccezione: in un'esecuzione avviata dal webhook di una routine o da un'app integrata, non esegue comandi sul computer e non modifica le app collegate oltre alle azioni della routine, a meno che il webhook arrivi da un vostro sistema."
     },
     "change": "Cambia quando chiede",
     "whenAsks": "Chiedere prima di agire",
@@ -6773,10 +6777,8 @@
       "offline": "{{computer}} è offline. {{name}} risponderà di nuovo quando tornerà disponibile.",
       "offline_female": "{{computer}} è offline. {{name}} risponderà di nuovo quando tornerà disponibile.",
       "open": {
-        "brain": "Cambia chi pensa",
         "computer": "Cambia dove lavora",
-        "computer_female": "Cambia dove lavora",
-        "browser": "Cambia il browser"
+        "computer_female": "Cambia dove lavora"
       },
       "saved": {
         "brain": "Ora {{name}} pensa con {{brain}}.",
@@ -7255,16 +7257,9 @@
       "does": "Cosa fa {{name}}",
       "does_female": "Cosa fa {{name}}",
       "readAll": "Leggi tutto",
-      "recent": "Lavoro recente",
       "seeAll": "Vedi tutto",
-      "uses": "Può usare",
       "changeAccess": "Cambia accesso",
-      "levelRead": "{{name}} · solo lettura",
-      "levelWrite": "{{name}} · legge e modifica, chiede prima delle azioni sensibili",
-      "levelCustom": "{{name}} · alcune azioni",
       "seeAccess": "Vedi accesso",
-      "noConnectors": "Nessuna app consentita.",
-      "andMore": "e altri {{count}}",
       "who": "Chi risponde per lui",
       "who_female": "Chi risponde per lei",
       "ownerRole": "Proprietario · riceve le approvazioni e gli avvisi di budget",
@@ -7276,7 +7271,24 @@
       "paused": "in pausa",
       "spentOf": "{{spent}} su {{limit}} a {{month}}",
       "percent": "{{percent}} del budget dell'agente",
-      "percentDefault": "{{percent}} del budget predefinito dello spazio di lavoro"
+      "percentDefault": "{{percent}} del budget predefinito dello spazio di lavoro",
+      "appsNow": {
+        "read": "Ora {{agent}} può solo leggere in {{name}}.",
+        "write": "Ora {{agent}} legge e scrive in {{name}}.",
+        "none": "{{agent}} non usa più {{name}}."
+      },
+      "addFromWorkspace": "In questo spazio di lavoro",
+      "opensStore": "Apre lo store di app",
+      "noAppsTitle": "{{name}} non usa ancora nessuna app",
+      "noAppsText": "Dagli un'app e ci lavora lui per te.",
+      "noAppsText_female": "Dalle un'app e ci lavora lei per te.",
+      "builtinCount_zero": "Tutti i {{total}} disattivati",
+      "builtinCount_one": "{{count}} di {{total}} attivo",
+      "builtinCount_many": "{{count}} di {{total}} attivi",
+      "builtinCount_other": "{{count}} di {{total}} attivi",
+      "builtinChange": "Cambia",
+      "builtinSaved": "Strumenti integrati di {{name}} salvati.",
+      "openInInstructions": "Apri in Istruzioni"
     },
     "instructions": {
       "showDiff": "Vedi cosa è cambiato",
@@ -15220,7 +15232,6 @@
     },
     "label": "Quali repository",
     "all": "Tutti i repository",
-    "allLower": "tutti i repository",
     "none": "Nessun repository",
     "noneChosen": "Nessun repository scelto.",
     "count_one": "{{count}} repository",
@@ -17079,10 +17090,6 @@
     "asks_one": "{{count}} azione chiede prima la tua approvazione",
     "asks_many": "{{count}} azioni chiedono prima la tua approvazione",
     "asks_other": "{{count}} azioni chiedono prima la tua approvazione",
-    "see": "Vedi",
-    "seeAsks": "Vedi cosa chiede l'approvazione",
-    "agentTitle": "Cosa può usare {{name}}",
-    "agentSub": "Per app e argomento. Di norma le azioni sensibili chiedono l'approvazione.",
     "instructions": {
       "title": "Istruzioni del server",
       "hint": "Gli agenti che usano questi strumenti ricevono questo testo dopo le proprie istruzioni.",
@@ -24510,6 +24517,9 @@
     "showApps": "Mostra tutte le {{total}} app",
     "fewer": "Mostra meno",
     "unavailable": "Non disponibile",
+    "pluginAsk": "Lo installa un admin",
+    "installPlugin": "Installa",
+    "pluginsRunCode": "Installare un plugin attiva Eseguire codice per il suo agente.",
     "title": "Pacchetto di agenti",
     "install": "Installa pacchetto",
     "review": "Controlla contenuto",
@@ -26999,6 +27009,12 @@
     "stage": "La chiamata",
     "connecting": "Connessione",
     "reconnecting": "Riconnessione",
+    "drop": {
+      "title": "Riconnessione…",
+      "body": "Tornerai dove eri rimasto.",
+      "lost": "Impossibile riconnettersi",
+      "lostBody": "La connessione non è tornata entro 2 minuti."
+    },
     "chip": {
       "thinking": "Sta pensando"
     },

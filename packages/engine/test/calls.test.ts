@@ -8,6 +8,7 @@ import {
   callPresence,
   callRecapOf,
   callsAvailable,
+  callToken,
   claimJobs,
   createChannel,
   declineCall,
@@ -22,6 +23,7 @@ import {
   makeRecapTasks,
   openDm,
   postCallRecap,
+  REJOIN_GRACE_MS,
   RING_MS,
   ringTimedOut,
   STALE_END_MS,
@@ -230,6 +232,38 @@ test("agents come in by the rules of talking to them, and get a voice of their o
   ]);
   expect((await participants(call.id)).find((p) => p.agentId === f.agent.id)?.state).toBe("in");
   await endCall(calls, call.id, "empty");
+});
+
+test("a call whose last person dropped stays live for their rejoin, and ends once the rejoin window passes", async () => {
+  const room = await channel("dropped-a");
+  const state = async (id: string) =>
+    (await f.db.select().from(schema.calls).where(eq(schema.calls.id, id)))[0]?.endReason ?? "live";
+  const dropped = (id: string) =>
+    applyVoiceEvents(calls, [
+      {
+        id: `left-${clock.getTime()}`,
+        type: "participant",
+        callId: id,
+        identity: `u:${f.owner.id}`,
+        joined: false,
+        at: clock.toISOString(),
+      },
+    ]);
+  const call = (await startOrJoinCall(calls, f.owner.id, f.org.id, room.id)).call;
+  later(1000);
+  await dropped(call.id);
+  expect(await state(call.id)).toBe("live");
+  later(REJOIN_GRACE_MS - 1000);
+  await sweepCalls(calls);
+  expect(await state(call.id)).toBe("live");
+  const back = await callToken(calls, f.owner.id, f.org.id, call.id);
+  expect(back.token).toContain(call.id);
+  expect((await participants(call.id)).find((p) => p.userId === f.owner.id)?.state).toBe("in");
+  later(1000);
+  await dropped(call.id);
+  later(REJOIN_GRACE_MS + 1000);
+  await sweepCalls(calls);
+  expect(await state(call.id)).toBe("empty");
 });
 
 test("the sweep ends empty calls, a lone silent person's at five minutes, and stale ones the service lost", async () => {

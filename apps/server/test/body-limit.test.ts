@@ -85,40 +85,47 @@ describe("a request body past its path's limit is refused before any route reads
 });
 
 test("uploads wait for room past the process's budget, then get 503 with a retry-after; one alone may be larger", async () => {
-  const room = uploadRoom(100, 50);
-  const release: (() => void)[] = [];
-  const app = new Hono().use("*", room).post("*", async (c) => {
-    await new Promise<void>((resolve) => release.push(resolve));
-    return c.text("stored");
-  });
-  const upload = (bytes: number) =>
-    app.request("/api/app/organizations/o1/artifacts/a1/files", {
-      method: "POST",
-      headers: { "content-length": String(bytes) },
+  /** A budget of 100 bytes whose requests stay in their route until released; an upload waits `waitMs` for room. */
+  const room = (waitMs: number) => {
+    const release: (() => void)[] = [];
+    const app = new Hono().use("*", uploadRoom(100, waitMs)).post("*", async (c) => {
+      await new Promise<void>((resolve) => release.push(resolve));
+      return c.text("stored");
     });
+    const send = (bytes: number, path = "/api/app/organizations/o1/artifacts/a1/files") =>
+      app.request(path, { method: "POST", headers: { "content-length": String(bytes) } });
+    /** Until `n` requests are in their route: a busy machine takes longer than any fixed pause. */
+    const inRoute = async (n: number) => {
+      for (let i = 0; i < 400 && release.length < n; i++) await Bun.sleep(5);
+      expect(release).toHaveLength(n);
+    };
+    return { release, send, inRoute };
+  };
   // Alone, an upload larger than the whole budget goes through.
-  const big = upload(500);
-  await Bun.sleep(5);
-  expect(release).toHaveLength(1);
+  const brief = room(50);
+  const big = brief.send(500);
+  await brief.inRoute(1);
   // Another meanwhile waits for room, and past its wait is told to come back.
-  const refused = await upload(10);
+  const refused = await brief.send(10);
   expect(refused.status).toBe(503);
   expect(refused.headers.get("retry-after")).toBe("10");
   expect(await refused.json()).toMatchObject({ error: { code: "server_busy" } });
-  // One that finds room once the first ends goes on.
-  const next = upload(10);
-  await Bun.sleep(5);
-  release.shift()?.();
+  brief.release.shift()?.();
   expect((await big).status).toBe(200);
-  await Bun.sleep(5);
-  release.shift()?.();
-  expect((await next).status).toBe(200);
-  // Not an upload: never waits.
-  const other = app.request("/api/app/organizations/o1/channels", {
-    method: "POST",
-    headers: { "content-length": "999" },
-  });
-  await Bun.sleep(5);
-  release.shift()?.();
+  // One that finds room once the first ends goes on, with a wait no busy machine runs out; what isn't an upload
+  // never waits, even with the room full.
+  const patient = room(10_000);
+  const first = patient.send(500);
+  await patient.inRoute(1);
+  const next = patient.send(10);
+  const other = patient.send(999, "/api/app/organizations/o1/channels");
+  await patient.inRoute(2);
+  patient.release.pop()?.();
   expect((await other).status).toBe(200);
+  expect(patient.release).toHaveLength(1);
+  patient.release.shift()?.();
+  expect((await first).status).toBe(200);
+  await patient.inRoute(1);
+  patient.release.shift()?.();
+  expect((await next).status).toBe(200);
 });

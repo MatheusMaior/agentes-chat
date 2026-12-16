@@ -2970,6 +2970,8 @@
     "emoji": "Emoji",
     "uploading": "uploaden…",
     "uploadFailed": "is niet geüpload",
+    "fileUploading": "Uploaden…",
+    "fileNotSent": "Niet verzonden",
     "removeFile": "{{name}} verwijderen",
     "dropFileTitle": "Loslaten om bij te voegen",
     "dropFileNote": "De bestanden blijven in het concept van dit gesprek tot je ze verstuurt.",
@@ -4202,7 +4204,9 @@
     "never": {
       "title": "Nooit vragen",
       "text": "Vraagt nooit, ook niet bij merge, deploy en betalingen. Uitzondering: in een run die de webhook van een routine of een gekoppelde app startte, voert hij geen opdrachten uit op de computer en verandert hij gekoppelde apps alleen met de eigen acties van de routine, tenzij de webhook van een eigen systeem komt.",
-      "when": "Nooit"
+      "when": "Nooit",
+      "short": "Vraagt nooit, ook niet bij merge, deploy en betalingen.",
+      "exception": "Uitzondering: in een run die de webhook van een routine of een gekoppelde app startte, voert hij geen opdrachten uit op de computer en verandert hij gekoppelde apps alleen met de eigen acties van de routine, tenzij de webhook van een eigen systeem komt."
     },
     "change": "Wijzigen wanneer hij vraagt",
     "whenAsks": "Vragen voordat er iets gebeurt",
@@ -6545,10 +6549,8 @@
       "offline": "{{computer}} is offline. {{name}} antwoordt weer zodra hij terug is.",
       "offline_female": "{{computer}} is offline. {{name}} antwoordt weer zodra hij terug is.",
       "open": {
-        "brain": "Wijzigen wie denkt",
         "computer": "Wijzigen waar hij werkt",
-        "computer_female": "Wijzigen waar zij werkt",
-        "browser": "Browser wijzigen"
+        "computer_female": "Wijzigen waar zij werkt"
       },
       "saved": {
         "brain": "{{name}} denkt nu met {{brain}}.",
@@ -7008,16 +7010,9 @@
       "does": "Wat {{name}} doet",
       "does_female": "Wat {{name}} doet",
       "readAll": "Alles lezen",
-      "recent": "Recent werk",
       "seeAll": "Alles bekijken",
-      "uses": "Mag gebruiken",
       "changeAccess": "Toegang wijzigen",
-      "levelRead": "{{name}} · kijkt alleen",
-      "levelWrite": "{{name}} · kijkt en wijzigt, vraagt eerst bij gevoelige acties",
-      "levelCustom": "{{name}} · sommige acties",
       "seeAccess": "Toegang bekijken",
-      "noConnectors": "Geen apps toegestaan.",
-      "andMore": "en nog {{count}}",
       "who": "Wie voor hem verantwoordelijk is",
       "who_female": "Wie voor haar verantwoordelijk is",
       "ownerRole": "Eigenaar · krijgt goedkeuringen en budgetmeldingen",
@@ -7029,7 +7024,23 @@
       "paused": "gepauzeerd",
       "spentOf": "{{spent}} van {{limit}} in {{month}}",
       "percent": "{{percent}} van het budget van de agent",
-      "percentDefault": "{{percent}} van het standaardbudget van de werkruimte"
+      "percentDefault": "{{percent}} van het standaardbudget van de werkruimte",
+      "appsNow": {
+        "read": "{{agent}} leest nu alleen in {{name}}.",
+        "write": "{{agent}} leest en schrijft nu in {{name}}.",
+        "none": "{{agent}} gebruikt {{name}} niet meer."
+      },
+      "addFromWorkspace": "In deze werkruimte",
+      "opensStore": "Opent de appwinkel",
+      "noAppsTitle": "{{name}} gebruikt nog geen apps",
+      "noAppsText": "Geef hem een app en hij werkt erin voor je.",
+      "noAppsText_female": "Geef haar een app en zij werkt erin voor je.",
+      "builtinCount_zero": "Alle {{total}} uit",
+      "builtinCount_one": "{{count}} van {{total}} aan",
+      "builtinCount_other": "{{count}} van {{total}} aan",
+      "builtinChange": "Wijzigen",
+      "builtinSaved": "Ingebouwde tools van {{name}} opgeslagen.",
+      "openInInstructions": "Openen in Instructies"
     },
     "instructions": {
       "showDiff": "Bekijk wat er veranderde",
@@ -14728,7 +14739,6 @@
     },
     "label": "Welke repositories",
     "all": "Alle repositories",
-    "allLower": "alle repositories",
     "none": "Geen repositories",
     "noneChosen": "Geen repositories gekozen.",
     "count_one": "{{count}} repository",
@@ -16562,10 +16572,6 @@
     },
     "asks_one": "{{count}} actie vraagt eerst je goedkeuring",
     "asks_other": "{{count}} acties vragen eerst je goedkeuring",
-    "see": "Bekijken",
-    "seeAsks": "Bekijk wat om goedkeuring vraagt",
-    "agentTitle": "Wat {{name}} kan gebruiken",
-    "agentSub": "Per app en onderwerp. Standaard vragen gevoelige acties om goedkeuring.",
     "instructions": {
       "title": "Serverinstructies",
       "hint": "Agents die deze tools gebruiken, krijgen deze tekst na hun eigen instructies.",
@@ -23867,6 +23873,9 @@
     "showApps": "Alle {{total}} apps tonen",
     "fewer": "Minder tonen",
     "unavailable": "Niet beschikbaar",
+    "pluginAsk": "Een admin installeert het",
+    "installPlugin": "Installeren",
+    "pluginsRunCode": "Een plugin installeren zet Code uitvoeren aan voor zijn agent.",
     "title": "Agentpakket",
     "install": "Pakket installeren",
     "review": "Inhoud controleren",
@@ -26329,6 +26338,12 @@
     "stage": "Het gesprek",
     "connecting": "Verbinden",
     "reconnecting": "Opnieuw verbinden",
+    "drop": {
+      "title": "Opnieuw verbinden…",
+      "body": "Je komt terug waar je was.",
+      "lost": "Opnieuw verbinden is mislukt",
+      "lostBody": "De verbinding kwam niet terug binnen 2 minuten."
+    },
     "chip": {
       "thinking": "Denkt na"
     },

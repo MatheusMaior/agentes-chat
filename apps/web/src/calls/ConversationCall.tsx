@@ -7,7 +7,7 @@ import { useTranslation } from "react-i18next";
 import { ActorAvatar } from "@/components/AgentAvatar";
 import { useOrg } from "@/components/org-context";
 import { useCallState, useCalls } from "./CallProvider";
-import { CallControls, CallStage, useStageMembers } from "./CallStage";
+import { CallControls, CallDrop, CallStage, useStageMembers } from "./CallStage";
 import { useCallName } from "./CallTile";
 import { useConversationName, useIsDm } from "./conversation";
 
@@ -105,10 +105,10 @@ function CallStrip({ title, channelId }: { title: string; channelId: string }) {
         {count > 0 ? <b>{t("call.people", { count })}</b> : null}
         {status === "connected" ? (
           <CallClock since={startedAt} />
+        ) : status === "connecting" ? (
+          <span className="call-clock">{t("call.connecting")}</span>
         ) : (
-          <span className="call-clock">
-            {status === "reconnecting" ? t("call.reconnecting") : t("call.connecting")}
-          </span>
+          <CallDrop inline />
         )}
         <StripFaces
           faces={[...members, ...joining].map((m) => ({

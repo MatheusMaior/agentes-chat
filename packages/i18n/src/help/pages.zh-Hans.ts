@@ -287,7 +287,7 @@ export const helpZhHans: Partial<Record<HelpSlug, HelpDocument>> = {
       "将下方内容复制到 `SKILL.md`，只把这一个文件压缩成 `create-agent-package.zip`。在 网页版的 **技能 › 教新本领 › .zip 文件** 或手机上的 **技能 › 安装技能 › 上传 .zip** 中选择 ZIP，安装技能并选用该技能的智能体。",
     ask: "试着说“给两个视频智能体制作一个 .agentes 包，加入剪辑看板和维基指南，只有编剧需要连接 Notion”。",
     description:
-      "用于创建、检查或修复交给 Lodi 的 .agentes 包，其中可以包含智能体、技能、维基、看板、例程和 MCP 请求。",
+      "用于创建、检查或修复交给 Lodi 的 .agentes 包，其中可以包含智能体、技能、维基、看板、例程、MCP 请求和插件。",
     plan: "先确认每个智能体的职责、交付物、时区和各应用的使用者。只使用为本团队准备的文件。",
     optional:
       "技能示例包含可选字段。去掉未要求的内容。最多可加入 40 个技能、100 个页面、40 列、100 个任务和 20 个例程。stage 可填 todo、in_progress、in_review、done 或 canceled。时间用 HH:mm 和 IANA 时区。每天运行时省略 weekdays。",
@@ -308,6 +308,12 @@ export const helpZhHans: Partial<Record<HelpSlug, HelpDocument>> = {
       "在 mcps 中最多请求 10 个连接。在 agents 中填写智能体标识，在 why 中说明用途。用 connector 填写目录 ID，或用 url 填写不含参数的公开 HTTPS 地址。切勿包含密钥、令牌、密码、请求头或命令。",
     signIn:
       "安装后，在 Lodi 的卡片中选择**连接**并登录。需要密钥时仅在连接表单中输入。新个人账号会为指定的智能体提供读写权限。已有账号请选择**检查权限**。你可以稍后回到卡片。",
+    plugins: "请求插件",
+    pluginRule:
+      "在 plugins 中最多请求 10 个插件，每个只给一个智能体。在 plugin 中填写 ID（heygen、whatsapp、x-api、telegram、app-store-connect 或 google-play），在 agent 中填写智能体标识，在 why 中说明用途。切勿包含密钥、账号、电话号码或命令。",
+    pluginInstall:
+      "安装后，在 Lodi 的卡片中选择每个插件旁的**安装**，然后按步骤完成。安装插件会为其智能体开启**运行代码**。",
+    video: "把已批准的脚本做成数字人视频。",
     send: "打包并发送给 Lodi",
     archive:
       "压缩 team 文件夹中的内容，确保 manifest.json 在根目录，保存为 `team.agentes`。也可以在 team 的上级文件夹中用 Python 3 运行以下代码。",

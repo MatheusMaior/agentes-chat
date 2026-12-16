@@ -48,6 +48,8 @@ export interface VoiceOption {
   id: string;
   /** One of the public voice words (`mobile.phoneCall.voiceWords.*`). */
   word: string;
+  /** Other voices that sound as this one does, and stand under it. */
+  also?: string[];
 }
 
 export interface TranscriptItem {

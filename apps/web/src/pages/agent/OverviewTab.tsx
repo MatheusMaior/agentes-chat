@@ -1,45 +1,41 @@
-import { useAgentDetail, useChannels, useRuns } from "@agenteschat/client";
-import { whenAt } from "@agenteschat/client/lib/format";
+import { useAgentDetail } from "@agenteschat/client";
+import { FIELD_LIMITS } from "@agenteschat/client/lib/field-limits";
 import { excerpt } from "@agenteschat/client/lib/text";
 import { modeKey } from "@agenteschat/client/lib/workspace-mode";
-import { Button, Card, Icon } from "@agenteschat/ui";
+import { Button, Card, Icon, Locked, Textarea } from "@agenteschat/ui";
 import { Link } from "@tanstack/react-router";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentSetupCard } from "@/components/AgentSetup";
 import { SignedOutLines } from "@/components/NoAi";
 import { useOrg } from "@/components/org-context";
-import { ownsOrManages } from "@/lib/agent-edit";
+import { useTextLimit } from "@/hooks/useTextLimit";
 import { AppsCard } from "./AppsCard";
 import { CardHead, useAgentEdit } from "./context";
-import { Ficha } from "./Ficha";
-import { RunIcon, runWhere } from "./pieces";
+import { HowItWorks } from "./HowItWorks";
+import { ReadOnlyNote } from "./pieces";
+import { WithWho } from "./WithWho";
 
 /** "What it does": the start of its instructions in plain words, up to three lines and this many characters. */
 const DOES_PREVIEW = 280;
 
-/** Recent work: its latest runs (Activity has the rest). */
-const RECENT = 3;
-
 /**
- * Overview, one column: what waits on someone, what it does, the apps it may use, the Ficha (how it works and who it works with, each
- * row opening its dialog) and its recent work.
+ * Overview: the agent's quick edits. What waits on someone, what it does (its instructions, edited right there), the
+ * apps it uses at their levels, how it works (when it asks, who thinks, its computer) and who it works with. Wide, how
+ * it works is a column on the right; narrow (the panel, below 1100px), one column in that order.
  */
 export function OverviewTab() {
-  const { t, i18n } = useTranslation();
-  const locale = i18n.language;
+  const { t } = useTranslation();
   const { org } = useOrg();
-  const { agent, g, viewer, goTo, can } = useAgentEdit();
+  const { agent, viewer } = useAgentEdit();
   const detail = useAgentDetail(org.id, agent.id);
-  const runs = useRuns(org.id, agent.id, ownsOrManages(viewer));
-  const channels = useChannels(org.id);
   const approvals = detail.data?.pendingApprovals ?? 0;
-  const recent = (runs.data ?? []).slice(0, RECENT);
-  const decides = ownsOrManages(viewer);
   return (
     <>
       {/* A new agent's checklist (ADR 0155 §2), while something is left. */}
       <AgentSetupCard agent={agent} place="profile" />
       <SignedOutLines agentIds={[agent.id]} />
+      {viewer === "member" && <ReadOnlyNote />}
       <div className="agp-overview">
         {approvals > 0 && (
           <div className="agp-attns">
@@ -62,73 +58,86 @@ export function OverviewTab() {
             </div>
           </div>
         )}
-
-        <Card as="section" className="agp-card" aria-labelledby="ov-does">
-          <CardHead
-            id="ov-does"
-            icon="document"
-            title={t("agentPage.overview.does", g)}
-            hint={{
-              name: t("common.about", { label: t("agentPage.overview.does", g) }),
-              text: t(modeKey(org, "agent.instructionsHelp"), { ...g, org: org.name }),
-            }}
-            action={
-              <Button variant="link" onClick={() => goTo("instructions")}>
-                {can("instructions") ? t("agent.edit") : t("agentPage.overview.readAll")}
-              </Button>
-            }
-          />
-          {agent.instructions.trim() ? (
-            <p className="agp-prose">{excerpt(agent.instructions, DOES_PREVIEW)}</p>
-          ) : (
-            <p className="muted">{t("agent.noInstructions", g)}</p>
-          )}
-        </Card>
-
+        <DoesCard />
         <AppsCard />
-
         <div className="agp-col agp-overview__side">
-          <Ficha />
+          <HowItWorks />
         </div>
-
-        {decides && (
-          <Card as="section" className="agp-card agp-overview__recent" aria-labelledby="ov-recent">
-            <CardHead
-              id="ov-recent"
-              icon="routines"
-              title={t("agentPage.overview.recent")}
-              action={
-                <Button variant="link" onClick={() => goTo("activity")}>
-                  {t("agentPage.overview.seeAll")}
-                </Button>
-              }
-            />
-            {recent.length === 0 ? (
-              <p className="small muted">{t("agent.runsNone")}</p>
-            ) : (
-              <ul className="agp-list">
-                {recent.map((r) => (
-                  <li key={r.id} className="agp-li ac-faceline">
-                    <RunIcon run={r} />
-                    <span className="agp-li__t">
-                      <b className="ac-captop">
-                        {r.private ? t("agent.runPrivate") : excerpt(r.what, 200) || t("agent.runNoText")}
-                      </b>
-                      <span>
-                        {runWhere(t, r, channels.data ?? [])}
-                        {r.repo ? ` · ${r.repo}` : ""}
-                      </span>
-                    </span>
-                    <span className="agp-li__tail ac-captop">
-                      <span className="agp-li__when">{whenAt(t, locale, r.createdAt)}</span>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Card>
-        )}
+        <WithWho />
       </div>
     </>
+  );
+}
+
+/**
+ * What it does: the start of its instructions; "Editar" opens them right there, saved with Salvar (the page's save, as
+ * the save bar's) or put back with Cancelar, and the Instruções tab for more room. Who can't edit them reads them all
+ * there.
+ */
+function DoesCard() {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const { agent, g, draft, set, revert, can, goTo, save, saving } = useAgentEdit();
+  const limit = useTextLimit(FIELD_LIMITS.instructions);
+  const [editing, setEditing] = useState(false);
+  const editable = can("instructions");
+  const cancel = () => {
+    revert("instructions");
+    setEditing(false);
+  };
+  const done = () =>
+    void save().then((ok) => {
+      if (ok) setEditing(false);
+    });
+  return (
+    <Card as="section" className="agp-card" aria-labelledby="ov-does">
+      <CardHead
+        id="ov-does"
+        icon="document"
+        title={t("agentPage.overview.does", g)}
+        hint={{
+          name: t("common.about", { label: t("agentPage.overview.does", g) }),
+          text: t(modeKey(org, "agent.instructionsHelp"), { ...g, org: org.name }),
+        }}
+        action={
+          editing ? undefined : (
+            <Button variant="link" onClick={() => (editable ? setEditing(true) : goTo("instructions"))}>
+              {editable ? t("agent.edit") : t("agentPage.overview.readAll")}
+            </Button>
+          )
+        }
+      />
+      {editing ? (
+        <div className="agp-does">
+          <Locked when={saving}>
+            <Textarea
+              rows={5}
+              autoGrow
+              autoFocus
+              limit={limit}
+              aria-label={t("agent.instructions")}
+              placeholder={t("newAgent.instructionsPlaceholder")}
+              value={draft.instructions}
+              onChange={(e) => set("instructions", e.target.value)}
+            />
+          </Locked>
+          <div className="agp-does__foot">
+            <Button variant="link" onClick={() => goTo("instructions")}>
+              {t("agentPage.overview.openInInstructions")}
+            </Button>
+            <span className="ac-acts">
+              <Button onClick={cancel}>{t("common.cancel")}</Button>
+              <Button variant="primary" loading={saving} onClick={done}>
+                {t("common.save")}
+              </Button>
+            </span>
+          </div>
+        </div>
+      ) : agent.instructions.trim() ? (
+        <p className="agp-prose">{excerpt(agent.instructions, DOES_PREVIEW)}</p>
+      ) : (
+        <p className="muted">{t("agent.noInstructions", g)}</p>
+      )}
+    </Card>
   );
 }

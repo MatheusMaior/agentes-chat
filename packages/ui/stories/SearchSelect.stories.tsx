@@ -55,6 +55,9 @@ export const Closed: Story = {};
 export const Open: Story = { args: { defaultOpen: true } };
 export const Placeholder: Story = { args: { value: undefined } };
 export const Disabled: Story = { args: { disabled: true } };
+/** A settings row's control: the 32 trigger, as `Select size="sm"`. */
+export const Small: Story = { args: { size: "sm" } };
+export const SmallOpen: Story = { name: "Small open", args: { size: "sm", defaultOpen: true } };
 export const WithLeadingFaces: Story = {
   name: "With leading faces",
   args: { options: PEOPLE, value: "ada", defaultOpen: true },

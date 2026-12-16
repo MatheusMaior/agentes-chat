@@ -2973,6 +2973,8 @@
     "emoji": "Emoji",
     "uploading": "wird hochgeladen…",
     "uploadFailed": "wurde nicht hochgeladen",
+    "fileUploading": "Wird hochgeladen…",
+    "fileNotSent": "Nicht gesendet",
     "removeFile": "{{name}} entfernen",
     "dropFileTitle": "Loslassen zum Anhängen",
     "dropFileNote": "Die Dateien bleiben im Entwurf dieser Unterhaltung, bis du sie sendest.",
@@ -4203,7 +4205,9 @@
     "never": {
       "title": "Nie fragen",
       "text": "Fragt nie, auch nicht bei Merge, Deploy und Zahlungen. Ausnahme: In einem Lauf, den der Webhook einer Routine oder eine verbundene App gestartet hat, führt er keine Befehle auf dem Computer aus und ändert verbundene Apps nur mit den eigenen Aktionen der Routine, außer der Webhook kommt von einem eurer Systeme.",
-      "when": "Nie"
+      "when": "Nie",
+      "short": "Fragt nie, auch nicht bei Merge, Deploy und Zahlungen.",
+      "exception": "Ausnahme: In einem Lauf, den der Webhook einer Routine oder eine verbundene App gestartet hat, führt er keine Befehle auf dem Computer aus und ändert verbundene Apps nur mit den eigenen Aktionen der Routine, außer der Webhook kommt von einem eurer Systeme."
     },
     "change": "Ändern, wann gefragt wird",
     "whenAsks": "Vor dem Handeln fragen",
@@ -6537,10 +6541,8 @@
       },
       "offline": "{{computer}} ist offline. {{name}} antwortet wieder, sobald er zurück ist.",
       "open": {
-        "brain": "Ändern, wer denkt",
         "computer": "Ändern, wo er arbeitet",
-        "computer_female": "Ändern, wo sie arbeitet",
-        "browser": "Browser ändern"
+        "computer_female": "Ändern, wo sie arbeitet"
       },
       "saved": {
         "brain": "{{name}} denkt jetzt mit {{brain}}.",
@@ -6980,16 +6982,9 @@
       "seeApprovals": "Anfragen ansehen",
       "does": "Was {{name}} macht",
       "readAll": "Alles lesen",
-      "recent": "Letzte Arbeit",
       "seeAll": "Alle ansehen",
-      "uses": "Darf nutzen",
       "changeAccess": "Zugriff ändern",
-      "levelRead": "{{name}} · schaut nur",
-      "levelWrite": "{{name}} · schaut und ändert, fragt vor sensiblen Aktionen",
-      "levelCustom": "{{name}} · einige Aktionen",
       "seeAccess": "Zugriff ansehen",
-      "noConnectors": "Keine Apps erlaubt.",
-      "andMore": "und {{count}} weitere",
       "who": "Wer für ihn verantwortlich ist",
       "who_female": "Wer für sie verantwortlich ist",
       "ownerRole": "Inhaber · erhält Freigaben und Budgetwarnungen",
@@ -7001,7 +6996,23 @@
       "paused": "pausiert",
       "spentOf": "{{spent}} von {{limit}} im {{month}}",
       "percent": "{{percent}} des Budgets des Agenten",
-      "percentDefault": "{{percent}} des Standardbudgets des Workspace"
+      "percentDefault": "{{percent}} des Standardbudgets des Workspace",
+      "appsNow": {
+        "read": "{{agent}} kann in {{name}} jetzt nur noch lesen.",
+        "write": "{{agent}} kann in {{name}} jetzt lesen und schreiben.",
+        "none": "{{agent}} nutzt {{name}} nicht mehr."
+      },
+      "addFromWorkspace": "In diesem Workspace",
+      "opensStore": "Öffnet den App-Store",
+      "noAppsTitle": "{{name}} nutzt noch keine Apps",
+      "noAppsText": "Gib ihm eine App, und er arbeitet darin für dich.",
+      "noAppsText_female": "Gib ihr eine App, und sie arbeitet darin für dich.",
+      "builtinCount_zero": "Alle {{total}} aus",
+      "builtinCount_one": "{{count}} von {{total}} an",
+      "builtinCount_other": "{{count}} von {{total}} an",
+      "builtinChange": "Ändern",
+      "builtinSaved": "Integrierte Tools von {{name}} gespeichert.",
+      "openInInstructions": "In Anweisungen öffnen"
     },
     "instructions": {
       "showDiff": "Änderungen ansehen",
@@ -14660,7 +14671,6 @@
     },
     "label": "Welche Repositorys",
     "all": "Alle Repositorys",
-    "allLower": "alle Repositorys",
     "none": "Keine Repositorys",
     "noneChosen": "Keine Repositorys ausgewählt.",
     "count_one": "{{count}} Repository",
@@ -16498,10 +16508,6 @@
     },
     "asks_one": "{{count}} Aktion fragt zuerst nach deiner Freigabe",
     "asks_other": "{{count}} Aktionen fragen zuerst nach deiner Freigabe",
-    "see": "Ansehen",
-    "seeAsks": "Ansehen, was nach Freigabe fragt",
-    "agentTitle": "Was {{name}} nutzen kann",
-    "agentSub": "Nach App und Thema. Standardmäßig fragen sensible Aktionen nach Freigabe.",
     "instructions": {
       "title": "Serveranweisungen",
       "hint": "Agenten, die diese Tools nutzen, bekommen diesen Text nach ihren eigenen Anweisungen.",
@@ -23688,6 +23694,9 @@
     "showApps": "Alle {{total}} Apps anzeigen",
     "fewer": "Weniger anzeigen",
     "unavailable": "Nicht verfügbar",
+    "pluginAsk": "Ein Admin installiert es",
+    "installPlugin": "Installieren",
+    "pluginsRunCode": "Wenn du ein Plugin installierst, wird „Code ausführen“ für seinen Agenten eingeschaltet.",
     "title": "Agentenpaket",
     "install": "Paket installieren",
     "review": "Inhalt prüfen",
@@ -26150,6 +26159,12 @@
     "stage": "Der Anruf",
     "connecting": "Verbinden",
     "reconnecting": "Neu verbinden",
+    "drop": {
+      "title": "Verbindung wird wiederhergestellt…",
+      "body": "Du kommst dorthin zurück, wo du warst.",
+      "lost": "Keine Verbindung möglich",
+      "lostBody": "Die Verbindung kam in 2 Minuten nicht zurück."
+    },
     "chip": {
       "thinking": "Denkt nach"
     },

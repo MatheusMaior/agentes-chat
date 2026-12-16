@@ -19,7 +19,7 @@ import {
 import { renderApp, screen, settle } from "./render";
 
 // Quem pensa's dialog is tested by screen in agent-brain-dialog, -accounts and -models (ADR 0032 addendum
-// 2026-11-10); what stays here is the sentence under the name, its cells, and the other two dialogs.
+// 2026-11-10); what stays here is the overview's Como trabalha, its rows, and the other two dialogs.
 
 afterEach(() => {
   cleanup();
@@ -36,21 +36,31 @@ async function open(state = seedState(), api = createFakeApi(state)) {
   await settle(8);
   return { state, api, services };
 }
-/** "Como trabalha" under the name: where, who thinks, the browser. */
+/** The overview's "Como trabalha": when it asks, who thinks, its computer, where it works, the browser. */
 const sentence = () => screen().getByRole("region", { name: "Como trabalha" });
-/** The "Pensa com" cell: what thinks (and its effort), and what pays (on the value's line in the fact sheet). */
-const brainCell = () => {
-  const cell = within(sentence()).getByRole("button", { name: "Mudar quem pensa" });
-  const value = cell.querySelector(".agp-cell__value")?.cloneNode(true) as HTMLElement | undefined;
-  value?.querySelector(".agp-cell__sub")?.remove();
+/** A row of it by the start of its title. */
+const rowOf = (title: string) =>
+  [...sentence().querySelectorAll(".ac-setrow")].find((r) =>
+    r.querySelector(".ac-setrow__title")?.textContent?.startsWith(title),
+  ) as HTMLElement | undefined;
+/**
+ * Who thinks: the plan that pays in the title, the model (picked there, or read), its effort and speed, and the
+ * account it thinks with, whose row opens Quem pensa.
+ */
+const brainRows = () => {
+  const brain = rowOf("Pensa com");
+  const effort = rowOf("Esforço");
+  const account = rowOf("Conta");
   return {
-    label: cell.querySelector("small")?.textContent,
-    value: value?.textContent,
-    sub: cell.querySelector(".agp-cell__sub")?.textContent,
+    label: brain?.querySelector(".ac-setrow__title")?.textContent,
+    model: (brain?.querySelector("[role='combobox']") ?? brain?.querySelector(".ac-setrow__value"))?.textContent,
+    status: brain?.querySelector(".ac-setrow__status")?.textContent,
+    effort: effort?.querySelector("[role='combobox']")?.textContent,
+    account: account?.querySelector(".ac-setrow__value")?.textContent,
   };
 };
-const dialog = async (word: string, title: string) => {
-  await click(screen().getByRole("button", { name: word }));
+const dialog = async (row: RegExp, title: string) => {
+  await click(within(sentence()).getByRole("button", { name: row }));
   return screen().getByRole("dialog", { name: title });
 };
 /** A connected MacBook with Claude Code and Codex; its browser as given. */
@@ -63,20 +73,35 @@ const pairMac = (api: ReturnType<typeof createFakeApi>, browser: boolean) =>
     browser: { available: browser, version: browser ? "1" : null, chrome: null, reason: null },
   });
 
-describe("Como trabalha under the name", () => {
-  test("where, who thinks and the browser, in three cells (where first); each opens its dialog", async () => {
+describe("Como trabalha on the overview", () => {
+  test("who thinks, where it works and the browser, as rows; each opens its dialog", async () => {
     await open();
-    // "Trabalha no" with no computer too: the computer's own entry above it is the one named "Computador".
+    // On the API: its model picked right there, the key it thinks with on the account's row.
+    expect(brainRows()).toEqual({
+      label: "Pensa com",
+      model: "Claude Sonnet 5.5",
+      status: undefined,
+      effort: "Padrão do modelo",
+      account: "Claude da Acme",
+    });
+    // The model's maker beside the title.
+    expect(rowOf("Pensa com")?.querySelector(".ac-setrow__lead .ac-brand")).toBeTruthy();
+    // "Trabalha no" with no computer too: the computer's own row above it is the one named "Computador".
     expect(sentence().textContent).toContain("Trabalha noNenhum computador");
-    expect(sentence().textContent).toContain("Pensa com");
-    // On the API: its model, then that it pays per use.
-    expect(brainCell()).toEqual({ label: "Pensa com", value: "Claude Sonnet 5.5", sub: "Pela API" });
     expect(sentence().textContent).toContain("Navegadornão navega em sites");
-    expect(sentence().textContent?.indexOf("Trabalha no")).toBeLessThan(
-      sentence().textContent?.indexOf("Pensa com") ?? 0,
+    expect(sentence().textContent?.indexOf("Pensa com")).toBeLessThan(
+      sentence().textContent?.indexOf("Trabalha no") ?? 0,
     );
-    for (const word of ["Mudar quem pensa", "Mudar onde trabalha", "Mudar o navegador"])
-      expect(screen().getByRole("button", { name: word }).getAttribute("aria-haspopup")).toBe("dialog");
+    for (const [row, title] of [
+      [/^Conta/, /^Quem pensa/],
+      [/^Trabalha no/, "Onde a Ada trabalha?"],
+      [/^Navegador/, "A Ada pode navegar em sites?"],
+    ] as const) {
+      await click(within(sentence()).getByRole("button", { name: row }));
+      expect(screen().getByRole("dialog", { name: title })).toBeTruthy();
+      await act(async () => fireEvent.keyDown(screen().getByRole("dialog", { name: title }), { key: "Escape" }));
+      await settle(2);
+    }
     // Configurações no longer has "Quem pensa": it lives in the sentence.
     cleanup();
     await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}?tab=settings`, { api: createFakeApi(seedState()) });
@@ -91,15 +116,18 @@ describe("Como trabalha under the name", () => {
     const member = seedState();
     if (member.me?.organizations[0]) member.me.organizations[0].role = "member";
     await open(member);
-    expect(sentence().textContent).toContain("Claude Sonnet 5.5Pela API");
-    expect(screen().queryByRole("button", { name: "Mudar quem pensa" })).toBeNull();
+    // Read: the model, and that it pays per use.
+    expect(rowOf("Pensa com")?.querySelector(".ac-setrow__value")?.textContent).toBe("Claude Sonnet 5.5");
+    expect(rowOf("Pensa com")?.querySelector(".ac-setrow__status")?.textContent).toBe("Pela API");
+    expect(within(sentence()).queryByRole("combobox")).toBeNull();
+    expect(within(sentence()).queryByRole("button", { name: /^Conta/ })).toBeNull();
     cleanup();
     const owner = seedState();
     if (owner.me?.organizations[0]) owner.me.organizations[0].role = "member";
     const ada = owner.agents.find((a) => a.id === ADA_ID);
     if (ada) ada.ownerUserId = "u-walter";
     await open(owner);
-    expect(screen().getByRole("button", { name: "Mudar quem pensa" })).toBeTruthy();
+    expect(within(sentence()).getByRole("button", { name: /^Conta/ })).toBeTruthy();
   });
 });
 
@@ -133,31 +161,50 @@ describe("Quem pensa: a coding plan's models", () => {
     const api = createFakeApi(state);
     pairMac(api, true);
     await api.sandbox.setTarget(ORG_ID, ADA_ID, "machine_1");
+    const accounts = patch.accounts ?? [planKey(provider, over)];
+    // The AI choice lists the accounts on the MacBook.
+    fakeMachinesOf.get(api)?.setAiAccounts({
+      accounts: accounts.map((a) => ({ ...a, machineId: "machine_1", computer: "MacBook" })),
+      computers: [
+        {
+          machineId: "machine_1",
+          name: "MacBook",
+          online: true,
+          mine: true,
+          canAdd: true,
+          keys: true,
+          brains: { claude_code: true, codex: true },
+        },
+      ],
+    });
     api.agents.brain = async () =>
       fakeAgentBrain(ADA_ID, {
         brain: "claude_code",
         effectiveModel: "sonnet",
         account: "acct_plan",
-        accounts: [planKey(provider, over)],
+        accounts,
         ...patch,
       });
     await open(state, api);
     return { state, api };
   }
 
-  test("the cell: the plan that pays in its label, the model and its effort under it, its account among two of that plan", async () => {
+  test("the rows: the plan that pays in the title, its model and effort picked there, the account by its name", async () => {
     await onPlan("opencode", { model: "deepseek-v4.1-flash", effectiveModel: "deepseek-v4.1-flash", effort: "max" });
-    expect(brainCell()).toEqual({
+    // A saved "max" the model doesn't take runs at its highest level under it, and says that one.
+    expect(brainRows()).toEqual({
       label: "Pensa com OpenCode Go",
-      value: "DeepSeek V4.1 Flash · esforço máximo",
-      sub: undefined,
+      model: "DeepSeek V4.1 Flash",
+      status: undefined,
+      effort: "Alto",
+      account: "Plano",
     });
-    expect(sentence().querySelector(".ac-brand[data-mark='opencode']")).not.toBeNull();
+    expect(rowOf("Pensa com")?.querySelector(".ac-setrow__lead .ac-brand[data-mark='opencode']")).not.toBeNull();
     cleanup();
     await onPlan("opencode", {
       accounts: [planKey("opencode"), planKey("opencode", { id: "acct_oc2", label: "Plano 2", keyHint: "9f3c" })],
     });
-    expect(brainCell().sub).toBe("Plano");
+    expect(brainRows().account).toBe("Plano");
   });
 });
 
@@ -167,7 +214,7 @@ describe("Onde trabalha and the browser (their dialogs)", () => {
     const api = createFakeApi(state);
     pairMac(api, true);
     await open(state, api);
-    const d = await dialog("Mudar onde trabalha", "Onde a Ada trabalha?");
+    const d = await dialog(/^Trabalha no/, "Onde a Ada trabalha?");
     const mac = within(d).getByRole("radio", { name: /^MacBook/ });
     expect(mac.textContent).toContain("Ligado · Claude Code · Codex · Navegador");
     // Portraits are as wide as their drawings: each sits in the same column, so the names line up, and the drawing
@@ -194,7 +241,7 @@ describe("Onde trabalha and the browser (their dialogs)", () => {
     const api = createFakeApi(state);
     pairMac(api, false);
     await open(state, api);
-    const d = await dialog("Mudar o navegador", "A Ada pode navegar em sites?");
+    const d = await dialog(/^Navegador/, "A Ada pode navegar em sites?");
     await click(within(d).getByRole("radio", { name: /^Qualquer site/ }));
     expect(d.textContent).toContain("A Ada passa para o MacBook, que tem navegador.");
     const steps = within(d).getByRole("region", { name: "Falta 1 passo, no próprio MacBook" });
@@ -226,7 +273,7 @@ describe("Onde trabalha and the browser (their dialogs)", () => {
       browser: { available: false, version: null, chrome: null, reason: null },
     });
     await open(state, api);
-    const d = await dialog("Mudar o navegador", "A Ada pode navegar em sites?");
+    const d = await dialog(/^Navegador/, "A Ada pode navegar em sites?");
     await click(within(d).getByRole("radio", { name: /^Qualquer site/ }));
     const steps = within(d).getByRole("region", { name: "Falta 1 passo, no próprio Servidor" });
     expect(steps.textContent).toContain("Atualize o app do agentes.chat no Servidor para ligar daqui.");
@@ -273,7 +320,7 @@ describe("Onde trabalha and the browser (their dialogs)", () => {
   test("the step is only for a switch that is off, on a computer someone here reaches", async () => {
     const stepsIn = async (...args: Parameters<typeof onServidor>) => {
       await onServidor(...args);
-      const d = await dialog("Mudar o navegador", "A Ada pode navegar em sites?");
+      const d = await dialog(/^Navegador/, "A Ada pode navegar em sites?");
       await click(within(d).getByRole("radio", { name: /^Qualquer site/ }));
       return d.querySelector(".brw-steps");
     };
@@ -341,11 +388,15 @@ describe("Quem pensa: Automático", () => {
     return state;
   }
 
-  test("a saved Automático reads as such in the cell", async () => {
+  test("a saved Automático reads as such in its row", async () => {
     await onClaude({ model: "auto", effectiveModel: "auto", effort: "auto" });
-    // The only Claude account there is the computer's own: the plan's name, not the account's. Automático picks the
-    // effort too, so no effort follows it.
-    expect(brainCell()).toEqual({ label: "Pensa com Claude", value: "Automático", sub: undefined });
+    // Automático picks the effort too, so no effort row follows it.
+    expect(brainRows()).toMatchObject({ label: "Pensa com Claude", model: "Automático", effort: undefined });
+  });
+
+  test("with no effort saved, Esforço reads the model's default, as Quem pensa does", async () => {
+    await onClaude();
+    expect(brainRows()).toMatchObject({ label: "Pensa com Claude", effort: "Padrão do modelo" });
   });
 });
 
@@ -362,11 +413,11 @@ describe("Velocidade (ADR 0149)", () => {
     return open(state, api);
   }
 
-  test("the cell says Rápida beside the model and the effort, where it applies", async () => {
+  test("its row says Rápida under the plan, where it applies", async () => {
     await onChatGpt({ speed: "fast" }, { speed: "fast" });
-    expect(brainCell().value).toBe("GPT-6 Sol · esforço médio · Rápida");
+    expect(brainRows()).toMatchObject({ model: "GPT-6 Sol", status: "Rápida" });
     cleanup();
     await onChatGpt();
-    expect(brainCell().value).toBe("GPT-6 Sol · esforço médio");
+    expect(brainRows()).toMatchObject({ model: "GPT-6 Sol", status: undefined });
   });
 });

@@ -57,11 +57,13 @@ const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const startsWith = (name: string | RegExp) => (typeof name === "string" ? new RegExp(`^${escaped(name)}`) : name);
 
 /**
- * Opens "Quem pensa" from the sentence under the agent's name (`button`: that cell's name, in English "Change who
- * thinks"). `name`: the dialog's name on the screen it opens on; at its limit that is "A conta da … está no limite".
+ * Opens "Quem pensa" from the overview's Como trabalha (`button`: the row's name, its title first: the account's row
+ * "Conta", or with no AI "Pensa com"). `name`: the dialog's name on the screen it opens on; at its limit that is "A
+ * conta da … está no limite".
  */
-export async function brainDialog(name: string | RegExp = /^Quem pensa/, button = "Mudar quem pensa") {
-  await clicked(screen().getByRole("button", { name: button }));
+export async function brainDialog(name: string | RegExp = /^Quem pensa/, button: string | RegExp = /^Conta/) {
+  const work = screen().getByRole("region", { name: "Como trabalha" });
+  await clicked(within(work).getByRole("button", { name: button }));
   return screen().getByRole("dialog", { name });
 }
 

@@ -220,9 +220,10 @@ export function registerAgentTools(deps: AppsToolDeps, p: AppPrincipal, tool: Re
     url: `${base}/agents/${a.id}`,
   });
   const ev = { db: deps.db, pubsub: deps.pubsub };
-  const skillIds = async (refs: string[]) => {
+  const skillIds = async (db: Database, refs: string[]) => {
     if (refs.length === 0) return [];
-    const skills = await listSkills(deps.db, p.userId, p.orgId);
+    // The caller's transaction handle: PGlite has one connection, and deps.db would wait on that transaction forever.
+    const skills = await listSkills(db, p.userId, p.orgId);
     return refs.map((ref) => {
       const s = skills.find((x) => x.id === ref || x.name === ref.trim().toLowerCase());
       if (!s) throw new ValidationError(`No skill "${ref}" here. list_skills lists them.`);
@@ -239,7 +240,7 @@ export function registerAgentTools(deps: AppsToolDeps, p: AppPrincipal, tool: Re
     > & { model?: string },
   ) => {
     if (args.skills_on?.length || args.skills_off?.length) {
-      const [on, off] = await Promise.all([skillIds(args.skills_on ?? []), skillIds(args.skills_off ?? [])]);
+      const [on, off] = await Promise.all([skillIds(db, args.skills_on ?? []), skillIds(db, args.skills_off ?? [])]);
       await setAgentSkills(db, p.userId, p.orgId, agentId, [
         ...on.map((skillId) => ({ skillId, enabled: true })),
         ...off.map((skillId) => ({ skillId, enabled: false })),

@@ -4,7 +4,7 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 setupDom();
 
 import { type ComputerSetup, NetworkError } from "@agenteschat/client";
-import { cleanup } from "@testing-library/react";
+import { cleanup, within } from "@testing-library/react";
 import { ADA_ID, ATLAS_ID, createFakeApi, fakeBrowserOf, fakeMachinesOf, ORG_ID, seedState } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
@@ -97,8 +97,9 @@ describe("Configurações → Computadores on the Cloud: one computer, nothing t
 
   test("an agent on it: no Trabalha no to change, and no picker in its settings", async () => {
     await computers(`/org/${ORG_ID}/agents/${ADA_ID}`, { setup: { state: "preparing" } });
-    expect(document.querySelector(".agp-workcard")?.textContent).not.toContain("Trabalha no");
-    expect(screen().queryByRole("button", { name: "Mudar onde trabalha" })).toBeNull();
+    const work = screen().getByRole("region", { name: "Como trabalha" });
+    expect(work.textContent).not.toContain("Trabalha no");
+    expect(within(work).queryByRole("button", { name: /^Trabalha no/ })).toBeNull();
     cleanup();
     await computers(`/org/${ORG_ID}/agents/${ADA_ID}?tab=settings&sec=computer`, { setup: { state: "preparing" } });
     expect(document.querySelector(".agp-pc")?.textContent).toContain("Computador da Acme");
@@ -147,7 +148,7 @@ describe("Configurações → Computadores on self-host", () => {
     cleanup();
 
     await computers(`/org/${ORG_ID}/agents/${ATLAS_ID}`);
-    const work = document.querySelector(".agp-workcard") as HTMLElement;
+    const work = screen().getByRole("region", { name: "Como trabalha" });
     expect(work.textContent).toContain("Nenhum computador");
     expect(work.textContent).not.toMatch(/nuvem/i);
   });

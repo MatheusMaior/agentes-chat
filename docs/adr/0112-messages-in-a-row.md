@@ -155,3 +155,9 @@ Consequences:
 - Covered by `steer-triage.test.ts` ("knowing who else is in the channel", "the triage knows who works here"). The triage eval adds 8 channel lines with a known team: 4 for a colleague by name, 4 that only name one, which must stay the agent's.
 
 Measured with Jev on the eval's 80 lines: 74 right (93%). Not one line for the agent was taken for someone else's ("pergunta pra Sofia…" stays the agent's), the 4 lines that call someone by name were all caught, lowercase and with no comma too, and 12 of the 14 lines for someone else were caught overall. The two missed are the same lines to the whole group as before.
+
+## Addendum (2026-12-15): the answer it goes on from keeps its working row
+
+An answer posted on the way (written while someone wrote, a computer brain's early answer, a reply the turn's end sends back to work) reached the apps as an ordinary `message.created`, which they read as the run's end. The working row went while the agent worked on what came next, and the run's later calls were dropped as a finished run's: a person who asked for two things saw the first answer and then nothing, while the sidebar said the agent was working. The server now marks that message `goesOn` (ADR 0010, addendum 2026-12-15) at the two places that post and go on (`answerNow` and the turn's end that reads the inbox again), and the apps keep the row, as a new stretch counted from that answer. The receipts under the person's messages keep reading as being answered too, as the server's do until the run ends (in a thread, that first answer marked every message of the run answered). Its last reply, a pause and every other ending still end the row as before.
+
+Covered by `queueing.test.ts` and `live-steer.test.ts` (the mark on the answer it goes on from, none on the last), and `packages/client/test/goes-on.test.ts` (the row stays, its next calls show, the receipts wait, its last reply ends it), and on the web `run-stream.test.tsx`.

@@ -2,7 +2,7 @@ import { isWaitingHandoff, useBrowserHandoffMutations } from "@agenteschat/clien
 import { entryButton, entryLine, entryState } from "@agenteschat/client/lib/agent-computer";
 import { computerName } from "@agenteschat/client/lib/computer";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
-import { Button, Icon } from "@agenteschat/ui";
+import { Button, Icon, SettingRow } from "@agenteschat/ui";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { stepText } from "@/components/browser/BrowserCard";
@@ -23,9 +23,9 @@ import "@/components/computer/computer.css";
 const OLD_LINKS = ["browser", "desktop", "terminal"] as const;
 
 /**
- * "Desk's computer", the first row of the overview's fact sheet (Ficha.tsx) (on its page and in the panel beside its DM): one status
- * line, one button that opens the computer dialog, Help when a request waits for this person.
- * Only for whoever may watch it, the wait included. `?computer=1` opens it (`?browser=1`, `?desktop=1` and
+ * "Computador", a row of the overview's How it works (on its page and in the panel beside its DM): one status line,
+ * "Abrir" for the computer dialog, "Ajudar" when a request waits for this person, and what it keeps running there under
+ * it. Only for whoever may watch it, the wait included. `?computer=1` opens it (`?browser=1`, `?desktop=1` and
  * `?terminal=1` too: older links). The row never opens a stream.
  */
 export function ComputerNow() {
@@ -53,8 +53,8 @@ export function ComputerNow() {
   // Only for whoever may watch it; nothing while that loads, never one edition's words before the other's.
   if (view.forbidden || !view.ready || !f) return null;
   const state = entryState(f, now);
-  // No computer: the row under it that picks one says so (WorkCard), for whoever may pick; anyone else reads the line
-  // alone, with nothing to open.
+  // No computer: the row under it that picks one says so ("Trabalha no"), for whoever may pick; anyone else reads the
+  // line alone, with nothing to open.
   if (state.kind === "noComputer" && ownsOrManages(viewer)) return null;
   const opens = state.kind !== "noComputer";
   const last = view.steps.at(-1);
@@ -80,48 +80,38 @@ export function ComputerNow() {
         ),
     });
   };
-  const tone = state.kind === "needsYou" ? "warn" : state.kind === "needsOther" ? "asked" : undefined;
   const marked = state.kind === "held" || state.kind === "problem" || state.kind === "needsOther";
   const status = (
-    // Its icon on the first line's capitals when the words wrap.
-    <span className={marked ? "cmp-entry__line ac-iconline" : "cmp-entry__line"}>
+    // Its icon on the first line's capitals when the words wrap; a request for this person in the warning's ink.
+    <span
+      className={marked ? "cmp-entry__line ac-iconline" : "cmp-entry__line"}
+      data-tone={state.kind === "needsYou" ? "warn" : undefined}
+    >
       {state.kind === "held" && <Icon name="pause" size={14} />}
       {state.kind === "problem" && <Icon name="alert" size={14} />}
       {state.kind === "needsOther" && <Icon name="clock" size={14} />}
       <span>{line}</span>
     </span>
   );
-  const action =
-    button === "help" ? (
-      <Button size="sm" variant="primary" loading={actions.takeControl.isPending} onClick={help}>
-        {t("agentComputer.help")}
-      </Button>
-    ) : opens ? (
-      <Button size="sm" icon="computer" onClick={() => openComputer(agent.id)}>
-        {t("agentComputer.open")}
-      </Button>
-    ) : null;
   return (
     <>
-      {/* A row of the fact sheet: its button is the way in for the keyboard; a click anywhere else on it opens the same. */}
-      {/* biome-ignore lint/a11y/useKeyWithClickEvents: the row's own button does the same from the keyboard */}
-      <section
-        className={opens ? "cmp-entry agp-frow" : "cmp-entry agp-frow agp-cell--ro"}
-        data-tone={tone}
-        aria-label={t("agentComputer.title", g)}
-        onClick={(e) => {
-          if (!opens || (e.target as Element).closest("button")) return;
-          if (button === "help") help();
-          else openComputer(agent.id);
-        }}
-      >
-        <span className="agp-cell__key">
-          <Icon name="computer" size={16} />
-        </span>
-        <small className="agp-frow__label">{t("agentPage.ficha.computer")}</small>
-        <span className="agp-frow__value">{status}</span>
-        {action && <span className="agp-frow__tail">{action}</span>}
-      </section>
+      <SettingRow id="agent-computer" title={t("agentPage.ficha.computer")} status={status}>
+        {/* Plated as Abrir: one row's action among the card's rows, never the card's main one; its line says it waits. */}
+        {button === "help" ? (
+          <Button size="sm" loading={actions.takeControl.isPending} onClick={help}>
+            {t("agentComputer.help")}
+          </Button>
+        ) : opens ? (
+          <Button
+            size="sm"
+            icon="computer"
+            aria-label={t("agentComputer.openOf", g)}
+            onClick={() => openComputer(agent.id)}
+          >
+            {t("agentComputer.open")}
+          </Button>
+        ) : null}
+      </SettingRow>
       {/* What it keeps running there (ADR 0176), for the same people. */}
       <KeptRunningRow agentId={agent.id} />
     </>

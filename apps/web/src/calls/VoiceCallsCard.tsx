@@ -7,7 +7,7 @@ import {
   useCallVoices,
   useUpdateAgent,
 } from "@agenteschat/client";
-import { voiceNames } from "@agenteschat/client/lib/call-card";
+import { listedVoiceId, voiceNames } from "@agenteschat/client/lib/call-card";
 import {
   Button,
   Card,
@@ -44,6 +44,7 @@ export function VoiceCallsCard({ agent, editable }: { agent: Agent; editable: bo
   const names = useMemo(() => voiceNames(voices.data ?? [], CALL_VOICE_WORDS), [voices.data]);
   useEffect(() => () => audio.current?.pause(), []);
   if (!on) return null;
+  const current = listedVoiceId(voices.data ?? [], agent.voiceId);
   const label = (id: string) => {
     const v = names.get(id);
     if (!v) return "";
@@ -86,7 +87,7 @@ export function VoiceCallsCard({ agent, editable }: { agent: Agent; editable: bo
         <RadioGroup
           className="call-voices"
           aria-label={t("agentPage.voice.voice")}
-          value={agent.voiceId ?? ""}
+          value={current ?? ""}
           onValueChange={(voiceId) => update.mutate({ voiceId })}
         >
           {(voices.data ?? []).map((v) => (
@@ -94,7 +95,7 @@ export function VoiceCallsCard({ agent, editable }: { agent: Agent; editable: bo
               key={v.id}
               id={`voice-${v.id}`}
               value={v.id}
-              checked={agent.voiceId === v.id}
+              checked={current === v.id}
               disabled={!editable || update.isPending}
               title={label(v.id)}
               aside={

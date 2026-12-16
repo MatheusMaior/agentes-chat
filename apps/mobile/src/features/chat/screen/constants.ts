@@ -1,4 +1,3 @@
-import { Platform } from "react-native";
 import { RISE_IN } from "@/ui";
 import { FIELD_COLUMNS } from "@/ui/Composer";
 
@@ -14,5 +13,3 @@ export const DOCK_SIDE = 16;
 export const JUMP = 40;
 /** From the capsule's end to the way back's: its circle centered over the field's last button (`FIELD_COLUMNS`). */
 export const JUMP_END = FIELD_COLUMNS.inset + (FIELD_COLUMNS.button - JUMP) / 2;
-/** Holding a message opens the system's menu where there is one (iOS); elsewhere, the app's sheet. */
-export const NATIVE_MENU = Platform.OS === "ios";

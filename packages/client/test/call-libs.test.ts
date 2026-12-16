@@ -257,3 +257,16 @@ test("a call event carries the whole call: the live list takes it, an ended one 
     callRecapUpdateOf({ type: "call_recap.updated", channelId: "ch", messageId: "m", recap: {} } as never),
   ).toBeNull();
 });
+
+test("an agent finds its voice under the listed voice that sounds the same", async () => {
+  const { listedVoiceId } = await import("../src/lib/call-card");
+  const voices = [
+    { id: "a", word: "warm", also: ["c", "d"] },
+    { id: "b", word: "clear" },
+  ];
+  expect(listedVoiceId(voices, "a")).toBe("a");
+  expect(listedVoiceId(voices, "d")).toBe("a");
+  expect(listedVoiceId(voices, "b")).toBe("b");
+  expect(listedVoiceId(voices, "zz")).toBe("zz");
+  expect(listedVoiceId(voices, null)).toBeNull();
+});

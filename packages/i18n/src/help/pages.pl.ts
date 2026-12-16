@@ -288,7 +288,7 @@ export const helpPl: Partial<Record<HelpSlug, HelpDocument>> = {
       "Skopiuj blok do `SKILL.md`. Spakuj tylko ten plik jako `create-agent-package.zip`. W sekcji **Umiejętności › Naucz czegoś nowego › Plik .zip** w przeglądarce lub **Umiejętności › Zainstaluj umiejętność › Prześlij .zip** w telefonie wybierz ZIP, zainstaluj umiejętność i wybierz agenta.",
     ask: "Poproś na przykład „Utwórz plik .agentes dla dwóch agentów wideo z tablicą montażu, poradnikiem w wiki i dostępem do Notion tylko dla scenarzysty”.",
     description:
-      "Użyj do tworzenia, sprawdzania i poprawiania pakietów .agentes dla Lodi z agentami, umiejętnościami, wiki, tablicą, procedurami i wnioskami MCP.",
+      "Użyj do tworzenia, sprawdzania i poprawiania pakietów .agentes dla Lodi z agentami, umiejętnościami, wiki, tablicą, procedurami, wnioskami MCP i wtyczkami.",
     plan: "Ustal zadania i oczekiwane wyniki każdego agenta, strefę czasową i odbiorców aplikacji. Używaj tylko plików przeznaczonych dla tego zespołu.",
     optional:
       "Przykład w umiejętności zawiera opcjonalne pola. Pomiń to, o co nie poproszono. Limity to 40 umiejętności, 100 stron, 40 kolumn, 100 zadań i 20 procedur. Pole stage to todo, in_progress, in_review, done lub canceled. Użyj HH:mm i strefy IANA. Pomiń weekdays dla codziennych uruchomień.",
@@ -309,6 +309,12 @@ export const helpPl: Partial<Record<HelpSlug, HelpDocument>> = {
       "W mcps poproś o maksymalnie 10 połączeń. Wpisz identyfikatory w agents, a cel w why. Użyj connector z ID z katalogu albo url z publicznym adresem HTTPS bez parametrów. Pomiń klucze, tokeny, hasła, nagłówki i polecenia.",
     signIn:
       "Po instalacji na karcie Lodi wybierz **Połącz** i zaloguj się. Klucz wpisuj tylko w formularzu połączenia. Nowe konto osobiste daje wybranym agentom odczyt i zapis. Dla istniejącego konta wybierz **Sprawdź dostęp**. Możesz wrócić później.",
+    plugins: "Poproś o wtyczki",
+    pluginRule:
+      "W plugins poproś o maksymalnie 10 wtyczek, każdą dla jednego agenta. Wpisz ID w plugin (heygen, whatsapp, x-api, telegram, app-store-connect lub google-play), identyfikator w agent, a cel w why. Pomiń klucze, konta, numery telefonów i polecenia.",
+    pluginInstall:
+      "Po instalacji na karcie Lodi wybierz **Zainstaluj** przy każdej wtyczce i wykonaj kroki. Instalacja wtyczki włącza agentowi **Uruchamianie kodu**.",
+    video: "Zamiana zatwierdzonych scenariuszy na filmy z awatarem.",
     send: "Spakuj i wyślij do Lodi",
     archive:
       "Spakuj zawartość team z manifest.json w katalogu głównym jako `team.agentes`. Możesz też uruchomić ten kod w Pythonie 3 z folderu zawierającego team.",

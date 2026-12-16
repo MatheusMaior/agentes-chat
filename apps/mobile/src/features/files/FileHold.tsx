@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { useScreenReaderOn } from "@/lib/screen-reader";
 import type { IconName } from "@/ui";
 import { HAS_SYSTEM_MENU, type MenuItem, SystemMenu, SystemMenuActions, useMenuClose } from "@/ui/SystemMenu";
+import { useHoldParts } from "../chat/hold/store";
 import { chooseAction } from "../settings/parts";
 import { useFileActions } from "./actions";
 import { type FileHoldKey, type FileRef, fileHoldKeys, fileInfo } from "./logic";
@@ -54,8 +55,14 @@ function useFileChoices({ file, detail, onOpen }: HeldFile): FileChoice[] {
   return keys.map((key) => ({ key, ...choice[key] }));
 }
 
-/** The system lifts just the held attachment on iOS. Elsewhere the file's own press opens the same actions. */
+/**
+ * The system lifts just the held attachment on iOS. Elsewhere the file's own press opens the same actions. In a
+ * conversation's message a hold is the message's (ADR 0310): it lifts the message with its album's actions, and a
+ * file's own actions are on its screen.
+ */
 export function FileHold(props: HoldProps) {
+  const inMessage = useHoldParts() !== null;
+  if (inMessage) return <>{props.children(undefined)}</>;
   return HAS_SYSTEM_MENU ? <FileMenu {...props} /> : <FileList {...props} />;
 }
 

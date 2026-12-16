@@ -45,6 +45,10 @@ grammar, `isFeminineName`) and who picked the voice it has (`voiceSource`). The 
 while it has one free. A voice it picked (`agents.voice_source` `auto`, or null on older rows) that doesn't match the
 name is picked again on the next join; one a person chose in the agent's settings (`chosen`) never changes. An older
 service ignores both fields and answers the voice the agent has.
+The voice list and a voice's sample are asked for the workspace (`X-Agentes-Org` on `GET /v1/voices` and its
+`/preview`): a service may speak for some workspaces with another engine, and lists and plays that engine's voices for
+them. When several of its voices sound the same there, it lists the first and names the others in `also`, and the
+pickers (web and phone) show an agent with one of those under the listed voice.
 
 **Talking.** When an agent is addressed, the service asks the server for its answer (`POST /api/voice/v1/reply`),
 which goes through the Model Gateway on the workspace's small model, streamed back as NDJSON and recorded as usage
@@ -63,13 +67,21 @@ workspace and the agent at its prices. Routing, summaries and agents' runs never
 it. Unset, calls use the workspace's own models. `VOICE_REPLY_STYLE` (`openai` by default, or `anthropic`) names the
 endpoint's API, as for workspaces' endpoints; spoken answers ask for effort `none` on any model, the recap keeps its own.
 
+**Hosted voices.** A service that speaks for a workspace with a hosted voice reports what that cost as `speech`
+events (`POST /api/voice/v1/events`): per agent, call and model, the characters spoken and their cost at the
+service's price. Each is one usage row of kind `voice` with the workspace and the agent (characters as input tokens,
+billed to the workspace like the spoken answers, never against the agent's budget), keyed by the event's own UUID so a
+resend writes it once.
+
 **Voice time.** The service keeps each workspace's monthly voice time and its price; the server never sees either.
 At the limit an agent stops speaking but keeps listening, taking notes and answering in the chat; the first time in
 a call the right hand says so once in that conversation (`chat.body.call_voice_capped`, with the day voice comes
 back). Nothing shows usage before that.
 
-**Idle end.** A call ends at once with nobody in it, and with one person who said nothing for five minutes (their app
-asks "Still here?" a minute before). Two or more people stay connected in silence. The apps' activity pings
+**Idle end.** A call ends at once when its last person presses Leave, and with one person who said nothing for five
+minutes (their app asks "Still here?" a minute before). When the last person only dropped (the service reports them
+gone, they never pressed Leave), the call stays live for two minutes (`REJOIN_GRACE_MS`, the apps' own reconnect
+limit) so their app can rejoin it with a fresh token; the sweep ends it after that. Two or more people stay connected in silence. The apps' activity pings
 (`POST /calls/{id}/activity`, 4 a minute), the service's `activity` events and joins move `last_activity_at`. One
 `call.sweep` job a minute looks at every live call in one query; a call silent for 30 minutes whose room the service
 no longer has (`GET /v1/calls/{id}` answers 404) also ends.

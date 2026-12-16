@@ -1,4 +1,4 @@
-import type { ApiClient, PackageCard } from "@agenteschat/client";
+import { type ApiClient, ApiError, type PackageCard, type PluginInstall, type PluginRecipe } from "@agenteschat/client";
 import { type FakeState, LODI_ID, seedDm, withRightHand } from "../../test/fake-api";
 import { lineOf } from "./open-page";
 
@@ -62,7 +62,83 @@ export const studioApps: PackageCard = {
 
 export const installedStudio: PackageCard = { ...studioApps, state: "installed", agentIds: ["a-luma", "a-cadu"] };
 
-export const packageStory = (card: PackageCard) => ({
+/** A package that asks for HeyGen on Luma (ADR 0301, addendum of 2026-12-15). */
+export const studioVideo: PackageCard = {
+  ...bundle,
+  plugins: [{ plugin: "heygen", agent: "luma", why: "Record the weekly video with Luma's avatar." }],
+};
+export const installedVideo: PackageCard = { ...studioVideo, state: "installed", agentIds: ["a-luma", "a-cadu"] };
+
+/** HeyGen's recipe as `GET …/plugins/catalog` sends it (ADR 0280). */
+const HEYGEN: PluginRecipe = {
+  id: "heygen",
+  category: "marketing",
+  brand: "heygen",
+  brandColor: null,
+  program: {
+    name: "heygen",
+    version: "0.13.0",
+    source: "https://github.com/heygen-com/heygen-cli",
+    license: "Apache-2.0",
+  },
+  steps: ["program", "device", "check"],
+  fields: [],
+  notice: null,
+  keyOnServer: false,
+};
+
+/** An install of HeyGen on an agent, as the server lists it: waiting for its code to be typed on HeyGen's page. */
+export const heygenOn = (agentId: string, patch: Partial<PluginInstall> = {}): PluginInstall => ({
+  id: `pi-heygen-${agentId}`,
+  plugin: "heygen",
+  agentId,
+  status: "waiting",
+  step: "device",
+  account: null,
+  error: null,
+  version: null,
+  machine: { id: "machine-mac", name: "mac-mini" },
+  detail: { url: "https://app.heygen.com/oauth/device", code: "WXYZ-2345" },
+  installedByUserId: "u-walter",
+  readyAt: null,
+  checkedAt: null,
+  createdAt: "2026-12-14T12:00:00.000Z",
+  updatedAt: "2026-12-14T12:00:00.000Z",
+  ...patch,
+});
+
+/** The server's plugins for a package that asks for one: HeyGen, the installs given, and a new one waits for its code. */
+function packagePlugins(given: PluginInstall[]): NonNullable<ApiClient["plugins"]> {
+  let installs = structuredClone(given);
+  const find = (id: string) => {
+    const row = installs.find((p) => p.id === id);
+    if (!row) throw new ApiError(404, "plugin.not_found", "Plugin not found");
+    return structuredClone(row);
+  };
+  return {
+    catalog: async () => ({
+      plugins: [structuredClone(HEYGEN)],
+      xCallbackUrl: "https://chat.example.com/api/app/plugins/x-api/callback",
+    }),
+    list: async () => structuredClone(installs),
+    get: async (_orgId, id) => find(id),
+    install: async (_orgId, input) => {
+      const row = heygenOn(input.agentId);
+      installs = [...installs.filter((p) => p.plugin !== input.plugin || p.agentId !== input.agentId), row];
+      return structuredClone(row);
+    },
+    restart: async (_orgId, id) => find(id),
+    remove: async (_orgId, id) => {
+      installs = installs.filter((p) => p.id !== id);
+    },
+    finishXSignIn: async () => {
+      throw new ApiError(409, "plugin.not_waiting", "No sign-in waits on that state here");
+    },
+  };
+}
+
+/** Lodi's card for `card` in Walter's DM with Lodi, its review, and the plugins it asks for with `installs` made. */
+export const packageStory = (card: PackageCard, installs: PluginInstall[] = []) => ({
   state: (state: FakeState) => {
     withRightHand(state);
     for (const [i, id] of (card.agentIds ?? []).entries()) {
@@ -92,6 +168,7 @@ export const packageStory = (card: PackageCard) => ({
     api.agentPackages = {
       review: async () => ({
         ...(card.mcps && { mcps: card.mcps }),
+        ...(card.plugins && { plugins: card.plugins }),
         agents: card.agents.map((agent, i) => ({
           ...agent,
           instructions: i ? "Review scene lengths and captions." : "Write the opening, scenes and closing line.",
@@ -130,5 +207,6 @@ export const packageStory = (card: PackageCard) => ({
         card: { ...card, state: decision === "install" ? "installed" : "declined" },
       }),
     };
+    if (card.plugins?.length) api.plugins = packagePlugins(installs);
   },
 });

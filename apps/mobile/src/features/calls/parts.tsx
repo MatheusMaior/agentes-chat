@@ -78,6 +78,7 @@ export function CallTile({
   face,
   viewer,
   still,
+  dropped,
   onCapped,
 }: {
   t: TFunction;
@@ -87,6 +88,8 @@ export function CallTile({
   viewer: string;
   /** Reduced motion: faces keep their eyes and gaze, never a smile that comes and goes. */
   still: boolean;
+  /** This phone lost the call's connection: the tile dims under the loader while it reconnects, a mark once it gave up. */
+  dropped?: "trying" | "lost";
   onCapped: (agentId: string) => void;
 }) {
   const { colors } = useTheme();
@@ -105,13 +108,15 @@ export function CallTile({
   return (
     <View
       accessible
-      accessibilityLabel={[name, chip].filter(Boolean).join(", ")}
+      accessibilityLabel={[name, chip, dropped && t(dropped === "trying" ? "call.reconnecting" : "call.drop.lost")]
+        .filter(Boolean)
+        .join(", ")}
       style={[styles.tile, { width, minHeight: width, borderColor: ring, backgroundColor: colors.raised }]}
     >
       {look && !tile.camera ? (
         <RippleSky color={look.color} mode={rippleModeOf(tile)} style={StyleSheet.absoluteFill} />
       ) : null}
-      <View style={[styles.faceRoom, tile.chip === "joining" && styles.joining]}>
+      <View style={[styles.faceRoom, (tile.chip === "joining" || dropped) && styles.joining]}>
         {tile.camera ? (
           <CallVideo identity={tile.identity} mirror={tile.me} />
         ) : tile.kind === "agent" ? (
@@ -127,6 +132,11 @@ export function CallTile({
           <Face who={{ type: "person", id: tile.id }} size={size} />
         )}
       </View>
+      {dropped ? (
+        <View style={[StyleSheet.absoluteFill, styles.center]} pointerEvents="none">
+          {dropped === "trying" ? <InkOrbit size={24} /> : <Icon name="wifi" size={24} color={colors.muted} />}
+        </View>
+      ) : null}
       <View style={styles.words}>
         <Text variant="label" numberOfLines={2}>
           {name}

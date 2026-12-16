@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { EGRESS_ONLY_PROTOCOL } from "@agenteschat/adapters";
+import { channelTopic, EGRESS_ONLY_PROTOCOL } from "@agenteschat/adapters";
 import { eq, schema, sql } from "@agenteschat/db";
 import {
   agentsReach,
@@ -201,6 +201,37 @@ test("a person's computer with no internet: the run waits for it, one line per o
   expect(again.filter((n) => n.doneAt === null)).toHaveLength(1);
   expect((await agentLines()).filter((l) => l.meta.bodyCode === "no_internet")).toHaveLength(2);
   expect(await pushes()).toHaveLength(pushedBefore);
+});
+
+test("its line ending as a card tells the apps it changed in place: no answer of the run and no end of it", async () => {
+  f = await setup();
+  const laptop = await pair("Ana's laptop");
+  await f.db
+    .update(schema.agents)
+    .set({ machineId: laptop, brain: "claude_code" })
+    .where(eq(schema.agents.id, f.agent.id));
+  const failing = { message: DNS as string | null };
+  const handlers = createJobHandlers({
+    ...f.jobDeps,
+    brains: { claude_code: () => cli(failing) },
+    machines: { status: status({}) },
+  });
+  const heard: { code: unknown; changed?: true }[] = [];
+  f.pubsub.subscribe(channelTopic(f.general.id), (e) => {
+    const ev = e as { type: string; message?: { author: { type: string }; meta: { bodyCode?: unknown } } };
+    if (ev.type === "message.created" && ev.message?.author.type === "agent")
+      heard.push({
+        code: ev.message.meta.bodyCode ?? null,
+        ...((e as { changed?: true }).changed ? { changed: true } : {}),
+      });
+  });
+  await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, { body: "@dev oi" });
+  await drainOutbox(f.db, handlers);
+  failing.message = null;
+  await timePasses();
+  await drainOutbox(f.db, handlers);
+  // The line as it was posted, the same line once the internet is back (the run works on), then the reply.
+  expect(heard).toEqual([{ code: "no_internet" }, { code: "no_internet", changed: true }, { code: null }]);
 });
 
 test("a connection the provider may have dropped waits as the provider's, in neutral words", async () => {

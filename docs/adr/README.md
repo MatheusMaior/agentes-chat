@@ -261,3 +261,4 @@ Short records of decisions that shape the backend. One file per decision, number
 | [0307](0307-home-screen-widgets.md) | Dashboard widgets on the phone's Home Screen, chosen per device and shown by WidgetKit and Android app widgets (proposed) |
 | [0308](0308-widget-read-recipes.md) | Scheduled widgets reuse a verified read under the current grants, with a bounded history, a small judge for contextual alerts and the agent for review (proposed) |
 | [0309](0309-file-only-public-links.md) | Each public Drive link opens one saved file. The upgrade revokes Drive and folder links (proposed) |
+| [0310](0310-phone-message-hold-and-picture-viewer.md) | On the phone, holding a message lifts it over the blurred conversation with its reactions above and a short menu under it, the same on both systems. Four or more pictures open the album's own screen, and the viewer says who sent them and answers them (proposed) |

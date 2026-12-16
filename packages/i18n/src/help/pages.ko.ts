@@ -288,7 +288,7 @@ export const helpKo: Partial<Record<HelpSlug, HelpDocument>> = {
       "아래 내용을 `SKILL.md`에 복사하고 이 파일만 `create-agent-package.zip`으로 압축하세요. 웹은 **스킬 › 새로운 것 가르치기 › .zip 파일**, 휴대폰은 **스킬 › 스킬 설치 › .zip 업로드**에서 ZIP을 선택하고 스킬을 설치한 뒤 사용할 에이전트를 선택하세요.",
     ask: "예를 들어 “두 명의 영상 에이전트를 위한 .agentes를 만들어 줘. 편집 보드와 위키 가이드를 넣고 대본 담당자에게만 Notion을 연결해 줘”라고 요청하세요.",
     description:
-      "에이전트, 스킬, 위키, 보드, 루틴, MCP 요청이 포함된 Lodi용 .agentes 패키지를 만들거나 검토하고 수정할 때 사용하세요.",
+      "에이전트, 스킬, 위키, 보드, 루틴, MCP 요청, 플러그인이 포함된 Lodi용 .agentes 패키지를 만들거나 검토하고 수정할 때 사용하세요.",
     plan: "각 에이전트의 역할과 결과물, 시간대, 앱 사용자를 확인하세요. 이 팀을 위해 준비한 파일만 사용하세요.",
     optional:
       "스킬 예시에는 선택 항목도 있습니다. 요청하지 않은 항목은 빼세요. 최대 스킬 40개, 페이지 100개, 열 40개, 작업 100개, 루틴 20개를 담을 수 있습니다. stage는 todo, in_progress, in_review, done, canceled 중 하나입니다. HH:mm과 IANA 시간대를 사용하고 매일 실행하려면 weekdays를 생략하세요.",
@@ -309,6 +309,12 @@ export const helpKo: Partial<Record<HelpSlug, HelpDocument>> = {
       "mcps에 최대 10개 연결을 요청하세요. agents에 핸들을, why에 이유를 쓰세요. connector에 카탈로그 ID를 넣거나 url에 매개변수가 없는 공개 HTTPS 주소를 넣으세요. 키, 토큰, 암호, 헤더나 명령을 넣지 마세요.",
     signIn:
       "설치 후 Lodi 카드에서 **연결**을 선택하고 로그인하세요. 키가 필요하면 연결 양식에만 입력하세요. 새 개인 계정은 지정한 에이전트에 읽기 및 쓰기 권한을 줍니다. 기존 계정은 **권한 검토**를 선택하세요. 나중에 카드로 돌아올 수 있습니다.",
+    plugins: "플러그인 요청하기",
+    pluginRule:
+      "plugins에 플러그인을 최대 10개 요청하고 각각 에이전트 한 명에게 지정하세요. plugin에 ID(heygen, whatsapp, x-api, telegram, app-store-connect, google-play)를, agent에 핸들을, why에 이유를 쓰세요. 키, 계정, 전화번호나 명령을 넣지 마세요.",
+    pluginInstall:
+      "설치 후 Lodi 카드에서 각 플러그인 옆의 **설치**를 선택하고 단계를 따르세요. 플러그인을 설치하면 해당 에이전트의 **코드 실행**이 켜집니다.",
+    video: "승인된 대본으로 아바타 영상 만들기.",
     send: "압축해서 Lodi에게 보내기",
     archive:
       "manifest.json이 최상위에 오도록 team 폴더의 내용물을 압축하고 `team.agentes`로 저장하세요. team의 상위 폴더에서 Python 3으로 아래 코드를 실행해도 됩니다.",

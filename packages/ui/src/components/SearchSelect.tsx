@@ -41,6 +41,8 @@ export interface SearchSelectProps<V extends string = string, O extends SelectOp
   footer?: (close: () => void) => ReactNode;
   /** Opens with the list shown (a link that leads straight to the choice). */
   defaultOpen?: boolean;
+  /** `sm`: the 32 trigger of a row's control (a settings row, a toolbar), as `Select`'s. */
+  size?: "md" | "sm";
   id?: string;
   disabled?: boolean;
   "aria-label"?: string;
@@ -92,6 +94,7 @@ export function SearchSelect<V extends string = string, O extends SelectOption<V
   placeholder,
   footer,
   defaultOpen = false,
+  size = "md",
   id,
   disabled,
   className,
@@ -156,7 +159,7 @@ export function SearchSelect<V extends string = string, O extends SelectOption<V
 
   let index = -1;
   return (
-    <div className={cx("ac-select", className)}>
+    <div className={cx("ac-select", size === "sm" && "ac-select--sm", className)}>
       <RPopover.Root open={open} onOpenChange={setOpen}>
         <RPopover.Trigger asChild disabled={disabled}>
           <button

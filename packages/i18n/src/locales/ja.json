@@ -2856,6 +2856,8 @@
     "emoji": "絵文字",
     "uploading": "アップロード中…",
     "uploadFailed": "アップロードされませんでした",
+    "fileUploading": "アップロード中…",
+    "fileNotSent": "送信されませんでした",
     "removeFile": "{{name}}を削除",
     "dropFileTitle": "ドロップして添付",
     "dropFileNote": "送信するまで、ファイルはこの会話の下書きに残ります。",
@@ -4021,7 +4023,9 @@
     "never": {
       "title": "確認しない",
       "text": "マージ、デプロイ、支払いを含め、一切確認しません。例外：ルーティンの Webhook や連携アプリで始まった実行では、Webhook が自分たちのシステムから届くものでない限り、コンピューターでコマンドを実行せず、ルーティン自身の操作以外は接続済みアプリを変更しません。",
-      "when": "しない"
+      "when": "しない",
+      "short": "マージ、デプロイ、支払いを含め、一切確認しません。",
+      "exception": "例外：ルーティンの Webhook や連携アプリで始まった実行では、Webhook が自分たちのシステムから届くものでない限り、コンピューターでコマンドを実行せず、ルーティン自身の操作以外は接続済みアプリを変更しません。"
     },
     "change": "確認するタイミングを変更",
     "whenAsks": "動く前に確認する",
@@ -6266,10 +6270,8 @@
       },
       "offline": "{{computer}}はオフラインです。戻ると{{name}}はまた返信します。",
       "open": {
-        "brain": "考えるAIを変更",
         "computer": "作業場所を変更",
-        "computer_female": "作業場所を変更",
-        "browser": "ブラウザを変更"
+        "computer_female": "作業場所を変更"
       },
       "saved": {
         "brain": "{{name}}は{{brain}}で考えるようになりました。",
@@ -6692,16 +6694,9 @@
       "seeApprovals": "リクエストを見る",
       "does": "{{name}}の仕事",
       "readAll": "すべて読む",
-      "recent": "最近の作業",
       "seeAll": "すべて見る",
-      "uses": "使えるもの",
       "changeAccess": "アクセスを変更",
-      "levelRead": "{{name}} · 閲覧のみ",
-      "levelWrite": "{{name}} · 閲覧と変更、重要な操作は事前に確認",
-      "levelCustom": "{{name}} · 一部の操作",
       "seeAccess": "アクセスを見る",
-      "noConnectors": "許可されたアプリはありません。",
-      "andMore": "ほか{{count}}件",
       "who": "責任者",
       "who_female": "責任者",
       "ownerRole": "オーナー · 承認リクエストと予算アラートを受け取ります",
@@ -6713,7 +6708,21 @@
       "paused": "一時停止中",
       "spentOf": "{{month}}: {{spent}} / {{limit}}",
       "percent": "エージェントの予算の{{percent}}",
-      "percentDefault": "ワークスペースのデフォルト予算の{{percent}}"
+      "percentDefault": "ワークスペースのデフォルト予算の{{percent}}",
+      "appsNow": {
+        "read": "{{agent}}は{{name}}で読み取りのみになりました。",
+        "write": "{{agent}}は{{name}}で読み書きできるようになりました。",
+        "none": "{{agent}}は{{name}}を使わなくなりました。"
+      },
+      "addFromWorkspace": "このワークスペース",
+      "opensStore": "アプリストアを開きます",
+      "noAppsTitle": "{{name}}はまだアプリを使っていません",
+      "noAppsText": "アプリを渡すと、そこであなたの代わりに働きます。",
+      "builtinCount_zero": "{{total}}個すべてオフ",
+      "builtinCount_other": "{{total}}個中{{count}}個がオン",
+      "builtinChange": "変更",
+      "builtinSaved": "{{name}}の組み込みツールを保存しました。",
+      "openInInstructions": "指示タブで開く"
     },
     "instructions": {
       "showDiff": "変更点を見る",
@@ -14071,7 +14080,6 @@
     },
     "label": "対象のリポジトリ",
     "all": "すべてのリポジトリ",
-    "allLower": "すべてのリポジトリ",
     "none": "リポジトリなし",
     "noneChosen": "リポジトリが選択されていません。",
     "count_other": "{{count}}件のリポジトリ",
@@ -15884,10 +15892,6 @@
       "preset_ask": "クレジットの消費、人への連絡、あらゆる変更ができるため"
     },
     "asks_other": "{{count}}件のアクションは先にあなたの承認を求めます",
-    "see": "見る",
-    "seeAsks": "承認を求めるものを見る",
-    "agentTitle": "{{name}}が使えるもの",
-    "agentSub": "アプリと分野別。既定では、重要な操作は承認を求めます。",
     "instructions": {
       "title": "サーバーの指示",
       "hint": "これらのツールを使うエージェントは、自分の指示のあとにこのテキストを受け取ります。",
@@ -22943,6 +22947,9 @@
     "showApps": "全 {{total}} 件を表示",
     "fewer": "表示を減らす",
     "unavailable": "利用できません",
+    "pluginAsk": "管理者がインストールします",
+    "installPlugin": "インストール",
+    "pluginsRunCode": "プラグインをインストールすると、そのエージェントの「コードを実行」がオンになります。",
     "title": "エージェントパッケージ",
     "install": "パッケージをインストール",
     "review": "内容を確認",
@@ -25371,6 +25378,12 @@
     "stage": "通話",
     "connecting": "接続中",
     "reconnecting": "再接続中",
+    "drop": {
+      "title": "再接続しています…",
+      "body": "中断したところから再開します。",
+      "lost": "再接続できませんでした",
+      "lostBody": "2分以内に接続が戻りませんでした。"
+    },
     "chip": {
       "thinking": "考えています"
     },

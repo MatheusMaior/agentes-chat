@@ -4,14 +4,19 @@ import type { CallMember } from "@agenteschat/client/lib/call-store";
 import { nearBottom } from "@agenteschat/client/lib/chat";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { dateFormat } from "@agenteschat/client/lib/format";
+import { taskClock } from "@agenteschat/client/lib/task-manager";
 import {
+  Button,
   Dialog,
   DialogBody,
   DialogSearchList,
+  Icon,
   CallControls as KitCallControls,
   Locked,
   MediaRowButton,
+  PixelSpinner,
   ScrollArea,
+  useNow,
 } from "@agenteschat/ui";
 import { matchesWords } from "@agenteschat/ui/search";
 import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -56,6 +61,67 @@ export function useStageMembers(channelId: string): { members: CallMember[]; joi
       }));
     return { members, joining };
   }, [members, call]);
+}
+
+/**
+ * This device's connection to the call dropped: Reconnecting… with how long it has been, back by itself where the
+ * person left off; past the limit, Couldn't reconnect with Leave and Try again. `inline`: one line for the call's bar
+ * and the small window, whose own controls keep Leave.
+ */
+export function CallDrop({ inline = false }: { inline?: boolean }) {
+  const { t } = useTranslation();
+  const calls = useCalls();
+  const status = useCallState((s) => s.status);
+  const droppedAt = useCallState((s) => s.droppedAt);
+  const trying = status === "reconnecting";
+  const now = useNow(trying ? 1000 : false);
+  if (!calls || (!trying && status !== "lost")) return null;
+  // Read once by a screen reader: the clock ticking every second is for the eye.
+  const clock =
+    trying && droppedAt !== null ? (
+      <span className="call-clock" aria-hidden="true">
+        {taskClock(Math.max(0, now - droppedAt))}
+      </span>
+    ) : null;
+  const again = (
+    <Button size="sm" variant={inline ? "default" : "primary"} onClick={calls.reconnect}>
+      {t("call.problem.tryAgain")}
+    </Button>
+  );
+  if (inline) {
+    return (
+      <span className="call-drop-line" role={trying ? "status" : "alert"}>
+        <span className="call-clock">{trying ? t("call.drop.title") : t("call.drop.lost")}</span>
+        {clock}
+        {!trying && again}
+      </span>
+    );
+  }
+  return (
+    <div className="call-drop" role={trying ? "status" : "alert"}>
+      <p className="call-drop__words ac-iconline">
+        {trying ? (
+          <PixelSpinner size={16} />
+        ) : (
+          <span className="call-drop__mark">
+            <Icon name="alert" size={16} />
+          </span>
+        )}
+        <span>
+          <b>{trying ? t("call.drop.title") : t("call.drop.lost")}</b> {clock}{" "}
+          <span className="call-drop__why">{trying ? t("call.drop.body") : t("call.drop.lostBody")}</span>
+        </span>
+      </p>
+      {!trying && (
+        <div className="call-notice__acts">
+          <Button size="sm" onClick={() => calls.leave()}>
+            {t("call.leave")}
+          </Button>
+          {again}
+        </div>
+      )}
+    </div>
+  );
 }
 
 /**
@@ -233,11 +299,12 @@ export function CallStage({ channelId }: { channelId: string }) {
   const count = members.length + joining.length;
   return (
     <section className="call-stage" aria-label={t("call.stage")} data-count={Math.min(count, 9)}>
-      {status !== "connected" && (
+      {status === "connecting" && (
         <p className="call-stage__status" role="status">
-          {status === "reconnecting" ? t("call.reconnecting") : t("call.connecting")}
+          {t("call.connecting")}
         </p>
       )}
+      <CallDrop />
       <div className="call-stage__tiles" data-call-tiles>
         {members.map((m) => (
           <CallTile key={m.identity} member={m} me={m.kind === "person" && m.id === me} voiceBackOn={back} />

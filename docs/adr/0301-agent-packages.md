@@ -48,3 +48,24 @@ An administrator can review a whole team before it runs. The installer needs the
 resources individually. Existing resources are never overwritten. A name conflict requires correcting the package
 or workspace and sending a new attachment. Imported instructions, scripts and schedules still deserve a person's
 review. The digest identifies the specific bytes reviewed and makes no statement about who authored them.
+
+## Addendum (2026-12-15): plugins a package asks for
+
+A team built around a service that has a plugin (ADR 0280) and no usable MCP server, such as HeyGen, could not say
+so: the strict manifest refused the whole package. An optional `plugins` list now asks for them. Each entry names one
+of the server's plugin IDs, one agent of the package by handle and why, up to 10, each plugin once per agent. An
+unknown plugin or agent is a reference problem. An entry carries nothing else: no key, account, phone number,
+version or command. The recipe on the server alone says what a plugin installs and asks for.
+
+Preview and installation install no plugin. The card and the review show each request with its agent and reason.
+Once the package is in, the card gives its sender an action per request, and the plugin's own flow runs from there
+with the card's message (`fromPackage` on `POST …/plugins`). The server installs only what the installed card asked
+for, on the agent its receipt made, after every check of an ordinary install (`installPlugin`: managing the agent and
+the workspace's connectors, the computer online and running commands). Someone else's card, a request it did not make
+or a package not yet installed is refused.
+
+Agents from a package start without Run code, and a plugin's program runs through it. Once the server accepts an
+install from the card, it turns on Run code (`sandbox:run`) for that agent alone, recorded as `agent.access_changed`
+with the plugin, and only for a plugin with a program. Whoever may install a plugin on the agent may already widen its access, so the
+grant gives no new right, and it happens only on the sender's own click, said on the card before it. A sender who
+may not install it is told who does. An install made from the app store instead grants nothing.

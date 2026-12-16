@@ -33,7 +33,17 @@ import { LoadFailed } from "../shared/FirstUse";
 import { useDirectory, useMeId, useOrgId } from "../shared/hooks";
 import { pickOne } from "../shared/PickerSheet";
 import { useCallPlace, useJoinCall } from "./entry";
-import { agentsIn, callClock, callerOf, columnsFor, identityOf, ringsHere, tilesOf, voiceBackOn } from "./logic";
+import {
+  agentsIn,
+  callClock,
+  callDropOf,
+  callerOf,
+  columnsFor,
+  identityOf,
+  ringsHere,
+  tilesOf,
+  voiceBackOn,
+} from "./logic";
 import { CallTile, RoundControl } from "./parts";
 import { useCall, useCalls } from "./queries";
 import {
@@ -41,6 +51,7 @@ import {
   forgetCall,
   leaveCall,
   markActive,
+  reconnectCall,
   setCamera,
   setCaptions,
   setMic,
@@ -329,11 +340,32 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
                 ? t("mobile.phoneCall.connecting")
                 : session.status === "reconnecting"
                   ? t("mobile.phoneCall.reconnecting")
-                  : callClock(Date.now() - session.startedAt)}
+                  : session.status === "lost"
+                    ? t("call.drop.lost")
+                    : callClock(Date.now() - session.startedAt)}
             </Text>
           </View>
           <IconButton icon="message" label={t("mobile.phoneCall.openChat")} onPress={openChat} />
         </View>
+        {session.status === "reconnecting" ? (
+          <Notice icon="wifi">
+            <Text variant="small" tone="ink2">
+              <Text variant="small" style={styles.dropTitle}>
+                {`${t("call.drop.title")} ${callClock(Date.now() - (session.droppedAt ?? Date.now()))}`}
+              </Text>
+              {`  ${t("call.drop.body")}`}
+            </Text>
+          </Notice>
+        ) : session.status === "lost" ? (
+          <Notice tone="danger" icon="wifi" action={{ label: t("call.problem.tryAgain"), onPress: reconnectCall }}>
+            <Text variant="small" tone="ink2">
+              <Text variant="small" style={styles.dropTitle}>
+                {t("call.drop.lost")}
+              </Text>
+              {`  ${t("call.drop.lostBody")}`}
+            </Text>
+          </Notice>
+        ) : null}
         {session.micBlocked ? (
           <Notice
             tone="danger"
@@ -359,6 +391,7 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
                   face={session.faces[tile.identity]}
                   viewer={session.me}
                   still={reduced}
+                  dropped={callDropOf(session.status)}
                   onCapped={setTipFor}
                 />
               ))
@@ -477,6 +510,7 @@ const styles = StyleSheet.create({
   captionLine: { flexDirection: "row", alignItems: "flex-start", gap: SPACE[2] },
   captionWords: { flex: 1, minWidth: 0 },
   captionName: { fontWeight: weights.semibold },
+  dropTitle: { fontWeight: weights.semibold },
   // Over the stage: the floating elevation, whose ring is its edge.
   card: { borderRadius: SPACE[4], padding: SPACE[4], gap: SPACE[2] },
   cardActions: { flexDirection: "row", justifyContent: "flex-end", gap: SPACE[2] },

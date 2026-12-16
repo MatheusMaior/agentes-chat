@@ -8,7 +8,7 @@ import { formatTime } from "@agenteschat/client/lib/format";
 import { type SoundName, setSoundPlayer } from "@agenteschat/client/lib/sounds";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, GENERAL_ID, NOW, ORG_ID, seedState } from "./fake-api";
-import { type FakeRoom, fakeVoiceCalls } from "./fakes/calls";
+import { type FakeRoom, fakeMediaRooms, fakeVoiceCalls } from "./fakes/calls";
 import { renderApp, screen, settle } from "./render";
 
 afterEach(() => {
@@ -438,6 +438,140 @@ describe("the call's sounds", () => {
     } finally {
       setSoundPlayer(null);
     }
+  });
+});
+
+describe("a dropped call", () => {
+  /** The room this tab is in now drops this way. */
+  const drop = async (status: "reconnecting" | "lost" | "gone") => {
+    const room = fakeMediaRooms.at(-1);
+    if (!room) throw new Error("no room");
+    await act(async () => room.status(status));
+    await settle(6);
+  };
+  /** Back online: the next rejoin goes at once. */
+  const online = async () => {
+    await act(async () => void window.dispatchEvent(new Event("online")));
+    await settle(10);
+  };
+  const tiles = () => [...stage().querySelectorAll<HTMLElement>(".ac-call-tile")];
+
+  test("Reconnecting with its time on the stage and every tile, then back in the same call: mic and captions as they were", async () => {
+    const played: SoundName[] = [];
+    setSoundPlayer((name) => played.push(name));
+    try {
+      const state = withCall(seedState(), {
+        captions: [{ id: "k1", speaker: `a:${ADA_ID}`, text: "O deploy falhou.", final: true, lang: "pt" }],
+      });
+      await open(state);
+      await click(screen().getByRole("button", { name: "Entrar" }));
+      await click(within(stage()).getByRole("button", { name: "Silenciar" }));
+      const rooms = fakeMediaRooms.length;
+
+      await drop("reconnecting");
+      expect(within(stage()).getByRole("status").textContent).toContain("Reconectando…");
+      expect(within(stage()).getByRole("status").textContent).toMatch(/0:0\d/);
+      expect(tiles().length).toBeGreaterThan(1);
+      for (const tile of tiles()) expect(tile.hasAttribute("data-dropped")).toBe(true);
+      expect(within(stage()).getAllByRole("img", { name: "Reconectando" }).length).toBe(tiles().length);
+      await act(async () => new Promise((r) => setTimeout(r, 1_100)));
+      expect(played).toContain("callDown");
+      expect(played).not.toContain("callEnd");
+
+      // The media library gave up: our own rejoin asks core for a fresh join and connects a new room.
+      await drop("lost");
+      expect(stage().textContent).toContain("Reconectando…");
+      await online();
+      expect(state.calls.some((c) => c.method === "calls.token")).toBe(true);
+      expect(fakeMediaRooms.length).toBe(rooms + 1);
+      expect(stage().textContent).not.toContain("Reconectando");
+      for (const tile of tiles()) expect(tile.hasAttribute("data-dropped")).toBe(false);
+      expect(within(stage()).getByRole("button", { name: "Silenciar" }).getAttribute("aria-pressed")).toBe("true");
+      expect(within(stage()).getByRole("region", { name: "Legendas" }).textContent).toContain("O deploy falhou.");
+      expect(played.at(-1)).toBe("reconnected");
+      expect(state.calls.some((c) => c.method === "calls.leave")).toBe(false);
+    } finally {
+      setSoundPlayer(null);
+    }
+  });
+
+  test("past the limit: Couldn't reconnect, with Leave and Try again; Try again rejoins", async () => {
+    const state = withCall(seedState(), { down: true });
+    await open(state);
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    const realNow = Date.now;
+    try {
+      await drop("lost");
+      Date.now = () => realNow() + 3 * 60_000;
+      await online();
+    } finally {
+      Date.now = realNow;
+    }
+    const alert = within(stage()).getByRole("alert");
+    expect(alert.textContent).toContain("Não foi possível reconectar");
+    expect(within(alert).getByRole("button", { name: "Sair" })).toBeTruthy();
+    for (const tile of tiles()) expect(tile.hasAttribute("data-dropped")).toBe(true);
+    expect(within(stage()).getAllByRole("img", { name: "Não foi possível reconectar" }).length).toBe(tiles().length);
+
+    if (state.voiceCalls?.room) state.voiceCalls.room.down = false;
+    await click(within(alert).getByRole("button", { name: "Tentar de novo" }));
+    expect(stage().textContent).toContain("Reconectando…");
+    await online();
+    expect(stage().textContent).not.toContain("Reconectando");
+    expect(within(stage()).queryByRole("alert")).toBeNull();
+  });
+
+  test("Leave after Couldn't reconnect leaves the call", async () => {
+    const state = withCall(seedState(), { down: true });
+    await open(state);
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    const realNow = Date.now;
+    try {
+      await drop("lost");
+      Date.now = () => realNow() + 3 * 60_000;
+      await online();
+    } finally {
+      Date.now = realNow;
+    }
+    await click(within(within(stage()).getByRole("alert")).getByRole("button", { name: "Sair" }));
+    expect(screen().getByText("Você saiu da chamada.")).toBeTruthy();
+    expect(state.calls.some((c) => c.method === "calls.leave")).toBe(true);
+  });
+
+  test("the room deleted because the call ended says it ended, never Reconnecting", async () => {
+    const state = withCall(seedState());
+    await open(state);
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    const call = state.voiceCalls?.live[0];
+    if (call) call.state = "ended";
+    await drop("gone");
+    expect(screen().queryByText(/Reconectando/)).toBeNull();
+    expect(screen().getByText("A chamada terminou.")).toBeTruthy();
+    expect(state.calls.some((c) => c.method === "calls.token")).toBe(false);
+  });
+
+  test("the room gone while the call is live (the media server restarted) is rejoined", async () => {
+    const state = withCall(seedState());
+    await open(state);
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    await drop("gone");
+    expect(stage().textContent).toContain("Reconectando…");
+    await online();
+    expect(state.calls.some((c) => c.method === "calls.token")).toBe(true);
+    expect(stage().textContent).not.toContain("Reconectando");
+  });
+
+  test("in the call's bar: Reconnecting with its time in place of the clock", async () => {
+    const state = withCall(seedState());
+    const eng = state.channels.find((c) => c.id === ENG_ID);
+    if (eng) eng.voice = false;
+    await open(state);
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    await drop("reconnecting");
+    const bar = document.querySelector<HTMLElement>(".call-strip[data-channel]");
+    if (!bar) throw new Error("no call bar");
+    expect(bar.textContent).toContain("Reconectando…");
+    expect(bar.querySelector(".call-drop-line")).not.toBeNull();
   });
 });
 

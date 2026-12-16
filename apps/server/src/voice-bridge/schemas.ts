@@ -42,9 +42,24 @@ const Utterances = z.object({
 });
 const TranscriptClosed = z.object({ id: Id, type: z.literal("transcript_closed"), callId: z.uuid() });
 const RoomFinished = z.object({ id: Id, type: z.literal("room_finished"), callId: z.uuid() });
+const Speech = z
+  .object({
+    id: z.uuid().openapi({ description: "The usage row's own id: the same event twice writes one row." }),
+    type: z.literal("speech"),
+    callId: z.uuid(),
+    agentId: z.uuid(),
+    provider: z.string().regex(/^[a-z0-9-]{1,40}$/),
+    model: z.string().regex(/^[A-Za-z0-9._:-]{1,80}$/),
+    characters: z.number().int().min(0).max(10_000_000),
+    costNanoUsd: z.number().int().min(0).max(1_000_000_000_000),
+  })
+  .openapi({
+    description:
+      "What an agent's speech cost on a hosted voice: characters spoken at the service's price, recorded as a voice usage row.",
+  });
 
 export const VoiceEventSchema = z
-  .discriminatedUnion("type", [Participant, AgentState, Activity, Utterances, TranscriptClosed, RoomFinished])
+  .discriminatedUnion("type", [Participant, AgentState, Activity, Utterances, TranscriptClosed, RoomFinished, Speech])
   .openapi("VoiceEvent");
 
 export const VoiceEvents = z.object({ events: z.array(VoiceEventSchema).max(200) }).openapi("VoiceEvents");

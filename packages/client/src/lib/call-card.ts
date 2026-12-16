@@ -113,6 +113,18 @@ export function voiceBackDate(now: Date): Date {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
 }
 
+/**
+ * The listed voice an agent's `voiceId` stands under: itself, or the entry whose `also` names it (the voice service may
+ * give several voices one sound and list only the first). An id the list doesn't know comes back as it is.
+ */
+export function listedVoiceId(
+  voices: readonly { id: string; also?: readonly string[] }[],
+  voiceId: string | null | undefined,
+): string | null {
+  if (!voiceId) return null;
+  return voices.find((v) => v.id === voiceId || v.also?.includes(voiceId))?.id ?? voiceId;
+}
+
 /** Each voice's word and, when two share a word, its number ("Warm 2"); unknown words read as the first word. */
 export function voiceNames(
   voices: readonly { id: string; word: string }[],

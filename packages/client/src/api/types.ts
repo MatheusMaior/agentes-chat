@@ -1,4 +1,4 @@
-export type { PackageCard, PackageDetails, PackageMcp } from "@agenteschat/tokens/agent-package";
+export type { PackageCard, PackageDetails, PackageMcp, PackagePlugin } from "@agenteschat/tokens/agent-package";
 
 import type { PackageCard } from "@agenteschat/tokens/agent-package";
 /** Types of the private web-app API (`/api/app/*`, apps/server/src/routes/app). */
@@ -2288,6 +2288,16 @@ export type ChannelEvent =
       agentRunId?: string | null;
       /** With `message` left out: the person who wrote it (null for an agent), so their typing line ends with it. */
       authorUserId?: string | null;
+      /**
+       * Its run posted it and goes on working (ADR 0112): not that run's end, its working row stays. Absent on a
+       * server from before it, whose apps took every message of a run for its end.
+       */
+      goesOn?: true;
+      /**
+       * Not a new message: one already there changed in place (a run's line that its provider or its internet is back).
+       * No answer and no end of its run: only the message redraws.
+       */
+      changed?: true;
     }
   /** Someone joined or left, or an agent's way of replying changed (agents carry `autoReply`). */
   | {

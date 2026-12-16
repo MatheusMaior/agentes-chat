@@ -33,12 +33,12 @@ import { selectionRect } from "../selection-rect";
 import { dragsFiles, pastedFiles, transferFiles } from "../transfer";
 import { typeInto } from "../type-into";
 import { Button } from "./Button";
+import { ComposerFiles } from "./ComposerFile";
 import { type EmojiPickerLabels, EmojiPickerPopover, type PickerTab } from "./EmojiPicker";
 import { useAutoGrow, useLocked, useStillDefaultText } from "./Field";
 import { Kbd, modKey } from "./Kbd";
 import { Menu, MenuItem } from "./Menu";
 import { PixelStop } from "./PixelMarks";
-import { Spinner } from "./Skeleton";
 import { useVoiceRecorder, type VoiceNotice, type VoiceTake, voiceRecordingSupported } from "./voice-recorder";
 
 /** Names of the formatting buttons (also their tooltips, with the shortcut). */
@@ -258,13 +258,6 @@ export interface ComposerAddLabels {
 }
 
 /**
- * A thumbnail's address: only a local object URL (`blob:`), the only kind the apps make for a picked file, through
- * `encodeURI` (which leaves such a URL as it is), so nothing from the file can reach the page as markup or as a
- * script address. Any other address shows the file's icon instead.
- */
-const thumbnailSrc = (url: string | undefined) => (url?.startsWith("blob:") ? encodeURI(url) : undefined);
-
-/**
  * A composer before its conversation exists (a file's comments with none yet): the card and its row as `Composer`
  * draws them, the "+" and send as circles at rest around the placeholder. One button: the press starts the
  * conversation, and the real composer takes its place with nothing in view moving.
@@ -295,99 +288,6 @@ export function ComposerStart({
         </span>
       </span>
     </button>
-  );
-}
-
-/**
- * A file in the composer, as a tile beside the others: an image shows its
- * thumbnail (`preview`, a local object URL); the rest show the type, name and
- * `detail` (the size). A spinner while it uploads, with a bar along its foot once the share sent is known, remove.
- */
-export function ComposerFile({
-  name,
-  icon = "file",
-  preview,
-  detail,
-  status,
-  statusLabel,
-  progress,
-  removeLabel,
-  onRemove,
-}: {
-  name: string;
-  icon?: IconName;
-  /** An image's thumbnail: a local object URL (`blob:`). */
-  preview?: string;
-  /** Under the name ("1,2 MB"). */
-  detail?: string;
-  status: "uploading" | "done" | "failed";
-  /** Read with the name ("enviando…", "não enviado"). */
-  statusLabel?: string;
-  /** The share sent while it uploads, 0 to 1, when the app knows it. */
-  progress?: number;
-  /** "Remover relatorio.pdf". */
-  removeLabel: string;
-  onRemove: () => void;
-}) {
-  const remove = (
-    <button type="button" className="ac-composer__file-remove" aria-label={removeLabel} onClick={onRemove}>
-      <Icon name="close" size={14} />
-    </button>
-  );
-  const pct =
-    status === "uploading" && progress !== undefined ? Math.round(Math.min(1, Math.max(0, progress)) * 100) : null;
-  const bar = pct !== null && (
-    <span
-      className="ac-composer__file-progress"
-      role="progressbar"
-      aria-label={statusLabel ?? name}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={pct}
-    >
-      <span style={{ width: `${pct}%` }} />
-    </span>
-  );
-  const src = thumbnailSrc(preview);
-  if (src) {
-    return (
-      <span
-        className="ac-composer__file ac-composer__file--image"
-        data-status={status}
-        aria-busy={status === "uploading" || undefined}
-        title={name}
-      >
-        <img src={src} alt="" />
-        <span className="ac-visually-hidden">{name}</span>
-        {status !== "done" && (
-          <span className="ac-composer__file-state" aria-hidden="true">
-            {status === "uploading" ? <Spinner size={16} /> : <Icon name="alert" size={16} />}
-          </span>
-        )}
-        {statusLabel && <span className="ac-visually-hidden">{statusLabel}</span>}
-        {bar}
-        {remove}
-      </span>
-    );
-  }
-  return (
-    <span className="ac-composer__file" data-status={status} aria-busy={status === "uploading" || undefined}>
-      <span className="ac-composer__file-icon">
-        {status === "uploading" ? (
-          <Spinner size={16} />
-        ) : (
-          <Icon name={status === "failed" ? "alert" : icon} size={18} />
-        )}
-      </span>
-      <span className="ac-composer__file-text">
-        <span className="ac-composer__file-name ac-captop" title={name}>
-          {name}
-        </span>
-        {(statusLabel || detail) && <span className="ac-composer__file-detail">{statusLabel ?? detail}</span>}
-      </span>
-      {bar}
-      {remove}
-    </span>
   );
 }
 
@@ -1417,7 +1317,7 @@ export function Composer({
           {(attachments || (voice && recording)) && (
             <div className="ac-composer__attachments">
               {voice && recording && take(voice)}
-              {attachments}
+              {attachments && <ComposerFiles>{attachments}</ComposerFiles>}
             </div>
           )}
           {notice && (

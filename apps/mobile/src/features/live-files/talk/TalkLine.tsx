@@ -60,11 +60,17 @@ export function FileTalkLine({
   file,
   floating = false,
   viewer,
+  look,
   onOpen,
 }: {
   file: TalkFile | undefined;
   floating?: boolean;
   viewer?: "preview" | "label" | "icon";
+  /**
+   * Over a picture or a video (the viewer's bottom bar, the approved look): on iOS a capsule of glass as tall as the bar
+   * buttons beside it, its count a filled pill; on Android Material 3's tonal button in the floating toolbar.
+   */
+  look?: "media";
   onOpen?: () => void;
 }) {
   const { t } = useTranslation();
@@ -119,6 +125,53 @@ export function FileTalkLine({
     .filter(Boolean)
     .join(", ");
   const press = onOpen ?? (() => open({ selection: null }));
+  if (viewer && look === "media") {
+    const content = (
+      <>
+        {worker ? (
+          <Face who={{ type: "agent", id: worker }} size={FACE} live={false} mode="run" />
+        ) : (
+          <Icon name="chat" size={20} color={c.ink} />
+        )}
+        <Text
+          variant={Platform.OS === "android" ? "label" : "title"}
+          maxFontSizeMultiplier={CHROME_MAX_SCALE}
+          numberOfLines={1}
+          style={[styles.mediaText, worker && { color: ink }]}
+        >
+          {t("live.conversation.button")}
+        </Text>
+        {mentions > 0 ? (
+          <MentionCount count={mentions} />
+        ) : line.count > 0 ? (
+          <Count value={line.count} max={99} inverted fill={c.ink} color={c.bg} />
+        ) : null}
+      </>
+    );
+    const pressing = {
+      haptic: false,
+      onPress: press,
+      accessibilityRole: "button" as const,
+      accessibilityLabel: label,
+      accessibilityHint: t("mobile.live.talk.openHint"),
+    };
+    return Platform.OS === "android" ? (
+      <PressScale
+        {...pressing}
+        ripple={{ borderless: false }}
+        style={[styles.tonal, { backgroundColor: c.tonal }]}
+        contentStyle={styles.mediaContent}
+      >
+        {content}
+      </PressScale>
+    ) : (
+      <PressScale {...pressing} style={styles.capsule}>
+        <Glass liquid interactive={false} style={[styles.capsule, styles.mediaContent, styles.capsulePad]}>
+          {content}
+        </Glass>
+      </PressScale>
+    );
+  }
   if (viewer) {
     const preview = viewer === "preview" && line.state !== "start";
     return (
@@ -232,6 +285,13 @@ export function FileTalkLine({
 }
 
 const styles = StyleSheet.create({
+  // Over a picture: iOS's capsule as tall as the bar buttons (16 at its start, 10 past a count), Android's tonal button
+  // (Material 3's 48, its icon 16 from its start and its words 24 from its end).
+  capsule: { height: TOUCH, borderRadius: TOUCH / 2 },
+  capsulePad: { paddingLeft: 16, paddingRight: 12 },
+  tonal: { height: 48, borderRadius: 24, paddingLeft: 16, paddingRight: 24 },
+  mediaContent: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
+  mediaText: { flexShrink: 1 },
   // On the page's own sides, as the slides, pages and cells over it.
   viewer: { height: TOUCH, borderRadius: TOUCH / 2 },
   viewerContent: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingHorizontal: 8 },

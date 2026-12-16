@@ -96,6 +96,26 @@ export async function openMenuOnHover(name: string | RegExp, row: string) {
   return within(await within(document.body).findByRole("menu", {}, { timeout: 5000 }));
 }
 
+/**
+ * Clicks the setting row titled `title` that opens something (the kit's SettingRow with `onOpen`, a button named by all
+ * its words): the first of `titles` the page has.
+ */
+export async function pressRow(...titles: string[]) {
+  const row = await waitFor(
+    () => {
+      const rows = [...document.querySelectorAll<HTMLElement>("button.ac-setrow")];
+      const found = titles
+        .map((title) => rows.find((r) => r.querySelector(".ac-setrow__title")?.textContent === title))
+        .find(Boolean);
+      if (!found) throw new Error(`No row ${titles.join(" or ")}`);
+      return found;
+    },
+    { timeout: 5000 },
+  );
+  row.scrollIntoView({ block: "center" });
+  await userEvent.click(row);
+}
+
 /** Clicks the button named `name` in the row titled `title`: the nearest such button up from the title. */
 export async function pressInRow(title: string, name: string | RegExp) {
   const [heading] = await within(document.body).findAllByText(title, { selector: "b" }, { timeout: 5000 });

@@ -43,19 +43,8 @@ async function open(state = seedState(), api = createFakeApi(state)) {
   await settle(8);
   return { state, api, services };
 }
-/** "Como trabalha" under the name: where, who thinks, the browser. */
+/** The overview's "Como trabalha": when it asks, who thinks, its computer, where it works, the browser. */
 const sentence = () => screen().getByRole("region", { name: "Como trabalha" });
-/** The "Pensa com" cell: what thinks (and its effort), and what pays (on the value's line in the fact sheet). */
-const brainCell = () => {
-  const cell = within(sentence()).getByRole("button", { name: "Mudar quem pensa" });
-  const value = cell.querySelector(".agp-cell__value")?.cloneNode(true) as HTMLElement | undefined;
-  value?.querySelector(".agp-cell__sub")?.remove();
-  return {
-    label: cell.querySelector("small")?.textContent,
-    value: value?.textContent,
-    sub: cell.querySelector(".agp-cell__sub")?.textContent,
-  };
-};
 /** A connected MacBook with Claude Code and Codex; its browser as given. */
 const pairMac = (api: ReturnType<typeof createFakeApi>, browser: boolean) =>
   fakeMachinesOf.get(api)?.pair({
@@ -340,7 +329,7 @@ describe("Velocidade (ADR 0149)", () => {
 
   test("no control on a model without it or on Claude; a saved Rápida stays saved, and nothing says it", async () => {
     const first = await onChatGpt({ effectiveModel: "gpt-5.5", model: "gpt-5.5", speed: "fast" });
-    expect(brainCell().value).not.toContain("Rápida");
+    expect(sentence().textContent).not.toContain("Rápida");
     let d = await brainDialog();
     await toScreen(d, "Mais opções");
     expect(lineOf(d, "Velocidade")).toBeUndefined();

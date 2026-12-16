@@ -12,6 +12,7 @@ import {
   desc,
   type Executor,
   eq,
+  gt,
   gte,
   inArray,
   isNull,
@@ -800,6 +801,47 @@ export async function withFileFacts<T extends { id: string; version: number }>(
   return refs.map((r) => {
     const v = byVersion.get(`${r.id}:${r.version}`);
     return v ? { ...r, ...fileFacts(v) } : r;
+  });
+}
+
+/**
+ * Message cards with one card per uploaded file's bytes, the first: the same file sent twice (sent again after its
+ * answer was lost on the way, a turn sent again, a picture the computer's AI saved and the agent uploaded too) is two
+ * Drive files, and people saw two identical cards side by side. An empty file, and a card of anything else, stay.
+ */
+export async function oncePerContent<T extends { id: string; version: number }>(
+  db: Executor,
+  orgId: string,
+  refs: readonly T[],
+): Promise<T[]> {
+  if (refs.length < 2) return [...refs];
+  const rows = await db
+    .select({
+      artifactId: artifactVersions.artifactId,
+      version: artifactVersions.version,
+      sha: artifactVersions.sha256,
+    })
+    .from(artifactVersions)
+    .innerJoin(artifacts, eq(artifacts.id, artifactVersions.artifactId))
+    .where(
+      and(
+        eq(artifactVersions.orgId, orgId),
+        eq(artifacts.kind, "file"),
+        gt(artifactVersions.size, 0),
+        inArray(
+          artifactVersions.artifactId,
+          refs.map((r) => r.id),
+        ),
+      ),
+    );
+  const shaOf = new Map(rows.map((r) => [`${r.artifactId}:${r.version}`, r.sha]));
+  const shown = new Set<string>();
+  return refs.filter((r) => {
+    const sha = shaOf.get(`${r.id}:${r.version}`);
+    if (!sha) return true;
+    if (shown.has(sha)) return false;
+    shown.add(sha);
+    return true;
   });
 }
 

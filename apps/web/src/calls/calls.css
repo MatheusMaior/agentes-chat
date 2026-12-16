@@ -20,6 +20,40 @@
   font-size: var(--text-sm);
 }
 
+/* The connection dropped: one quiet line at the stage's top, the stage's own elevation around it. */
+.call-drop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--sunken);
+}
+.call-drop__words {
+  flex: 1 1 240px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.call-drop__mark {
+  display: inline-grid;
+  color: var(--warn);
+}
+.call-drop .call-clock {
+  margin-inline-end: var(--space-1);
+}
+.call-drop__why {
+  color: var(--muted);
+}
+/* In the call's bar and the small window: the words, the time, Try again once it gave up. */
+.call-drop-line {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
 .call-stage__tiles {
   display: grid;
   /* Many tiles scroll in their own box: the messages under the call keep room on a short window. */

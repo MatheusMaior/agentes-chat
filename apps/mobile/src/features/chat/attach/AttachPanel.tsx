@@ -15,10 +15,10 @@ import Animated, {
   useAnimatedStyle,
   useDerivedValue,
 } from "react-native-reanimated";
-import { haptics, Icon, PressScale, Text, useTheme } from "@/ui";
+import { COMPOSER_FILE_RADIUS, haptics, Icon, PressScale, Text, useTheme } from "@/ui";
 import { CHROME_MAX_SCALE } from "@/ui/type-scale";
 import { MAX_PENDING, type PendingFile } from "../AttachmentStrip";
-import { TILE_H, TILE_RADIUS, tileWidth } from "../attachment-size";
+import { CARD_H, CARD_W, picIn, picRadius } from "../attachment-size";
 import type { PlusPick } from "../sheets";
 import { askCamera, askPhotos } from "./ask";
 import { CameraBar, type CameraHandle, CameraPane, type Facing, type Flash } from "./CameraSheet";
@@ -50,6 +50,9 @@ import {
 } from "./useAttachPanel";
 
 const NOTHING_LIFTED: ReadonlySet<string> = new Set();
+/** A file's card in the field: a photo lands on its picture (`picIn`), in that picture's corner. */
+const CARD = { w: CARD_W, h: CARD_H };
+const PIC_RADIUS = picRadius(COMPOSER_FILE_RADIUS);
 /**
  * The longest a pick waits for the panel to have read its access (it reads it as it opens, in a few hundredths of a
  * second): past it, the "+"'s own way takes over rather than the tap doing nothing.
@@ -262,7 +265,7 @@ function PanelBody({
           uri: file.uri,
           from: leavingFrame(cell, frames.sheet),
           fromRadius: 0,
-          guess: landingGuess(frames.circle, before + i, { w: tileWidth(file), h: TILE_H }),
+          guess: picIn(landingGuess(frames.circle, before + i, CARD)),
         },
       ];
     });
@@ -307,7 +310,7 @@ function PanelBody({
           uri: file.uri,
           from: frames.sheet,
           fromRadius: frames.radius.sheet,
-          guess: landingGuess(frames.circle, before, { w: tileWidth(file), h: TILE_H }),
+          guess: picIn(landingGuess(frames.circle, before, CARD)),
         },
       ]);
     } finally {
@@ -559,7 +562,7 @@ function FlyingPhoto({
       top: mix(a, flight.from.y, to.y),
       width: mix(a, flight.from.w, to.w),
       height: mix(a, flight.from.h, to.h),
-      borderRadius: mix(a, flight.fromRadius, TILE_RADIUS),
+      borderRadius: mix(a, flight.fromRadius, PIC_RADIUS),
     };
   });
   return (

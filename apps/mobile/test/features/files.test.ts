@@ -4,10 +4,18 @@ import { join } from "node:path";
 import type { ArtifactDetail } from "@agenteschat/client";
 import { filesShown, messageAlbum } from "@agenteschat/client/lib/artifacts";
 import { pictureRatio } from "@agenteschat/client/lib/files";
-import { tileWidth } from "../../src/features/chat/attachment-size";
+import { CARD_H, CARD_W, capsDrop, PIC, picIn, picRadius } from "../../src/features/chat/attachment-size";
 import { localRatio } from "../../src/features/files/local-files";
 import {
+  ALBUM_TALLEST,
+  albumCounts,
+  albumItemHeight,
+  albumOffsets,
+  albumRoute,
+  BAR_TAP_MS,
+  barsTookTap,
   decodeFileList,
+  decodeRatios,
   driveWebUrl,
   encodeFileList,
   extensionOf,
@@ -20,11 +28,13 @@ import {
   pageStep,
   photoCaption,
   resolveDownloadUrl,
+  STRIP,
   safeFileName,
   shareSource,
   singleImageBox,
   singleImageHeight,
   stillAt,
+  stripFrames,
   utf8Bytes,
   videoBox,
   videoClock,
@@ -364,7 +374,7 @@ describe("viewer", () => {
     const player = src("features/files/VideoPlayer.tsx");
     // A video plays in place on a tap; its corner opens it in the lightbox, handing over its moment.
     expect(player).toContain("onPress={live ? undefined : start}");
-    expect(player).toContain("openMedia(opens.file, opens.siblings);");
+    expect(player).toContain("openMedia(opens.file, opens.siblings, mediaFrom);");
     expect(player).toContain("video: { ...source, readAt: linkReadAt },");
     expect(player).toContain("handing.current = live ? (moments.get(stillKey) ?? null) : null;");
     const box = src("features/lightbox/Lightbox.tsx");
@@ -412,6 +422,14 @@ describe("viewer", () => {
     expect(viewerControls(twice, "fit")).toEqual(hidden);
   });
 
+  test("a tap right after a touch on the bars is theirs, any later one the page's", () => {
+    expect(barsTookTap(1000, null)).toBe(false);
+    expect(barsTookTap(1000, 900)).toBe(true);
+    expect(barsTookTap(1000 + BAR_TAP_MS, 1000)).toBe(true);
+    expect(barsTookTap(1001 + BAR_TAP_MS, 1000)).toBe(false);
+    expect(barsTookTap(60_000, 1000)).toBe(false);
+  });
+
   test("‹ › go one picture at a time and never round past the first or the last", () => {
     expect(pageStep(1, 1, 4)).toBe(2);
     expect(pageStep(1, -1, 4)).toBe(0);
@@ -447,16 +465,18 @@ describe("viewer", () => {
     expect(src("features/files/upload-part.ts")).toContain("bytes: () => source.bytes()");
   });
 
-  test("what waits in the field: one height, a photo or video in its own shape, a file as a wider card", () => {
-    expect(tileWidth({ type: "image/jpeg", width: 4000, height: 3000 })).toBe(96);
-    expect(tileWidth({ type: "image/jpeg", width: 1000, height: 4000 })).toBe(54);
-    expect(tileWidth({ type: "video/mp4", width: 1920, height: 1080 })).toBe(128);
-    expect(tileWidth({ type: "image/png" })).toBe(72);
-    expect(tileWidth({ type: "application/pdf" })).toBe(176);
+  test("what waits in the field: one card for every file, its picture a square as tall as its words' three lines", () => {
+    // The web's card: 248 wide on a phone, the next one's start in sight; a 48 picture, 8 from every edge.
+    expect([CARD_W, CARD_H, PIC]).toEqual([248, 64, 48]);
+    // The picture's corner is concentric with the card's, the padding between them (17 on iOS, 20 on Android).
+    expect([picRadius(17), picRadius(20)]).toEqual([9, 12]);
+    // A photo flying in from the panel lands on the card's picture.
+    expect(picIn({ x: 16, y: 400, w: CARD_W, h: CARD_H })).toEqual({ x: 24, y: 408, w: 48, h: 48 });
+    // The name's capitals start on the picture's top: a caption's 12/16 rises 3.74, grown with the text size.
+    expect(capsDrop(12, 16)).toBeCloseTo(3.74, 2);
+    expect(capsDrop(15.6, 20.8)).toBeCloseTo(4.86, 2);
     const strip = src("features/chat/AttachmentStrip.tsx");
-    // A video at its first frame with its length; nothing drawn red, no dashed tile.
-    expect(strip).toContain("<VideoFirstFrame uri={f.uri} />");
-    expect(strip).toContain("videoClock(f.duration)");
+    // No dashed card, no red of its own: one that didn't go takes the theme's danger.
     expect(strip).not.toContain("dashed");
     expect(strip).not.toMatch(/rgba\(2\d\d, ?\d{1,2}, ?\d{1,2}/);
     // Inside the field, on a row of its own across it.
@@ -796,8 +816,8 @@ describe("viewer", () => {
     expect(loaded).toContain("timer = timeout(duration);");
     const tiles = src("features/files/MessageFiles.tsx");
     // The last tile already has the album count at its center.
-    expect(tiles).toContain("!showList && (failed || !detail)");
-    expect(tiles).toContain("centered={!frame && !showList}");
+    expect(tiles).toContain("!overflow && (failed || !detail)");
+    expect(tiles).toContain("centered={!frame && !overflow}");
     expect(tiles).toContain("onError={() => setFailedFrame(key)}");
   });
 
@@ -922,10 +942,45 @@ describe("a document's head", () => {
     });
   });
 
-  test("More keeps saving and access distinct from sending a copy, and respects Drive visibility", () => {
-    expect(viewerMenu("image", true)).toEqual(["download", "photos", "share", "drive"]);
-    expect(viewerMenu("video", false)).toEqual(["download", "photos"]);
-    expect(viewerMenu("other", false)).toEqual(["download"]);
+  test("the viewer's ⋯: keeping it, where it lives, who sees it, in that order and only what applies", () => {
+    const keys = (view: Parameters<typeof viewerMenu>[0], inDrive: boolean, canShow: boolean) =>
+      viewerMenu(view, inDrive, canShow).map((c) => `${c.section}:${c.key}`);
+    expect(keys("image", true, true)).toEqual([
+      "keep:photos",
+      "keep:copyImage",
+      "keep:download",
+      "where:show",
+      "where:drive",
+      "who:share",
+    ]);
+    // Over its own conversation there is nothing to show it in; a video has no picture to copy.
+    expect(keys("video", true, false)).toEqual(["keep:photos", "keep:download", "where:drive", "who:share"]);
+    expect(keys("image", false, false)).toEqual(["keep:photos", "keep:copyImage", "keep:download"]);
+    expect(keys("other", false, true)).toEqual(["keep:download", "where:show"]);
+    // Its details not come yet: only what works from the message's reference.
+    expect(keys(null, true, true)).toEqual(["keep:download"]);
+  });
+
+  test("the viewer's strip: the one in sight at its own shape in the middle, its neighbours thin and even", () => {
+    const { thin, apart, around, min, max } = STRIP.ios;
+    const frames = stripFrames(5, 2, 1.5, 195, "ios");
+    expect(frames[2]).toEqual({ left: 195 - 30, width: 60 });
+    // The neighbours `around` from it, then `apart` from each other, all thin.
+    expect(frames[1]).toEqual({ left: 165 - around - thin, width: thin });
+    expect(frames[0]).toEqual({ left: 165 - around - thin - apart - thin, width: thin });
+    expect(frames[3]).toEqual({ left: 225 + around, width: thin });
+    expect(frames[4]).toEqual({ left: 225 + around + thin + apart, width: thin });
+    // Very tall or very wide pictures keep the frame between its least and its most; unknown is square.
+    expect(stripFrames(1, 0, 0.2, 100, "ios")[0]?.width).toBe(min);
+    expect(stripFrames(1, 0, 9, 100, "ios")[0]?.width).toBe(max);
+    expect(stripFrames(1, 0, null, 100, "ios")[0]?.width).toBe(40);
+    // Android: even squares, the one in sight centred.
+    const { size, step } = STRIP.android;
+    expect(stripFrames(3, 1, 2, 180, "android")).toEqual([
+      { left: 180 - size / 2 - step, width: size },
+      { left: 180 - size / 2, width: size },
+      { left: 180 - size / 2 + step, width: size },
+    ]);
   });
 
   test("a file on its way into the Drive holds a card's place, its name and a spinner, until it's there", () => {
@@ -997,5 +1052,52 @@ describe("a message with many files", () => {
     expect(album?.tiles).toEqual(files.slice(0, 4));
     expect(album?.moreMedia).toBe(93);
     expect(album?.media).toEqual(files);
+  });
+});
+
+describe("an album's own screen", () => {
+  const photo = (id: string) => ({ ref: { id, title: `${id}.jpg` }, ratio: 4 / 3 });
+  test("names the files as the viewer does, their shapes, the one tapped and the message", () => {
+    const route = albumRoute(
+      [photo("a"), { ref: { id: "b", title: "b.mp4", version: 3 }, ratio: undefined }, photo("c")],
+      1,
+      { channelId: "ch", messageId: "m1", threadId: null },
+    );
+    expect(route.pathname).toBe("/album");
+    expect(route.params).toEqual({ files: "a~i,b@3~v,c~i", r: "1.333,,1.333", at: "1", c: "ch", m: "m1" });
+    expect(decodeFileList(route.params.files)).toEqual([
+      { id: "a", view: "image" },
+      { id: "b", version: 3, view: "video" },
+      { id: "c", view: "image" },
+    ]);
+    expect(decodeRatios(route.params.r, 3)).toEqual([1.333, null, 1.333]);
+  });
+
+  test("keeps the tapped one inside the list and a thread's reply in its thread", () => {
+    const from = { channelId: "ch", messageId: "m2", threadId: "root" };
+    expect(albumRoute([photo("a"), photo("b")], 9, from).params).toMatchObject({ at: "1", t: "root" });
+    expect(albumRoute([photo("a")], -3, null).params).toEqual({ files: "a~i", r: "1.333", at: "0" });
+  });
+
+  test("reads only sensible shapes back, one per file", () => {
+    expect(decodeRatios("2,abc,,0,-1,99,0.01", 8)).toEqual([2, null, null, null, null, 4, 0.25, null]);
+    expect(decodeRatios(undefined, 2)).toEqual([null, null]);
+  });
+
+  test("lays a picture out at its own shape, a tall one cropped, an unknown one square", () => {
+    expect(albumItemHeight(358, 4 / 3)).toBe(269);
+    expect(albumItemHeight(358, 9 / 16)).toBe(Math.round(358 * ALBUM_TALLEST));
+    expect(albumItemHeight(358, null)).toBe(358);
+    const at = albumOffsets([269, 201, 358], 8);
+    expect(at).toEqual([
+      { offset: 0, length: 269 },
+      { offset: 277, length: 201 },
+      { offset: 486, length: 358 },
+    ]);
+  });
+
+  test("counts its pictures and videos", () => {
+    expect(albumCounts(["image", "video", undefined, "image"])).toEqual({ photos: 3, videos: 1 });
+    expect(albumCounts(["video", "video"])).toEqual({ photos: 0, videos: 2 });
   });
 });

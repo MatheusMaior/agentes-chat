@@ -77,9 +77,9 @@ test("on Android each control's own box holds its slop: a touch outside a view's
   const parts = src("features/chat/screen/parts.tsx");
   expect(parts).toContain("style={ANDROID ? styles.jumpBox : undefined}");
   expect(parts).toContain("margin: -JUMP_SLOP,");
-  // A waiting thumbnail's ×: a finger's square inside the thumbnail, from its corner.
+  // A waiting file's ×: in Material's 48 target, whose air its column takes back, so its circle sits 8 from the edge.
   expect(src("features/chat/AttachmentStrip.tsx")).toContain(
-    "{ top: X_EDGE, right: X_EDGE, bottom: TOUCH - X - X_EDGE, left: TOUCH - X - X_EDGE }",
+    'const X_AIR = Platform.OS === "android" ? (TOUCH - TOOL_H) / 2 : 0;',
   );
 });
 

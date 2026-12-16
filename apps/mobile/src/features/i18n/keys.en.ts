@@ -504,8 +504,22 @@ export const featureKeysEn = {
     uploadFailed: "Couldn't send the file.",
     /** Under a message, once: two taps on any message send the thumbs up. */
     doubleTapHint: "Double tap = 👍",
-    /** The emoji palette in a message's menu. */
+    /** The emoji palette in a message's menu, and the sheet of every other emoji. */
     react: "React",
+    /** A held message's menu (ADR 0310). */
+    hold: {
+      /** The row that opens the rest of the actions, and the head that goes back from them. */
+      more: "More",
+      /** "+" beside the quick reactions. */
+      moreReactions: "More reactions",
+      /** The album's row: its screen (four or more) or the picture viewer. */
+      seePhotos_one: "See the photo",
+      seePhotos_other: "See all {{count}} photos",
+      seeVideos_one: "See the video",
+      seeVideos_other: "See all {{count}} videos",
+      seeAll_one: "See it",
+      seeAll_other: "See all {{count}}",
+    },
     attach: {
       remove: "Remove {{name}}",
       /** What a screen reader says of a picture waiting to be sent. */
@@ -1391,6 +1405,8 @@ export const featureKeysEn = {
     sendCopy: "Send a copy",
     savePhotos: "Save to Photos",
     drive: "View in Drive",
+    /** The picture viewer's ⋯, opened from an album's screen: back to the message in its conversation. */
+    showInChat: "Show in conversation",
     saved: "Saved to Photos",
     photosDenied: "No access to Photos",
     photosDeniedSub: "Allow it in Settings to save pictures.",
@@ -1406,6 +1422,21 @@ export const featureKeysEn = {
     /** The file screen's heading for a type the app doesn't draw (the file's name is already the bar's title). */
     noPreviewTitle: "No preview",
     noPreview: "This file doesn't open in the app. Send it to another app to open it.",
+    /** A message's pictures and videos on a screen of their own, one under the other (`AlbumScreen`). */
+    album: {
+      photos_one: "{{count}} photo",
+      photos_other: "{{count}} photos",
+      videos_one: "{{count}} video",
+      videos_other: "{{count}} videos",
+      /** Both counts on the bar's line: "7 photos, 1 video". */
+      both: "{{photos}}, {{videos}}",
+      videoOf: "Video {{index}} of {{count}}",
+      saveAll_one: "Save to Photos",
+      saveAll_other: "Save all {{count}} to Photos",
+      saving: "Saving to Photos…",
+      savedAll_one: "Saved to Photos",
+      savedAll_other: "{{count}} saved to Photos",
+    },
     /** The video player's controls (a message's video and the file screen). */
     video: {
       play: "Play",

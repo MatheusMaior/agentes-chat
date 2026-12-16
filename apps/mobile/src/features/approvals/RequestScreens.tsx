@@ -177,7 +177,7 @@ function RequestDetails({ approval: a }: { approval: Approval }) {
               key="level"
               label={when.title}
               sub={when.text}
-              subLines={3}
+              subLines={0}
               menu
               disabled={when.pending}
               onPress={when.open}

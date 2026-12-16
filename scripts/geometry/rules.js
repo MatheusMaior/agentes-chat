@@ -1388,14 +1388,17 @@
      * A square (a face, a tile, a picture or a box with a surface, 24 to 64px) leading a row, with words on three or more
      * lines beside it and nothing under it: it owns a column while the words are squeezed. Face, name and role go on one
      * line, the rest under them at the row's full width (MediaRow). A channel's or a thread's messages keep their face
-     * column. A conversation with no faces (`data-faces="false"`, a DM whose sides say who spoke) shows none at all.
+     * column. A conversation with no faces (`data-faces="false"`, a DM whose sides say who spoke) shows none at all. A
+     * file's card in the composer (`ComposerFile`) is one height whatever it holds: its picture is as tall as its three
+     * lines at most, the name cut in the middle to fit, so nothing beside it is squeezed.
      */
     squarecol(out) {
       for (const face of document.querySelectorAll("[data-faces='false'] .ac-msg__avatar")) {
         if (seen(face)) out.push({ rule: "squarecol", node: face, el: sig(face), box: placeOf(face), lines: 0 });
       }
       for (const row of document.body.querySelectorAll("*")) {
-        if (!seen(row) || row.matches(".ac-msg") || row.closest("svg") || !isRow(style(row))) continue;
+        if (!seen(row) || row.matches(".ac-msg, .ac-composer__file") || row.closest("svg") || !isRow(style(row)))
+          continue;
         const kids = flow(row);
         if (kids.length < 2) continue;
         const square = kids[0];

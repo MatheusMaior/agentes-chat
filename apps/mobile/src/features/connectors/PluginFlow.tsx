@@ -48,33 +48,46 @@ import { deviceStage, pluginMarkOf, X_RETURN_URL, xReturnSearch } from "./plugin
  * steps as dashes; and the person's own part where it comes (a code to type in WhatsApp, X's sign-in page, an
  * invitation in Play Console, a code to type on the service's own page). The sheet follows the install as the server
  * moves it on, in place: closing it leaves the install going (Conectores shows it). `installId`: the install it picks
- * up again; none, it starts from the form, or at once for a plugin with nothing to ask (HeyGen).
+ * up again; none, it starts from the form, or at once for a plugin with nothing to ask (HeyGen). `fromPackage`: Lodi's
+ * card of the .agentes package that asked for it (its message), so the install also turns on Run code (ADR 0301).
  */
 export function PluginSheet({
   plugin,
   agentId,
   installId = null,
+  fromPackage,
 }: {
   plugin: PluginRecipe["id"];
   agentId: string;
   installId?: string | null;
+  fromPackage?: string;
 }) {
   const orgId = useOrgId();
   const catalog = usePluginCatalog(orgId);
   const recipe = catalog.data?.plugins.find((r) => r.id === plugin);
   if (!recipe) return <Spinning />;
-  return <Flow recipe={recipe} agentId={agentId} startId={installId} xCallbackUrl={catalog.data?.xCallbackUrl ?? ""} />;
+  return (
+    <Flow
+      recipe={recipe}
+      agentId={agentId}
+      startId={installId}
+      fromPackage={fromPackage}
+      xCallbackUrl={catalog.data?.xCallbackUrl ?? ""}
+    />
+  );
 }
 
 function Flow({
   recipe,
   agentId,
   startId,
+  fromPackage,
   xCallbackUrl,
 }: {
   recipe: PluginRecipe;
   agentId: string;
   startId: string | null;
+  fromPackage?: string;
   xCallbackUrl: string;
 }) {
   const { t, i18n } = useTranslation();
@@ -93,7 +106,7 @@ function Flow({
   const row = installId ? (read.data ?? null) : null;
   const send = (input: { values?: Record<string, string>; phone?: string }) =>
     install.mutate(
-      { plugin: recipe.id, agentId, ...input },
+      { plugin: recipe.id, agentId, ...input, ...(fromPackage ? { fromPackage } : {}) },
       {
         onSuccess: (made) => {
           setInstallId(made.id);

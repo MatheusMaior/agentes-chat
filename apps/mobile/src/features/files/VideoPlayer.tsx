@@ -36,7 +36,7 @@ import { INACTIVE_GRACE_MS, useAppActive } from "@/lib/useAppActive";
 import { CHROME_MAX_SCALE, Glass, Icon, PressScale, TOUCH } from "@/ui";
 import { useMessageCardCorners } from "../chat/look";
 import { playableNow, type TileLink } from "../lightbox/link";
-import { lightboxKey, openMedia } from "../lightbox/open";
+import { lightboxKey, openMedia, useMediaFrom } from "../lightbox/open";
 import { useLightboxTile } from "../lightbox/store";
 import { BUBBLE_RADIUS } from "../shared/bubble-part";
 import { useColors } from "../shared/hooks";
@@ -309,6 +309,7 @@ export function VideoPlayer({
   onFailed,
 }: VideoPlayerProps) {
   const { t } = useTranslation();
+  const mediaFrom = useMediaFrom();
   const h = height ?? videoHeight(width);
   const c = useColors();
   // In a message, the corners every card there has, as the picture's beside it (its loading frame had them).
@@ -386,7 +387,7 @@ export function VideoPlayer({
     if (!opens) return;
     handing.current = live ? (moments.get(stillKey) ?? null) : null;
     setLive(false);
-    openMedia(opens.file, opens.siblings);
+    openMedia(opens.file, opens.siblings, mediaFrom);
   };
   // The tile the lightbox opens from (`Lightbox`): its cover grows out of it, the player plays from its link and goes
   // on from its moment, and the viewer's moment comes back to it.

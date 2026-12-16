@@ -51,40 +51,28 @@ describe("swiping a message to answer it", () => {
     expect(swipe).not.toContain("if (!enabled)");
     // One config for the row's life, `enabled` in it: a render (a touch's, which mounts the mark) never rebuilds it.
     expect(swipe).toMatch(/useMemo\(\(\): PanGestureConfig => \{[\s\S]*?return \{\s*enabled,/);
-    expect(swipe).toContain("}, [enabled, onReply, reducedMotion, x, armed]);");
+    expect(swipe).toContain("}, [enabled, onReply, waitFor, reducedMotion, x, armed]);");
     expect(swipe).toContain("const pan = usePanGesture(config);");
+    // The swipe starts once the row's hold failed: a finger dragged sideways from a held message never answers it.
+    expect(swipe).toContain("...(waitFor ? { requireToFail: waitFor } : {}),");
     // The mark under the row mounts only on the first swipe.
     expect(swipe).toContain("{marked ? <ReplyMark x={x} armed={armed} /> : null}");
     const chat = chatScreenSource();
-    // A row whose words are open to select (`SelectingWords`) has no swipe nor menu while the handles move on them.
-    expect(chat).toContain("<SwipeReply enabled={canReply && !m.local && !selecting} onReply={reply}>");
-    expect(chat).toMatch(/\{NATIVE_MENU && !selecting \? \(?\s*<MessageMenuFor/);
-    expect(chat).not.toContain("NATIVE_MENU && !m.local");
-    // Its menu then holds what works before the server has it: no reactions, no empty palette.
-    const menu = src("features/chat/MessageMenu.tsx");
-    expect(menu).toContain("items: context.message.local ? NO_REACTIONS : QUICK_REACTIONS,");
-    const system = src("ui/SystemMenu.tsx");
-    expect(system).toContain("{palette && palette.items.length > 0 ? (");
-    // Built once a finger lands on the row (or with a screen reader on), never for every row a scroll mounts: until
-    // then the row has the menu's frame and none of its views, nor what they read.
-    expect(menu).toContain("onArm={armed ? undefined : arm}");
-    expect(menu).toContain("actions={armed ? <BuiltMenu context={menuContext} /> : null}");
-    const shell = menu.slice(menu.indexOf("export function MessageMenuFor("), menu.indexOf("function BuiltMenu("));
-    for (const read of ["useRowEnv()", "useQueryClient()", "useToast()", "useRowDirectory()"])
-      expect({ read, beforeTouch: shell.includes(read) }).toEqual({ read, beforeTouch: false });
-    // A plain box around the row, never expo-router's Link: its native view takes `display: contents`, and in there the
-    // row's frames went stale as its words changed size (a long message's bubble drew empty space under its words).
-    expect(menu).toMatch(/<SystemMenu\s+actions=/);
-    expect(system).toContain("<NativeLinkPreview previewActivationPath={undefined} onPreviewDidClose={onClosed}>");
-    // A message taller than a third of the screen isn't lifted whole: the menu shows its start, measured as the finger
-    // lands, in the system's own preview.
-    expect(menu).toContain("preview={armed && tall ? <MessagePreview message={context.message} /> : null}");
-    expect(shell).not.toContain("useWindowDimensions()");
-    expect(menu).toContain("setTall(size.height > screen.height * TALL_SHARE)");
-    expect(system).toContain(
-      "<NativeLinkPreviewContent style={{ width, height }} preferredContentSize={{ width, height }}>",
+    // A row whose words are open to select (`SelectingWords`) has no swipe nor hold while the handles move on them.
+    expect(chat).toContain(
+      "<SwipeReply enabled={canReply && !m.local && !selecting} onReply={reply} waitFor={hold.gesture}>",
     );
-    for (const file of [menu, system]) expect(file).not.toMatch(/<Link[\s.>]/);
+    expect(chat).toContain(
+      "const hold = useMessageHold({ context: menu, mine: m.author.id === meId, enabled: !selecting });",
+    );
+    // The hold is the row's own gesture, made once for the row's life; its menu's views and actions are built only
+    // once a message is held (ADR 0310).
+    const hold = src("features/chat/hold/useMessageHold.ts");
+    expect(hold).toContain("activateAfterLongPress: HOLD_DELAY,");
+    expect(hold).toMatch(/const config = useMemo\(\s*\(\): PanGestureConfig => \(\{\s*enabled: on,/);
+    expect(hold).toContain("[on, lift],");
+    const host = src("features/chat/hold/HoldMenu.tsx");
+    expect(host).toContain('const { HoldView } = require("./HoldView") as typeof import("./HoldView");');
   });
 });
 
@@ -94,7 +82,7 @@ describe("the conversation's rows", () => {
     // Each message row is one memoized piece, handed what is its own and callbacks that keep their identity.
     expect(chat).toContain("const ChatMessage = memo(function ChatMessage({");
     expect(chat).toMatch(
-      /const hands = useMemo<RowHands>\(\s*\(\) => \(\{\s*onReply,\s*onSelectText,\s*onMission,\s*onRemind,\s*onLongPress,/,
+      /const hands = useMemo<RowHands>\(\s*\(\) => \(\{\s*onReply,\s*onSelectText,\s*onMission,\s*onRemind,\s*onMoreReactions,/,
     );
     expect(chat).toContain("lit={item.message.id === flashId}");
     expect(chat).toContain("markReceipt={item.message.id === markAt ? receipt : undefined}");

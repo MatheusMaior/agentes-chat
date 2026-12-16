@@ -142,11 +142,12 @@ export function leavingFrame(cell: Frame, sheet: Frame): Frame {
 }
 
 /**
- * Where a photo lands before its thumbnail in the field has said where it is: beside the "+", one thumbnail per
- * photo already there. The thumbnail's own frame replaces it as soon as it is laid out.
+ * Where a file's card is before it has said so itself: in the field's row of cards over the words, which starts where
+ * the "+" does and ends 8 over it, one card per file already there. The card's own frame replaces it as soon as it is
+ * laid out.
  */
-export function landingGuess(plus: Frame, slot: number, tile: { w: number; h: number }): Frame {
-  return { x: plus.x + plus.w + PANEL.edge * 2 + slot * (tile.w + 8), y: plus.y - tile.h - 8, w: tile.w, h: tile.h };
+export function landingGuess(plus: Frame, slot: number, card: { w: number; h: number }): Frame {
+  return { x: plus.x + slot * (card.w + 8), y: plus.y - card.h - 8, w: card.w, h: card.h };
 }
 
 /** The landing kept on the screen: a thumbnail past the strip's right edge is landed on at that edge. */

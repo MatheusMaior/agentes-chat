@@ -10,18 +10,21 @@ export interface CallSoundState {
   members: readonly { identity: string }[];
 }
 
-const inCall = (s: CallSoundState) => s.status === "connected" || s.status === "reconnecting";
+/** Still in the call while it reconnects, and after it gave up until the person leaves or tries again. */
+const inCall = (s: CallSoundState) => s.status === "connected" || s.status === "reconnecting" || s.status === "lost";
 
 /**
  * In the call, out of it, and who came or went since (never me). Those already in the room when I join make no sound
- * each: the call's own start says it.
+ * each: the call's own start says it. A drop and its return have their own sounds (`startReconnectSounds`), and who
+ * the room shows meanwhile makes none: a rejoin's room is the same call, not people coming and going.
  */
 export function callSoundsBetween(prev: CallSoundState, next: CallSoundState, me: string): SoundName[] {
   const was = inCall(prev);
   const is = inCall(next);
   if (!was && is) return ["callStart"];
   if (was && !is) return ["callEnd"];
-  if (!is || prev.members.length === 0 || prev.members === next.members) return [];
+  if (prev.status !== "connected" || next.status !== "connected") return [];
+  if (prev.members.length === 0 || prev.members === next.members) return [];
   const before = new Set(prev.members.map((m) => m.identity));
   const after = new Set(next.members.map((m) => m.identity));
   const out = new Set<SoundName>();

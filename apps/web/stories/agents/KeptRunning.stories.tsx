@@ -41,7 +41,7 @@ const agent = `/org/${ORG_ID}/agents/${ADA_ID}`;
 
 /** The row may sit below the fold of the agent's page. */
 const showRow = async () => {
-  const row = await within(document.body).findByRole("region", { name: "Kept running" }, { timeout: 5000 });
+  const row = await within(document.body).findByRole("list", { name: "Kept running" }, { timeout: 5000 });
   row.scrollIntoView({ block: "center" });
 };
 

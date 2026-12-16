@@ -12,6 +12,7 @@ import {
 import { cx } from "../cx";
 import { useNearScreen } from "../hooks/useNearScreen";
 import { Icon } from "../icons/Icon";
+import { videoClock as clock } from "../video-time";
 import { claimPlayback, type PlaybackState, playbackOf, releasePlayback, seatTile, takeOver } from "./media-playback";
 import { PixelSpinner } from "./PixelSpinner";
 import { steadyClock } from "./voice-bars";
@@ -83,13 +84,6 @@ const STEP_S = 5;
 const MEDIA_ERR_NETWORK = 2;
 /** Failing again sooner than this after asking again is no passing drop: the caller shows the file instead. */
 const RELOAD_GAP_MS = 60_000;
-const clock = (seconds: number) => {
-  const s = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0));
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const ss = String(s % 60).padStart(2, "0");
-  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
-};
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
 
 type Phase = "idle" | "playing" | "paused" | "ended";

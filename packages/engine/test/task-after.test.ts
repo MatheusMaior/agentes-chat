@@ -87,6 +87,15 @@ describe('"Depois de": a task that waits on another', () => {
     expect(await runsOf(second.id)).toHaveLength(1);
   });
 
+  // PGlite has one connection: who set the order, looked up on the shared handle inside the insert's transaction, hung it.
+  test("an agent in a run makes a task that waits on another", async () => {
+    f = await setup();
+    const first = await createIssue(deps(), person(f.owner.id), f.org.id, { title: "Part 1" });
+    const agent = { type: "agent" as const, agentId: f.agent.id, channelId: f.general.id, runId: crypto.randomUUID() };
+    const second = await createIssue(deps(), agent, f.org.id, { title: "Part 2", afterIssueId: first.id });
+    expect(second.after?.number).toBe(first.number);
+  }, 10_000);
+
   test("one already started with Começar agora, or with no agent, is left as it is", async () => {
     f = await setup();
     const owner = person(f.owner.id);

@@ -1,6 +1,6 @@
 ---
 name: create-agent-package
-description: "Use para criar, revisar ou corrigir um pacote .agentes com agentes, skills, wiki, quadro, rotinas e solicitações de MCP para o Lodi."
+description: "Use para criar, revisar ou corrigir um pacote .agentes com agentes, skills, wiki, quadro, rotinas, solicitações de MCP e plugins para o Lodi."
 ---
 
 Defina a função e as entregas de cada agente com a pessoa. Confirme o fuso das rotinas e quem precisa de cada app. Use apenas arquivos fornecidos ou criados para esta equipe.
@@ -83,6 +83,13 @@ Liste cada skill em skills e nos agentes que vão usá-la. O nome em skills/brie
       ],
       "why": "Consultar as pautas aprovadas antes de escrever o roteiro."
     }
+  ],
+  "plugins": [
+    {
+      "plugin": "heygen",
+      "agent": "luma",
+      "why": "Transformar os roteiros aprovados em vídeos com avatar."
+    }
   ]
 }
 ```
@@ -100,6 +107,10 @@ Leia a pauta e escreva uma lista de cenas para o vídeo.
 ## Peça conexões MCP
 
 Em mcps, peça até 10 conexões. Informe agents com os handles e why com o motivo. Use connector com o ID do catálogo ou url com um endereço HTTPS público sem parâmetros. Nunca inclua chaves, tokens, senhas, cabeçalhos ou comandos.
+
+## Peça plugins
+
+Em plugins, peça até 10, cada um para um agente. Informe plugin com o ID (heygen, whatsapp, x-api, telegram, app-store-connect ou google-play), agent com o handle e why com o motivo. Nunca inclua chaves, contas, números de telefone ou comandos.
 
 ## Compacte e envie ao Lodi
 

@@ -116,6 +116,16 @@ describe("live", () => {
     expect(since(s)).toBe(91_000);
   });
 
+  test("an answer the server says it goes on from (`goesOn`): the row stays, counting from it, and a read keeps that", () => {
+    let s = seenAtT0();
+    at(90_000);
+    s = applyChannelEvent(s, { ...posted, goesOn: true } as Ev);
+    expect(since(s)).toBe(90_000);
+    // Back 10 s later, before the run's next save wrote its new count: the server still counts the stretch before.
+    s = reconcileRuns(s, "c1", [active({ startedAt: iso(0), workingMs: 100_000 })], T0 + 100_000);
+    expect(since(s)).toBe(90_000);
+  });
+
   test("the row a message I sent opens counts from that message, and keeps counting once its run is known", () => {
     at(0);
     let s = applyChannelEvent(emptyStreams, {

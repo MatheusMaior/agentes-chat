@@ -450,6 +450,16 @@
     "uploadFailed": "Het bestand kon niet worden verstuurd.",
     "doubleTapHint": "Dubbeltik = 👍",
     "react": "Reageren",
+    "hold": {
+      "more": "Meer",
+      "moreReactions": "Meer reacties",
+      "seePhotos_one": "Foto bekijken",
+      "seePhotos_other": "Alle {{count}} foto's bekijken",
+      "seeVideos_one": "Video bekijken",
+      "seeVideos_other": "Alle {{count}} video's bekijken",
+      "seeAll_one": "Bekijken",
+      "seeAll_other": "Alle {{count}} bekijken"
+    },
     "attach": {
       "remove": "{{name}} weghalen",
       "waiting": "{{name}}, wacht op versturen",
@@ -1258,6 +1268,7 @@
     "sendCopy": "Kopie versturen",
     "savePhotos": "Bewaren in Foto's",
     "drive": "Bekijken in Drive",
+    "showInChat": "Tonen in het gesprek",
     "saved": "Bewaard in Foto's",
     "photosDenied": "Geen toegang tot Foto's",
     "photosDeniedSub": "Sta het toe in Instellingen om afbeeldingen te bewaren.",
@@ -1271,6 +1282,19 @@
     "next": "Volgende afbeelding",
     "noPreviewTitle": "Geen voorbeeld",
     "noPreview": "Dit bestand opent niet in de app. Stuur het naar een andere app om het te openen.",
+    "album": {
+      "photos_one": "{{count}} foto",
+      "photos_other": "{{count}} foto's",
+      "videos_one": "{{count}} video",
+      "videos_other": "{{count}} video's",
+      "both": "{{photos}}, {{videos}}",
+      "videoOf": "Video {{index}} van {{count}}",
+      "saveAll_one": "Bewaren in Foto's",
+      "saveAll_other": "Alle {{count}} bewaren in Foto's",
+      "saving": "Bewaren in Foto's…",
+      "savedAll_one": "Bewaard in Foto's",
+      "savedAll_other": "{{count}} bewaard in Foto's"
+    },
     "video": {
       "play": "Afspelen",
       "pause": "Pauzeren",

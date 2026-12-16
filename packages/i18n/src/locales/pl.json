@@ -3201,6 +3201,8 @@
     "emoji": "Emoji",
     "uploading": "przesyłanie…",
     "uploadFailed": "nie został przesłany",
+    "fileUploading": "Przesyłanie…",
+    "fileNotSent": "Nie wysłano",
     "removeFile": "Usuń {{name}}",
     "dropFileTitle": "Upuść, aby załączyć",
     "dropFileNote": "Pliki zostają w wersji roboczej tej rozmowy, dopóki ich nie wyślesz.",
@@ -4516,7 +4518,9 @@
     "never": {
       "title": "Nigdy nie pytaj",
       "text": "Nigdy nie pyta, także przy merge, deploy i płatnościach. Wyjątek: w uruchomieniu rozpoczętym przez webhook rutyny lub zintegrowaną aplikację nie uruchamia poleceń na komputerze i nie zmienia podłączonych aplikacji poza działaniami rutyny, chyba że webhook pochodzi z naszego systemu.",
-      "when": "Nigdy"
+      "when": "Nigdy",
+      "short": "Nigdy nie pyta, także przy merge, deploy i płatnościach.",
+      "exception": "Wyjątek: w uruchomieniu rozpoczętym przez webhook rutyny lub zintegrowaną aplikację nie uruchamia poleceń na komputerze i nie zmienia podłączonych aplikacji poza działaniami rutyny, chyba że webhook pochodzi z naszego systemu."
     },
     "change": "Zmień, kiedy pyta",
     "whenAsks": "Pytaj przed działaniem",
@@ -7024,10 +7028,8 @@
       "offline": "{{computer}} jest offline. {{name}} odpowie znowu, gdy komputer wróci.",
       "offline_female": "{{computer}} jest offline. {{name}} odpowie znowu, gdy komputer wróci.",
       "open": {
-        "brain": "Zmień, kto myśli",
         "computer": "Zmień, gdzie pracuje",
-        "computer_female": "Zmień, gdzie pracuje",
-        "browser": "Zmień przeglądarkę"
+        "computer_female": "Zmień, gdzie pracuje"
       },
       "saved": {
         "brain": "{{name}} myśli teraz z {{brain}}.",
@@ -7523,16 +7525,9 @@
       "does": "Co robi {{name}}",
       "does_female": "Co robi {{name}}",
       "readAll": "Czytaj całość",
-      "recent": "Ostatnia praca",
       "seeAll": "Zobacz wszystko",
-      "uses": "Może używać",
       "changeAccess": "Zmień dostęp",
-      "levelRead": "{{name}} · tylko przegląda",
-      "levelWrite": "{{name}} · przegląda i zmienia, pyta przed wrażliwymi akcjami",
-      "levelCustom": "{{name}} · niektóre akcje",
       "seeAccess": "Zobacz dostęp",
-      "noConnectors": "Brak dozwolonych aplikacji.",
-      "andMore": "i jeszcze {{count}}",
       "who": "Kto za niego odpowiada",
       "who_female": "Kto za nią odpowiada",
       "ownerRole": "Właściciel · dostaje prośby o zatwierdzenie i alerty budżetowe",
@@ -7544,7 +7539,26 @@
       "paused": "wstrzymana",
       "spentOf": "{{spent}} z {{limit}} w {{month}}",
       "percent": "{{percent}} budżetu agenta",
-      "percentDefault": "{{percent}} domyślnego budżetu przestrzeni roboczej"
+      "percentDefault": "{{percent}} domyślnego budżetu przestrzeni roboczej",
+      "appsNow": {
+        "read": "{{agent}} ma teraz tylko odczyt w {{name}}.",
+        "write": "{{agent}} ma teraz odczyt i zapis w {{name}}.",
+        "none": "{{agent}} nie używa już {{name}}."
+      },
+      "addFromWorkspace": "W tej przestrzeni roboczej",
+      "opensStore": "Otwiera sklep z aplikacjami",
+      "noAppsTitle": "{{name}} nie używa jeszcze żadnej aplikacji",
+      "noAppsText": "Daj mu aplikację, a będzie w niej pracować za ciebie.",
+      "noAppsText_female": "Daj jej aplikację, a będzie w niej pracować za ciebie.",
+      "builtinCount_zero": "Wszystkie {{total}} wyłączone",
+      "builtinCount_one": "{{count}} z {{total}} włączone",
+      "builtinCount_few": "{{count}} z {{total}} włączone",
+      "builtinCount_many": "{{count}} z {{total}} włączonych",
+      "builtinCount_other": "{{count}} z {{total}} włączonych",
+      "builtinChange": "Zmień",
+      "builtinSaved": "Zapisano wbudowane narzędzia agenta {{name}}.",
+      "builtinSaved_female": "Zapisano wbudowane narzędzia agentki {{name}}.",
+      "openInInstructions": "Otwórz na karcie Instrukcje"
     },
     "instructions": {
       "showDiff": "Zobacz, co się zmieniło",
@@ -15754,7 +15768,6 @@
     },
     "label": "Które repozytoria",
     "all": "Wszystkie repozytoria",
-    "allLower": "wszystkie repozytoria",
     "none": "Brak repozytoriów",
     "noneChosen": "Nie wybrano repozytoriów.",
     "count_one": "{{count}} repozytorium",
@@ -17638,10 +17651,6 @@
     "asks_few": "{{count}} akcje najpierw proszą o twoje zatwierdzenie",
     "asks_many": "{{count}} akcji najpierw prosi o twoje zatwierdzenie",
     "asks_other": "{{count}} akcje najpierw proszą o twoje zatwierdzenie",
-    "see": "Zobacz",
-    "seeAsks": "Zobacz, co prosi o zatwierdzenie",
-    "agentTitle": "Z czego może korzystać {{name}}",
-    "agentSub": "Według aplikacji i tematu. Domyślnie akcje wrażliwe proszą o zatwierdzenie.",
     "instructions": {
       "title": "Instrukcje serwera",
       "hint": "Agenci, którzy używają tych narzędzi, dostają ten tekst po swoich własnych instrukcjach.",
@@ -25169,6 +25178,9 @@
     "showApps": "Pokaż wszystkie aplikacje ({{total}})",
     "fewer": "Pokaż mniej",
     "unavailable": "Niedostępne",
+    "pluginAsk": "Instaluje go administrator",
+    "installPlugin": "Zainstaluj",
+    "pluginsRunCode": "Instalacja wtyczki włącza agentowi Uruchamianie kodu.",
     "title": "Pakiet agentów",
     "install": "Zainstaluj pakiet",
     "review": "Sprawdź zawartość",
@@ -27702,6 +27714,12 @@
     "stage": "Rozmowa",
     "connecting": "Łączenie",
     "reconnecting": "Ponowne łączenie",
+    "drop": {
+      "title": "Ponowne łączenie…",
+      "body": "Wrócisz tam, gdzie skończyłeś.",
+      "lost": "Nie udało się połączyć ponownie",
+      "lostBody": "Połączenie nie wróciło w ciągu 2 minut."
+    },
     "chip": {
       "thinking": "Myśli"
     },

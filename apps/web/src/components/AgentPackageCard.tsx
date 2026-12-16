@@ -3,6 +3,8 @@ import { packageFan, packageSections, packageWords } from "@agenteschat/client/l
 import { MCP_ICON } from "@agenteschat/client/lib/connector-use";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { type PackageMcpRow, usePackageMcps } from "@agenteschat/client/lib/package-mcps";
+import { type PackagePluginRow, usePackagePlugins } from "@agenteschat/client/lib/package-plugins";
+import { can } from "@agenteschat/client/lib/permissions";
 import { Button, Dialog, DialogBody, PixelSky } from "@agenteschat/ui";
 import { type CSSProperties, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -12,6 +14,8 @@ import { ConnectorIcon } from "@/components/ConnectorIcon";
 import { HelpLink } from "@/components/HelpLink";
 import { ErrorState, LoadingList } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
+import { PluginFlow, type PluginFlowState } from "@/components/plugins/PluginFlow";
+import { pluginMark } from "@/components/plugins/plugin-store";
 import { RequestCard } from "@/components/RequestCard";
 import { agentCoverGround, agentCoverOptions } from "@/components/Sky";
 import { useDirectory } from "@/hooks/useDirectory";
@@ -178,6 +182,83 @@ function PackageApps({ card }: { card: PackageCard }) {
   );
 }
 
+/**
+ * The plugins the package asked for (ADR 0301, addendum of 2026-12-15), as its MCP connections above: each on its agent,
+ * installed by the sender once the package is in, through the plugin's own flow from Lodi's card.
+ */
+function PackagePlugins({ card, message }: { card: PackageCard; message: Message }) {
+  const { t } = useTranslation();
+  const { org, me } = useOrg();
+  const { installed, rows, ready, pending, error, retry, recipes, xCallbackUrl } = usePackagePlugins(
+    t,
+    org.id,
+    me.user.id,
+    card,
+    can(org, "manage_connectors"),
+  );
+  const [flow, setFlow] = useState<PluginFlowState | null>(null);
+  const select = ({ plugin, agentId, installId }: PackagePluginRow) =>
+    agentId && setFlow({ plugin, agentId, installId, fromPackage: message.id });
+  // What a click also does, while one with a program waits for it.
+  const runsCode = rows.some((row) => row.action && !row.ready && row.recipe?.program);
+  return (
+    <div className="agent-package__apps">
+      <div className="agent-package__apps-heading">
+        <strong>{t("plugins.settings.title")}</strong>
+        {installed && !pending && !error && (
+          <span role="status">{t("agentPackage.progress", { ready, total: rows.length })}</span>
+        )}
+      </div>
+      {error ? (
+        <ErrorState error={error} onRetry={() => void retry()} />
+      ) : pending ? (
+        <LoadingList count={Math.min(card.plugins?.length ?? 1, 3)} />
+      ) : (
+        <>
+          {rows.map((row) => (
+            <div className="agent-package__app ac-mediarow" key={row.key}>
+              <span className="ac-mediarow__face">
+                <ConnectorIcon def={row.recipe ? pluginMark(row.recipe) : MCP_ICON} label={row.label} />
+              </span>
+              <div className="ac-mediarow__head">
+                <b>
+                  <bdi>{row.label}</bdi>
+                </b>
+                <bdi className="ac-mediarow__meta">{row.handle}</bdi>
+              </div>
+              <div className="ac-mediarow__body">
+                <div>{row.request.why}</div>
+                {row.note && <span className="agent-package__note">{row.note}</span>}
+              </div>
+              {row.action && (
+                <div className="agent-package__app-action ac-mediarow__end ac-mediarow__end--wrap">
+                  <Button
+                    size="sm"
+                    variant={row.ready ? "ghost" : "default"}
+                    icon={row.ready ? "check" : undefined}
+                    aria-label={`${row.action} · ${row.label} · ${row.handle}`}
+                    onClick={() => select(row)}
+                  >
+                    {row.action}
+                  </Button>
+                </div>
+              )}
+            </div>
+          ))}
+          {runsCode && <p className="agent-package__note">{t("agentPackage.pluginsRunCode")}</p>}
+        </>
+      )}
+      <PluginFlow
+        flow={flow}
+        recipes={recipes}
+        xCallbackUrl={xCallbackUrl}
+        onChange={setFlow}
+        onClose={() => setFlow(null)}
+      />
+    </div>
+  );
+}
+
 export function AgentPackageCard({ message, card }: { message: Message; card: PackageCard }) {
   const { t, i18n } = useTranslation();
   const { org, me } = useOrg();
@@ -206,6 +287,9 @@ export function AgentPackageCard({ message, card }: { message: Message; card: Pa
             {card.description && <p>{card.description}</p>}
             <PackagePortraits agents={card.agents} />
             {!!card.mcps?.length && (open || (mine && card.state === "installed")) && <PackageApps card={card} />}
+            {!!card.plugins?.length && (open || (mine && card.state === "installed")) && (
+              <PackagePlugins card={card} message={message} />
+            )}
             {open && mine && notes.length > 0 && <p className="agent-package__note">{notes.join(" ")}</p>}
             {mine && card.state === "invalid" && <HelpLink slug="agent-packages">{t("agentPackage.how")}</HelpLink>}
             {open && decide.isError && (

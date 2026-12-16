@@ -93,7 +93,11 @@ async function open(path: string, s: Setup) {
 }
 
 const calls = (s: Setup, method: string) => s.state.calls.filter((c) => c.method === method).map((c) => c.args);
-const entry = () => screen().queryByRole("region", { name: "Computador da Ada" });
+/** The "Computador" row of the overview's Como trabalha, or null. */
+const entry = () =>
+  ([...document.querySelectorAll(".ac-setrow")].find(
+    (r) => r.querySelector(":scope > .ac-setrow__text > .ac-setrow__title")?.textContent === "Computador",
+  ) as HTMLElement | undefined) ?? null;
 const dialog = () => screen().queryByRole("dialog", { name: "Computador da Ada" });
 const card = () => document.querySelector(".brw-ac") as HTMLElement;
 const sub = () => (document.querySelector(".ac-dialog__sub") as HTMLElement).textContent;
@@ -117,7 +121,7 @@ describe("the agent's computer without screens (a Mac): its browser's page, in t
     expect(row.textContent).toContain("Disponível");
     // The entry never opens a stream: no picture, no viewer counted.
     expect(row.querySelector("img")).toBeNull();
-    expect(within(row).getByRole("button", { name: "Abrir" })).toBeTruthy();
+    expect(within(row).getByRole("button", { name: "Abrir o computador da Ada" })).toBeTruthy();
     // One entry: the browser's, the desktop's and the terminal's rows are gone.
     expect(screen().queryByRole("region", { name: "Navegador da Ada" })).toBeNull();
     expect(document.body.textContent).not.toContain("Abrir o terminal");
@@ -141,7 +145,7 @@ describe("the agent's computer without screens (a Mac): its browser's page, in t
   test("Abrir shows the page live, or opens it; a stopped one waits for Assumir; the address bar opens a site", async () => {
     const s = await setup({ sites: ["loja.example.com"] });
     const { push } = await open(`/org/${ORG_ID}/agents/${ADA_ID}`, s);
-    await click(within(entry() as HTMLElement).getByRole("button", { name: "Abrir" }));
+    await click(within(entry() as HTMLElement).getByRole("button", { name: "Abrir o computador da Ada" }));
     expect(dialog()).toBeTruthy();
     await push(frame());
     expect(card().querySelector(".brw-ac__page img")).toBeTruthy();
@@ -221,7 +225,7 @@ describe("the agent's computer without screens (a Mac): its browser's page, in t
     s.browser.handoffs.set("h-ask", ask());
     await open(`/org/${ORG_ID}/agents/${ADA_ID}`, s);
     const row = entry() as HTMLElement;
-    expect(row.dataset.tone).toBe("warn");
+    expect(row.querySelector(".cmp-entry__line")?.getAttribute("data-tone")).toBe("warn");
     expect(row.textContent).toContain("Precisa de você · Entrar no Stripe");
     await click(within(row).getByRole("button", { name: "Ajudar" }));
     expect(calls(s, "browser.takeControl")).toEqual([[ORG_ID, "h-ask"]]);
@@ -240,7 +244,7 @@ describe("the agent's computer without screens (a Mac): its browser's page, in t
     const { push } = await open(`/org/${ORG_ID}/agents/${ADA_ID}`, s);
     const row = entry() as HTMLElement;
     expect(row.textContent).toContain("Esperando João · Entrar no Stripe");
-    await click(within(row).getByRole("button", { name: "Abrir" }));
+    await click(within(row).getByRole("button", { name: "Abrir o computador da Ada" }));
     await push(frame());
     const banner = document.querySelector(".cmp-banner") as HTMLElement;
     expect(banner.textContent).toContain("A Ada pediu para João: “Entrar no Stripe”");
@@ -257,7 +261,7 @@ describe("the agent's computer without screens (a Mac): its browser's page, in t
     s.browser.handoffs.set(held.id, held);
     const { push } = await open(`/org/${ORG_ID}/agents/${ADA_ID}`, s);
     expect((entry() as HTMLElement).textContent).toContain("João está usando");
-    await click(within(entry() as HTMLElement).getByRole("button", { name: "Abrir" }));
+    await click(within(entry() as HTMLElement).getByRole("button", { name: "Abrir o computador da Ada" }));
     await push({
       type: "browser.status",
       agentId: ADA_ID,

@@ -1,3 +1,4 @@
+import { views as ALBUM_VIEWS } from "../../web/stories/chat/album";
 import { ADA_ID, ADMIN_ROLE_ID, ATLAS_ID, ENG_ID, GENERAL_ID, ORG_ID } from "../../web/test/fake-api";
 import {
   AUDIT_ID,
@@ -893,6 +894,18 @@ const CALLS: Shot[] = [
     main("chat/[channelId].tsx"),
     `/chat/${ENG_ID}`,
   ),
+  // The album's own screen, as a tap on any of its seven photos opens it (`albumRoute`): every photo at 16:10.
+  inWorld("bubble-album")(
+    "Files",
+    "Album",
+    "A message's seven photos",
+    main("album.tsx"),
+    `/album?files=${Object.keys(ALBUM_VIEWS)
+      .map((id) => `${id}@1~i`)
+      .join(",")}&r=${Object.keys(ALBUM_VIEWS)
+      .map(() => "1.6")
+      .join(",")}&at=0&c=${ENG_ID}&m=album`,
+  ),
   inWorld("bubble-tall-photo")(
     "Chat",
     "Conversation",
@@ -1337,6 +1350,22 @@ export const SHOTS: Shot[] = [
     screen: "Agent package",
     state: "Authorize apps after installation",
     world: "package-installed",
+    route: "(app)/(main,sheet)/chat/[channelId].tsx",
+    path: `/chat/${DM_LODI_ID}`,
+  },
+  {
+    area: "Chat",
+    screen: "Agent package",
+    state: "Plugin request before installation",
+    world: "package-plugin",
+    route: "(app)/(main,sheet)/chat/[channelId].tsx",
+    path: `/chat/${DM_LODI_ID}`,
+  },
+  {
+    area: "Chat",
+    screen: "Agent package",
+    state: "Install a plugin after installation",
+    world: "package-plugin-installed",
     route: "(app)/(main,sheet)/chat/[channelId].tsx",
     path: `/chat/${DM_LODI_ID}`,
   },

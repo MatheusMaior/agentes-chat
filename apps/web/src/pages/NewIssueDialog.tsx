@@ -10,6 +10,7 @@ import {
   Button,
   CloseButton,
   ColorDot,
+  ComposerFiles,
   cx,
   DatePicker,
   DetailsSection,
@@ -504,9 +505,7 @@ export function NewIssueDialog({
                 aria-label={t("issues.form.description")}
               />
               <LimitLine id="ni-text-limit" value={text} limit={limit} />
-              {files.attachments && (
-                <div className="ac-composer__attachments issue-new__files">{files.attachments}</div>
-              )}
+              {files.attachments && <ComposerFiles>{files.attachments}</ComposerFiles>}
               {quickCriteria.length > 0 && (
                 <p className="issue-new__hint small muted" aria-live="polite">
                   <Icon name="checks" size={14} />

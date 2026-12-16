@@ -4,8 +4,6 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 setupDom();
 
 import type { CustomServer, CustomTool } from "@agenteschat/client";
-import type { AccessResource } from "@agenteschat/client/lib/access-levels";
-import type { ConnectedItem } from "@agenteschat/client/lib/connected";
 import {
   matchTool,
   partsOf,
@@ -20,7 +18,6 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ToolReview, type ToolReviewState } from "@/components/ToolReview";
 import { createI18n } from "@/i18n";
-import { AgentAsksLine, agentConnectorTools } from "@/pages/agent/AgentTools";
 import { createFakeApi, seedState } from "./fake-api";
 import { renderPage, screen } from "./render";
 
@@ -249,81 +246,5 @@ describe("the tools step", () => {
     expect(row("campaign_budget_update")?.textContent).toContain("campaign_budget_update");
     await type(search, "zzz");
     expect(document.body.textContent).toContain("Nada encontrado para “zzz”.");
-  });
-});
-
-describe("the agent page: one line, never a paragraph of tool names", () => {
-  test("how many actions ask, and 'Ver' opens the read-only review per connector", async () => {
-    const item: ConnectedItem = {
-      id: "srv-ads",
-      custom: true,
-      label: "Ads",
-      def: null,
-      account: "ads.example.com",
-      viaComposio: false,
-      withKey: false,
-      needsReconnect: false,
-      reconnectAdds: [],
-      toolsError: null,
-      createdAt: SERVER.createdAt,
-      tools: 7,
-      pending: 0,
-      needsReview: false,
-      server: { ...SERVER, tools: SERVER.tools.map((x) => ({ ...x, access: x.level ?? null, pending: false })) },
-      ownerUserId: null,
-      agentIds: [],
-    };
-    const resource: AccessResource = {
-      id: "connector:srv-ads",
-      kind: "connector",
-      connectionId: "srv-ads",
-      connector: "custom:srv-ads",
-      area: null,
-      label: "Ads",
-      custom: true,
-      levels: ["none", "read", "write"],
-      readScopes: ["custom:srv-ads:read"],
-      writeScopes: [],
-      scopes: ["custom:srv-ads:read", "custom:srv-ads:write"],
-      tools: SERVER.tools.map((x) => ({
-        name: `ads_${x.name}`,
-        label: x.name,
-        description: x.description,
-        readOnly: x.level === "read",
-        connectionId: "srv-ads",
-        scope: x.level === "read" ? "custom:srv-ads:read" : "custom:srv-ads:write",
-        sensitive: x.level === "approval",
-        state: "inherited" as const,
-      })),
-      whole: true,
-      notInAll: false,
-    };
-    const items = new Map([["srv-ads", item]]);
-    const groups = agentConnectorTools(pt, [resource], { "connector:srv-ads": "write" }, items);
-    expect(groups[0]?.asks).toBe(3);
-    expect(groups[0]?.tools.find((x) => x.name === "campaign_budget_update")?.label).toBe(
-      "Alterar orçamento da campanha",
-    );
-    let changed = 0;
-    await renderPage(
-      <AgentAsksLine agentName="Dev" groups={groups} items={items} canChange onChange={() => changed++} />,
-      { api: createFakeApi(seedState()) },
-    );
-    const line = document.querySelector(".agp-asks") as HTMLElement;
-    expect(line.textContent).toBe("3 ações pedem sua aprovação antes Ver");
-    expect(line.textContent).not.toContain(",");
-    await click(screen().getByRole("button", { name: "Ver o que pede aprovação" }));
-    const dialog = screen().getByRole("dialog", { name: "O que Dev pode usar" });
-    const conn = within(dialog).getByRole("region", { name: "Ads" });
-    expect(conn.textContent).toContain("3 pedem aprovação");
-    // Read-only: levels shown, no controls; technical names on hover.
-    await click(within(conn).getByRole("button", { name: /^Campanhas/ }));
-    expect(within(dialog).queryByRole("radiogroup")).toBeNull();
-    const del = dialog.querySelector('[data-row="campaign_delete"]') as HTMLElement;
-    expect(del.textContent).toContain("Apagar campanha");
-    expect(del.textContent).toContain("Pede sua aprovação");
-    expect(del.getAttribute("title")).toContain("campaign_delete");
-    await click(within(dialog).getByRole("button", { name: "Mudar acessos" }));
-    expect(changed).toBe(1);
   });
 });

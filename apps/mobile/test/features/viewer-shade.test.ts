@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const viewer = readFileSync(join(import.meta.dir, "../../src/features/files/ImageViewer.tsx"), "utf8");
+const viewer = readFileSync(join(import.meta.dir, "../../src/features/files/ViewerBars.tsx"), "utf8");
 
 test("the picture viewer's bars sit on a shade that fades into the picture", () => {
   // Behind the name and ×, and behind the actions: drawn first, so the words and buttons are over it.

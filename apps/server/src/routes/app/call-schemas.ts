@@ -119,5 +119,10 @@ export const VoiceWord = z
       .string()
       .max(32)
       .openapi({ description: "Key under `call.voiceWords` (clear, warm, bright and the rest)." }),
+    also: z
+      .array(z.string().max(64))
+      .max(200)
+      .optional()
+      .openapi({ description: "Other voices that sound as this one does: an agent with one of them has this voice." }),
   })
   .openapi("VoiceWord");

@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { channelTopic } from "@agenteschat/adapters";
 import { schema } from "@agenteschat/db";
 import { ProviderError } from "@agenteschat/providers";
 import {
@@ -39,6 +40,15 @@ scenario("S29", "a provider outage parks the run, which finishes when the provid
       otto: () => (down ? { error: new ProviderError("overloaded", true, 529) } : { text: "O build 812 passou." }),
     },
   });
+  const heard: { code: unknown; changed?: true }[] = [];
+  w.f.pubsub.subscribe(channelTopic(w.channelId), (e) => {
+    const ev = e as { type: string; message?: { author: { type: string }; meta: { bodyCode?: unknown } } };
+    if (ev.type === "message.created" && ev.message?.author.type === "agent")
+      heard.push({
+        code: ev.message.meta.bodyCode ?? null,
+        ...((e as { changed?: true }).changed ? { changed: true } : {}),
+      });
+  });
   await w.say("@otto o build passou?");
   await w.settle();
   expect((await w.runs("otto"))[0]?.status).not.toBe("failed");
@@ -74,6 +84,8 @@ scenario("S29", "a provider outage parks the run, which finishes when the provid
   const after = (await w.posts("otto")).find((m) => m.id === notes[0]?.id);
   expect(after?.meta.bodyCode).toBe("provider_back");
   expect(after?.body).toBe("My AI is back.");
+  // That change reaches the apps as one in place, no answer of the run and no end of it: its working row stays.
+  expect(heard).toEqual([{ code: "provider_wait_down" }, { code: "provider_back", changed: true }, { code: null }]);
   await assertInvariants(w);
 });
 

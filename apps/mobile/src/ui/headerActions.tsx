@@ -30,11 +30,14 @@ export interface HeaderMenuItem {
   checked?: boolean;
   /** While what it does is under way (a switch being saved): shown, not pickable (iOS). */
   disabled?: boolean | undefined;
-  /** A second line under the label (iOS: the system's menu row's subtitle): what the choice holds now ("4 in line"). */
+  /**
+   * A second line under the label (iOS: the system's menu row's subtitle; Android: Body Small under the words): what the
+   * choice holds now ("4 in line").
+   */
   sub?: string | undefined;
   /**
    * The group it stands in: consecutive choices of one group form a section, with the system's line between sections
-   * (iOS: inline submenus). No choice in a group: one list, as before.
+   * (iOS: inline submenus; Android: Material 3's divider). No choice in a group: one list, as before.
    */
   section?: string | undefined;
 }
@@ -449,18 +452,34 @@ export function BarMenu({ action, onPick }: { action: Described; onPick: (index:
   const { colors, scheme } = useTheme();
   const [open, setOpen] = useState(false);
   if (!compose) return null;
-  const { DropdownMenu, DropdownMenuItem, Host, RNHostView, SelectableDropdownMenuItem, Text: Label } = compose;
+  const { Column, DropdownMenu, DropdownMenuItem, Host, HorizontalDivider, RNHostView, SelectableDropdownMenuItem } =
+    compose;
+  const { Text: Label } = compose;
+  const menu = action.menu ?? [];
   const choose = (j: number) => () => {
     setOpen(false);
     onPick(j);
   };
   // A row's words, in the row's Label Large (Compose's text takes no style from the row: it is set here), in ink or,
-  // destructive, the danger color.
-  const words = (m: Omit<HeaderMenuItem, "onPress">) => (
+  // destructive, the danger color; its second line (`sub`) under them in Body Small, in the menu's icon color.
+  const label = (m: Omit<HeaderMenuItem, "onPress">) => (
     <Label color={m.destructive ? colors.danger : colors.ink} style={{ typography: "labelLarge" }}>
       {m.label}
     </Label>
   );
+  const words = (m: Omit<HeaderMenuItem, "onPress">) =>
+    m.sub ? (
+      <Column>
+        {label(m)}
+        <Label color={colors.muted} style={{ typography: "bodySmall" }}>
+          {m.sub}
+        </Label>
+      </Column>
+    ) : (
+      label(m)
+    );
+  // A new group (`section`) starts under Material 3's divider, 8 above and below it.
+  const startsGroup = (j: number) => j > 0 && menu[j]?.section !== menu[j - 1]?.section;
   // Our icon in the row: React Native's drawing hosted in the Compose row (it is the app's own on Android), in the
   // menu's icon color or, destructive, the danger color.
   const glyph = (name: IconName, color: string) => (
@@ -480,11 +499,21 @@ export function BarMenu({ action, onPick }: { action: Described; onPick: (index:
             modifiers={ANCHOR}
           >
             <DropdownMenu.Items>
-              {(action.menu ?? []).map((m, j) =>
+              {menu.flatMap((m, j) => [
+                ...(startsGroup(j) && composeModifiers
+                  ? [
+                      <HorizontalDivider
+                        key={`divider:${m.label}`}
+                        color={colors.separator}
+                        modifiers={[composeModifiers.padding(0, 8, 0, 8)]}
+                      />,
+                    ]
+                  : []),
                 m.checked !== undefined ? (
                   <SelectableDropdownMenuItem
                     key={m.label}
                     selected={m.checked}
+                    enabled={!m.disabled}
                     onClick={choose(j)}
                     colors={{ containerColor: colors.chrome, selectedContainerColor: colors.tonal }}
                   >
@@ -497,12 +526,12 @@ export function BarMenu({ action, onPick }: { action: Described; onPick: (index:
                     <SelectableDropdownMenuItem.Text>{words(m)}</SelectableDropdownMenuItem.Text>
                   </SelectableDropdownMenuItem>
                 ) : (
-                  <DropdownMenuItem key={m.label} onClick={choose(j)}>
+                  <DropdownMenuItem key={m.label} enabled={!m.disabled} onClick={choose(j)}>
                     <DropdownMenuItem.LeadingIcon>{glyph(m.icon, tint(m))}</DropdownMenuItem.LeadingIcon>
                     <DropdownMenuItem.Text>{words(m)}</DropdownMenuItem.Text>
                   </DropdownMenuItem>
                 ),
-              )}
+              ])}
             </DropdownMenu.Items>
           </DropdownMenu>
         </Host>

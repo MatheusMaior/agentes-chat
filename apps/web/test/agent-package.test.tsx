@@ -3,12 +3,20 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import type { PackageCard } from "@agenteschat/client";
+import type { PackageCard, PluginInstall, PluginInstallInput } from "@agenteschat/client";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { setNavigateAway } from "@/lib/navigate";
-import { installedStudio, largerStudio, packageStory, studioApps } from "../stories/chat/agent-package";
+import {
+  heygenOn,
+  installedStudio,
+  installedVideo,
+  largerStudio,
+  packageStory,
+  studioApps,
+  studioVideo,
+} from "../stories/chat/agent-package";
 import { toastAction, whoCheck } from "./catalog";
-import { createFakeApi, LODI_ID, ORG_ID, seedDm, seedState, withRightHand } from "./fake-api";
+import { createFakeApi, LODI_ID, meWithRole, ORG_ID, seedDm, seedState, withRightHand } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
 afterEach(() => {
@@ -119,14 +127,29 @@ test("the Lodi package shows its avatars, reviews the contents as plain text, an
   expect(document.body.textContent).toContain("Estúdio Maré instalado");
 });
 
-const show = async (card: PackageCard) => {
-  const story = packageStory(card);
+const show = async (
+  card: PackageCard,
+  { installs = [], member = false }: { installs?: PluginInstall[]; member?: boolean } = {},
+) => {
+  const story = packageStory(card, installs);
   const state = story.state(seedState());
+  // A member who talks to agents, and neither manages them nor the workspace's connectors.
+  if (member) meWithRole(state, ["talk_to_agents", "dm_agents"]);
   const api = createFakeApi(state);
   story.prepare(api);
+  // What the card asks the server to install, as it asks.
+  const installed: PluginInstallInput[] = [];
+  const plugins = api.plugins;
+  if (plugins) {
+    const install = plugins.install;
+    plugins.install = (orgId, input) => {
+      installed.push(structuredClone(input));
+      return install(orgId, input);
+    };
+  }
   await renderApp(`/org/${ORG_ID}/dm/agent/${LODI_ID}`, { api });
   await settle(12);
-  return { api, calls: () => state.calls.filter((call) => call.method === "customConnectors.connect") };
+  return { api, installed, calls: () => state.calls.filter((call) => call.method === "customConnectors.connect") };
 };
 
 test("a larger package keeps the position with the arrows as the selected agent changes", async () => {
@@ -235,4 +258,64 @@ test("someone else reading a shared receipt cannot authorize apps for its sender
   const { calls } = await show({ ...installedStudio, forUserId: "u-joao" });
   expect(screen().queryByRole("button", { name: "Conectar · Notion" })).toBeNull();
   expect(calls()).toHaveLength(0);
+});
+
+test("a plugin the package asks for shows its agent and why, and its sender installs it from the card once the package is in", async () => {
+  // Before it is in: what it asks and for whom, nothing to press, nothing sent.
+  const before = await show(studioVideo);
+  let card = within(screen().getByRole("group", { name: "Pacote de agentes" }));
+  const row = card
+    .getByText("Record the weekly video with Luma's avatar.")
+    .closest(".agent-package__app") as HTMLElement;
+  expect(row.querySelector(".ac-mediarow__head")?.textContent).toBe("HeyGen@luma");
+  expect(card.queryByRole("button", { name: /HeyGen/ })).toBeNull();
+  expect(card.queryByText("Instalar um plugin liga Rodar código no agente.")).toBeNull();
+  expect(before.installed).toHaveLength(0);
+  cleanup();
+
+  // In: Install, what it also does, then the plugin's own flow, sent with the card it came from.
+  const after = await show(installedVideo);
+  card = within(screen().getByRole("group", { name: "Pacote de agentes" }));
+  expect(card.getByText("0 de 1")).toBeTruthy();
+  expect(card.getByText("Instalar um plugin liga Rodar código no agente.")).toBeTruthy();
+  await click(card.getByRole("button", { name: "Instalar · HeyGen · @luma" }));
+  expect(after.installed).toEqual([{ plugin: "heygen", agentId: "a-luma", fromPackage: "m-card" }]);
+  const flow = screen().getByRole("dialog", { name: "HeyGen na Luma" });
+  expect(within(flow).getByRole("img", { name: "Código para digitar no HeyGen: WXYZ2345" })).toBeTruthy();
+  await click(within(flow).getByRole("button", { name: "Fechar" }));
+  // Under way: the card picks it up where it is.
+  expect(card.getByRole("button", { name: "Continuar · HeyGen · @luma" })).toBeTruthy();
+  cleanup();
+
+  // Someone else's receipt, as with its apps: the sender's to install, so nothing of it here.
+  const shared = await show({ ...installedVideo, forUserId: "u-joao" });
+  expect(screen().queryByText("Record the weekly video with Luma's avatar.")).toBeNull();
+  expect(screen().queryByRole("button", { name: /HeyGen/ })).toBeNull();
+  expect(shared.installed).toHaveLength(0);
+});
+
+test("a package's plugin says who installs it to a sender who may not, starts again when it stopped, and shows it done", async () => {
+  await show(installedVideo, { member: true });
+  let card = within(screen().getByRole("group", { name: "Pacote de agentes" }));
+  expect(card.getByText("Um admin instala")).toBeTruthy();
+  expect(card.queryByRole("button", { name: /HeyGen/ })).toBeNull();
+  expect(card.queryByText("Instalar um plugin liga Rodar código no agente.")).toBeNull();
+  cleanup();
+
+  const failed = await show(installedVideo, {
+    installs: [heygenOn("a-luma", { status: "failed", step: "program", error: "program_failed", detail: {} })],
+  });
+  card = within(screen().getByRole("group", { name: "Pacote de agentes" }));
+  await click(card.getByRole("button", { name: "Tentar de novo · HeyGen · @luma" }));
+  expect(failed.installed).toEqual([{ plugin: "heygen", agentId: "a-luma", fromPackage: "m-card" }]);
+  cleanup();
+
+  await show(installedVideo, {
+    installs: [heygenOn("a-luma", { status: "ready", step: null, account: "luma@example.com", detail: {} })],
+  });
+  card = within(screen().getByRole("group", { name: "Pacote de agentes" }));
+  expect(card.getByText("1 de 1")).toBeTruthy();
+  expect(card.queryByText("Instalar um plugin liga Rodar código no agente.")).toBeNull();
+  await click(card.getByRole("button", { name: "Conectado · HeyGen · @luma" }));
+  expect(screen().getByRole("dialog", { name: "HeyGen conectado" })).toBeTruthy();
 });

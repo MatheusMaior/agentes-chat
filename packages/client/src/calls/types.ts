@@ -55,6 +55,8 @@ export interface CallStarted {
 export interface CallVoiceOption {
   id: string;
   word: string;
+  /** Other voices that sound as this one does, and stand under it in a picker. */
+  also?: string[];
 }
 
 /** The words voices are named by (`call.voiceWords.*`). */

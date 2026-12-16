@@ -314,6 +314,17 @@ describe("what a row chooses and saves", () => {
     expect(aiChoiceOf(epRow, now)).toEqual({ brain: "model", key: "k_ep", model: customModel, effort: "medium" });
     expect(aiChoiceOf(otherRow, now)).toEqual({ brain: "model", key: "k_other", model: "auto", effort: null });
   });
+
+  test("on the API, the model is the agent's own, which its brain's view leaves out", () => {
+    const brain = { brain: "model" as const, account: null, model: null, effort: null, computer: null };
+    const agent = { kind: "agent" as const, agentId: "a" };
+    expect(currentOf(agent, { brain, apiModel: "claude-sonnet-5-5" })).toMatchObject({ model: "claude-sonnet-5-5" });
+    // Not known yet: the view's own, as before.
+    expect(currentOf(agent, { brain })).toMatchObject({ model: null });
+    // A computer's brain says its model itself.
+    const onPlan = { ...brain, brain: "claude_code" as const, account: "w1", model: "opus" };
+    expect(currentOf(agent, { brain: onPlan, apiModel: "claude-sonnet-5-5" })).toMatchObject({ model: "opus" });
+  });
 });
 
 describe("nextAccounts follows the one order and the server's word", () => {

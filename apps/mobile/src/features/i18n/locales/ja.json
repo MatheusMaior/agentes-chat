@@ -435,6 +435,13 @@
     "uploadFailed": "ファイルを送信できませんでした。",
     "doubleTapHint": "ダブルタップ = 👍",
     "react": "リアクション",
+    "hold": {
+      "more": "その他",
+      "moreReactions": "ほかのリアクション",
+      "seePhotos_other": "{{count}}枚の写真を見る",
+      "seeVideos_other": "{{count}}本の動画を見る",
+      "seeAll_other": "{{count}}件すべて見る"
+    },
     "attach": {
       "remove": "{{name}}を外す",
       "waiting": "{{name}}、送信待ち",
@@ -1176,6 +1183,7 @@
     "sendCopy": "コピーを送信",
     "savePhotos": "写真に保存",
     "drive": "Driveで表示",
+    "showInChat": "会話で表示",
     "saved": "写真に保存しました",
     "photosDenied": "写真へのアクセスがありません",
     "photosDeniedSub": "画像を保存するには、設定で許可してください。",
@@ -1189,6 +1197,15 @@
     "next": "次の画像",
     "noPreviewTitle": "プレビューなし",
     "noPreview": "このファイルはアプリでは開けません。別のアプリに送って開いてください。",
+    "album": {
+      "photos_other": "写真{{count}}枚",
+      "videos_other": "動画{{count}}本",
+      "both": "{{photos}}、{{videos}}",
+      "videoOf": "動画 {{index}}/{{count}}",
+      "saveAll_other": "{{count}}件を写真に保存",
+      "saving": "写真に保存しています…",
+      "savedAll_other": "{{count}}件を写真に保存しました"
+    },
     "video": {
       "play": "再生",
       "pause": "一時停止",

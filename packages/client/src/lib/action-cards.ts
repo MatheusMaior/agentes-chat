@@ -21,6 +21,7 @@ import {
   WORKSPACE_ACTION_IDS,
   type WorkspaceActionCard,
 } from "../api/types";
+import { isPluginId } from "../plugins/types";
 import type { Level } from "./access-levels";
 import { alwaysKindOfWords, workspaceActionContext, workspaceActionWords } from "./actions";
 import { type AppPage, isAppPage } from "./app-pages";
@@ -33,6 +34,7 @@ import { agentGrammar } from "./grammar";
 import { serverBody } from "./message-body";
 import { aiStateOf, PLAN_BRAIN } from "./no-ai";
 import type { Permission } from "./permissions";
+import { pluginName } from "./plugins";
 import { COMPUTER_KEYS, COMPUTERS_ROW } from "./roles";
 import { type TeamWeekCard, teamWeekCardOf } from "./team-week";
 import { type UsagePauseCard, usagePauseCardOf } from "./usage-pause";
@@ -669,6 +671,11 @@ export function actionCardOf(meta: Record<string, unknown> | null | undefined): 
             mcp.agents.length > 0 &&
             mcp.agents.every((a) => typeof a === "string"),
         ))) &&
+    (bundle.plugins === undefined ||
+      (Array.isArray(bundle.plugins) &&
+        bundle.plugins.every(
+          (p) => p && typeof p.plugin === "string" && typeof p.agent === "string" && typeof p.why === "string",
+        ))) &&
     Array.isArray(bundle.schedules) &&
     bundle.totals
   )
@@ -1198,6 +1205,12 @@ export function packageSections(t: TFunction, locale: string, data: PackageDetai
     rows.push({
       title: `${t("agentPackage.apps")} · ${mcp.label}`,
       text: [mcp.why, mcp.agents.map((a) => `@${a}`).join(" · "), mcp.connector ?? mcp.url].join("\n"),
+    });
+  }
+  for (const request of data.plugins ?? []) {
+    rows.push({
+      title: `${t("plugins.settings.title")} · ${isPluginId(request.plugin) ? pluginName(t, request.plugin) : request.plugin}`,
+      text: [request.why, `@${request.agent}`].join("\n"),
     });
   }
   for (const skill of data.skills)

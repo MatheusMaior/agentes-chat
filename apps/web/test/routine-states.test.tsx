@@ -893,7 +893,11 @@ describe("an agent's routines on its page", () => {
     ]);
     await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}`, { api: r.api });
     await settle(8);
-    const row = screen().getByRole("button", { name: "Rotinas" });
+    // Com quem's row, by its title: it opens the agent's routines.
+    const row = [...document.querySelectorAll<HTMLElement>("button.ac-setrow")].find(
+      (r) => r.querySelector(".ac-setrow__title")?.textContent === "Rotinas",
+    );
+    if (!row) throw new Error("No Rotinas row");
     // One of them is on: the row says no "paused" for them all.
     expect(row.textContent).not.toContain("pausada");
     await act(async () => fireEvent.click(row));

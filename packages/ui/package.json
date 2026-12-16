@@ -47,6 +47,8 @@
     "./channel-refs": "./src/channel-refs.ts",
     "./chart-block": "./src/chart-block.ts",
     "./diff": "./src/diff.ts",
+    "./emoji-data": "./src/emoji-data.ts",
+    "./file-name": "./src/file-name.ts",
     "./format": "./src/format.ts",
     "./markdown": "./src/markdown.ts",
     "./media-grid": "./src/media-grid.ts",

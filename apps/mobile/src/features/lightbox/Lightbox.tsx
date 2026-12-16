@@ -33,9 +33,11 @@ import Animated, {
 } from "react-native-reanimated";
 import { scheduleOnRN, scheduleOnUI } from "react-native-worklets";
 import { haptics, useReducedMotion } from "@/ui";
-import { GAP, PageSlot, PageVideo, PLAYED_S, useViewerControls, ViewerBars, viewerStyles } from "../files/ImageViewer";
+import { requestComposerReply } from "../chat/composer-request";
+import { GAP, PageSlot, PageVideo, PLAYED_S, useViewerControls, viewerStyles } from "../files/ImageViewer";
 import { pictureKey, pictureWasDrawn, standInOf, usePicture } from "../files/source";
 import { keptStill } from "../files/VideoPlayer";
+import { ViewerBars } from "../files/ViewerBars";
 import type { VideoMoment } from "../files/video-controls";
 import { PageWait, ZoomPicture } from "../files/ZoomPicture";
 import type { PictureTap } from "../files/zoom";
@@ -227,12 +229,17 @@ function LightboxView({
   const { items } = open;
   const [index, setIndex] = useState(open.index);
   const [paging, setPaging] = useState(false);
-  const { chrome, zoomed, onTap, onZoom, onPage, setChrome } = useViewerControls();
+  const { chrome, zoomed, onTap, onZoom, onPage, setChrome, onBars } = useViewerControls();
   // A finger on a video's timeline: the pages hold still under it.
   const [holding, setHolding] = useState(false);
-  // Any touch on the bars starts a playing video's rest over (`ViewerVideo`): they go together.
+  // Any touch on the bars lets the page's tap under it go, and starts a playing video's rest over (`ViewerVideo`): they
+  // go together. A picture's pages aren't drawn again for it.
   const [restTick, setRestTick] = useState(0);
-  const touched = useCallback(() => setRestTick((n) => n + 1), []);
+  const videoInSight = items[index]?.kind === "video";
+  const touched = useCallback(() => {
+    onBars();
+    if (videoInSight) setRestTick((n) => n + 1);
+  }, [onBars, videoInSight]);
   // 0 at the tile, 1 open; closing once.
   const openProgress = useSharedValue(0);
   const closing = useSharedValue(false);
@@ -270,9 +277,45 @@ function LightboxView({
       animated,
     );
   }, []);
-  const requestClose = useCallback(() => {
-    scheduleOnUI(startClosing, refs[index] ?? null, hostRef, tileBoxes, index, openProgress, closing, animated);
-  }, [refs, index, hostRef, tileBoxes, openProgress, closing, animated]);
+  // `away`: it goes to another screen as it closes (the album's conversation), so it fades where it is rather than
+  // landing in a tile that leaves with its screen.
+  const requestClose = useCallback(
+    (away = false) => {
+      scheduleOnUI(
+        startClosing,
+        refs[index] ?? null,
+        hostRef,
+        tileBoxes,
+        index,
+        openProgress,
+        closing,
+        animated && !away,
+      );
+    },
+    [refs, index, hostRef, tileBoxes, openProgress, closing, animated],
+  );
+  const close = useCallback(() => requestClose(), [requestClose]);
+
+  // The message the pictures came with (ADR 0208's viewer): Reply answers it in its conversation, which takes the quote
+  // and the focus once it is in front (over it already, or back from the album's screen); "Show in conversation" goes
+  // back there from the album.
+  const from = open.from;
+  const reply = useMemo(() => {
+    if (!from || from.message.local) return undefined;
+    return () => {
+      requestComposerReply(from.message);
+      requestClose(Boolean(from.back));
+      from.back?.();
+    };
+  }, [from, requestClose]);
+  const show = useMemo(() => {
+    const back = from?.back;
+    if (!back) return undefined;
+    return () => {
+      requestClose(true);
+      back();
+    };
+  }, [from, requestClose]);
 
   // How much of it shows: all of it, but for a screen pushed from it (its conversation, the Drive).
   const shown = useSharedValue(1);
@@ -350,11 +393,11 @@ function LightboxView({
   useEffect(() => {
     if (aside) return;
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-      requestClose();
+      close();
       return true;
     });
     return () => sub.remove();
-  }, [requestClose, aside]);
+  }, [close, aside]);
 
   const backdrop = useAnimatedStyle(() => {
     const pulled = Math.min(Math.abs(pullY.value) / (screen.height / 2), 1);
@@ -409,7 +452,7 @@ function LightboxView({
     <Animated.View
       style={[StyleSheet.absoluteFill, showing]}
       pointerEvents={hidden ? "none" : "box-none"}
-      onAccessibilityEscape={requestClose}
+      onAccessibilityEscape={close}
       accessibilityElementsHidden={hidden}
       importantForAccessibility={hidden ? "no-hide-descendants" : "auto"}
     >
@@ -476,17 +519,20 @@ function LightboxView({
       </PagerView>
       <ViewerBars
         detail={detail}
+        items={items}
         index={index}
-        count={items.length}
         chrome={chrome}
         zoomed={zoomed}
         drag={drag}
         width={screen.width}
-        onClose={requestClose}
+        message={from?.message ?? null}
+        onClose={close}
         onTurn={turn}
         onLine={openLine}
         onDrive={leave}
         onTouch={touched}
+        onReply={reply}
+        onShow={show}
       />
     </Animated.View>
   );

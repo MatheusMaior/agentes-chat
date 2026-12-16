@@ -22,6 +22,11 @@ type Guide = {
   purpose: string;
   safety: string;
   signIn: string;
+  /** Plugins (ADR 0301, addendum of 2026-12-15): the heading, the rule, what installing one does, an example's why. */
+  plugins: string;
+  pluginRule: string;
+  pluginInstall: string;
+  video: string;
   send: string;
   archive: string;
   review: string;
@@ -69,6 +74,7 @@ export function packageGuide(words: Guide): HelpDocument {
     ],
   };
   const mcps = [{ connector: "notion", agents: ["luma"], why: words.purpose }];
+  const plugins = [{ plugin: "heygen", agent: "luma", why: words.video }];
   const example = {
     ...mini,
     agents: [
@@ -81,6 +87,7 @@ export function packageGuide(words: Guide): HelpDocument {
     ],
     ...resources,
     mcps,
+    plugins,
   };
   const skill = [
     "---",
@@ -120,6 +127,10 @@ export function packageGuide(words: Guide): HelpDocument {
     "",
     words.safety,
     "",
+    `## ${words.plugins}`,
+    "",
+    words.pluginRule,
+    "",
     `## ${words.send}`,
     "",
     words.validate,
@@ -146,6 +157,11 @@ export function packageGuide(words: Guide): HelpDocument {
         id: "mcps",
         heading: words.connections,
         blocks: [words.safety, { code: JSON.stringify({ mcps }, null, 2) }, words.signIn],
+      },
+      {
+        id: "plugins",
+        heading: words.plugins,
+        blocks: [words.pluginRule, { code: JSON.stringify({ plugins }, null, 2) }, words.pluginInstall],
       },
       { id: "send", heading: words.send, blocks: [words.archive, { code: pack }, words.review] },
     ],

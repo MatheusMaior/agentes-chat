@@ -288,7 +288,7 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
       "Copy the block below into a file named `SKILL.md`. Zip that file alone as `create-agent-package.zip`. In **Skills › Teach something new › .zip file** on the web or **Skills › Install skill › Upload .zip** on your phone, choose the ZIP, install the skill and select the agent that will use it.",
     ask: "Try asking “Create an .agentes package for a two-person video team. Include an editing board, a wiki guide and a Notion connection for the scriptwriter only.”",
     description:
-      "Use when creating, reviewing or fixing a .agentes package of agents, skills, wiki pages, a board, routines and MCP requests for Lodi.",
+      "Use when creating, reviewing or fixing a .agentes package of agents, skills, wiki pages, a board, routines, MCP requests and plugins for Lodi.",
     plan: "Agree on the role and output of each agent. Confirm the time zone for routines and who needs each app. Use only files supplied or created for this team.",
     optional:
       "The skill example shows the optional fields. Omit anything the person did not request. Include up to 40 skills, 100 wiki pages, 40 columns, 100 tasks and 20 routines. Use todo, in_progress, in_review, done or canceled for stage. Use HH:mm and an IANA time zone. Omit weekdays to run daily.",
@@ -309,6 +309,12 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
       "Request up to 10 connections in mcps. Give the handles in agents and the reason in why. Use connector for a catalog ID or url for a public HTTPS address without parameters. Never include keys, tokens, passwords, headers or commands.",
     signIn:
       "After installation, choose **Connect** on Lodi’s card and sign in to the service. Enter a key only in the connection form if requested. A new personal account gives the named agents read and write access. For an existing account, choose **Review access**. You can return to the card later.",
+    plugins: "Request plugins",
+    pluginRule:
+      "Request up to 10 plugins in plugins, each for one agent. Give the ID in plugin (heygen, whatsapp, x-api, telegram, app-store-connect or google-play), the handle in agent and the reason in why. Never include keys, accounts, phone numbers or commands.",
+    pluginInstall:
+      "After installation, choose **Install** beside each plugin on Lodi’s card and follow its steps. Installing a plugin turns on **Run code** for its agent.",
+    video: "Turn approved scripts into avatar videos.",
     send: "Package the files and send them to Lodi",
     archive:
       "Zip the contents of team with manifest.json at the top. Save it as `team.agentes`. You can also run this code with Python 3 in the folder containing team.",

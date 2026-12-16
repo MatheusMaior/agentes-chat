@@ -18,6 +18,17 @@ export interface PackageMcp {
   agents: string[];
 }
 
+/**
+ * A plugin the package asks for on one of its agents (ADR 0301, addendum of 2026-12-15): a request only. The plugin is
+ * one of the server's own (`PLUGIN_IDS`, ADR 0280), installed after the package from the card, by its own flow.
+ */
+export interface PackagePlugin {
+  plugin: string;
+  /** The agent's handle in the package. */
+  agent: string;
+  why: string;
+}
+
 export interface PackageCard {
   kind: "agent_package";
   state: "pending" | "installed" | "declined" | "invalid";
@@ -30,6 +41,7 @@ export interface PackageCard {
   description: string;
   agents: PackageAgent[];
   mcps?: PackageMcp[];
+  plugins?: PackagePlugin[];
   schedules: Omit<PackageDetails["routines"][number], "prompt">[];
   totals: { skills: number; pages: number; columns: number; tasks: number; routines: number; scripts: number };
   problem?: "archive" | "manifest" | "reference" | "files" | "limit" | "multiple";
@@ -39,6 +51,7 @@ export interface PackageCard {
 export interface PackageDetails {
   agents: (PackageAgent & { instructions: string })[];
   mcps?: PackageMcp[];
+  plugins?: PackagePlugin[];
   skills: {
     name: string;
     description: string;

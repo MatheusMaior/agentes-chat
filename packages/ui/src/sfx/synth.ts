@@ -27,6 +27,9 @@ export const SOUNDS = [
   "ringBack",
   "callStart",
   "callEnd",
+  "callDown",
+  "reconnecting",
+  "reconnected",
   "mute",
   "unmute",
   "personJoin",
@@ -458,6 +461,42 @@ const SCORE: Record<SoundName, [peak: number, score: Score]> = {
       v(o, 0, "E6", { d: 0.18, g: 0.8 });
       v(o, 0.08, "B5", { d: 0.2, g: 0.75 });
       v(o, 0.16, "E5", { d: 0.45, g: 0.8 });
+    },
+  ],
+  // The call's connection dropped (it comes back by itself): a slow sag down to the low E, unlike `callEnd`'s quick
+  // steps, so a drop never sounds like the call ending.
+  callDown: [
+    0.6,
+    (o, v, s) => {
+      if (s === "tactile") {
+        v(o, 0, "B4", { d: 0.14, g: 0.7 });
+        v(o, 0.11, "G4", { d: 0.16, g: 0.65 });
+        v(o, 0.24, "E4", { d: 0.5, g: 0.8 });
+        noise(o, { t: 0.24, d: 0.05, g: 0.2, type: "lp", fc: 500 });
+      } else if (s === "sky") {
+        v(o, 0, "E5", { d: 0.55, g: 0.8, from: 1.5, glide: 0.32 });
+        v(o, 0.26, "G4", { d: 0.5, g: 0.5 });
+      } else {
+        v(o, 0, "E5", { d: 0.45, g: 0.8, from: 2, glide: 0.34 });
+        v(o, 0.3, "E4", { d: 0.25, g: 0.6 });
+      }
+    },
+  ],
+  // Still trying: a soft ping and its echo, repeated by the app while it reconnects, so it stays quiet and short.
+  reconnecting: [
+    0.4,
+    (o, v, s) => {
+      if (s === "tactile") noise(o, { d: 0.01, g: 0.2, type: "bp", fc: 2400, q: 2.5 });
+      v(o, 0, "G#5", { d: 0.16, g: 0.7 });
+      v(o, 0.2, "G#5", { d: 0.24, g: 0.35 });
+    },
+  ],
+  // Back in the call: one quick leap up, lighter than `callStart` (nothing new started).
+  reconnected: [
+    0.6,
+    (o, v) => {
+      v(o, 0, "E6", { d: 0.07, g: 0.6 });
+      v(o, 0.06, "B6", { d: 0.32, g: 0.8 });
     },
   ],
   // The person's own mic: the quietest of all, one short step down to mute and back up to unmute.

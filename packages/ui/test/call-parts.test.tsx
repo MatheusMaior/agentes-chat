@@ -133,6 +133,20 @@ describe("CallTile", () => {
     expect(joining.container.querySelector(".ac-pixspin")).toBeNull();
   });
 
+  test("a dropped connection dims the tile under one mark: the loader while it tries, the alert once it gave up", () => {
+    const trying = render(
+      <CallTile name="Ada" face={face} video={<canvas />} dropped={{ words: "Reconnecting", trying: true }} />,
+    );
+    const tile = trying.container.firstElementChild as HTMLElement;
+    expect(tile.hasAttribute("data-dropped")).toBe(true);
+    const mark = within(trying.container).getByRole("img", { name: "Reconnecting" });
+    expect(mark.querySelector(".ac-pixspin")).not.toBeNull();
+    const lost = render(<CallTile name="Ada" face={face} dropped={{ words: "Couldn't reconnect", trying: false }} />);
+    const gaveUp = within(lost.container).getByRole("img", { name: "Couldn't reconnect" });
+    expect(gaveUp.querySelector(".ac-pixspin")).toBeNull();
+    expect(render(<CallTile name="Ada" face={face} />).container.querySelector(".ac-call-tile__dropped")).toBeNull();
+  });
+
   test("a camera covers the face; speaking and the agent's state show on the tile", () => {
     const { container } = render(
       <CallTile name="Ada" face={face} video={<canvas />} speaking state="joining" chip="Ada will join in a moment" />,

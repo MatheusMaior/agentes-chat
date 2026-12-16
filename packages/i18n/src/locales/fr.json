@@ -3086,6 +3086,8 @@
     "emoji": "Emoji",
     "uploading": "envoi…",
     "uploadFailed": "n'a pas été envoyé",
+    "fileUploading": "Envoi…",
+    "fileNotSent": "Non envoyé",
     "removeFile": "Retirer {{name}}",
     "dropFileTitle": "Déposez pour joindre",
     "dropFileNote": "Les fichiers restent dans le brouillon de cette conversation jusqu’à ce que vous les envoyiez.",
@@ -4354,7 +4356,9 @@
     "never": {
       "title": "Ne jamais demander",
       "text": "Ne demande rien, même pour un merge, un deploy ou un paiement. Exception : dans une exécution lancée par le webhook d'une routine ou par une app intégrée, il ne lance pas de commandes sur l'ordinateur et ne modifie pas les apps connectées au-delà des actions de la routine, sauf si le webhook vient d'un de vos systèmes.",
-      "when": "Jamais"
+      "when": "Jamais",
+      "short": "Ne demande rien, même pour un merge, un deploy ou un paiement.",
+      "exception": "Exception : dans une exécution lancée par le webhook d'une routine ou par une app intégrée, il ne lance pas de commandes sur l'ordinateur et ne modifie pas les apps connectées au-delà des actions de la routine, sauf si le webhook vient d'un de vos systèmes."
     },
     "change": "Changer quand il demande",
     "whenAsks": "Demander avant d’agir",
@@ -6764,10 +6768,8 @@
       "offline": "{{computer}} est hors ligne. {{name}} répondra de nouveau à son retour.",
       "offline_female": "{{computer}} est hors ligne. {{name}} répondra de nouveau à son retour.",
       "open": {
-        "brain": "Changer qui réfléchit",
         "computer": "Changer où il travaille",
-        "computer_female": "Changer où elle travaille",
-        "browser": "Changer le navigateur"
+        "computer_female": "Changer où elle travaille"
       },
       "saved": {
         "brain": "{{name}} réfléchit maintenant avec {{brain}}.",
@@ -7244,16 +7246,9 @@
       "does": "Ce que fait {{name}}",
       "does_female": "Ce que fait {{name}}",
       "readAll": "Tout lire",
-      "recent": "Travail récent",
       "seeAll": "Tout voir",
-      "uses": "Peut utiliser",
       "changeAccess": "Modifier l'accès",
-      "levelRead": "{{name}} · consulte seulement",
-      "levelWrite": "{{name}} · consulte et modifie, demande avant les actions sensibles",
-      "levelCustom": "{{name}} · certaines actions",
       "seeAccess": "Voir l'accès",
-      "noConnectors": "Aucune app autorisée.",
-      "andMore": "et {{count}} de plus",
       "who": "Qui répond de lui",
       "who_female": "Qui répond d'elle",
       "ownerRole": "Propriétaire · reçoit les approbations et les alertes de budget",
@@ -7265,7 +7260,24 @@
       "paused": "en pause",
       "spentOf": "{{spent}} sur {{limit}} en {{month}}",
       "percent": "{{percent}} du budget de l'agent",
-      "percentDefault": "{{percent}} du budget par défaut de l'espace de travail"
+      "percentDefault": "{{percent}} du budget par défaut de l'espace de travail",
+      "appsNow": {
+        "read": "{{agent}} ne fait plus que lire dans {{name}}.",
+        "write": "{{agent}} lit et écrit désormais dans {{name}}.",
+        "none": "{{agent}} n’utilise plus {{name}}."
+      },
+      "addFromWorkspace": "Dans cet espace de travail",
+      "opensStore": "Ouvre la boutique d'apps",
+      "noAppsTitle": "{{name}} n'utilise encore aucune app",
+      "noAppsText": "Donnez-lui une app et il y travaille pour vous.",
+      "noAppsText_female": "Donnez-lui une app et elle y travaille pour vous.",
+      "builtinCount_zero": "Les {{total}} désactivés",
+      "builtinCount_one": "{{count}} sur {{total}} activé",
+      "builtinCount_many": "{{count}} sur {{total}} activés",
+      "builtinCount_other": "{{count}} sur {{total}} activés",
+      "builtinChange": "Modifier",
+      "builtinSaved": "Outils intégrés de {{name}} enregistrés.",
+      "openInInstructions": "Ouvrir dans l'onglet Instructions"
     },
     "instructions": {
       "showDiff": "Voir ce qui a changé",
@@ -15192,7 +15204,6 @@
     },
     "label": "Quels dépôts",
     "all": "Tous les dépôts",
-    "allLower": "tous les dépôts",
     "none": "Aucun dépôt",
     "noneChosen": "Aucun dépôt choisi.",
     "count_one": "{{count}} dépôt",
@@ -17055,10 +17066,6 @@
     "asks_one": "{{count}} action demande d'abord votre approbation",
     "asks_many": "{{count}} actions demandent d'abord votre approbation",
     "asks_other": "{{count}} actions demandent d'abord votre approbation",
-    "see": "Voir",
-    "seeAsks": "Voir ce qui demande une approbation",
-    "agentTitle": "Ce que {{name}} peut utiliser",
-    "agentSub": "Par app et par sujet. Par défaut, les actions sensibles demandent une approbation.",
     "instructions": {
       "title": "Instructions du serveur",
       "hint": "Les agents qui utilisent ces outils reçoivent ce texte après leurs propres instructions.",
@@ -24490,6 +24497,9 @@
     "showApps": "Voir les {{total}} applications",
     "fewer": "Afficher moins",
     "unavailable": "Indisponible",
+    "pluginAsk": "Un admin l’installe",
+    "installPlugin": "Installer",
+    "pluginsRunCode": "Installer un plugin active Exécuter du code pour son agent.",
     "title": "Pack d’agents",
     "install": "Installer le pack",
     "review": "Vérifier le contenu",
@@ -26979,6 +26989,12 @@
     "stage": "L'appel",
     "connecting": "Connexion",
     "reconnecting": "Reconnexion",
+    "drop": {
+      "title": "Reconnexion…",
+      "body": "Vous reprendrez là où vous en étiez.",
+      "lost": "Impossible de se reconnecter",
+      "lostBody": "La connexion n'est pas revenue en 2 minutes."
+    },
     "chip": {
       "thinking": "Réfléchit"
     },

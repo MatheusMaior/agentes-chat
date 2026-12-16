@@ -7,7 +7,8 @@ import {
   vaultAad,
 } from "@agenteschat/adapters";
 import { eq, inArray, schema } from "@agenteschat/db";
-import { PLUGIN_RECIPES, setAgentHold, setOrgStanding } from "@agenteschat/engine";
+import { openPersonAgentDm, PLUGIN_RECIPES, rightHandId, setAgentHold, setOrgStanding, zip } from "@agenteschat/engine";
+import type { PackageCard } from "@agenteschat/tokens/agent-package";
 import {
   type Browser,
   browser,
@@ -824,4 +825,113 @@ test("App Store Connect: its key stays on the server; the computer's credential 
   expect((await token(`Bearer ${credential}`)).status).toBe(401);
   const gone = await w.api(`/plugins/${plugin.id}`, { method: "DELETE" });
   expect([gone.status, (await errorOf(gone)).code]).toEqual([404, "plugin.not_found"]);
+});
+
+/**
+ * An .agentes package sent to Lodi in the owner's DM (ADR 0301), asking for HeyGen on Luma: Lodi's card, as the
+ * owner's app reads it, and the call that installs the package from it.
+ */
+async function packageWithHeyGen(w: Workspace) {
+  const ownerId = await meId(w.owner);
+  const lodiId = await rightHandId(t.db, w.orgId);
+  if (!lodiId) throw new Error("Missing Lodi");
+  const dmId = (await openPersonAgentDm(t.db, w.orgId, ownerId, lodiId)).id;
+  const manifest = {
+    version: 1,
+    name: "Studio",
+    agents: [
+      { name: "Luma", handle: "luma", instructions: "Write the weekly video." },
+      { name: "Cadu", handle: "cadu", instructions: "Cut the clips." },
+    ],
+    plugins: [{ plugin: "heygen", agent: "luma", why: "Record the weekly video" }],
+  };
+  const form = new FormData();
+  const bytes = zip([["manifest.json", JSON.stringify(manifest)]]);
+  form.set("file", new File([new Uint8Array(bytes)], "studio.agentes", { type: "application/zip" }));
+  form.set("channelId", dmId);
+  const upload = await w.api("/artifacts/files", { method: "POST", body: form });
+  expect(upload.status).toBe(201);
+  const { id: fileId } = (await upload.json()) as { id: string };
+  const posted = await w.api(`/channels/${dmId}/messages`, {
+    json: { body: "", attachments: [fileId], clientId: crypto.randomUUID() },
+  });
+  expect(posted.status).toBe(201);
+  const source = (await posted.json()) as { id: string };
+  const listed = (await (await w.api(`/channels/${dmId}/messages`)).json()) as {
+    messages: { id: string; meta: { actionCard?: PackageCard } }[];
+  };
+  const message = listed.messages.find((m) => m.meta?.actionCard?.sourceMessageId === source.id);
+  const card = message?.meta.actionCard;
+  if (!message || !card) throw new Error("No package card");
+  const install = async () => {
+    const res = await w.api(`/agent-packages/${message.id}`, { json: { decision: "install", digest: card.digest } });
+    expect(res.status).toBe(200);
+    const [luma = "", cadu = ""] = ((await res.json()) as { card: PackageCard }).card.agentIds ?? [];
+    return { luma, cadu };
+  };
+  return { messageId: message.id, card, install, ownerId };
+}
+
+/** Whether the agent holds Run code (`sandbox:run`), as its own grant. */
+const runsCode = async (agentId: string) =>
+  (await t.db.select().from(schema.agentScopes).where(eq(schema.agentScopes.agentId, agentId))).some(
+    (g) => g.scope === "sandbox:run" && g.connectionId === null,
+  );
+
+test("a plugin an .agentes package asked for installs from Lodi's card, by its sender alone, and turns on Run code for its agent", async () => {
+  const w = await workspace();
+  const pkg = await packageWithHeyGen(w);
+  expect(pkg.card.plugins).toEqual([{ plugin: "heygen", agent: "luma", why: "Record the weekly video" }]);
+  const fromCard = (agentId: string, plugin = "heygen", api = w.api) =>
+    api("/plugins", { json: { plugin, agentId, fromPackage: pkg.messageId } });
+  const refusal = async (res: Response) => [res.status, (await errorOf(res)).code];
+
+  // Before the package is installed, its card installs nothing.
+  expect(await refusal(await fromCard(w.agentId))).toEqual([409, "agent_package.not_installed"]);
+  const { luma, cadu } = await pkg.install();
+  // The package's agents start without Run code (ADR 0301).
+  expect(await runsCode(luma)).toBe(false);
+
+  // Only what the card asked for: HeyGen on Luma. Not on Cadu, not another plugin, not someone else's card.
+  expect(await refusal(await fromCard(cadu))).toEqual([404, "agent_package.plugin"]);
+  expect(await refusal(await fromCard(luma, "whatsapp"))).toEqual([404, "agent_package.plugin"]);
+  expect(await refusal(await fromCard(luma, "heygen", w.asAna))).toEqual([404, "not_found"]);
+
+  // The plugin's own checks come next, and a refusal gives nothing: Luma's computer doesn't answer yet.
+  const mac = await pairComputer(t, w.api, { ...RUNNER, exec: true }, { name: "mac" });
+  await useComputer(w, luma, mac.machineId);
+  expect(await refusal(await fromCard(luma))).toEqual([409, "plugin.computer_offline"]);
+  expect(await runsCode(luma)).toBe(false);
+
+  const computer = fakeComputer();
+  await computer.hello(mac.token);
+  const res = await fromCard(luma);
+  expect(res.status).toBe(201);
+  const { plugin } = (await res.json()) as { plugin: Install & { installedByUserId: string } };
+  expect(plugin).toMatchObject({
+    plugin: "heygen",
+    agentId: luma,
+    status: "installing",
+    installedByUserId: pkg.ownerId,
+  });
+  // HeyGen's program runs on Luma's computer: Run code is on, given by the owner, once, in the audit.
+  expect(await runsCode(luma)).toBe(true);
+  expect(await runsCode(cadu)).toBe(false);
+  const [grant] = await t.db
+    .select()
+    .from(schema.agentScopes)
+    .where(eq(schema.agentScopes.agentId, luma))
+    .then((rows) => rows.filter((g) => g.scope === "sandbox:run"));
+  expect(grant?.grantedByUserId).toBe(pkg.ownerId);
+  const audits = await t.db.select().from(schema.auditLog).where(eq(schema.auditLog.targetId, luma));
+  expect(audits.filter((a) => a.action === "agent.access_changed").map((a) => a.details)).toEqual([
+    { scopes: ["sandbox:run"], plugin: "heygen" },
+  ]);
+  await until(
+    "the program",
+    async () => computer.step("install").length,
+    (n) => n === 1,
+  );
+  // Installed and under way: the card's call is the ordinary install's from here.
+  expect(await refusal(await fromCard(luma))).toEqual([409, "plugin.installed"]);
 });

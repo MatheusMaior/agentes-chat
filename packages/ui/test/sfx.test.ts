@@ -38,6 +38,14 @@ describe("synthesized sounds", () => {
     }
   });
 
+  test("a dropped call never sounds like one ending, and coming back never like one starting", () => {
+    for (const style of SOUND_STYLES) {
+      expect(renderSound(style, "callDown")).not.toEqual(renderSound(style, "callEnd"));
+      expect(renderSound(style, "reconnected")).not.toEqual(renderSound(style, "callStart"));
+      expect(renderSound(style, "reconnecting")).not.toEqual(renderSound(style, "ringBack"));
+    }
+  });
+
   test("a WAV: 16-bit mono PCM at the sample rate, the samples after a 44-byte header", () => {
     const samples = new Float32Array([0, 0.5, -1, 1]);
     const bytes = wavBytes(samples);

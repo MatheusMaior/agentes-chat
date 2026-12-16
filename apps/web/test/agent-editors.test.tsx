@@ -68,20 +68,20 @@ const click = async (el: Element) => {
 const updates = (state: FakeState) => state.calls.filter((c) => c.method === "agents.update").map((c) => c.args[2]);
 /** The overview's "Who it works with" card. */
 const withWhom = () => screen().getByRole("region", { name: "Com quem" });
-/** The fact sheet's "Who can edit" row, if shown. */
-const editorsRow = () => within(withWhom()).queryByRole("button", { name: "Quem pode editar" });
-const rowValue = (row: Element | null) => row?.querySelector(".agp-cell__value")?.textContent;
+/** Its "Who can edit" row, if shown. */
+const editorsRow = () => within(withWhom()).queryByRole("button", { name: /^Quem pode editar/ });
+const rowValue = (row: Element | null) => row?.querySelector(".ac-setrow__value")?.textContent;
 const choice = (inside: HTMLElement, name: RegExp) =>
   within(within(inside).getByRole("radiogroup", { name: "Quem pode editar a Ada" })).getByRole("radio", { name });
 const ONLY_WHO_LOOKS_AFTER = /^Só quem cuida da Ada/;
 const ALSO_SOME = /^Também algumas pessoas ou cargos/;
 
-describe("Who can edit on the overview's Who it works with card", () => {
+describe("Who can edit on the overview's Com quem card", () => {
   test("its row, after Who can talk: only who looks after it, or its owner then whom it names", async () => {
     await go();
     const rows = within(withWhom())
       .getAllByRole("button")
-      .map((b) => b.getAttribute("aria-label"));
+      .map((b) => b.querySelector(".ac-setrow__title")?.textContent);
     expect(rows.slice(0, 4)).toEqual(["Responsável", "Quem pode falar", "Quem pode editar", "Canais"]);
     expect(rowValue(editorsRow())).toBe("Só quem cuida dela");
     cleanup();
@@ -91,9 +91,7 @@ describe("Who can edit on the overview's Who it works with card", () => {
 
   test("its dialog: the two choices; a role picked and saved sends the whole lists", async () => {
     const { state } = await go();
-    const row = editorsRow() as HTMLElement;
-    await click(row);
-    expect(row.getAttribute("data-open")).toBe("true");
+    await click(editorsRow() as HTMLElement);
     const dialog = screen().getByRole("dialog", { name: "Quem pode editar a Ada" });
     expect(choice(dialog, ONLY_WHO_LOOKS_AFTER).getAttribute("aria-checked")).toBe("true");
     // Who looks after it, said by name; what editing is, and what stays with who edits agents.

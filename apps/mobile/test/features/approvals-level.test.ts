@@ -10,12 +10,15 @@ test("Aprovações on the agent's profile: one row with the level, a sheet only 
   expect(row).toContain("value={approvalsLevelLine(t, agent, update)}");
   expect(row).toContain("APPROVALS_LEVELS.map(");
   expect(row).toContain("sub: t(`approvalsLevel.${value}.text`)");
-  // Each line is a sentence: never cut to one line by a long language or large text.
-  expect(row).toContain("subLines: 3");
-  expect(read("features/shared/PickerSheet.tsx")).toContain("{ subLines: o.subLines }");
+  // Each line is read whole, "Never"'s exception included: never cut by a long language or large text.
+  expect(row).toContain("subLines: 0");
+  expect(read("features/shared/PickerSheet.tsx")).toContain("o.subLines !== undefined ? { subLines: o.subLines }");
   // The level changes in its row through the picker: the value's up-down mark, never a chevron to a screen. Only who
   // manages the agent (the server's `canManage`): the "Edit agents" key alone doesn't reach every agent.
-  expect(row).toMatch(/managesAgent\(agent\)\s*\? \{ menu: true, disabled: update\.isPending, onPress:/);
+  expect(row).toMatch(/managesAgent\(agent\)\s*\? \{ menu: true, disabled: busy, onPress:/);
+  // Its toast says the new choice, with Undo (the web overview's), off while either is on its way.
+  expect(row).toContain("const busy = change.isPending || undo.isPending;");
+  expect(row).toContain('label: t("approvalsLevel.undo")');
   expect(row).not.toContain('can(org, "manage_agents")');
   expect(row).not.toContain("chevron");
   // A failed save says so.
@@ -53,7 +56,7 @@ test("when an agent asks for approval: a row of the request's Next time, with th
   const details = read("features/approvals/RequestScreens.tsx");
   expect(details).toContain("{pending && when.shown ? (");
   expect(details).toMatch(
-    /label=\{when\.title\}\s*sub=\{when\.text\}\s*subLines=\{3\}\s*menu\s*disabled=\{when\.pending\}\s*onPress=\{when\.open\}/,
+    /label=\{when\.title\}\s*sub=\{when\.text\}\s*subLines=\{0\}\s*menu\s*disabled=\{when\.pending\}\s*onPress=\{when\.open\}/,
   );
   expect(details).not.toContain('t("approvalsLevel.change")');
   expect(read("features/approvals/ApprovalSheet.tsx")).not.toContain("useWhenAsks");

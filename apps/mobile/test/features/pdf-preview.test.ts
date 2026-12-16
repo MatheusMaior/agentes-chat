@@ -66,7 +66,7 @@ describe("a PDF's first page on its cards", () => {
     expect(tile).toContain(
       'if (info.view === "pdf") return <PdfCover detail={detail}>{fileCover(info, content.text)}</PdfCover>;',
     );
-    // The composer: read from the phone's file, in the type tile's box.
+    // The composer: read from the phone's file, on its card's sheet of paper.
     const strip = src("features/chat/AttachmentStrip.tsx");
     expect(strip).toContain("<LocalPdfPage uri={f.uri} />");
     // And on its message while it uploads, from the same file on the phone.

@@ -86,7 +86,8 @@ export async function pickUpPackage(
   }
 }
 
-async function packageMessage(db: Database, userId: string, orgId: string, id: string, lock = false) {
+/** Lodi's card of a package, for the person it was sent for, in a conversation they still read. */
+async function packageCardOf(db: Database, userId: string, orgId: string, id: string, lock = false) {
   const lookup = db
     .select()
     .from(messages)
@@ -102,9 +103,24 @@ async function packageMessage(db: Database, userId: string, orgId: string, id: s
   )
     throw new NotFoundError();
   const { membership } = await requireChannelAccess(db, userId, orgId, msg.channelId);
+  return { msg, card, membership, via: msg.authorAgentId };
+}
+
+async function packageMessage(db: Database, userId: string, orgId: string, id: string, lock = false) {
+  const { msg, card, membership, via } = await packageCardOf(db, userId, orgId, id, lock);
   if (!can(membership, "post") || !can(membership, "talk_to_agents")) throw new ForbiddenError();
   if (card.state !== "pending") throw new ConflictError("This package is already closed", "agent_package.closed");
-  return { msg, card, via: msg.authorAgentId };
+  return { msg, card, via };
+}
+
+/**
+ * The card of a package this person installed, for what it offers once installed: its plugins (`package-plugins.ts`).
+ * Its agents are the receipt's, by handle in manifest order (`agentIds`).
+ */
+export async function installedPackageCard(db: Database, userId: string, orgId: string, messageId: string) {
+  const { card } = await packageCardOf(db, userId, orgId, messageId);
+  if (card.state !== "installed") throw new ConflictError("Install the package first", "agent_package.not_installed");
+  return card;
 }
 
 async function readForReview(deps: ArtifactDeps, userId: string, orgId: string, card: PackageCard) {

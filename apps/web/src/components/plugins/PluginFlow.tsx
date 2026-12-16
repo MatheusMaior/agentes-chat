@@ -60,6 +60,8 @@ export interface PluginFlowState {
   installId: string | null;
   /** Sent from this window just now: the service's sign-in page opens by itself once it's ready. */
   sent?: boolean;
+  /** Lodi's card of the .agentes package that asked for it (its message): installed from there (ADR 0301). */
+  fromPackage?: string;
 }
 
 /** A key file as the form holds it: its text goes to the server as it is. */
@@ -125,7 +127,12 @@ function FlowDialog({
   const started = useRef(-1);
   const send = (values?: Record<string, string>) =>
     install.mutate(
-      { plugin: recipe.id, agentId: flow.agentId, ...(values ? { values } : {}) },
+      {
+        plugin: recipe.id,
+        agentId: flow.agentId,
+        ...(values ? { values } : {}),
+        ...(flow.fromPackage ? { fromPackage: flow.fromPackage } : {}),
+      },
       { onSuccess: (made) => onChange({ ...flow, installId: made.id, sent: true }) },
     );
   const asksFirst = recipe.fields.length > 0;

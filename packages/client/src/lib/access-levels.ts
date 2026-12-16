@@ -332,6 +332,22 @@ export async function saveLevels(
   return api.access.set(orgId, agentId, inputWithLevels(access, raw, changes));
 }
 
+/**
+ * `saveLevels`, also giving back the grants as they were before, as the PUT body that puts them back: "Undo" after a
+ * level saved at once, outside the page's save bar. Tools picked one by one ("Personalizado") come back as they were
+ * too, which no level could say.
+ */
+export async function saveLevelsUndoable(
+  api: Pick<ApiClient, "access" | "scopes">,
+  orgId: string,
+  agentId: string,
+  changes: Record<string, Level>,
+): Promise<{ saved: AgentAccess; before: AccessInput }> {
+  const [access, raw] = await Promise.all([api.access.get(orgId, agentId), api.scopes.get(orgId, agentId)]);
+  const saved = await api.access.set(orgId, agentId, inputWithLevels(access, raw, changes));
+  return { saved, before: inputFromAccess(access, raw) };
+}
+
 /** How a catalog connector's tool is used: sensitive ones always ask; `*.read` scopes only read. */
 export function catalogToolClass(tool: { scope: string; sensitive: boolean }): "read" | "write" | "approval" {
   if (tool.sensitive) return "approval";

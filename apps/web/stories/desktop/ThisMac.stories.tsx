@@ -8,7 +8,7 @@ import { ADA_ID, ENG_ID, ORG_ID, screen } from "../app";
 import type { DesktopApp } from "../desktop";
 import { inEng } from "../files/page";
 import { INVITED, out } from "../onboarding/setup";
-import { dialogOpen, press } from "../plays";
+import { dialogOpen, press, pressRow } from "../plays";
 
 // The computer the desktop app runs on, as the site shows it there: "this Mac", its one-click pairing, and the way to
 // This Mac's own settings wherever a choice is this computer's to make.
@@ -158,7 +158,7 @@ ComputerSettingsOffline.name = "The agent's computer settings, this Mac offline"
 export const ChangeComputer: StoryObj = screen(agent, {
   desktop: {},
   play: async () => {
-    await press(/Change where (he|she) works/);
+    await pressRow("Works on");
     await dialogOpen();
   },
 });
@@ -181,7 +181,7 @@ export const BrainToolOff: StoryObj = screen(agent, {
   },
   desktop: here(THIS_MAC),
   play: async () => {
-    await press("Change who thinks");
+    await pressRow("Account", "Thinks with");
     await dialogOpen();
   },
 });
@@ -192,7 +192,7 @@ export const ChangeBrowser: StoryObj = screen(agent, {
   state: browses,
   desktop: {},
   play: async () => {
-    await press("Change the browser");
+    await pressRow("Browser");
     await dialogOpen();
   },
 });

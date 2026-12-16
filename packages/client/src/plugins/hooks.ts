@@ -27,14 +27,22 @@ export const usePluginCatalog = (orgId: string, enabled = true) => {
   });
 };
 
-/** The workspace's plugins, every agent's. */
-export const usePlugins = (orgId: string, enabled = true) => {
+/** How often a list that follows an install under way is read again (`usePlugins`' `follow`). */
+export const PLUGIN_FOLLOW_MS = 5000;
+
+/**
+ * The workspace's plugins, every agent's. `follow`: read again while an install it picks is under way, for a screen that
+ * shows how one goes without its flow open (the phone hears no `plugins.changed`).
+ */
+export const usePlugins = (orgId: string, enabled = true, follow?: (p: PluginInstall) => boolean) => {
   const api = useApi();
   return useQuery({
     queryKey: keys.pluginList(orgId),
     queryFn: () => pluginsOf(api).list(orgId),
     staleTime: 30_000,
     enabled: enabled && Boolean(api.plugins),
+    refetchInterval: (q) =>
+      follow && q.state.data?.some((p) => follow(p) && pluginBusy(p)) ? PLUGIN_FOLLOW_MS : false,
   });
 };
 

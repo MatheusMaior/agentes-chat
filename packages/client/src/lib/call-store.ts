@@ -26,7 +26,11 @@ export interface CallMember {
   voice: CallVoice | null;
 }
 
-export type CallStatus = "idle" | "connecting" | "connected" | "reconnecting" | "ended";
+/**
+ * `reconnecting`: the connection dropped and comes back by itself (`call-reconnect.ts`); `lost`: it didn't within the
+ * limit, and the person chooses Try again or Leave. Both are still the call: its tiles, mic and captions stay.
+ */
+export type CallStatus = "idle" | "connecting" | "connected" | "reconnecting" | "lost" | "ended";
 /** Why this device couldn't join or stay: each has one way out on screen. */
 export type CallProblem = "mic_blocked" | "no_webrtc" | "connect" | "unavailable" | "service";
 
@@ -37,6 +41,8 @@ export interface CallSnapshot {
   channelId: string | null;
   kind: CallKind | null;
   startedAt: string | null;
+  /** When the connection dropped (ms since the epoch), while it reconnects: the banner's elapsed time. */
+  droppedAt: number | null;
   micOn: boolean;
   cameraOn: boolean;
   screenOn: boolean;
@@ -60,6 +66,7 @@ export const CALL_IDLE_SNAPSHOT: CallSnapshot = {
   channelId: null,
   kind: null,
   startedAt: null,
+  droppedAt: null,
   micOn: true,
   cameraOn: false,
   screenOn: false,

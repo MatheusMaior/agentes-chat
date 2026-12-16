@@ -23,13 +23,13 @@ import type { useSheet } from "../../shared/SheetHost";
 import { usePresenceWord } from "../../status/hooks";
 import { PersonStatusCard } from "../../status/StatusCard";
 import { ConversationSwitcher } from "../ConversationSwitcher";
+import { ReactionPicker } from "../hold/ReactionPicker";
 import { pinTarget } from "../logic";
 import { channelMembersHrefs } from "../members";
 import { PinsSheet } from "../PinsSheet";
 import { ReturnsSheet } from "../Returns";
 import type { SelectingStore } from "../selecting";
-import { ChannelOptions, type ChannelOptionsOf, MessageActions, ThreadOptions, type ThreadOptionsOf } from "../sheets";
-import { NATIVE_MENU } from "./constants";
+import { ChannelOptions, type ChannelOptionsOf, ThreadOptions, type ThreadOptionsOf } from "../sheets";
 import { useLatest } from "./hooks";
 import type { Row } from "./rows";
 import type { ChatData } from "./useChatData";
@@ -61,7 +61,6 @@ export function useConversationActions({
   subtitle,
   personDm,
   leavePlace,
-  onReply,
   selecting,
   openNewMission,
   openRemind,
@@ -88,7 +87,6 @@ export function useConversationActions({
   subtitle: string | undefined;
   personDm: string | null;
   leavePlace: () => void;
-  onReply: (m: Message) => void;
   /** The message whose words are open to select, in place ("Select text"). */
   selecting: SelectingStore;
   openNewMission: (goal?: string, homeThreadId?: string | null) => void;
@@ -102,7 +100,6 @@ export function useConversationActions({
     | "dmAgentId"
     | "isThread"
     | "keepShown"
-    | "linkThreads"
     | "member"
     | "mission"
     | "org"
@@ -121,7 +118,6 @@ export function useConversationActions({
     dmAgentId,
     isThread,
     keepShown,
-    linkThreads,
     member,
     mission,
     org,
@@ -140,29 +136,15 @@ export function useConversationActions({
     (!isThread || thread.data?.state !== "archived") &&
     channel?.can?.post !== false &&
     (!dmAgent || canTalk(dmAgent));
-  // What a message's menu works with: the system's menu (iOS, built by each row, `ChatMessage`) and the app's sheet
-  // (Android) list the same actions. What it calls keeps its identity, reading the screen as it is when called.
+  // What a held message's menu works with (`HoldMenu`, built once a row is held, ADR 0310). What it calls keeps its
+  // identity, reading the screen as it is when called.
   const onMission = useLatest((goal: string, rootId: string) => openNewMission(goal, rootId));
   const onRemind = useLatest((message: Message) => openRemind({ message }));
   // "Select text": its words open in place to select, and the bar over the field copies or quotes the passage
   // (`SelectingWords`, `SelectingBar`).
   const onSelectText = useLatest((m: Message) => selecting.start(m.id));
-  // The app's own sheet only where the platform has no menu of its own: on iOS a hold is the system's.
-  const openActions = useLatest((m: Message) =>
-    sheet.open(
-      <MessageActions
-        message={m}
-        canMission={canMission}
-        inThread={isThread}
-        thread={linkThreads.get(m.threadId ?? m.id)}
-        onMission={onMission}
-        onRemind={onRemind}
-        onReply={canReply ? onReply : undefined}
-        onSelectText={canReply ? onSelectText : undefined}
-      />,
-    ),
-  );
-  const onLongPress = NATIVE_MENU ? undefined : openActions;
+  // "+" beside the quick reactions: every other emoji, in a sheet over the conversation.
+  const onMoreReactions = useLatest((m: Message) => sheet.open(<ReactionPicker message={m} />));
 
   // ── Pins ──
   const rowsRef = useRef<Row[]>([]);
@@ -419,8 +401,8 @@ export function useConversationActions({
     goToPin,
     jumpToMessage,
     onHoldPill,
-    onLongPress,
     onMission,
+    onMoreReactions,
     onQuote,
     onRemind,
     onSelectText,

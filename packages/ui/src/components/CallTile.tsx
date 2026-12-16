@@ -27,6 +27,11 @@ export interface CallTileProps extends HTMLAttributes<HTMLDivElement> {
   color?: AgentColorName | string;
   /** Muted: the mark beside the name, with these words as its tip (why, when the voice time is used up). */
   muted?: string;
+  /**
+   * This device lost the call's connection: the tile dims under a mark with these words, the kit's loader while it
+   * reconnects (`trying`), the alert once it gave up.
+   */
+  dropped?: { words: string; trying: boolean };
 }
 
 /**
@@ -44,6 +49,7 @@ export function CallTile({
   speaking,
   color,
   muted,
+  dropped,
   className,
   style,
   ...rest
@@ -58,11 +64,17 @@ export function CallTile({
       data-state={state}
       data-speaking={speaking ? "" : undefined}
       data-video={video ? "" : undefined}
+      data-dropped={dropped ? "" : undefined}
       style={{ ...ring, ...style }}
       {...rest}
     >
       {backdrop && <div className="ac-call-tile__backdrop">{backdrop}</div>}
       {video ? <div className="ac-call-tile__video">{video}</div> : <div className="ac-call-tile__face">{face}</div>}
+      {dropped && (
+        <span className="ac-call-tile__dropped" role="img" aria-label={dropped.words} title={dropped.words}>
+          {dropped.trying ? <PixelSpinner size={24} /> : <Icon name="alert" size={20} />}
+        </span>
+      )}
       <div className="ac-call-tile__foot">
         <span className="ac-call-tile__name" title={name}>
           {muted && (

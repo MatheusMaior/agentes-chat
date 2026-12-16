@@ -109,13 +109,16 @@ describe("the conversation's sheets", () => {
     expect(sheets).not.toContain("ActivityIndicator");
   });
 
-  test("the reactions in a message's sheet and the ×s in the field press as every control does", () => {
-    const sheets = src("features/chat/sheets.tsx");
-    expect(sheets).not.toContain("emoPressed");
-    expect(sheets).toMatch(/<PressScale\s+key=\{e\}/);
+  test("the reactions of a held message and the ×s in the field press as every control does", () => {
+    for (const file of ["features/chat/hold/HoldView.tsx", "features/chat/hold/ReactionPicker.tsx"]) {
+      const reactions = src(file);
+      expect(reactions).not.toMatch(/<Pressable\b/);
+      expect(reactions).toContain("<PressScale");
+    }
+    // A waiting file's ×: the kit's small icon button, its press and target the kit's.
     const strip = src("features/chat/AttachmentStrip.tsx");
     expect(strip).not.toContain("<Pressable");
-    expect(strip).toContain("<PressScale");
+    expect(strip).toMatch(/<IconButton\s+icon="x"\s+small/);
   });
 });
 

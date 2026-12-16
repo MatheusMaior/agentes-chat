@@ -1,6 +1,6 @@
 import type { PubSub } from "@agenteschat/adapters";
 import { and, desc, type Executor, eq, gte, inArray, isNull, ne, schema, sql } from "@agenteschat/db";
-import { filesOfRun } from "./artifacts";
+import { filesOfRun, oncePerContent } from "./artifacts";
 import { routineBriefOfRun } from "./background";
 import { sameSentence } from "./context/items";
 import { deliverNotice, publishDelivery } from "./delivery";
@@ -156,8 +156,13 @@ export async function deliverRoutineReport(
       handedTo: run.id,
     });
     const missed = await unreachedPeople(tx, { orgId: run.orgId, channelId: brief.deliverTo.channelId, body: text });
-    // Its saved files come with it, as a reply's do: no other card of the run reaches the people.
-    const files = await filesOfRun(tx, run.orgId, run.id, brief.deliverTo.channelId);
+    // Its saved files come with it, as a reply's do: no other card of the run reaches the people. One card per file's
+    // bytes, as on a reply (`oncePerContent`).
+    const files = await oncePerContent(
+      tx,
+      run.orgId,
+      await filesOfRun(tx, run.orgId, run.id, brief.deliverTo.channelId),
+    );
     // Said again in the same place the same day: added to its post of today, which notifies nobody and counts as
     // nothing unread (a routine's repeats were most of a busy channel's noise). One that mentions someone is meant to
     // reach them: a message of its own.
@@ -166,8 +171,13 @@ export async function deliverRoutineReport(
         ? null
         : await postOfToday(tx, { orgId: run.orgId, agentId: run.agentId, brief, adding: text.length });
     if (today) {
-      const before = Array.isArray(today.meta.artifacts) ? (today.meta.artifacts as { id: string }[]) : [];
-      const artifacts = [...before, ...files.filter((f) => !before.some((b) => b.id === f.id))];
+      const before = Array.isArray(today.meta.artifacts)
+        ? (today.meta.artifacts as { id: string; version: number }[])
+        : [];
+      const artifacts = await oncePerContent(tx, run.orgId, [
+        ...before,
+        ...files.filter((f) => !before.some((b) => b.id === f.id)),
+      ]);
       const [message] = await tx
         .update(messages)
         .set({

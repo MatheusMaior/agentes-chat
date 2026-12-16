@@ -24,6 +24,9 @@
   "mcps": [
     { "connector": "notion", "agents": ["luma"], "why": "Consultar as pautas aprovadas antes de escrever o roteiro." }
   ],
+  "plugins": [
+    { "plugin": "heygen", "agent": "luma", "why": "Transformar os roteiros aprovados em vídeos com avatar." }
+  ],
   "wiki": [{ "title": "Guia de vídeos curtos", "folder": "Estúdio/Produção", "path": "wiki/guia.md" }],
   "board": {
     "name": "Vídeos do estúdio",

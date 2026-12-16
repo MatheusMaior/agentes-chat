@@ -1,5 +1,6 @@
 import { AndroidAudioTypePresets, AudioSession, registerGlobals } from "@livekit/react-native";
 import {
+  DisconnectReason,
   type LocalParticipant,
   type Participant,
   type RemoteParticipant,
@@ -23,7 +24,11 @@ export interface RoomHandlers {
   onMembers: (members: RoomMember[]) => void;
   onLocalSpeech: () => void;
   onData: (topic: string, from: string, text: string) => void;
-  onStatus: (status: "connected" | "reconnecting" | "ended") => void;
+  /**
+   * Past the library's own retries the room is `lost` (worth a rejoin) or `gone` (deleted or closed: the call may have
+   * ended). `ended`: this person was removed, or joined elsewhere.
+   */
+  onStatus: (status: "connected" | "reconnecting" | "lost" | "gone" | "ended") => void;
 }
 
 export interface RoomControl {
@@ -86,9 +91,15 @@ export async function connectRoom(url: string, token: string, mic: boolean, h: R
     h.onStatus("connected");
     members();
   });
-  room.on(RoomEvent.Disconnected, () => {
+  room.on(RoomEvent.Disconnected, (reason?: DisconnectReason) => {
     void AudioSession.stopAudioSession();
-    h.onStatus("ended");
+    h.onStatus(
+      reason === DisconnectReason.PARTICIPANT_REMOVED || reason === DisconnectReason.DUPLICATE_IDENTITY
+        ? "ended"
+        : reason === DisconnectReason.ROOM_DELETED || reason === DisconnectReason.ROOM_CLOSED
+          ? "gone"
+          : "lost",
+    );
   });
   await room.connect(url, token);
   if (mic) await room.localParticipant.setMicrophoneEnabled(true);

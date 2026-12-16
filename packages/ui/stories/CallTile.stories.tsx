@@ -59,6 +59,11 @@ export const Thinking: Story = {
     face: <Avatar kind="agent" name="Ada" size="fill" framed={false} state="thinking" appearance={{ color: "sky" }} />,
   },
 };
+export const Reconnecting: Story = { args: { state: "listening", dropped: { words: "Reconnecting", trying: true } } };
+export const CouldntReconnect: Story = {
+  name: "Couldn't reconnect",
+  args: { state: "listening", dropped: { words: "Couldn't reconnect", trying: false } },
+};
 export const Joining: Story = {
   args: { state: "joining", chip: "Ada will join in a moment", backdrop: sky("sky", "joining") },
 };

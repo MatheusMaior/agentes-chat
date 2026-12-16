@@ -435,6 +435,13 @@
     "uploadFailed": "Tidak bisa mengirim file.",
     "doubleTapHint": "Ketuk dua kali = 👍",
     "react": "Beri reaksi",
+    "hold": {
+      "more": "Lainnya",
+      "moreReactions": "Reaksi lainnya",
+      "seePhotos_other": "Lihat {{count}} foto",
+      "seeVideos_other": "Lihat {{count}} video",
+      "seeAll_other": "Lihat semua {{count}}"
+    },
     "attach": {
       "remove": "Hapus {{name}}",
       "waiting": "{{name}}, menunggu dikirim",
@@ -1176,6 +1183,7 @@
     "sendCopy": "Kirim salinan",
     "savePhotos": "Simpan ke Foto",
     "drive": "Lihat di Drive",
+    "showInChat": "Tampilkan di percakapan",
     "saved": "Tersimpan di Foto",
     "photosDenied": "Tidak ada akses ke Foto",
     "photosDeniedSub": "Izinkan di Pengaturan untuk menyimpan gambar.",
@@ -1189,6 +1197,15 @@
     "next": "Gambar berikutnya",
     "noPreviewTitle": "Tidak ada pratinjau",
     "noPreview": "File ini tidak bisa dibuka di aplikasi. Kirim ke aplikasi lain untuk membukanya.",
+    "album": {
+      "photos_other": "{{count}} foto",
+      "videos_other": "{{count}} video",
+      "both": "{{photos}}, {{videos}}",
+      "videoOf": "Video {{index}} dari {{count}}",
+      "saveAll_other": "Simpan semua {{count}} ke Foto",
+      "saving": "Menyimpan ke Foto…",
+      "savedAll_other": "{{count}} tersimpan di Foto"
+    },
     "video": {
       "play": "Putar",
       "pause": "Jeda",

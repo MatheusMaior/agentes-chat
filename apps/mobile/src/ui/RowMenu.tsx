@@ -1,4 +1,6 @@
 import { Platform, StyleSheet, View } from "react-native";
+import { BAR_BUTTON, barGlassTint, barSymbolOf } from "./bar-button";
+import { liquidHere } from "./Glass";
 import { BarMenu } from "./headerActions";
 import type { IconName } from "./Icon";
 import { type SFSymbolName, sfSymbolOf } from "./icons.sf";
@@ -23,6 +25,10 @@ export interface RowMenuItem {
   onPress: () => void;
   /** Red, and the system's destructive role on iOS ("Remove from workspace"). */
   destructive?: boolean;
+  /** Shown, not pickable, while what it does is under way. */
+  disabled?: boolean;
+  /** A second line under the label: what the choice holds now ("Ana and #design" under Share). */
+  sub?: string | undefined;
   /**
    * The group it stands in: consecutive actions of one group form a section, with the system's line between sections
    * (what talks to someone above what removes them).
@@ -41,6 +47,11 @@ export interface RowMenuProps {
    * Remove takes out), so choosing it asks at once.
    */
   onOpen?: () => void;
+  /**
+   * Where it stands: at a row's end (`row`, the quiet circle), or over a picture (`media`: the bar buttons' 44 circle of
+   * glass on iOS 26, a blurred one before it, as the viewer's other buttons; Material 3's icon button on Android).
+   */
+  look?: "row" | "media";
 }
 
 /**
@@ -56,6 +67,11 @@ const SYMBOL = { size: 15, weight: "semibold" } as const;
  * louder than the quiet circle the row was drawn with.
  */
 const FILL_ALPHA = 0.08;
+
+/** A bar's glass on this system (`barGlassTint`), for the ⋯ over a picture. */
+const GLASS_TINT = barGlassTint(Platform.OS, Platform.Version);
+/** Over a picture before iOS 26: the blurred circle a plated icon button draws there (`IconButton` `plate`). */
+const MEDIA_CIRCLE = 40;
 
 /** Consecutive items of one section together, in their order. */
 function groupsOf(items: readonly RowMenuItem[]) {
@@ -74,12 +90,13 @@ function groupsOf(items: readonly RowMenuItem[]) {
  * bar's "…" opens), each action with its symbol, the destructive ones red, a line between groups. On Android,
  * Material 3's menu from an icon button, as a bar's "…" opens (`BarMenu`).
  */
-export function RowMenu({ label, title, items }: Omit<RowMenuProps, "onOpen">) {
+export function RowMenu({ label, title, items, look = "row" }: Omit<RowMenuProps, "onOpen">) {
   const { colors, scheme } = useTheme();
   if (items.length === 0) return null;
+  const media = look === "media";
   if (!swift || !mods) {
     return (
-      <View style={styles.android}>
+      <View style={media ? undefined : styles.android}>
         <BarMenu
           action={{
             icon: "more",
@@ -90,6 +107,9 @@ export function RowMenu({ label, title, items }: Omit<RowMenuProps, "onOpen">) {
               icon: it.icon,
               sf: (sfSymbolOf(it.icon) ?? "circle") as SFSymbolName,
               ...(it.destructive ? { destructive: true } : {}),
+              ...(it.disabled ? { disabled: true } : {}),
+              ...(it.sub ? { sub: it.sub } : {}),
+              ...(it.section ? { section: it.section } : {}),
             })),
           }}
           onPick={(j) => items[j]?.onPress()}
@@ -98,38 +118,72 @@ export function RowMenu({ label, title, items }: Omit<RowMenuProps, "onOpen">) {
     );
   }
   const { accessibilityLabel, buttonStyle, contentShape, font, foregroundStyle, frame } = mods;
-  const { menuIndicator, menuStyle, shapes, background } = mods;
+  const { menuIndicator, menuStyle, shapes, background, glassEffect, imageScale } = mods;
   const groups = groupsOf(items);
   const action = (it: RowMenuItem) => {
     const sf = sfSymbolOf(it.icon);
+    const role = it.destructive ? { role: "destructive" as const } : {};
+    const off = it.disabled ? [mods.disabled(true)] : [];
+    // A second line: the system's menu row draws a label's second text as its subtitle.
+    if (it.sub)
+      return (
+        <swift.Button key={it.label} onPress={it.onPress} {...role} modifiers={off}>
+          <swift.Label {...(sf ? { systemImage: sf as never } : {})}>
+            <swift.VStack alignment="leading">
+              <swift.Text>{it.label}</swift.Text>
+              <swift.Text>{it.sub}</swift.Text>
+            </swift.VStack>
+          </swift.Label>
+        </swift.Button>
+      );
     return (
       <swift.Button
         key={it.label}
         label={it.label}
         {...(sf ? { systemImage: sf as never } : {})}
-        {...(it.destructive ? { role: "destructive" as const } : {})}
+        {...role}
+        modifiers={off}
         onPress={it.onPress}
       />
     );
   };
+  // Over a picture: the bar buttons' symbol in their glass circle (iOS 26), else in the blurred one of a plate.
+  const symbol = barSymbolOf("more", liquidHere);
+  const face = media
+    ? [
+        font({ size: symbol.size, weight: symbol.weight }),
+        imageScale(symbol.scale),
+        foregroundStyle(colors.ink),
+        ...(liquidHere
+          ? [
+              frame({ width: BAR_BUTTON.size, height: BAR_BUTTON.size }),
+              contentShape(shapes.circle()),
+              glassEffect({
+                glass: { variant: "regular", interactive: true, ...(GLASS_TINT ? { tint: GLASS_TINT } : {}) },
+                shape: "circle",
+              }),
+            ]
+          : [
+              frame({ width: MEDIA_CIRCLE, height: MEDIA_CIRCLE }),
+              background({ type: "material", material: "ultraThin" }, shapes.circle()),
+              frame({ width: TOUCH, height: TOUCH }),
+              contentShape(shapes.circle()),
+            ]),
+      ]
+    : [
+        font({ size: SYMBOL.size, weight: SYMBOL.weight }),
+        foregroundStyle(colors.ink),
+        frame({ width: CIRCLE, height: CIRCLE }),
+        background(withAlpha(colors.ink, FILL_ALPHA), shapes.circle()),
+        // The whole 44 answers the finger, the circle in its middle.
+        frame({ width: TOUCH, height: TOUCH }),
+        contentShape(shapes.circle()),
+      ];
   return (
-    <View style={styles.ios}>
+    <View style={media ? undefined : styles.ios}>
       <swift.Host style={styles.box} alignment="center" colorScheme={scheme}>
         <swift.Menu
-          label={
-            <swift.Image
-              systemName="ellipsis"
-              modifiers={[
-                font({ size: SYMBOL.size, weight: SYMBOL.weight }),
-                foregroundStyle(colors.ink),
-                frame({ width: CIRCLE, height: CIRCLE }),
-                background(withAlpha(colors.ink, FILL_ALPHA), shapes.circle()),
-                // The whole 44 answers the finger, the circle in its middle.
-                frame({ width: TOUCH, height: TOUCH }),
-                contentShape(shapes.circle()),
-              ]}
-            />
-          }
+          label={<swift.Image systemName="ellipsis" modifiers={face} />}
           modifiers={[menuStyle("button"), buttonStyle("plain"), menuIndicator("hidden"), accessibilityLabel(label)]}
         >
           {groups.map((group, i) =>

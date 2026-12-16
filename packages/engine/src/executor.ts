@@ -65,7 +65,7 @@ import { runAsker } from "./ai-accounts/reply";
 import { type AgentAi, agentAiState, noAiReasonOf, ownNotSignedIn } from "./ai-status";
 import { heldBehind, markNotRun, notRunAfter, notRunText, wakeLine } from "./approval-order";
 import { deciderName, publishApproval } from "./approvals";
-import { readersSee, withFileFacts } from "./artifacts";
+import { oncePerContent, readersSee, withFileFacts } from "./artifacts";
 import { judgeAskKind, recordAskKind } from "./asks";
 import { accountablePerson, fedByRoutine, fedByWebhook, fromApp, personOfMessage, runAuthority } from "./authority";
 import {
@@ -2942,7 +2942,11 @@ async function executeRunInner(
       : new Set<string>();
     const own = Array.isArray(shown.artifacts) ? (shown.artifacts as ArtifactLink[]) : null;
     const carried = handed.filter((f) => seenHere.has(f.id) && !own?.some((o) => o.id === f.id));
-    const listed = own || carried.length ? [...(own ?? []), ...carried].slice(0, REPLY_FILES_MAX) : null;
+    // One card per file's bytes: a file sent twice is two Drive files, never two cards (`oncePerContent`).
+    const listed =
+      own || carried.length
+        ? (await oncePerContent(tx, run.orgId, [...(own ?? []), ...carried])).slice(0, REPLY_FILES_MAX)
+        : null;
     // Its files' cards carry their facts: the apps draw a picture or a video without asking for its details first.
     const files = listed ? await withFileFacts(tx, run.orgId, listed) : null;
     const m = await postAgentMessage(
@@ -3394,7 +3398,8 @@ async function executeRunInner(
       .returning();
     if (!row) return;
     const [view] = await withWikiLinks(db, run.orgId, [messageView(row)]);
-    if (view) await publishMessageCreated(deps.pubsub, view);
+    // Its run goes on from here: the apps keep its working row.
+    if (view) await publishMessageCreated(deps.pubsub, view, { changed: true });
   };
 
   /**
@@ -3417,8 +3422,9 @@ async function executeRunInner(
       )
       .returning();
     if (rows.length === 0) return;
+    // Its run goes on from here: the apps keep its working row.
     for (const view of await withWikiLinks(db, run.orgId, rows.map(messageView)))
-      await publishMessageCreated(deps.pubsub, view);
+      await publishMessageCreated(deps.pubsub, view, { changed: true });
   };
 
   /**
@@ -4226,7 +4232,8 @@ async function executeRunInner(
     // It is out: nothing failing from here on makes it go out again.
     try {
       const [view] = await withWikiLinks(db, run.orgId, [messageView(posted)]);
-      if (view) await publishMessageCreated(deps.pubsub, view);
+      // The brain goes on from it: the apps keep its working row (ADR 0112).
+      if (view) await publishMessageCreated(deps.pubsub, view, { goesOn: !bg.background });
       // Nothing of a confidential thread is copied onto its task (ADR 0190).
       if (typeof issueId === "string" && !isConfidential(posted.meta))
         await mirrorReplyToIssue({ db, pubsub: deps.pubsub }, run, issueId, posted.body);
@@ -7930,7 +7937,8 @@ async function executeRunInner(
         if (addsTo) t.addsTo = true;
         if (posted) {
           const [view] = await withWikiLinks(db, run.orgId, [messageView(posted)]);
-          if (view) await publishMessageCreated(deps.pubsub, view);
+          // Not its end: the apps keep its working row while it reads on.
+          if (view) await publishMessageCreated(deps.pubsub, view, { goesOn: !bg.background });
           // Work handed to it shows moving where it was handed from (its line's `progress`, ADR 0097).
           if (betweenAgents) await announceConsultationChange({ db, pubsub: deps.pubsub }, run).catch(() => {});
           // Nothing of a confidential thread is copied onto its task (ADR 0190).

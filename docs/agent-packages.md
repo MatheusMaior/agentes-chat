@@ -2,7 +2,8 @@
 
 A `.agentes` file is a ZIP archive with `manifest.json` at its root. Send one as an attachment in a direct message
 to Lodi, or mention Lodi in the same channel message. Lodi shows the agents and their appearance, resources, scripts
-and schedules. Use **Review contents** to inspect the instructions, skill files, wiki, board, routines and MCP requests.
+and schedules. Use **Review contents** to inspect the instructions, skill files, wiki, board, routines, MCP requests
+and plugin requests.
 The sender can choose **Install package** once or dismiss the card. Only install packages from sources you trust.
 
 ## Teach an agent to build a package
@@ -67,6 +68,7 @@ This is a complete minimal manifest. The [studio example](examples/estudio/manif
 | `agents` | 1–20 agents. Each has `name`, `handle` and `instructions`. Optional fields are `role`, `appearance` and `skills`. |
 | `skills` | Up to 40 distinct lowercase skill slugs. Each matches the name in `skills/<slug>/SKILL.md`. Place supporting files under the same folder. Each agent's `skills` lists its slugs. |
 | `mcps` | Up to 10 distinct MCP connection requests. Each needs `agents` (one or more handles), `why` (up to 200 characters) and exactly one of `connector` or `url`. |
+| `plugins` | Up to 10 plugin requests. Each needs `plugin` (a plugin ID), `agent` (one handle) and `why` (up to 200 characters). Ask for a plugin once per agent. |
 | `wiki` | Up to 100 entries with `path` inside `wiki/` ending in `.md`, a `title` and an optional `folder` such as `Studio/Production`. |
 | `board` | A project `name`, 1–40 `columns` with a unique `name` and a `stage`, and up to 100 `tasks`. Each task has a `title`, a `column` by name and optional `description` and `agent` by handle. |
 | `routines` | Up to 20 entries with `name`, `agent` by handle, `prompt`, local `time` in `HH:mm` and an IANA `timezone`. Optional `weekdays` selects days from `MO TU WE TH FR SA SU`. Omit it for daily runs. |
@@ -112,3 +114,26 @@ On a new personal account, the named agents receive initial read and write acces
 approval. If you already connected your personal account, choose **Review access** to check the agents and permissions.
 Connecting again preserves existing grants. A check on the card reflects the current grants, so taking an agent off
 an account reopens that step.
+
+## Request a plugin
+
+A plugin is a program or a bot that the server installs on one agent, such as HeyGen for avatar videos. Pick a
+`plugin` ID from `heygen`, `whatsapp`, `x-api`, `telegram`, `app-store-connect` and `google-play`. The following is a
+single list for the `plugins` field of the studio example.
+
+```json
+[
+  { "plugin": "heygen", "agent": "luma", "why": "Turn approved scripts into avatar videos." },
+  { "plugin": "telegram", "agent": "cadu", "why": "Answer the studio's bot." }
+]
+```
+
+Name one agent per entry. Leave out keys, accounts, phone numbers, versions and commands. The server's own recipe says
+what each plugin installs and asks for.
+
+Lodi shows each plugin, purpose and agent before installation. Previewing or installing the package installs no
+plugin. After installation, the sender chooses **Install** beside a plugin on the card and follows the plugin's own
+steps, such as typing a code on HeyGen's page. This takes the right to manage that agent and the workspace's apps,
+and the agent's computer online with commands turned on. Package agents start without **Run code**, which a plugin's
+program needs: installing one from the card turns it on for that agent alone, recorded in the audit log. A sender
+without those rights sees that an admin installs it. A check on the card marks each plugin that is ready.

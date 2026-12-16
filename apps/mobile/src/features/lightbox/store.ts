@@ -1,3 +1,4 @@
+import type { Message } from "@agenteschat/client";
 import type { VideoThumbnail } from "expo-video";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { View } from "react-native";
@@ -5,6 +6,7 @@ import { type AnimatedRef, useAnimatedRef } from "react-native-reanimated";
 import type { FileRef } from "../files/logic";
 import type { VideoMoment } from "../files/video-controls";
 import type { TileLink } from "./link";
+import { keyedStack } from "./tiles";
 
 /**
  * The lightbox's state, outside React: what is open, from which tiles, in which place. A message's pictures and videos
@@ -52,6 +54,16 @@ export interface LightboxItem {
   kind: "image" | "video";
 }
 
+/**
+ * The message the pictures came with: its words under them and Reply in the viewer's bars. `back` goes to its
+ * conversation when the lightbox opened over another screen (an album's): Reply goes there after asking its composer,
+ * and the ⋯ offers "Show in conversation". Over the conversation itself there is no `back`: Reply answers in place.
+ */
+export interface LightboxFrom {
+  message: Message;
+  back?: (() => void) | undefined;
+}
+
 export interface Lightbox {
   /** A new one each opening (the pager and its pages start over). */
   id: number;
@@ -59,9 +71,12 @@ export interface Lightbox {
   host: number;
   items: LightboxItem[];
   index: number;
+  /** The message they came with, when the place that opened it knew it. */
+  from: LightboxFrom | null;
 }
 
-const tiles = new Map<string, Tile>();
+/** Every tile mounted under each key: the last one mounted is in front (`keyedStack`). */
+const tiles = keyedStack<Tile>();
 const hosts: number[] = [];
 let hostIds = 0;
 let open: Lightbox | null = null;
@@ -79,8 +94,11 @@ const subscribe = (listener: () => void) => {
   };
 };
 
-/** The tile registered under `key` (the last one mounted, when a file shows twice). */
-export const tileOf = (key: string): Tile | undefined => tiles.get(key);
+/**
+ * The tile registered under `key`: the last one mounted, when a file shows twice (the album's list over its message).
+ * When that one goes, the one under it is the tile again.
+ */
+export const tileOf = (key: string): Tile | undefined => tiles.top(key);
 
 /**
  * A tile the lightbox opens from: `ref` goes on the view that shows the picture (an `Animated.View`, not collapsed),
@@ -117,10 +135,7 @@ export function useLightboxTile(key: string | null, tile: Omit<Tile, "ref">): An
         return latest.current.handBack;
       },
     };
-    tiles.set(key, entry);
-    return () => {
-      if (tiles.get(key) === entry) tiles.delete(key);
-    };
+    return tiles.add(key, entry);
   }, [key, ref]);
   return ref;
 }
@@ -148,12 +163,12 @@ export function useLightboxHost(): number {
  * Opens `items` with `index` in sight, in the lightbox in front. One already open in sight takes no other (it closes
  * first); one that stepped aside for a screen pushed from it gives way to the new one. False when none is mounted.
  */
-export function openLightbox(items: LightboxItem[], index: number): boolean {
+export function openLightbox(items: LightboxItem[], index: number, from: LightboxFrom | null = null): boolean {
   const host = hosts[hosts.length - 1];
   if (host === undefined || items.length === 0) return false;
   if (open && !aside) return true;
   aside = false;
-  open = { id: ++ids, host, items, index: Math.min(Math.max(index, 0), items.length - 1) };
+  open = { id: ++ids, host, items, index: Math.min(Math.max(index, 0), items.length - 1), from };
   say();
   return true;
 }

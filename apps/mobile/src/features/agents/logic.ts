@@ -14,7 +14,7 @@ import type {
   PreviewMeta,
   Proposal,
 } from "@agenteschat/client";
-import { asksAt, levelOf, resourcesOf } from "@agenteschat/client/lib/access-levels";
+import { asksAt, type Level, levelOf, resourcesOf } from "@agenteschat/client/lib/access-levels";
 import { agentSections } from "@agenteschat/client/lib/agent-groups";
 import { ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
 import { lowerFirst } from "@agenteschat/client/lib/format";
@@ -459,6 +459,8 @@ export interface UseLine {
   /** The app's connection, for its mark (`ConnectorIcon`); null for built-in areas. */
   connectionId: string | null;
   level: "read" | "write" | "some";
+  /** The levels it offers, for the picker that changes it in its row (an area may have no reading of its own). */
+  levels: readonly Level[];
   /** The viewer's own personal connection (the agent's tree holds no one else's): it works only when they ask. */
   personal: boolean;
 }
@@ -478,10 +480,45 @@ export function usesOf(access: AgentAccess | null | undefined): { lines: UseLine
       label: r.kind === "connector" || !r.area ? { text: r.label } : { area: r.area },
       connectionId: r.connectionId,
       level: level === "custom" ? "some" : level,
+      levels: r.levels,
       personal: r.connectionId !== null && personal.has(r.connectionId),
     });
   }
   return { lines: lines.sort((a, b) => Number(a.personal) - Number(b.personal)), asks };
+}
+
+/**
+ * A line as it shows while a level picked in its row saves: the level asked for, so the row never shows the old one
+ * in between. "No access" keeps the row until the save is done (it leaves the list then).
+ */
+export function lineAsked(line: UseLine, asked: Record<string, Level> | undefined): UseLine {
+  const level = asked?.[line.key];
+  return level && level !== "none" ? { ...line, level } : line;
+}
+
+/** One of the workspace's apps the agent doesn't use yet, for "Add an app". */
+export interface FreeApp {
+  key: string;
+  name: string;
+  /** The app's connection, for its mark. */
+  connectionId: string | null;
+  /** Where it starts: its first level past "No access", reading where it has one (as the web's overview). */
+  first: Level;
+}
+
+/** The workspace's apps (the viewer's own personal ones after the team's) the agent has no access to yet. */
+export function freeAppsOf(access: AgentAccess | null | undefined): FreeApp[] {
+  if (!access) return [];
+  const personal = new Set(access.connectors.filter((c) => c.ownerUserId).map((c) => c.connectionId));
+  return resourcesOf(access)
+    .filter((r) => r.kind === "connector" && levelOf(r) === "none")
+    .sort((a, b) => Number(personal.has(a.connectionId ?? "")) - Number(personal.has(b.connectionId ?? "")))
+    .map((r) => ({
+      key: r.id,
+      name: r.label,
+      connectionId: r.connectionId,
+      first: r.levels.includes("read") ? "read" : "write",
+    }));
 }
 
 /**

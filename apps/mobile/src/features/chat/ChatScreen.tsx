@@ -461,8 +461,8 @@ function Chat({
     goToPin,
     jumpToMessage,
     onHoldPill,
-    onLongPress,
     onMission,
+    onMoreReactions,
     onQuote,
     onRemind,
     onSelectText,
@@ -495,7 +495,6 @@ function Chat({
     subtitle,
     personDm,
     leavePlace,
-    onReply,
     selecting,
     openNewMission,
     openRemind,
@@ -593,14 +592,14 @@ function Chat({
       onSelectText,
       onMission,
       onRemind,
-      onLongPress,
+      onMoreReactions,
       onRetry,
       onDiscard,
       onQuote,
       onResend,
       onOfferDone,
     }),
-    [onReply, onSelectText, onMission, onRemind, onLongPress, onRetry, onDiscard, onQuote, onResend, onOfferDone],
+    [onReply, onSelectText, onMission, onRemind, onMoreReactions, onRetry, onDiscard, onQuote, onResend, onOfferDone],
   );
 
   // Pushes about this conversation stay quiet while it is on screen (no banner, no buzz), and so does the island.
@@ -613,8 +612,13 @@ function Chat({
   // "Falar com o Theo" from two agents' conversation: "@theo " in this field, once this screen is in view again.
   const composerRequest = useComposerRequest(channelId);
   const prefill = focused ? composerRequest : null;
+  // Reply from an album or the picture viewer: its quote over the field, as the message's own Responder.
+  const replyRef = useRef(onReply);
+  replyRef.current = onReply;
   useEffect(() => {
-    if (prefill) takeComposerRequest(prefill.at);
+    if (!prefill) return;
+    takeComposerRequest(prefill.at);
+    if (prefill.reply) replyRef.current(prefill.reply);
   }, [prefill]);
 
   // The composer floats over the list's bottom and rides the keyboard (KeyboardStickyView, on the keyboard library's

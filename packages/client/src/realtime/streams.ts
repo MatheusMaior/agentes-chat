@@ -774,6 +774,8 @@ function applyEvent(state: StreamsState, event: StreamEvent): StreamsState {
       return { ...state, runs: { ...state.runs, [event.runId]: { ...current, output, work } } };
     }
     case "message.created": {
+      // A message changed in place (its run's provider or internet is back) answers and ends nothing.
+      if (event.changed) return state;
       const m = event.message;
       // Lodi reads a package without a model run. The card itself is the reply, so no run will clear the guess.
       if (
@@ -795,6 +797,14 @@ function applyEvent(state: StreamsState, event: StreamEvent): StreamsState {
       // "pensando…" stays.
       if (!runId || postedOnTheWay(state, { agentRunId: runId, meta: m?.meta }) || isMediaAfterReply(m?.meta))
         return state;
+      // An answer its run goes on from (ADR 0112): its row stays, as the work it does next.
+      if (event.goesOn)
+        return goOn(state, {
+          runId,
+          agentId: m?.author?.type === "agent" ? m.author.id : null,
+          channelId: event.channelId,
+          threadId: m ? m.threadId : (event.threadId ?? null),
+        });
       const ended = finish(state, runId);
       const next = m ? ended : { ...ended, landing: { ...state.landing, [runId]: true as const } };
       const agentId = m ? (m.author?.type === "agent" ? m.author.id : null) : state.runs[runId]?.agentId;
@@ -899,6 +909,42 @@ function applyEvent(state: StreamsState, event: StreamEvent): StreamsState {
 function finish(state: StreamsState, runId: string): StreamsState {
   const { [runId]: _done, ...runs } = state.runs;
   return { ...state, runs, finished: { ...state.finished, [runId]: Date.now() } };
+}
+
+/**
+ * Its run posted an answer and goes on working (`goesOn`, ADR 0112: an answer written while the person wrote again, a
+ * computer brain's answer before it reads on, a reply its turn's end sent back to work). Its row stays and starts over
+ * as the work it does now: "Pensando…", counted from that answer as the server counts it, its work so far left to the
+ * answer that lists it, and what it was about to do said (a late line of it says nothing). Its guessed "pensando…" for
+ * a message sent meanwhile is this run. A run this app took for ended (its return from a wait went by unheard) shows
+ * again; one this app never heard of, only with its agent. Taken for the run's end, the row went while the agent kept
+ * working and every later event of the run was dropped.
+ */
+function goOn(
+  state: StreamsState,
+  at: { runId: string; agentId: string | null; channelId: string; threadId: string | null },
+  now = Date.now(),
+): StreamsState {
+  if (state.background?.[at.runId]) return state;
+  const r = state.runs[at.runId];
+  const agentId = r?.agentId ?? at.agentId;
+  if (!agentId) return state;
+  const where = { agentId, channelId: r?.channelId ?? at.channelId, threadId: r ? r.threadId : at.threadId };
+  const s = settleAfterRun(reopen(state, at.runId), where);
+  const next: LiveRun = {
+    runId: at.runId,
+    ...where,
+    status: "thinking",
+    startedAt: r?.startedAt ?? now,
+    workingSince: now,
+    lastEventAt: now,
+    said: true,
+    ...(r?.triggerMessageId ? { triggerMessageId: r.triggerMessageId } : {}),
+    ...(r?.replyInThread !== undefined ? { replyInThread: r.replyInThread } : {}),
+    ...(r?.steerNow?.length ? { steerNow: r.steerNow } : {}),
+    ...(r?.stopping ? { stopping: true, canceledBy: r.canceledBy ?? null } : {}),
+  };
+  return { ...s, runs: { ...s.runs, [at.runId]: next } };
 }
 
 /**

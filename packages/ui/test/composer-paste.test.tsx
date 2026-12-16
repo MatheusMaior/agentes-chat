@@ -5,7 +5,8 @@ setupDom();
 
 import { act, cleanup, createEvent, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
-import { Composer, ComposerFile, emojiQuery } from "../src/components/Composer";
+import { Composer, emojiQuery } from "../src/components/Composer";
+import { ComposerFile } from "../src/components/ComposerFile";
 import { pasteLink } from "../src/format";
 import { pastedFiles, transferFiles } from "../src/transfer";
 
@@ -177,7 +178,7 @@ test("a time or a word before a colon never opens the emoji list", () => {
   expect(emojiQuery("oi :sm", 6)).toEqual({ start: 3, query: "sm" });
 });
 
-test("a file uploading shows the share sent as a bar along its foot, once it is known", () => {
+test("a file uploading shows the share sent as a bar where its facts go, once it is known", () => {
   const { rerender } = render(
     <ComposerFile
       name="relatorio.pdf"

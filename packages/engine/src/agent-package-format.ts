@@ -1,4 +1,4 @@
-import type { PackageCard, PackageDetails, PackageMcp } from "@agenteschat/tokens/agent-package";
+import type { PackageCard, PackageDetails, PackageMcp, PackagePlugin } from "@agenteschat/tokens/agent-package";
 import { DRIVE_FILE_BYTES } from "@agenteschat/tokens/files";
 import { ROUTINE_PROMPT_MAX } from "@agenteschat/tokens/routines";
 import { z } from "zod";
@@ -7,6 +7,7 @@ import { AGENT_LOOK, validateAppearance } from "./appearance";
 import { composioToolkitTyped, type McpPreset, mcpPreset, presetForServer } from "./connectors/presets";
 import { PROJECT_NAME_MAX } from "./issue-projects";
 import { isPublicHostName } from "./net-guard";
+import { isPluginId } from "./plugins/catalog";
 import { normalizeRule, type ScheduleRule } from "./rrule";
 import { classifyFile, parseSkillMarkdown, SKILL_LIMITS, SKILL_NAME } from "./skills";
 import { WIKI_LIMITS } from "./wiki";
@@ -40,6 +41,8 @@ const mcp = z.union([
   z.strictObject({ ...request, connector: name(64) }),
   z.strictObject({ ...request, url: name(500) }),
 ]);
+/** One plugin of the server's own on one agent: a plugin is one agent's, signed in to one account (ADR 0280 §3). */
+const plugin = z.strictObject({ plugin: name(64), agent: handle, why: name(200) });
 const manifestSchema = z.strictObject({
   version: z.literal(1),
   name: name(100),
@@ -59,6 +62,7 @@ const manifestSchema = z.strictObject({
     .max(20),
   skills: z.array(skill).max(40).default([]),
   mcps: z.array(mcp).max(10).default([]),
+  plugins: z.array(plugin).max(10).default([]),
   wiki: z
     .array(
       z.strictObject({
@@ -219,6 +223,12 @@ export function readAgentPackage(bytes: Uint8Array) {
     unique(item.agents);
     if (item.agents.some((agent) => !knownAgent(agent))) throw new PackageProblem("reference");
   }
+  // A plugin the server doesn't install is a missing reference, as a connector it doesn't list.
+  const plugins: PackagePlugin[] = manifest.plugins.map(({ plugin, agent, why }) => {
+    if (!isPluginId(plugin) || !knownAgent(agent)) throw new PackageProblem("reference");
+    return { plugin, agent, why };
+  });
+  unique(plugins.map((item) => `${item.plugin} ${item.agent}`));
   for (const agent of agents) {
     unique(agent.skills);
     if (agent.skills.some((s) => !skills.includes(s))) throw new PackageProblem("reference");
@@ -292,6 +302,7 @@ export function readAgentPackage(bytes: Uint8Array) {
   const details: PackageDetails = {
     agents: people,
     ...(mcps.length ? { mcps } : {}),
+    ...(plugins.length ? { plugins } : {}),
     wiki: pages,
     board,
     routines,
@@ -306,6 +317,7 @@ export function readAgentPackage(bytes: Uint8Array) {
     name: manifest.name,
     description: manifest.description,
     ...(mcps.length ? { mcps } : {}),
+    ...(plugins.length ? { plugins } : {}),
     agents: people.map(({ name, role, handle, appearance, skills }) => ({ name, role, handle, appearance, skills })),
     schedules: routines.map(({ name, agent, time, timezone, weekdays }) => ({ name, agent, time, timezone, weekdays })),
     totals: {

@@ -198,7 +198,7 @@ test("the agent's browser: which profile Ada uses, the default tagged, and a mem
   });
   await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}`, { api: s.api });
   await settle(8);
-  await click(screen().getByRole("button", { name: "Mudar o navegador" }));
+  await click(screen().getByRole("button", { name: /^Navegador/ }));
   const d = screen().getByRole("dialog", { name: "A Ada pode navegar em sites?" });
   expect(d.textContent).not.toContain("fica com o login");
   const choice = within(d).getByRole("radiogroup", { name: "Qual perfil do navegador a Ada usa?" });
@@ -249,7 +249,7 @@ test.each([
   });
   await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}`, { api: s.api });
   await settle(8);
-  await click(screen().getByRole("button", { name: "Mudar o navegador" }));
+  await click(screen().getByRole("button", { name: /^Navegador/ }));
   const d = screen().getByRole("dialog", { name: "A Ada pode navegar em sites?" });
   expect(within(d).queryByRole("radiogroup", { name: "Qual perfil do navegador a Ada usa?" })).toBeNull();
   expect(within(d).queryByRole("button", { name: "Pedir mais um perfil" })).toBeNull();

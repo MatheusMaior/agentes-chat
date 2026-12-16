@@ -2969,6 +2969,8 @@
     "emoji": "Emoji",
     "uploading": "yükleniyor…",
     "uploadFailed": "yüklenmedi",
+    "fileUploading": "Yükleniyor…",
+    "fileNotSent": "Gönderilmedi",
     "removeFile": "{{name}} kaldır",
     "dropFileTitle": "Eklemek için bırakın",
     "dropFileNote": "Dosyalar siz gönderene kadar bu konuşmanın taslağında kalır.",
@@ -4180,7 +4182,9 @@
     "never": {
       "title": "Hiç sorma",
       "text": "Hiç sormaz, merge, deploy ve ödemeler dahil. İstisna: bir rutinin webhook'u ya da entegre bir uygulamayla başlayan bir çalıştırmada, webhook kendi sistemimizden gelmiyorsa bilgisayarda komut çalıştırmaz ve rutinin kendi işlemleri dışında bağlı uygulamaları değiştirmez.",
-      "when": "Hiçbir zaman"
+      "when": "Hiçbir zaman",
+      "short": "Hiç sormaz, merge, deploy ve ödemeler dahil.",
+      "exception": "İstisna: bir rutinin webhook'u ya da entegre bir uygulamayla başlayan bir çalıştırmada, webhook kendi sistemimizden gelmiyorsa bilgisayarda komut çalıştırmaz ve rutinin kendi işlemleri dışında bağlı uygulamaları değiştirmez."
     },
     "change": "Ne zaman soracağını değiştir",
     "whenAsks": "Harekete geçmeden önce sor",
@@ -6507,10 +6511,8 @@
       },
       "offline": "{{computer}} çevrimdışı. Geri geldiğinde {{name}} yeniden yanıt verir.",
       "open": {
-        "brain": "Düşünen yapay zekayı değiştir",
         "computer": "Çalıştığı yeri değiştir",
-        "computer_female": "Çalıştığı yeri değiştir",
-        "browser": "Tarayıcıyı değiştir"
+        "computer_female": "Çalıştığı yeri değiştir"
       },
       "saved": {
         "brain": "{{name}} artık {{brain}} ile düşünüyor.",
@@ -6950,16 +6952,9 @@
       "seeApprovals": "İstekleri gör",
       "does": "{{name}} ne yapar",
       "readAll": "Tümünü oku",
-      "recent": "Son çalışmalar",
       "seeAll": "Tümünü gör",
-      "uses": "Kullanabildikleri",
       "changeAccess": "Erişimi değiştir",
-      "levelRead": "{{name}} · yalnızca bakar",
-      "levelWrite": "{{name}} · bakar ve değiştirir, hassas işlemlerden önce sorar",
-      "levelCustom": "{{name}} · bazı işlemler",
       "seeAccess": "Erişimi gör",
-      "noConnectors": "İzin verilen uygulama yok.",
-      "andMore": "ve {{count}} tane daha",
       "who": "Sorumlusu",
       "who_female": "Sorumlusu",
       "ownerRole": "Sahip · onayları ve bütçe uyarılarını alır",
@@ -6971,7 +6966,22 @@
       "paused": "duraklatıldı",
       "spentOf": "{{month}} ayında {{spent}} / {{limit}}",
       "percent": "Ajan bütçesinin {{percent}} kadarı",
-      "percentDefault": "Çalışma alanı varsayılan bütçesinin {{percent}} kadarı"
+      "percentDefault": "Çalışma alanı varsayılan bütçesinin {{percent}} kadarı",
+      "appsNow": {
+        "read": "{{agent}} artık {{name}} içinde yalnızca okuyor.",
+        "write": "{{agent}} artık {{name}} içinde okuyup yazıyor.",
+        "none": "{{agent}} artık {{name}} kullanmıyor."
+      },
+      "addFromWorkspace": "Bu çalışma alanında",
+      "opensStore": "Uygulama mağazasını açar",
+      "noAppsTitle": "{{name}} henüz hiç uygulama kullanmıyor",
+      "noAppsText": "Bir uygulama verin, sizin için orada çalışsın.",
+      "builtinCount_zero": "{{total}} aracın tümü kapalı",
+      "builtinCount_one": "{{total}} araçtan {{count}} tanesi açık",
+      "builtinCount_other": "{{total}} araçtan {{count}} tanesi açık",
+      "builtinChange": "Değiştir",
+      "builtinSaved": "{{name}} için yerleşik araçlar kaydedildi.",
+      "openInInstructions": "Talimatlar sekmesinde aç"
     },
     "instructions": {
       "showDiff": "Neyin değiştiğini gör",
@@ -14589,7 +14599,6 @@
     },
     "label": "Hangi depolar",
     "all": "Tüm depolar",
-    "allLower": "tüm depolar",
     "none": "Depo yok",
     "noneChosen": "Hiç depo seçilmedi.",
     "count_one": "{{count}} depo",
@@ -16423,10 +16432,6 @@
     },
     "asks_one": "{{count}} eylem önce onayınızı ister",
     "asks_other": "{{count}} eylem önce onayınızı ister",
-    "see": "Gör",
-    "seeAsks": "Onay isteyenleri gör",
-    "agentTitle": "{{name}} neleri kullanabilir",
-    "agentSub": "Uygulamaya ve konuya göre. Varsayılan olarak hassas eylemler onay ister.",
     "instructions": {
       "title": "Sunucu talimatları",
       "hint": "Bu araçları kullanan ajanlar bu metni kendi talimatlarından sonra alır.",
@@ -23607,6 +23612,9 @@
     "showApps": "Tüm uygulamaları göster ({{total}})",
     "fewer": "Daha az göster",
     "unavailable": "Kullanılamıyor",
+    "pluginAsk": "Bir yönetici kurar",
+    "installPlugin": "Kur",
+    "pluginsRunCode": "Bir eklenti kurmak, ajanı için Kod çalıştırmayı açar.",
     "title": "Ajan paketi",
     "install": "Paketi yükle",
     "review": "İçeriği incele",
@@ -26067,6 +26075,12 @@
     "stage": "Arama",
     "connecting": "Bağlanıyor",
     "reconnecting": "Yeniden bağlanıyor",
+    "drop": {
+      "title": "Yeniden bağlanılıyor…",
+      "body": "Kaldığınız yerden devam edeceksiniz.",
+      "lost": "Yeniden bağlanılamadı",
+      "lostBody": "Bağlantı 2 dakika içinde geri gelmedi."
+    },
     "chip": {
       "thinking": "Düşünüyor"
     },

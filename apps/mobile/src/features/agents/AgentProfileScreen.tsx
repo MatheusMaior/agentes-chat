@@ -165,6 +165,7 @@ import { openAgentEdit } from "./AgentEditScreen";
 import { AgentFacts } from "./AgentFacts";
 import { useAgentMailboxes } from "./AgentMailSection";
 import { openAgentTools } from "./AgentToolServersScreen";
+import { useAppLevels } from "./AppLevels";
 import { ApprovalsLevelRow } from "./ApprovalsLevelRow";
 import {
   agoOf,
@@ -354,6 +355,8 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
   const memories = knownAboutMe(knows.data);
   const learned = byPlaybook(memories);
   const uses = usesOf(access.data);
+  // Who manages it changes a level right in its row and adds an app, saved at once with Undo (the web's overview).
+  const apps = useAppLevels(agent, access.data);
   // The MCP servers on its person's computer: a setting of their own, apart from Run code (ADR 0252 addendum).
   const pc = useComputer(orgId, id, decides && details);
   const ownMcp = pc.data?.target.kind === "machine" ? pc.data.ownMcp : null;
@@ -742,18 +745,22 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
         <>
           <GroupedHeader>{t("mobile.agent.canUse")}</GroupedHeader>
           <GroupedList>
-            {uses.lines.map((u) =>
-              "area" in u.label ? (
+            {uses.lines.map((line) => {
+              const rowName = "area" in line.label ? areaName(line.label.area) : line.label.text;
+              // A tap picks its level in the app's picker, for who manages it (the value's up-down mark).
+              const { line: u, press } = apps.row(line, rowName);
+              return "area" in u.label ? (
                 <GroupedRow
                   key={u.key}
                   icon={AREA_ICON[u.label.area] ?? "doc"}
-                  label={areaName(u.label.area)}
+                  label={rowName}
                   {...areaHelp(u.label.area, u.level)}
                   value={
                     u.level === "read" && levelWord(u.label.area, "read") === "files"
                       ? t("access.level.files")
                       : t(`mobile.intentAgents.uses.level.${u.level}`)
                   }
+                  {...press}
                 />
               ) : (
                 <GroupedRow
@@ -762,24 +769,25 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
                     <ConnectorIcon
                       def={(u.connectionId ? connected.get(u.connectionId)?.def : null) ?? null}
                       image={u.connectionId ? connected.get(u.connectionId)?.image : null}
-                      label={u.label.text}
+                      label={rowName}
                       size={ROW_TILE}
                     />
                   }
-                  label={u.label.text}
+                  label={rowName}
                   {...(u.personal
                     ? {
                         status: t("vault.tab.personal"),
                         hint: {
-                          name: t("common.about", { label: u.label.text }),
+                          name: t("common.about", { label: rowName }),
                           text: t("connectors.personal.worksWhenAsked"),
                         },
                       }
                     : {})}
                   value={t(`mobile.intentAgents.uses.level.${u.level}`)}
+                  {...press}
                 />
-              ),
-            )}
+              );
+            })}
             {/* Someone else's personal connection: whose it is and Desligar, never its tools or level. */}
             {takesOff
               ? theirs.map((c) => (
@@ -849,7 +857,10 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
                 onPress={() => openAgentTools(id)}
               />
             ) : null}
-            {decides ? (
+            {apps.add ? (
+              // One of the workspace's apps it doesn't use yet, or the store, as the web overview's "Add an app".
+              <GroupedRow key="add" icon="plus" accent label={t("connectors.add")} onPress={apps.add} />
+            ) : decides ? (
               // A new app for this agent starts in the app store (who uses it is chosen as it connects).
               <GroupedRow
                 key="connect"

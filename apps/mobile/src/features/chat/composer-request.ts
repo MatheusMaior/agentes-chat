@@ -1,3 +1,4 @@
+import type { Message } from "@agenteschat/client";
 import { useSyncExternalStore } from "react";
 
 /**
@@ -11,6 +12,11 @@ import { useSyncExternalStore } from "react";
 export interface ComposerRequest {
   channelId: string;
   text: string;
+  /**
+   * A message to answer, as "Responder" on it does (`onReply`): an album's or the picture viewer's Reply, which goes
+   * back to the conversation.
+   */
+  reply?: Message | undefined;
   /** When it was asked: tells two requests with the same text apart. */
   at: number;
 }
@@ -23,6 +29,12 @@ const changed = () => {
 
 export function requestComposerText(channelId: string, text: string): void {
   pending = { channelId, text, at: Date.now() };
+  changed();
+}
+
+/** Answer this message in its conversation once it is in view again: the reply's quote over the field, and the focus. */
+export function requestComposerReply(message: Message): void {
+  pending = { channelId: message.channelId, text: "", reply: message, at: Date.now() };
   changed();
 }
 

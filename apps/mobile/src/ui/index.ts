@@ -24,6 +24,7 @@ export { Chip, type ChipProps } from "./Chip";
 export { CodeInput, type CodeInputProps } from "./CodeInput";
 export { CodeWords } from "./CodeWords";
 export {
+  COMPOSER_FILE_RADIUS,
   Composer,
   type ComposerMentionState,
   type ComposerProps,

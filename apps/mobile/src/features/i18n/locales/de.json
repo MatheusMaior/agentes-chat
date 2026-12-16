@@ -450,6 +450,16 @@
     "uploadFailed": "Die Datei ließ sich nicht senden.",
     "doubleTapHint": "Doppeltippen = 👍",
     "react": "Reagieren",
+    "hold": {
+      "more": "Mehr",
+      "moreReactions": "Weitere Reaktionen",
+      "seePhotos_one": "Foto ansehen",
+      "seePhotos_other": "Alle {{count}} Fotos ansehen",
+      "seeVideos_one": "Video ansehen",
+      "seeVideos_other": "Alle {{count}} Videos ansehen",
+      "seeAll_one": "Ansehen",
+      "seeAll_other": "Alle {{count}} ansehen"
+    },
     "attach": {
       "remove": "{{name}} entfernen",
       "waiting": "{{name}}, wartet auf das Senden",
@@ -1258,6 +1268,7 @@
     "sendCopy": "Kopie senden",
     "savePhotos": "In Fotos sichern",
     "drive": "Im Drive ansehen",
+    "showInChat": "In der Unterhaltung zeigen",
     "saved": "In Fotos gesichert",
     "photosDenied": "Kein Zugriff auf Fotos",
     "photosDeniedSub": "Erlaube es in den Einstellungen, um Bilder zu sichern.",
@@ -1271,6 +1282,19 @@
     "next": "Nächstes Bild",
     "noPreviewTitle": "Keine Vorschau",
     "noPreview": "Diese Datei öffnet sich nicht in der App. Sende sie an eine andere App, um sie zu öffnen.",
+    "album": {
+      "photos_one": "{{count}} Foto",
+      "photos_other": "{{count}} Fotos",
+      "videos_one": "{{count}} Video",
+      "videos_other": "{{count}} Videos",
+      "both": "{{photos}}, {{videos}}",
+      "videoOf": "Video {{index}} von {{count}}",
+      "saveAll_one": "In Fotos sichern",
+      "saveAll_other": "Alle {{count}} in Fotos sichern",
+      "saving": "Wird in Fotos gesichert…",
+      "savedAll_one": "In Fotos gesichert",
+      "savedAll_other": "{{count}} in Fotos gesichert"
+    },
     "video": {
       "play": "Abspielen",
       "pause": "Pausieren",

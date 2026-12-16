@@ -446,6 +446,9 @@ export function applyReceiptEvent(
       return setForRun(state, event.question.runId, event.threadId, event.question.agentId, "claimed", true);
     case "message.created": {
       const m = event.message;
+      // An answer its run goes on from (`goesOn`, ADR 0112), or its line changed in place (`changed`): the run still
+      // works on what it was asked, and the server's receipts read so until it ends.
+      if (event.goesOn || event.changed) return state;
       // An agent's sticker after its reply (ADR 0091) answers nobody: a newer message's receipt stays. Neither does its
       // note that it still waits for its computer, or for its plan or budget, or why it didn't answer, nor the line it
       // says before slow work (`meta.sayNow`, ADR 0207): its reply comes after it.

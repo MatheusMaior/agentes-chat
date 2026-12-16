@@ -11,6 +11,7 @@ import {
   previewType,
 } from "@agenteschat/client/lib/files";
 import { filePath } from "@agenteschat/client/lib/message-links";
+import { cutRoom, type NameShape } from "@agenteschat/ui/file-name";
 import { type LiveScreen, liveRoute, opensLive, type PhoneLiveKind } from "../live-files/routes";
 import { albumHeight } from "./mosaic";
 
@@ -155,6 +156,45 @@ export { extensionOf, isCodeName, stillAt, videoClock } from "@agenteschat/clien
 
 /** The tile's label: "MD", "PDF", "JPEG" (4 letters at most); "" → the caller shows an icon. */
 export const extLabel = (ext: string) => ext.slice(0, 4).toUpperCase();
+
+/** A break the eye doesn't see: where a name without spaces may part (`nameText`). */
+const BREAK = "\u200b";
+/** A join the eye doesn't see: a line never parts there. */
+const JOIN = "\u2060";
+
+/**
+ * A name's shape (the kit's `nameShape`, `cutShape`, as the web's card draws it) as one string for a `Text`: its head
+ * may wrap where the web's does (after a space or a "-", and after a "_" or a "." too), with one more break before its
+ * tail, and the tail never parts (its spaces and hyphens the kinds that don't break, and a join after a cut's "…",
+ * after which a line may otherwise part), so the extension stays with the last word, or with a cut name's end.
+ */
+export function nameText(shape: NameShape): string {
+  const head = shape.head.replace(/([_.])/gu, `$1${BREAK}`);
+  const tail = shape.tail.replace(/ /g, "\u00a0").replace(/-/g, "\u2011").replace(/…/g, `…${JOIN}`);
+  return head && !head.endsWith(BREAK) ? `${head}${BREAK}${tail}` : `${head}${tail}`;
+}
+
+/**
+ * Where the search for a name's longest cut that fits stands (`FileNameText`), in the letters a cut keeps
+ * (`cutShape`): the longest known to fit and the shortest known not to.
+ */
+export interface CutSearch {
+  fit: number;
+  over: number;
+}
+
+/**
+ * The search once the whole name didn't fit: only the "…" and the extension known to fit (all a cut can be), the
+ * whole name known not to.
+ */
+export const cutSearch = (name: string): CutSearch => ({ fit: 0, over: cutRoom(name) + 1 });
+
+/** The cut to measure next, halving what is left as the web's card does (`fitName`); null once `fit` is the answer. */
+export const nextCut = ({ fit, over }: CutSearch): number | null => (over - fit > 1 ? (fit + over) >> 1 : null);
+
+/** What a cut measured says. */
+export const measuredCut = (search: CutSearch, keep: number, fits: boolean): CutSearch =>
+  fits ? { ...search, fit: keep } : { ...search, over: keep };
 
 /** UTF-8 bytes of a text (the size of a document artifact, which has no stored size here). */
 export function utf8Bytes(text: string): number {
@@ -446,6 +486,20 @@ export function viewerControls(
   return state.chrome === chrome && !state.restore ? state : { zoomed: state.zoomed, chrome, restore: false };
 }
 
+/**
+ * A tap that started on the bars is theirs: on Android their ⋮ is a native menu the page's own tap still saw, so the
+ * bars went away as it opened. A page tap this soon after a touch on the bars is let go.
+ */
+export const BAR_TAP_MS = 600;
+
+/**
+ * The page's tap was the bars' own (`BAR_TAP_MS`). Both times come from a clock that only runs forward
+ * (`performance.now()`): the wall clock can stand still or jump (the picture builds fix it), and then a touch on the
+ * bars kept every later tap.
+ */
+export const barsTookTap = (now: number, barsTouchedAt: number | null) =>
+  barsTouchedAt !== null && now - barsTouchedAt <= BAR_TAP_MS;
+
 /** Keep the arrow positions stable across digit changes. Leave 72 points for a conversation with an unread
  * badge when possible. The PDF reader already has Send a copy in its native header. */
 export function viewerToolbar(width: number, touch: number, position: string, scale: number, sendCopy = true) {
@@ -574,6 +628,90 @@ export function decodeFileList(
   });
 }
 
+/** The message an album lists the pictures and videos of: its words, who sent it, and what answering it does. */
+export interface AlbumFrom {
+  channelId: string;
+  messageId: string;
+  threadId?: string | null | undefined;
+}
+
+/** A picture or a video in an album, with its shape (width over height) when the place knew it. */
+export interface AlbumEntry {
+  ref: FileRef;
+  ratio: number | null | undefined;
+}
+
+/**
+ * The album screen's link (`/album`): a message's pictures and videos one under the other, as a chat app lists an
+ * album, opened at the one tapped. The files as the viewer's link names them (`encodeFileList`), their shapes (`r`, so
+ * the list lays out at once, before any detail comes) and the message they came on.
+ */
+export function albumRoute(entries: readonly AlbumEntry[], at: number, from: AlbumFrom | null) {
+  const files = encodeFileList(
+    entries.map(({ ref }) => ({ id: ref.id, version: viewerVersion(ref), view: mediaViewOf(ref) })),
+  );
+  const r = entries
+    .map(({ ratio }) => (ratio && Number.isFinite(ratio) ? String(Number(ratio.toFixed(3))) : ""))
+    .join(",");
+  return {
+    pathname: "/album" as const,
+    params: {
+      files,
+      r,
+      at: String(Math.max(0, Math.min(at, entries.length - 1))),
+      ...(from ? { c: from.channelId, m: from.messageId, ...(from.threadId ? { t: from.threadId } : {}) } : {}),
+    },
+  };
+}
+
+/**
+ * A file a viewer's or an album's link names (`decodeFileList`) as the screens open it: with its details once they
+ * came; before them, the picture or video its link said it was, so it opens among the others at once.
+ */
+export function linkedRef(
+  linked: { id: string; version?: number | undefined; view?: MediaView | undefined },
+  detail: FileRef["detail"],
+): FileRef {
+  const stand = linked.view === "video" ? "video/mp4" : linked.view === "image" ? "image/jpeg" : undefined;
+  return {
+    id: linked.id,
+    ...(linked.version ? { version: linked.version } : {}),
+    ...(detail ? { detail, title: detail.title } : stand ? { contentType: stand } : {}),
+  };
+}
+
+/** Shapes an album's link names (`albumRoute`), one per file: null where it named none or nothing sensible. */
+export function decodeRatios(raw: string | string[] | undefined, count: number): (number | null)[] {
+  const parts = (Array.isArray(raw) ? raw.join(",") : (raw ?? "")).split(",");
+  return Array.from({ length: count }, (_, i) => {
+    const n = Number(parts[i] ?? "");
+    return parts[i] && Number.isFinite(n) && n > 0 ? Math.min(Math.max(n, 0.25), 4) : null;
+  });
+}
+
+/** The tallest an album's picture shows, against its width: a taller one is cropped to it. */
+export const ALBUM_TALLEST = 1.5;
+
+/** An album item's height across `width`: its own shape, at most `ALBUM_TALLEST` (a shape not known: square). */
+export const albumItemHeight = (width: number, ratio: number | null | undefined) =>
+  Math.round(width * Math.min(1 / (ratio || 1), ALBUM_TALLEST));
+
+/** Where each item of an album starts and how tall it is, `gap` apart (a list's `getItemLayout`). */
+export function albumOffsets(heights: readonly number[], gap: number) {
+  let offset = 0;
+  return heights.map((length) => {
+    const at = { offset, length };
+    offset += length + gap;
+    return at;
+  });
+}
+
+/** How many pictures and how many videos an album holds; one not known yet counts as a picture. */
+export function albumCounts(views: readonly (MediaView | undefined)[]) {
+  const videos = views.filter((v) => v === "video").length;
+  return { photos: views.length - videos, videos };
+}
+
 /** Names that are never a picture or a video: they open the file screen without asking for the details first. */
 const DOCUMENT_EXT = new Set([
   ...["md", "markdown", "mdx", "txt", "log", "csv", "tsv", "json", "yml", "yaml", "toml", "xml", "ini", "env"],
@@ -685,7 +823,63 @@ export function fileHoldKeys(view: string | null, inDrive: boolean): FileHoldKey
   ];
 }
 
-/** The viewer already has the file open and offers Send a copy directly. */
-export function viewerMenu(view: FileView, inDrive: boolean) {
-  return fileHoldKeys(view, inDrive).filter((key) => key !== "open" && key !== "copy");
+/** A choice of the picture viewer's ⋯ (`viewerMenu`). */
+export type ViewerMenuKey = "photos" | "copyImage" | "download" | "show" | "drive" | "share";
+
+/**
+ * The picture viewer's ⋯, in three groups, as its bars show them: keeping it (Save to Photos, Copy image for a picture,
+ * Download), where it lives (Show in conversation, when the viewer opened away from its message, and See in the Drive),
+ * then who sees it (Share). Send a copy is the bar's own button. A file whose details haven't come: Download alone.
+ */
+export function viewerMenu(
+  view: FileView | null,
+  inDrive: boolean,
+  canShow: boolean,
+): { key: ViewerMenuKey; section: "keep" | "where" | "who" }[] {
+  if (view === null) return [{ key: "download", section: "keep" }];
+  const media = view === "image" || view === "video";
+  return [
+    ...(media ? [{ key: "photos" as const, section: "keep" as const }] : []),
+    ...(view === "image" ? [{ key: "copyImage" as const, section: "keep" as const }] : []),
+    { key: "download", section: "keep" },
+    ...(canShow ? [{ key: "show" as const, section: "where" as const }] : []),
+    ...(inDrive
+      ? [
+          { key: "drive" as const, section: "where" as const },
+          { key: "share" as const, section: "who" as const },
+        ]
+      : []),
+  ];
+}
+
+/**
+ * The viewer's strip of the album's pictures under the words, on each system's look. iOS (as Photos): thin frames 40
+ * tall, `thin` wide and `apart` from each other, the one in sight at its own shape (`MIN` to `MAX` wide), `around` from its
+ * neighbours. Android: squares `size` across, `step` apart, the one in sight ringed (`ring` wide, `ringGap` out).
+ */
+export const STRIP = {
+  ios: { height: 40, thin: 26, apart: 2, around: 6, min: 30, max: 64, radius: 4 },
+  android: { size: 44, step: 52, radius: 6, ring: 2, ringGap: 2 },
+} as const;
+
+/** Where each frame of the strip stands (`left` from the strip's start, `width`), the one in sight centred on `middle`. */
+export function stripFrames(
+  count: number,
+  current: number,
+  ratio: number | null,
+  middle: number,
+  look: "ios" | "android",
+): { left: number; width: number }[] {
+  if (look === "android") {
+    const { size, step } = STRIP.android;
+    return Array.from({ length: count }, (_, i) => ({ left: middle - size / 2 + (i - current) * step, width: size }));
+  }
+  const { height, thin, apart, around, min, max } = STRIP.ios;
+  const shown = Math.min(Math.max(Math.round(height * (ratio && ratio > 0 ? ratio : 1)), min), max);
+  const start = middle - shown / 2;
+  return Array.from({ length: count }, (_, i) => {
+    if (i === current) return { left: start, width: shown };
+    if (i < current) return { left: start - around - (current - i) * (thin + apart) + apart, width: thin };
+    return { left: start + shown + around + (i - current - 1) * (thin + apart), width: thin };
+  });
 }

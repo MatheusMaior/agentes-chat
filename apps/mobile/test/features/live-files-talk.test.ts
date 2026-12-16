@@ -432,10 +432,8 @@ describe("a picture's, a video's and a PDF's conversation (ADR 0208)", () => {
     expect(sheets).toContain("const resolvable = !m.local && isPinnedSelection(messageLiveRef(m)?.selection);");
     expect(sheets).toContain('key: "resolve",');
     expect(sheets).toContain('label: resolved ? t("files.comments.reopen") : t("files.comments.resolve"),');
-    // The system's menu on iOS writes through the same hand.
-    expect(src("features/chat/MessageMenu.tsx")).toContain(
-      "resolve: (input, options) => writes.current?.resolve(input, options),",
-    );
+    // A held message's menu writes through the same hand, on both systems (ADR 0310).
+    expect(src("features/chat/hold/HoldView.tsx")).toContain("const resolve = useResolveComment(orgId).mutate;");
     // `message.resolved` in the conversation and on the file's screen.
     expect(src("features/chat/live.ts")).toContain('case "message.resolved":');
     expect(src("features/live-files/talk/hooks.ts")).toContain('if (event.type === "message.resolved") {');

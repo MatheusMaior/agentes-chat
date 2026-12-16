@@ -4,7 +4,16 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { type FakeState, LODI_ID, seedDm, withRightHand } from "../../test/fake-api";
 import { ADA_ID, ENG_ID, GENERAL_ID, NOW, ORG_ID, screen, storyI18n } from "../app";
 import { dialogOpen, press } from "../plays";
-import { bundle, installedStudio, largerStudio, packageStory, studioApps } from "./agent-package";
+import {
+  bundle,
+  heygenOn,
+  installedStudio,
+  installedVideo,
+  largerStudio,
+  packageStory,
+  studioApps,
+  studioVideo,
+} from "./agent-package";
 import { dailySummary } from "./daily-summary";
 
 const meta = {
@@ -17,6 +26,7 @@ const meta = {
         "components/TeamWeekCard.tsx",
         "components/ActionCard.tsx",
         "components/AgentPackageCard.tsx",
+        "components/plugins/PluginFlow.tsx",
       ],
     },
   },
@@ -226,6 +236,22 @@ export const PackageSignIn: StoryObj = screen(DM, {
     await dialogOpen("Connect Notion");
   },
 });
+/** A package that asks for HeyGen on Luma: the request before it is in, then Install on the sender's card. */
+export const PackageWithPlugin: StoryObj = screen(DM, packageStory(studioVideo));
+export const PackagePlugin: StoryObj = screen(DM, packageStory(installedVideo));
+export const PackagePluginInstall: StoryObj = screen(DM, {
+  ...packageStory(installedVideo),
+  play: async () => {
+    await press("Install · HeyGen · @luma");
+    await dialogOpen("HeyGen on Luma");
+  },
+});
+export const PackagePluginReady: StoryObj = screen(
+  DM,
+  packageStory(installedVideo, [
+    heygenOn("a-luma", { status: "ready", step: null, account: "luma@example.com", version: "0.13.0", detail: {} }),
+  ]),
+);
 export const SoloPackage: StoryObj = screen(DM, packageStory({ ...bundle, agents: bundle.agents.slice(0, 1) }));
 export const LargerPackage: StoryObj = screen(DM, packageStory(largerStudio));
 export const PackageReview: StoryObj = screen(DM, {

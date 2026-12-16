@@ -17,17 +17,16 @@ import {
   useCloseMission,
   useFollowThread,
   useMissionControl,
-  usePinMessage,
+  type usePinMessage,
   usePins,
-  useResolveComment,
+  type useResolveComment,
   useSidebarView,
   useThreadInfo,
   useThreadMutation,
-  useToggleReaction,
+  type useToggleReaction,
 } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { formatInt } from "@agenteschat/client/lib/format";
-import { textOrMedia } from "@agenteschat/client/lib/media";
 import { messagePath } from "@agenteschat/client/lib/message-links";
 import { summaryParts } from "@agenteschat/client/lib/missions";
 import { sectionOfChannel } from "@agenteschat/client/lib/sidebar-view";
@@ -64,16 +63,15 @@ import { askThreadWork } from "../chats/thread-work";
 import { setPinDraft } from "../dashboards/logic";
 import { chatHref } from "../links/logic";
 import { messageTalkFile } from "../live-files/talk/hooks";
-import { AgentFace, Face } from "../shared/Face";
+import { AgentFace } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
 import { type Directory, useColors, useDirectory, useOrgId } from "../shared/hooks";
 import { genderOf, previewOf } from "../shared/logic";
 import { SheetTitle } from "../shared/PromptForm";
-import { type ActionItem, ActionList, copyText, successHaptic, Tile, tapHaptic, useSurface } from "../shared/parts";
+import { type ActionItem, ActionList, copyText, successHaptic, Tile, tapHaptic } from "../shared/parts";
 import { useSheet } from "../shared/SheetHost";
 import { useWallpaperName } from "./ChatWallpaper";
-import { QUICK_REACTIONS, reactionName, reactionPills } from "./logic";
-import { useRowDirectory, useRowMeId } from "./row-data";
+import { reactionName, reactionPills } from "./logic";
 import { wallpaperHrefs } from "./wallpaper-logic";
 
 // ── Long press on a message ──────────────────────────────────────────────────
@@ -93,6 +91,8 @@ export interface MessageActionsContext {
   onReply?: ((m: Message) => void) | undefined;
   /** "Select text": its words open in place, to copy or quote a passage. Absent where nothing can be written. */
   onSelectText?: ((m: Message) => void) | undefined;
+  /** "+" beside the quick reactions: every other emoji, to react with (`ReactionPicker`). */
+  onMoreReactions?: ((m: Message) => void) | undefined;
 }
 
 /** One action of a message's menu: the sheet's row, with the system's symbol for the native menu. */
@@ -117,28 +117,11 @@ export interface MessageActionHands {
 }
 
 /**
- * A message's actions, one list for the system's menu (iOS, on hold) and the app's sheet (Android): the quick
- * reactions, then the actions in groups, as the hand expects them: answer (here, in a thread), keep (copy, pin,
- * resolve a comment on a file, remind, a mission), and the rest (its link, a chart to a dashboard, the agent who wrote
- * it). `close` runs before an action that opens something else (the sheet closes; the system's menu closes itself),
- * and runs its `then` once what was open is gone.
- */
-export function useMessageActions(context: MessageActionsContext, close: (then?: () => void) => void) {
-  const { t } = useTranslation();
-  const orgId = useOrgId();
-  const meId = useRowMeId();
-  const dir = useRowDirectory();
-  const toast = useToast();
-  const qc = useQueryClient();
-  const toggle = useToggleReaction(orgId, context.message.id).mutate;
-  const pin = usePinMessage(orgId).mutate;
-  const resolve = useResolveComment(orgId).mutate;
-  return messageActionsOf(context, close, { t, orgId, meId, dir, toast, qc, toggle, pin, resolve });
-}
-
-/**
- * `useMessageActions` without its hooks, for the system's menu, which builds its actions only once a finger is on the
- * row (`MessageMenuFor`). A reaction reads the message's reactions as they are when it is picked.
+ * A message's actions, as the menu of a held message lists them (`HoldMenu`, ADR 0310): the quick reactions, then the
+ * actions in groups, as the hand expects them: answer (here, in a thread), keep (copy, pin, resolve a comment on a
+ * file, remind, a mission), and the rest (its link, a chart to a dashboard, the agent who wrote it). `close` runs
+ * before an action that opens something else, and runs its `then` once the menu is gone. A reaction reads the
+ * message's reactions as they are when it is picked.
  */
 export function messageActionsOf(
   context: MessageActionsContext,
@@ -189,10 +172,7 @@ export function messageActionsOf(
   };
   const react = (emoji: string) => {
     tapHaptic();
-    const reaction = reactionName(emoji);
-    const now = qc.getQueryData<ReactionCount[]>(keys.reactions(orgId, m.id)) ?? m.reactions;
-    const mine = reactionPills(now, meId).find((p) => p.reaction === reaction)?.mine ?? false;
-    toggle({ reaction, on: !mine });
+    toggle(reactionToggleOf(qc, orgId, m, meId, emoji));
     close();
   };
   // Copied: said by the app only where the system doesn't say it itself (`copyText`); a refusal, always.
@@ -254,7 +234,7 @@ export function messageActionsOf(
             icon: "quote" as const,
             symbol: "text.quote" as const,
             label: t("channel.selectText"),
-            // Its words open in place once the sheet is gone (the system's menu: once it closed, `MessageMenuFor`).
+            // Its words open in place once the menu is gone: the row is back and its words take the focus.
             onPress: () => close(() => onSelectText(m)),
           },
         ]
@@ -346,52 +326,12 @@ export function messageActionsOf(
   return { text, react, groups };
 }
 
-/**
- * Holding a message where the platform has no menu of its own (Android): the app's sheet, in the menu's order. The
- * reactions first (the hand already knows), the message under them, then the actions in their groups.
- */
-export function MessageActions(props: MessageActionsContext) {
-  const { message: m } = props;
-  const { t } = useTranslation();
-  const surface = useSurface();
-  const sheet = useSheet();
-  const { text, react, groups } = useMessageActions(props, sheet.close);
-  return (
-    <>
-      {m.local ? null : (
-        <View style={[styles.emorow, surface]}>
-          {QUICK_REACTIONS.map((e) => (
-            // The kit's press (the reaction's own tap is its haptic).
-            <PressScale
-              key={e}
-              to={0.9}
-              haptic={false}
-              onPress={() => react(e)}
-              accessibilityRole="button"
-              accessibilityLabel={t("mobile.chat.reactWith", { emoji: e })}
-              style={styles.emo}
-              contentStyle={styles.emoIn}
-            >
-              <Text maxFontSizeMultiplier={CHROME_MAX_SCALE} style={styles.emoText}>
-                {e}
-              </Text>
-            </PressScale>
-          ))}
-        </View>
-      )}
-      <View style={[styles.preview, surface]}>
-        <Face who={m.author} size={24} live={false} />
-        <Text variant="small" tone="ink2" numberOfLines={3} style={styles.grow}>
-          {text || previewOf(textOrMedia(t, m.body, m.meta)) || t("mobile.chat.approvalPreview")}
-        </Text>
-      </View>
-      <View style={styles.groups}>
-        {groups.map((g) => (
-          <ActionList key={g[0]?.key ?? ""} items={g} />
-        ))}
-      </View>
-    </>
-  );
+/** A reaction picked for a message: added, or taken back when it is already mine (as its pills show it now). */
+export function reactionToggleOf(qc: QueryClient, orgId: string, m: Message, meId: string | null, emoji: string) {
+  const reaction = reactionName(emoji);
+  const now = qc.getQueryData<ReactionCount[]>(keys.reactions(orgId, m.id)) ?? m.reactions;
+  const mine = reactionPills(now, meId).find((p) => p.reaction === reaction)?.mine ?? false;
+  return { reaction, on: !mine };
 }
 
 // ── "+" in the composer ──────────────────────────────────────────────────────
@@ -992,20 +932,6 @@ export function MissionSummaryView({ missionId }: { missionId: string }) {
 }
 
 const styles = StyleSheet.create({
-  grow: { flex: 1 },
-  preview: { flexDirection: "row", gap: 10, padding: 12, borderRadius: 14 },
-  emorow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    paddingVertical: 8,
-    paddingHorizontal: 10,
-    borderRadius: 999,
-  },
-  emo: { width: 44, height: 44, borderRadius: 22 },
-  emoIn: { alignItems: "center", justifyContent: "center" },
-  emoText: { fontSize: 26, lineHeight: 34 },
-  // The action groups, divided as the menu divides them.
-  groups: { gap: 12 },
   tiles: { flexDirection: "row", gap: 8 },
   tileBtn: { flex: 1 },
   // The four share the list's width and edges (its sides are theirs), each a flat raised square as the list is.

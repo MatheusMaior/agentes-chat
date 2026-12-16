@@ -2856,6 +2856,8 @@
     "emoji": "表情",
     "uploading": "上传中…",
     "uploadFailed": "未上传",
+    "fileUploading": "上传中…",
+    "fileNotSent": "未发送",
     "removeFile": "移除 {{name}}",
     "dropFileTitle": "松开即可添加附件",
     "dropFileNote": "文件会留在此对话的草稿中，直到你发送。",
@@ -4023,7 +4025,9 @@
     "never": {
       "title": "从不询问",
       "text": "从不询问，包括合并、部署和付款。例外：由例程的 Webhook 或集成应用启动的运行中，除非该 Webhook 来自我们自己的系统，否则不会在电脑上运行命令，也不会更改已连接的应用（例程自身的操作除外）。",
-      "when": "从不"
+      "when": "从不",
+      "short": "从不询问，包括合并、部署和付款。",
+      "exception": "例外：由例程的 Webhook 或集成应用启动的运行中，除非该 Webhook 来自我们自己的系统，否则不会在电脑上运行命令，也不会更改已连接的应用（例程自身的操作除外）。"
     },
     "change": "更改何时询问",
     "whenAsks": "行动前询问",
@@ -6277,10 +6281,8 @@
       "offline": "{{computer}} 已离线。恢复后 {{name}} 会再次回复。",
       "offline_female": "{{computer}} 已离线。恢复后 {{name}} 会再次回复。",
       "open": {
-        "brain": "更换思考方式",
         "computer": "更换他的工作位置",
-        "computer_female": "更换她的工作位置",
-        "browser": "更换浏览器设置"
+        "computer_female": "更换她的工作位置"
       },
       "saved": {
         "brain": "{{name}} 现在使用 {{brain}} 思考。",
@@ -6723,16 +6725,9 @@
       "does": "{{name}} 做什么",
       "does_female": "{{name}} 做什么",
       "readAll": "阅读全部",
-      "recent": "近期工作",
       "seeAll": "查看全部",
-      "uses": "可使用",
       "changeAccess": "更改权限",
-      "levelRead": "{{name}} · 只查看",
-      "levelWrite": "{{name}} · 查看和更改，敏感操作前会先询问",
-      "levelCustom": "{{name}} · 部分操作",
       "seeAccess": "查看权限",
-      "noConnectors": "未允许任何应用。",
-      "andMore": "以及另外 {{count}} 个",
       "who": "谁为他负责",
       "who_female": "谁为她负责",
       "ownerRole": "所有者 · 接收审批和预算提醒",
@@ -6744,7 +6739,22 @@
       "paused": "已暂停",
       "spentOf": "{{month}}已用 {{spent}}，共 {{limit}}",
       "percent": "智能体预算的 {{percent}}",
-      "percentDefault": "工作区默认预算的 {{percent}}"
+      "percentDefault": "工作区默认预算的 {{percent}}",
+      "appsNow": {
+        "read": "{{agent}} 现在在 {{name}} 中只能读取。",
+        "write": "{{agent}} 现在可以在 {{name}} 中读写。",
+        "none": "{{agent}} 不再使用 {{name}}。"
+      },
+      "addFromWorkspace": "此工作区中",
+      "opensStore": "打开应用商店",
+      "noAppsTitle": "{{name}} 还没有使用任何应用",
+      "noAppsText": "给他一个应用，他就会在里面替你工作。",
+      "noAppsText_female": "给她一个应用，她就会在里面替你工作。",
+      "builtinCount_zero": "全部 {{total}} 项已关闭",
+      "builtinCount_other": "{{total}} 项中 {{count}} 项已开启",
+      "builtinChange": "更改",
+      "builtinSaved": "已保存 {{name}} 的内置工具。",
+      "openInInstructions": "在“指令”中打开"
     },
     "instructions": {
       "showDiff": "查看改动",
@@ -14143,7 +14153,6 @@
     },
     "label": "哪些仓库",
     "all": "所有仓库",
-    "allLower": "所有仓库",
     "none": "没有仓库",
     "noneChosen": "未选择仓库。",
     "count_other": "{{count}} 个仓库",
@@ -15952,10 +15961,6 @@
       "preset_ask": "它可能消耗额度、联系他人或更改任何内容"
     },
     "asks_other": "{{count}} 个操作会先请你审批",
-    "see": "查看",
-    "seeAsks": "查看需要审批的操作",
-    "agentTitle": "{{name}} 可以使用的内容",
-    "agentSub": "按应用和主题分类。默认情况下，敏感操作需要审批。",
     "instructions": {
       "title": "服务器指令",
       "hint": "使用这些工具的智能体会在自己的指令之后收到这段文字。",
@@ -23126,6 +23131,9 @@
     "showApps": "查看全部 {{total}} 个应用",
     "fewer": "收起",
     "unavailable": "不可用",
+    "pluginAsk": "由管理员安装",
+    "installPlugin": "安装",
+    "pluginsRunCode": "安装插件会为其智能体开启“运行代码”。",
     "title": "智能体包",
     "install": "安装此包",
     "review": "查看内容",
@@ -25555,6 +25563,12 @@
     "stage": "通话",
     "connecting": "正在连接",
     "reconnecting": "正在重新连接",
+    "drop": {
+      "title": "正在重新连接…",
+      "body": "你会回到刚才的位置。",
+      "lost": "无法重新连接",
+      "lostBody": "连接在 2 分钟内没有恢复。"
+    },
     "chip": {
       "thinking": "在思考"
     },

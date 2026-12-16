@@ -2856,6 +2856,8 @@
     "emoji": "Emoji",
     "uploading": "mengunggah…",
     "uploadFailed": "tidak terunggah",
+    "fileUploading": "Mengunggah…",
+    "fileNotSent": "Tidak terkirim",
     "removeFile": "Hapus {{name}}",
     "dropFileTitle": "Lepas untuk melampirkan",
     "dropFileNote": "File tetap di draf percakapan ini sampai kamu mengirimnya.",
@@ -4038,7 +4040,9 @@
     "never": {
       "title": "Jangan pernah tanya",
       "text": "Tidak pernah bertanya, termasuk untuk merge, deploy, dan pembayaran. Pengecualian: dalam eksekusi yang dimulai webhook rutinitas atau aplikasi terintegrasi, agen tidak menjalankan perintah di komputer dan tidak mengubah aplikasi terhubung di luar tindakan rutinitas, kecuali webhook itu dari sistem kita sendiri.",
-      "when": "Tidak pernah"
+      "when": "Tidak pernah",
+      "short": "Tidak pernah bertanya, termasuk untuk merge, deploy, dan pembayaran.",
+      "exception": "Pengecualian: dalam eksekusi yang dimulai webhook rutinitas atau aplikasi terintegrasi, agen tidak menjalankan perintah di komputer dan tidak mengubah aplikasi terhubung di luar tindakan rutinitas, kecuali webhook itu dari sistem kita sendiri."
     },
     "change": "Ubah kapan bertanya",
     "whenAsks": "Tanya sebelum bertindak",
@@ -6288,10 +6292,8 @@
       },
       "offline": "{{computer}} sedang offline. {{name}} menjawab lagi saat komputernya kembali.",
       "open": {
-        "brain": "Ganti siapa yang berpikir",
         "computer": "Ganti tempatnya bekerja",
-        "computer_female": "Ganti tempatnya bekerja",
-        "browser": "Ganti browser"
+        "computer_female": "Ganti tempatnya bekerja"
       },
       "saved": {
         "brain": "{{name}} sekarang berpikir dengan {{brain}}.",
@@ -6714,16 +6716,9 @@
       "seeApprovals": "Lihat permintaan",
       "does": "Yang dikerjakan {{name}}",
       "readAll": "Baca semua",
-      "recent": "Pekerjaan terbaru",
       "seeAll": "Lihat semua",
-      "uses": "Bisa memakai",
       "changeAccess": "Ubah akses",
-      "levelRead": "{{name}} · hanya melihat",
-      "levelWrite": "{{name}} · melihat dan mengubah, bertanya sebelum tindakan sensitif",
-      "levelCustom": "{{name}} · beberapa tindakan",
       "seeAccess": "Lihat akses",
-      "noConnectors": "Tidak ada aplikasi yang diizinkan.",
-      "andMore": "dan {{count}} lainnya",
       "who": "Siapa penanggung jawabnya",
       "who_female": "Siapa penanggung jawabnya",
       "ownerRole": "Pemilik · menerima persetujuan dan peringatan anggaran",
@@ -6735,7 +6730,21 @@
       "paused": "dijeda",
       "spentOf": "{{spent}} dari {{limit}} di {{month}}",
       "percent": "{{percent}} dari anggaran agen",
-      "percentDefault": "{{percent}} dari anggaran default ruang kerja"
+      "percentDefault": "{{percent}} dari anggaran default ruang kerja",
+      "appsNow": {
+        "read": "{{agent}} sekarang hanya membaca di {{name}}.",
+        "write": "{{agent}} sekarang membaca dan menulis di {{name}}.",
+        "none": "{{agent}} tidak lagi memakai {{name}}."
+      },
+      "addFromWorkspace": "Di ruang kerja ini",
+      "opensStore": "Membuka toko aplikasi",
+      "noAppsTitle": "{{name}} belum memakai aplikasi apa pun",
+      "noAppsText": "Beri satu aplikasi, dan agen langsung bekerja di sana untukmu.",
+      "builtinCount_zero": "Semua {{total}} nonaktif",
+      "builtinCount_other": "{{count}} dari {{total}} aktif",
+      "builtinChange": "Ubah",
+      "builtinSaved": "Alat bawaan {{name}} disimpan.",
+      "openInInstructions": "Buka di Instruksi"
     },
     "instructions": {
       "showDiff": "Lihat yang berubah",
@@ -14128,7 +14137,6 @@
     },
     "label": "Repositori mana",
     "all": "Semua repositori",
-    "allLower": "semua repositori",
     "none": "Tidak ada repositori",
     "noneChosen": "Belum ada repositori yang dipilih.",
     "count_other": "{{count}} repositori",
@@ -15941,10 +15949,6 @@
       "preset_ask": "bisa memakai kredit, menjangkau orang, atau mengubah apa pun"
     },
     "asks_other": "{{count}} tindakan minta persetujuanmu dulu",
-    "see": "Lihat",
-    "seeAsks": "Lihat yang minta persetujuan",
-    "agentTitle": "Yang bisa dipakai {{name}}",
-    "agentSub": "Per aplikasi dan topik. Secara default, tindakan sensitif minta persetujuan.",
     "instructions": {
       "title": "Instruksi server",
       "hint": "Agen yang memakai alat ini mendapat teks ini setelah instruksi mereka sendiri.",
@@ -23046,6 +23050,9 @@
     "showApps": "Lihat semua {{total}} aplikasi",
     "fewer": "Tampilkan lebih sedikit",
     "unavailable": "Tidak tersedia",
+    "pluginAsk": "Admin yang memasangnya",
+    "installPlugin": "Pasang",
+    "pluginsRunCode": "Memasang plugin menyalakan Jalankan kode untuk agennya.",
     "title": "Paket agen",
     "install": "Instal paket",
     "review": "Periksa isi",
@@ -25475,6 +25482,12 @@
     "stage": "Panggilan",
     "connecting": "Menghubungkan",
     "reconnecting": "Menghubungkan ulang",
+    "drop": {
+      "title": "Menyambungkan ulang…",
+      "body": "Anda akan kembali ke posisi semula.",
+      "lost": "Tidak bisa tersambung ulang",
+      "lostBody": "Koneksi tidak kembali dalam 2 menit."
+    },
     "chip": {
       "thinking": "Berpikir"
     },

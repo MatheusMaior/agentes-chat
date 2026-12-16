@@ -435,6 +435,13 @@
     "uploadFailed": "파일을 보내지 못했어요.",
     "doubleTapHint": "두 번 탭 = 👍",
     "react": "반응",
+    "hold": {
+      "more": "더 보기",
+      "moreReactions": "다른 반응",
+      "seePhotos_other": "사진 {{count}}장 모두 보기",
+      "seeVideos_other": "동영상 {{count}}개 모두 보기",
+      "seeAll_other": "{{count}}개 모두 보기"
+    },
     "attach": {
       "remove": "{{name}} 제거",
       "waiting": "{{name}}, 전송 대기 중",
@@ -1176,6 +1183,7 @@
     "sendCopy": "사본 보내기",
     "savePhotos": "사진에 저장",
     "drive": "Drive에서 보기",
+    "showInChat": "대화에서 보기",
     "saved": "사진에 저장했어요",
     "photosDenied": "사진에 접근할 수 없어요",
     "photosDeniedSub": "사진을 저장하려면 설정에서 허용해 주세요.",
@@ -1189,6 +1197,15 @@
     "next": "다음 사진",
     "noPreviewTitle": "미리보기 없음",
     "noPreview": "이 파일은 앱에서 열리지 않아요. 다른 앱으로 보내서 여세요.",
+    "album": {
+      "photos_other": "사진 {{count}}장",
+      "videos_other": "동영상 {{count}}개",
+      "both": "{{photos}}, {{videos}}",
+      "videoOf": "동영상 {{count}}개 중 {{index}}번째",
+      "saveAll_other": "{{count}}개 모두 사진에 저장",
+      "saving": "사진에 저장하는 중…",
+      "savedAll_other": "{{count}}개를 사진에 저장했어요"
+    },
     "video": {
       "play": "재생",
       "pause": "일시정지",

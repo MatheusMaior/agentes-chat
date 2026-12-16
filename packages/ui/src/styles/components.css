@@ -1825,9 +1825,8 @@ html:not([data-pointer]) .ac-msg--grouped:focus-within .ac-msg__gutter--aside > 
   max-width: 100%;
   font-weight: 650;
 }
-/* The speaker's name and the composer's file name both share a single line with fixed controls. */
-.ac-msg__name,
-.ac-composer__file-name {
+/* The speaker's name shares a single line with fixed controls. */
+.ac-msg__name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4360,8 +4359,10 @@ html:not([data-pointer]) .ac-dialog__navitem:focus-visible {
   gap: var(--space-3);
   /* Read by the foot to reach the card's edges; pages that change the padding set this instead. */
   --card-pad: var(--space-4);
+  /* The room above and below, where a page keeps less than at the sides: rows that reach the card's edges read it. */
+  --card-py: var(--card-pad);
   --bleed: var(--card-pad);
-  padding: var(--card-pad);
+  padding: var(--card-py) var(--card-pad);
   background: var(--surface-raised);
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
@@ -9321,9 +9322,8 @@ html:not([data-pointer]) .ac-react:focus-visible {
   --composer-r: calc(var(--composer-btn) / 2 + var(--space-2));
   /* Where words start in the card: the "+"'s glyph, `--space-2` in and centred in its circle. */
   --composer-words: calc(var(--space-2) + (var(--composer-btn) - var(--composer-icon)) / 2);
-  /* Its files' tiles, `--space-2` in from the corner, and their icons 6 in from theirs. */
+  /* Its files' cards, `--space-2` in from the corner. */
   --composer-file-r: calc(var(--composer-r) - var(--space-2));
-  --composer-file-icon-r: calc(var(--composer-file-r) - 6px);
   /* The buttons' face, and send: a key in the ink with something to send, a quiet circle without. */
   --composer-face: rgba(23, 23, 22, 0.05);
   --composer-face-hover: rgba(23, 23, 22, 0.09);
@@ -9661,17 +9661,10 @@ html:not([data-pointer]) .ac-composer__send:focus-visible {
   text-wrap: pretty;
 }
 .ac-composer__attachments {
-  container-type: inline-size;
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
   padding: var(--space-2) var(--space-2) 0;
-}
-/* Too narrow for two files side by side (200 each, 8 apart), each takes the row: one column of one width. */
-@container (max-width: 407px) {
-  .ac-composer__attachments > .ac-composer__file:not(.ac-composer__file--image) {
-    width: 100%;
-  }
 }
 /* Why the text can't go yet, and the way out: its words wrap, the action follows them or drops under them. */
 .ac-composer__notice {
@@ -10495,144 +10488,277 @@ html:not([data-pointer]) .ac-formatbar__btn:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
 }
-/* A picked file: a small card (type, name, size) or an image thumbnail, side by side. */
+@media (prefers-reduced-motion: reduce) {
+  .ac-formatbar__btn {
+    transition: none;
+  }
+}
+/*
+ * A composer's files (`ComposerFiles`): cards of one width, as many side by side as the box holds, three rows in
+ * sight. Past them the files scroll inside the card, half of the next row showing under a fade (`[data-scrollfade]`).
+ */
+.ac-composer__files {
+  --ac-fade: var(--space-8);
+  /* Two rows more at most: the fade says there are more, and no scrollbar takes the cards' edge from the card's. */
+  --scroll-strip: linear-gradient(transparent 0 0);
+  flex: 1 1 100%;
+  min-width: 0;
+  max-height: calc(3.5 * (var(--control-h-lg) + 2 * var(--space-2)) + 3 * var(--space-2));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  container-type: inline-size;
+}
+.ac-composer__files::-webkit-scrollbar {
+  display: none;
+}
+.ac-composer__files-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(232px, 100%), 1fr));
+  gap: var(--space-2);
+}
+/* On a touch screen too narrow for two side by side: one row that slides sideways, its cut end fading, so the next
+   card's start says there is more. */
+@media (pointer: coarse) {
+  @container (max-width: 471px) {
+    .ac-composer__files-row {
+      display: flex;
+      overflow-x: auto;
+      overscroll-behavior-x: contain;
+      scrollbar-width: none;
+    }
+    .ac-composer__files-row::-webkit-scrollbar {
+      display: none;
+    }
+    .ac-composer__files-row > .ac-composer__file {
+      flex: none;
+      width: 248px;
+    }
+    .ac-composer__files-row:is([data-fade-start="true"], [data-fade-end="true"]) {
+      --ac-row-fade: linear-gradient(
+        to right,
+        transparent,
+        #000 var(--ac-row-fade-start, 0px),
+        #000 calc(100% - var(--ac-row-fade-end, 0px)),
+        transparent
+      );
+      -webkit-mask-image: var(--ac-row-fade);
+      mask-image: var(--ac-row-fade);
+    }
+    .ac-composer__files-row[data-fade-start="true"] {
+      --ac-row-fade-start: var(--space-8);
+    }
+    .ac-composer__files-row[data-fade-end="true"] {
+      --ac-row-fade-end: var(--space-8);
+    }
+  }
+}
+/*
+ * A file (`ComposerFile`): one card of one height whatever it is, its picture in a square a large control tall, its
+ * name beside it with what it is under it, its × in a column of its own. Its corner is concentric with the composer's
+ * (`--composer-file-r`, the same 18 outside one), its picture's is that less the padding between them.
+ */
 .ac-composer__file {
+  --file-r: var(--composer-file-r, var(--radius-xl));
   position: relative;
-  display: inline-flex;
+  display: grid;
+  grid-template-columns: var(--control-h-lg) minmax(0, 1fr) auto;
   align-items: center;
-  gap: 8px;
-  height: 52px;
-  /* As wide as its name, from 200 up to the card's width: a name is cut only where the card runs out. */
-  width: max-content;
-  min-width: min(200px, 100%);
-  max-width: 100%;
+  column-gap: var(--space-3);
+  min-width: 0;
+  height: calc(var(--control-h-lg) + 2 * var(--space-2));
   box-sizing: border-box;
-  padding: 0 4px 0 6px;
-  /* In a composer, concentric with the card's corner; elsewhere (a task's files) the kit's. */
-  border-radius: var(--composer-file-r, var(--radius-md));
-  background: var(--raised);
-  box-shadow:
-    0 0 0 1px var(--line),
-    var(--e1);
-  color: var(--ink2);
-  font-size: 12.5px;
-}
-.ac-composer__file-icon {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  border-radius: var(--composer-file-icon-r, var(--radius-sm));
+  padding: var(--space-2);
+  border-radius: var(--file-r);
   background: var(--tray, var(--sunken));
+  /* What reaches past it stays in it: a link's touch target under its last line (Tentar de novo's on a phone) would let
+     the box of files scroll by a pixel. */
+  overflow: clip;
 }
-/* Beside its tile, as tall as it: the name's capitals on the tile's top (`.ac-captop`, the two lines centred on the
-   tile with it), the size under the name, its last letters on the tile's foot. */
-.ac-composer__file-text {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
+/* Not sent: a ring of the danger's colour, its words under the name. */
+.ac-composer__file[data-status="failed"] {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 45%, transparent);
 }
-.ac-composer__file-detail {
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-.ac-composer__file[data-status="uploading"] .ac-composer__file-icon {
-  color: var(--muted);
-}
-.ac-composer__file[data-status="failed"] .ac-composer__file-icon,
-.ac-composer__file[data-status="failed"] .ac-composer__file-detail {
-  color: var(--danger);
-}
-.ac-composer__file-name {
-  font-weight: 600;
-}
-.ac-composer__file--image {
-  width: 52px;
-  min-width: 0;
-  padding: 0;
+.ac-composer__file-pic {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--control-h-lg);
+  height: var(--control-h-lg);
+  border-radius: calc(var(--file-r) - var(--space-2));
   overflow: hidden;
-  background: var(--tray, var(--sunken));
 }
-.ac-composer__file--image img {
+/* On its way: its picture waits behind a veil. */
+.ac-composer__file[data-status="uploading"] .ac-composer__file-pic {
+  opacity: 0.45;
+}
+.ac-composer__file-pic > :is(img, video) {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
-.ac-composer__file--image[data-status="uploading"] img {
-  opacity: 0.5;
-}
-.ac-composer__file-state {
+/* A photo or a video's still keeps its edge on the card's grey, whatever colour its own edge is. */
+.ac-composer__file-pic:is(.ac-composer__file-pic--photo, .ac-composer__file-pic--video)::after {
+  content: "";
   position: absolute;
   inset: 0;
+  z-index: var(--z-raised);
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--line);
+  pointer-events: none;
+}
+/* The still shows once its frame is there, over the paper that says the type until then. */
+.ac-composer__file-still {
+  opacity: 0;
+}
+.ac-composer__file-still[data-drawn] {
+  opacity: 1;
+}
+/* A video's still dims a little under its play mark, solid and white, so the mark reads over any frame. */
+.ac-composer__file-pic--video::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-raised);
+  background: color-mix(in srgb, var(--scrim) 55%, transparent);
+}
+.ac-composer__file-play {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-raised);
+  display: grid;
+  place-items: center;
+  color: var(--on-dark);
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5));
+}
+.ac-composer__file-play .ac-icon {
+  fill: currentColor;
+}
+/* The name's capitals on the picture's top (`.ac-captop`), what it is right under it. */
+.ac-composer__file-text {
+  align-self: start;
   display: flex;
-  align-items: center;
-  justify-content: center;
+  flex-direction: column;
+  min-width: 0;
+}
+.ac-composer__file-name {
   color: var(--ink);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 16px;
 }
-.ac-composer__file--image[data-status="failed"] {
-  box-shadow: 0 0 0 2px var(--danger);
+/* What it is ("PDF · 184 kB · 1:24"), the bar while it goes, or why it didn't and the way to send it again. */
+.ac-composer__file-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-2);
+  min-width: 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
 }
-.ac-composer__file--image[data-status="failed"] .ac-composer__file-state {
-  background: color-mix(in srgb, var(--raised) 70%, transparent);
+.ac-composer__file-meta--failed {
   color: var(--danger);
 }
-/* The share sent, along the tile's foot: the tile clips it to its rounded corners (a 3px bar can't follow them). */
-.ac-composer__file:has(> .ac-composer__file-progress) {
+.ac-composer__file-meta--sending {
+  flex-wrap: nowrap;
+  align-items: center;
+}
+.ac-composer__file-bar {
+  flex: 1;
+  min-width: 0;
+  height: 4px;
+  border-radius: var(--radius-full);
+  background: var(--line2);
   overflow: hidden;
 }
-.ac-composer__file-progress {
-  position: absolute;
-  inset-inline: 0;
-  bottom: 0;
-  height: 3px;
-  background: color-mix(in srgb, var(--ink) 10%, transparent);
-}
-.ac-composer__file-progress > span {
+.ac-composer__file-bar > span {
   display: block;
   height: 100%;
+  border-radius: inherit;
   background: var(--ink);
-  transition: width 0.2s ease-out;
 }
-.ac-composer__file--image .ac-composer__file-remove {
-  position: absolute;
-  top: 3px;
-  right: 3px;
-  width: 20px;
-  height: 20px;
-  background: var(--glass-solid);
-  color: var(--ink);
-  box-shadow: var(--e1);
-}
+/* The ×'s plate stands 8 from the card's edge; its glyph's air is most of the gap to the words. */
 .ac-composer__file-remove {
-  flex: none;
-  width: 22px;
-  height: 22px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: inherit;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
+  margin-inline-start: calc(-1 * var(--space-2));
 }
-.ac-composer__file-remove:hover {
-  background: var(--raised);
-}
-html:not([data-pointer]) .ac-composer__file-remove:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-}
-@media (prefers-reduced-motion: reduce) {
-  .ac-formatbar__btn,
-  .ac-composer__file-progress > span {
-    transition: none;
+@media (prefers-reduced-motion: no-preference) {
+  .ac-composer__file-still {
+    transition: opacity var(--dur-base) var(--out);
   }
+  .ac-composer__file-bar > span {
+    transition: width var(--dur-base) var(--out);
+  }
+}
+/*
+ * A document's paper (`ComposerFile`): a 36 by 46 sheet, its top corner folded, its face the page's white, its edge and
+ * fold in hairlines, its type's letters at its foot. A first page the app draws lies over the letters, clipped to the
+ * sheet, under the fold.
+ */
+.ac-filepaper {
+  position: relative;
+  display: block;
+  width: 36px;
+  height: 46px;
+}
+.ac-filepaper > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.ac-filepaper__face {
+  fill: var(--raised);
+}
+[data-theme="dark"] .ac-filepaper__face {
+  fill: var(--raised-2);
+}
+.ac-filepaper__edge {
+  fill: none;
+  stroke: var(--line2);
+  stroke-width: 1;
+}
+.ac-filepaper__fold {
+  fill: var(--sunken);
+  stroke: var(--line2);
+  stroke-width: 1;
+  stroke-linejoin: round;
+}
+[data-theme="dark"] .ac-filepaper__fold {
+  fill: color-mix(in srgb, var(--ink) 18%, var(--raised-2));
+}
+.ac-filepaper__type {
+  position: absolute;
+  inset: auto 0 6px;
+  color: var(--ink2);
+  font-size: calc(var(--text-xs) * 0.8);
+  font-weight: 700;
+  line-height: 12px;
+  text-align: center;
+}
+.ac-filepaper__page {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  clip-path: path("M5 0H25L36 11V41a5 5 0 0 1-5 5H5a5 5 0 0 1-5-5V5a5 5 0 0 1 5-5z");
+}
+/*
+ * A file's name (`ComposerFile`): it wraps between words, after a "_" or a "." too, a word longer than its line breaks
+ * anywhere, and its end (the last word with the extension, or a cut name's "…" and end) stays in one piece.
+ */
+.ac-filename {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ac-filename__end {
+  white-space: nowrap;
 }
 
 /* Emoji picker: glass popover, search, category tabs, grids */
@@ -13469,10 +13595,6 @@ html:not([data-pointer]) .ac-filter__option:focus-visible {
     min-height: var(--composer-row);
     gap: var(--space-2);
   }
-  .ac-composer__file-remove {
-    width: 32px;
-    height: 32px;
-  }
   .ac-emoji__tab {
     height: 40px;
   }
@@ -14816,7 +14938,7 @@ html:not([data-pointer]) .ac-setrow--open:focus-visible {
 .ac-setrows {
   display: flex;
   flex-direction: column;
-  margin: calc(-1 * var(--card-pad));
+  margin: calc(-1 * var(--card-py, var(--card-pad))) calc(-1 * var(--card-pad));
 }
 .ac-card__head + .ac-setrows {
   margin-top: 0;
@@ -16608,6 +16730,21 @@ html:not([data-pointer]) .ac-resize:focus-visible::after {
   height: 100%;
 }
 .ac-call-tile[data-state="joining"] .ac-call-tile__face {
+  opacity: 0.55;
+}
+/* This device lost the call: the tile dims under one mark in its middle (the loader while it reconnects). The foot's
+   name stays readable over the scrim. */
+.ac-call-tile__dropped {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-raised);
+  display: grid;
+  place-items: center;
+  border-radius: inherit;
+  background: var(--call-label);
+  color: var(--on-dark);
+}
+.ac-call-tile[data-dropped] .ac-call-tile__face {
   opacity: 0.55;
 }
 .ac-call-tile__foot {

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { channelTopic } from "@agenteschat/adapters";
 import { eq, schema } from "@agenteschat/db";
 import type { ModelRequest } from "@agenteschat/providers";
 import {
@@ -274,6 +275,29 @@ describe("messages in a row (ADR 0112)", () => {
       .filter((m) => m.author.type === "agent")
       .map((m) => m.body);
     expect(said).toEqual(["Build ok.", "Testes rodando."]);
+  });
+
+  test("the reply it goes on from tells the apps so (`goesOn`): its working row stays; its last reply ends it", async () => {
+    let dm = "";
+    f = await setup({
+      toolSources: [slowTool(async () => {})],
+      reply: (_req: ModelRequest, call: number) =>
+        call === 1
+          ? { chunks: [], toolUses: [{ name: "build", input: {} }] }
+          : call === 2
+            ? { chunks: ["Build ok."], hold: postIn(dm, "e roda os testes também") }
+            : { chunks: ["Testes rodando."] },
+    });
+    dm = (await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id })).id;
+    const heard: { body?: string; goesOn?: true }[] = [];
+    f.pubsub.subscribe(channelTopic(dm), (e) => {
+      const ev = e as { type: string; message?: { body: string; author: { type: string } }; goesOn?: true };
+      if (ev.type === "message.created" && ev.message?.author.type === "agent")
+        heard.push({ body: ev.message.body, ...(ev.goesOn ? { goesOn: ev.goesOn } : {}) });
+    });
+    await postIn(dm, "builda o projeto");
+    await drainOutbox(f.db, f.handlers);
+    expect(heard).toEqual([{ body: "Build ok.", goesOn: true }, { body: "Testes rodando." }]);
   });
 
   test("a person who keeps writing still gets an answer: at most two rewrites in a row", async () => {

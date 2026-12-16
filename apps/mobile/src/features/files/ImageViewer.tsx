@@ -1,13 +1,11 @@
-import { type ArtifactDetail, useArtifact } from "@agenteschat/client";
-import { whoSees } from "@agenteschat/client/lib/drive";
-import { formatBytes, mediaKindOfArtifact } from "@agenteschat/client/lib/files";
+import { useArtifact } from "@agenteschat/client";
+import { mediaKindOfArtifact } from "@agenteschat/client/lib/files";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { useIsFocused, useNavigation } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import type { VideoPlayer as Player, VideoThumbnail } from "expo-video";
 import {
-  type ComponentProps,
   type MutableRefObject,
   type ReactNode,
   useCallback,
@@ -19,7 +17,7 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { ActivityIndicator, Platform, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Platform, StyleSheet, useWindowDimensions, View } from "react-native";
 import {
   GestureDetector,
   GestureHandlerRootView,
@@ -41,20 +39,10 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
 import { useScreenReaderOn } from "@/lib/screen-reader";
-import {
-  CHROME_MAX_SCALE,
-  haptics,
-  Icon,
-  IconButton,
-  SCREEN_X,
-  sidesPastFold,
-  Text,
-  TOUCH,
-  useFoldRoom,
-  useTheme,
-} from "@/ui";
+import { haptics, Icon, SCREEN_X, sidesPastFold, Text, TOUCH, useFoldRoom, useTheme } from "@/ui";
 import { ThemeSchemeOverride } from "@/ui/theme";
 import { useSettled } from "../chat/screen/opening";
+import type { LightboxItem } from "../lightbox/store";
 import { useMediaPins, useOpenFileTalk, useTalkFocus } from "../live-files/talk/hooks";
 import {
   commentSelection,
@@ -67,22 +55,20 @@ import {
 } from "../live-files/talk/logic";
 import { PicturePins } from "../live-files/talk/PicturePins";
 import { takeReveal, useRevealFor, useTalkAbout } from "../live-files/talk/store";
-import { useDirectory, useMeId, useOrgId } from "../shared/hooks";
-import { showActionSheet } from "../shared/PickerSheet";
+import { useMeId, useOrgId } from "../shared/hooks";
 import { goBack } from "../shared/parts";
-import { savedAt, useFileActions, useSavedWhen } from "./actions";
 import {
+  barsTookTap,
   decodeFileList,
   fileInfo,
   initialViewerControls,
+  linkedRef,
   type MediaView,
   viewerControls,
-  viewerHeading,
-  viewerMenu,
 } from "./logic";
 import { pictureKey, standInOf, usePicture, useRemoteFile } from "./source";
 import { keptStill, ViewerVideo } from "./VideoPlayer";
-import { ViewerToolbar } from "./ViewerToolbar";
+import { Chrome, useViewerBottom, ViewerBars } from "./ViewerBars";
 import type { VideoMoment } from "./video-controls";
 import { PageWait, ZoomPicture } from "./ZoomPicture";
 import { awaySpeed, type PictureTap, pullCloses, pullDirection, pulledPlacement, type Size } from "./zoom";
@@ -90,12 +76,18 @@ import { awaySpeed, type PictureTap, pullCloses, pullDirection, pulledPlacement,
 /** The viewer pushed by a file link and the one growing out of a chat tile share the same gestures. */
 export function useViewerControls() {
   const [{ chrome, zoomed }, update] = useReducer(viewerControls, initialViewerControls);
+  const barTouchedAt = useRef<number | null>(null);
   const onPage = useCallback(() => update("page"), []);
   const onZoom = useCallback((now: boolean) => update(now ? "zoom" : "fit"), []);
-  const onTap = useCallback(() => update("tap"), []);
+  const onTap = useCallback(() => {
+    if (!barsTookTap(performance.now(), barTouchedAt.current)) update("tap");
+  }, []);
+  const onBars = useCallback(() => {
+    barTouchedAt.current = performance.now();
+  }, []);
   const setChrome = useCallback((visible: boolean) => update(visible ? "show" : "hide"), []);
   const reader = useScreenReaderOn();
-  return { chrome: chrome || reader, zoomed, onTap, onZoom, onPage, setChrome };
+  return { chrome: chrome || reader, zoomed, onTap, onZoom, onPage, setChrome, onBars };
 }
 
 /**
@@ -122,7 +114,7 @@ export function ImageViewer({
 }
 
 const DIM = "rgba(255,255,255,0.76)";
-const ANDROID = Platform.OS === "android";
+const _ANDROID = Platform.OS === "android";
 /** The black between two pictures as they slide. */
 export const GAP = 20;
 /** A pull let go short of closing: back fast from the speed it was let go at, with the slightest bounce (it was thrown). */
@@ -155,12 +147,17 @@ function Viewer({
   const first = Math.min(Math.max(Math.trunc(Number(at)) || 0, 0), Math.max(files.length - 1, 0));
   const [index, setIndex] = useState(first);
   const [paging, setPaging] = useState(false);
-  const { chrome, zoomed, onTap, onZoom, onPage, setChrome } = useViewerControls();
+  const { chrome, zoomed, onTap, onZoom, onPage, setChrome, onBars } = useViewerControls();
   // A finger on a video's timeline: the pages hold still under it.
   const [holding, setHolding] = useState(false);
-  // Any touch on the bars starts a playing video's rest over (`ViewerVideo`): they go together.
+  // Any touch on the bars lets the page's tap under it go, and starts a playing video's rest over (`ViewerVideo`): they
+  // go together. A picture's pages aren't drawn again for it (a file whose kind the link doesn't say may be a video).
   const [restTick, setRestTick] = useState(0);
-  const touched = useCallback(() => setRestTick((n) => n + 1), []);
+  const videoInSight = files[index]?.view !== "image";
+  const touched = useCallback(() => {
+    onBars();
+    if (videoInSight) setRestTick((n) => n + 1);
+  }, [onBars, videoInSight]);
   // A screen pushed over the viewer (its conversation) lets the video's player go; back, it goes on from its moment.
   const focused = useIsFocused();
   // The pull to close, in finger travel (the picture follows it exactly down and up, loosely sideways), and how far a
@@ -173,6 +170,17 @@ function Viewer({
   const drag = useDerivedValue(() => pullY.value + away.value);
   const current = files[index];
   const detail = useArtifact(orgId, current?.id ?? null, current?.version).data;
+  // The strip's frames: each file as the lightbox lists its items, under its tile's key.
+  const items = useMemo<LightboxItem[]>(
+    () =>
+      files.map((f) => ({
+        key: pictureKey(f.id, f.version),
+        file: linkedRef(f, undefined),
+        version: f.version,
+        kind: f.view === "video" ? "video" : "image",
+      })),
+    [files],
+  );
   const closed = useRef(false);
   const close = useCallback(() => {
     if (closed.current) return;
@@ -292,8 +300,8 @@ function Viewer({
 
       <ViewerBars
         detail={detail}
+        items={items}
         index={index}
-        count={files.length}
         chrome={chrome}
         zoomed={zoomed}
         drag={drag}
@@ -753,187 +761,6 @@ export function PageVideo({
   );
 }
 
-/** One row on every page, so the timeline is in place even before metadata arrives. */
-function useViewerBottom() {
-  return Math.max(12, useSafeAreaInsets().bottom) + TOUCH + 8;
-}
-
-/** Shared by the viewer screen and chat lightbox. */
-export function ViewerBars(props: ComponentProps<typeof BarContent>) {
-  // Both ways into the viewer put controls over black or a dark gradient. Scope the palette
-  // to the controls, so opening a conversation or sheet keeps the workspace's appearance.
-  return (
-    <ThemeSchemeOverride scheme="dark">
-      <BarContent {...props} />
-    </ThemeSchemeOverride>
-  );
-}
-
-function BarContent({
-  detail,
-  index,
-  count,
-  chrome,
-  zoomed,
-  drag,
-  width,
-  onClose,
-  onTurn,
-  onLine,
-  onDrive,
-  onTouch,
-}: {
-  detail: ArtifactDetail | undefined;
-  index: number;
-  count: number;
-  chrome: boolean;
-  zoomed: boolean;
-  drag: Readonly<SharedValue<number>>;
-  width: number;
-  onClose: () => void;
-  onTurn: (to: number) => void;
-  onLine: () => void;
-  onDrive?: ((go: () => void) => void) | undefined;
-  onTouch?: (() => void) | undefined;
-}) {
-  const { t, i18n } = useTranslation();
-  const dir = useDirectory();
-  const meId = useMeId() ?? "";
-  const savedWhen = useSavedWhen();
-  const insets = useSafeAreaInsets();
-  const sides = sidesPastFold(insets, useFoldRoom());
-  const paddingLeft = SCREEN_X + sides.left;
-  const paddingRight = SCREEN_X + sides.right;
-  const actions = useFileActions(detail);
-  const media = mediaKindOfArtifact(detail);
-  const info = detail ? fileInfo(detail) : null;
-  const who = detail ? whoSees(t, detail, dir.nameOf, meId) : null;
-  const heading =
-    detail && info ? viewerHeading(dir.nameOf(detail.createdBy), info.name, savedWhen(savedAt(detail)), who) : null;
-  const more = () => {
-    if (!detail || !info || actions.busy) return;
-    const type = t(`mobile.files.type.${info.type}`);
-    const size = info.size === null ? type : `${type} · ${formatBytes(i18n.language, info.size)}`;
-    const options = {
-      download: { icon: "download", label: t("artifacts.download"), sub: size, onPress: () => void actions.download() },
-      photos: { icon: "photos", label: t("mobile.files.savePhotos"), onPress: actions.savePhotos },
-      share: { icon: "person", label: t("share.button"), sub: who ?? undefined, onPress: actions.shareSheet },
-      drive: {
-        icon: "drive",
-        label: t("mobile.files.drive"),
-        onPress: () => (onDrive ? onDrive(actions.drive) : actions.drive()),
-      },
-    } as const;
-    const keys = viewerMenu(info.view, detail.inDrive !== false);
-    showActionSheet(
-      info.name,
-      keys.map((key) => options[key]),
-    );
-  };
-  const touch = media === "video" ? onTouch : undefined;
-  return (
-    <>
-      <Chrome
-        visible={chrome}
-        drag={drag}
-        onTouch={touch}
-        style={[styles.top, { paddingTop: insets.top + 4, paddingLeft, paddingRight }]}
-      >
-        <LinearGradient pointerEvents="none" colors={SHADE_DOWN} locations={SHADE_STOPS} style={styles.shadeTop} />
-        <IconButton
-          icon={ANDROID ? "back" : "x"}
-          label={ANDROID ? t("mobile.common.back") : t("mobile.common.close")}
-          onPress={onClose}
-          bar
-        />
-        <View accessible accessibilityRole="header" accessibilityLabel={heading?.spoken} style={styles.heading}>
-          {heading ? (
-            <>
-              <Text variant="title" numberOfLines={1} maxFontSizeMultiplier={CHROME_MAX_SCALE}>
-                {heading.title}
-              </Text>
-              <View style={styles.meta}>
-                {who ? <Icon name="lock" size={12} color={DIM} /> : null}
-                <Text variant="footnote" style={styles.date} numberOfLines={1} maxFontSizeMultiplier={CHROME_MAX_SCALE}>
-                  {heading.subtitle}
-                </Text>
-              </View>
-            </>
-          ) : null}
-        </View>
-        <Tool
-          icon="more"
-          label={t("mobile.files.more")}
-          busy={actions.busy === "download" || actions.busy === "photos"}
-          disabled={!detail || actions.busy !== null}
-          onPress={more}
-        />
-      </Chrome>
-      <Chrome
-        visible={chrome}
-        drag={drag}
-        onTouch={touch}
-        style={[styles.bottom, { paddingBottom: Math.max(12, insets.bottom), paddingLeft, paddingRight }]}
-      >
-        <LinearGradient pointerEvents="none" colors={SHADE_UP} locations={SHADE_STOPS} style={styles.shadeBottom} />
-        <ViewerToolbar
-          width={width - paddingLeft - paddingRight}
-          file={media ? detail : undefined}
-          index={index}
-          count={zoomed ? 0 : count}
-          onTurn={onTurn}
-          media={{
-            onLine,
-            share: (
-              <Tool
-                icon="share"
-                label={t("mobile.files.sendCopy")}
-                busy={actions.busy === "share"}
-                disabled={!detail || actions.busy !== null}
-                onPress={actions.share}
-              />
-            ),
-          }}
-        />
-      </Chrome>
-    </>
-  );
-}
-
-/** The bars fade on a tap and under a pull. */
-export function Chrome({
-  visible,
-  drag,
-  style,
-  onTouch,
-  children,
-}: {
-  visible: boolean;
-  drag: Readonly<SharedValue<number>>;
-  style: object[];
-  onTouch?: (() => void) | undefined;
-  children: ReactNode;
-}) {
-  const shown = useSharedValue(visible ? 1 : 0);
-  useEffect(() => {
-    shown.value = withTiming(visible ? 1 : 0, { duration: 140 });
-  }, [visible, shown]);
-  const anim = useAnimatedStyle(() => ({
-    opacity: shown.value * (1 - Math.min(Math.abs(drag.value) / 80, 1)),
-  }));
-  return (
-    <Animated.View
-      pointerEvents={visible ? "box-none" : "none"}
-      accessibilityElementsHidden={!visible}
-      importantForAccessibility={visible ? "auto" : "no-hide-descendants"}
-      style={[...style, anim]}
-      onTouchStart={onTouch}
-    >
-      {children}
-    </Animated.View>
-  );
-}
-
 /**
  * A video's controls in the viewer: over the picture just above the bottom bar (`bottom`, its height), on the screen's
  * sides (kept past a book fold, as the bar under them), coming and going with the bars and fading under a pull.
@@ -971,41 +798,11 @@ export function VideoChrome({
   );
 }
 
-/** Show progress in the same target that started the action. */
-function Tool({
-  icon,
-  label,
-  busy,
-  disabled,
-  onPress,
-}: {
-  icon: "more" | "share";
-  label: string;
-  busy: boolean;
-  disabled: boolean;
-  onPress: () => void;
-}) {
-  const { colors } = useTheme();
-  if (busy)
-    return (
-      <View accessible accessibilityLabel={label} accessibilityState={{ busy }} style={[styles.round, styles.center]}>
-        <ActivityIndicator color={colors.ink} />
-      </View>
-    );
-  return <IconButton bar icon={icon} label={label} disabled={disabled} onPress={onPress} />;
-}
-
-/** The bars' shade: dark under their words, gone past them (it fades with the bars). */
-export const SHADE_DOWN = ["rgba(0,0,0,0.84)", "rgba(0,0,0,0.66)", "rgba(0,0,0,0)"] as const;
-export const SHADE_UP = ["rgba(0,0,0,0)", "rgba(0,0,0,0.66)", "rgba(0,0,0,0.78)"] as const;
-export const SHADE_STOPS = [0, 0.55, 1] as const;
-/** How far the shade runs past a bar into the picture. */
-const SHADE_PAST = 56;
 /** The shade behind a video's controls (one touch target tall): how dark under them, how far above. */
 const VIDEO_SHADE = ["rgba(0,0,0,0)", "rgba(0,0,0,0.42)", "rgba(0,0,0,0.42)"] as const;
 const VIDEO_SHADE_PAST = 96;
 
-/** The bars' and the buttons' styles, shared with the lightbox (`Lightbox`). */
+/** The pages' and a video's controls' styles, shared with the lightbox (`Lightbox`). */
 export const viewerStyles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "transparent" },
   black: { backgroundColor: "#000" },
@@ -1016,24 +813,7 @@ export const viewerStyles = StyleSheet.create({
   videoShade: { position: "absolute", left: 0, right: 0, top: -VIDEO_SHADE_PAST },
   cantPlay: { gap: 8, paddingHorizontal: 32 },
   cantPlayText: { textAlign: "center" },
-  top: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    paddingBottom: 8,
-  },
-  heading: { flex: 1, minWidth: 0, alignItems: ANDROID ? "flex-start" : "center" },
-  meta: { flexDirection: "row", alignItems: "center", gap: 4 },
-  date: { flexShrink: 1, color: DIM },
-  shadeTop: { position: "absolute", top: 0, left: 0, right: 0, bottom: -SHADE_PAST },
-  shadeBottom: { position: "absolute", top: -SHADE_PAST, left: 0, right: 0, bottom: 0 },
-  round: { width: TOUCH, height: TOUCH, borderRadius: TOUCH / 2 },
   center: { alignItems: "center", justifyContent: "center" },
-  bottom: { position: "absolute", left: 0, right: 0, bottom: 0, paddingTop: 8 },
 });
 
 const styles = viewerStyles;

@@ -647,15 +647,21 @@ describe("no AI connected: above the composer", () => {
   test("the agent's page: who it thinks with says no AI too, not the model it's set to, and connects one", async () => {
     await open(seedState({ aiStatus: aiStatus(true, ADA_ID) }), `agents/${ADA_ID}`);
     const work = screen().getByRole("region", { name: "Como trabalha" });
-    expect(work.textContent).toContain("Pensa comSem IA");
+    const brain = within(work).getByRole("button", { name: /^Pensa com/ });
+    expect(brain.querySelector(".ac-setrow__value")?.textContent).toBe("Sem IA");
+    expect(brain.querySelector(".ac-setrow__status")?.textContent).toBe("Conectar uma IA");
     expect(work.textContent).not.toContain("Pela API");
     // Who may change her AI adds one in her Who thinks, right here.
-    await click(within(work).getByRole("button", { name: "Conectar uma IA" }), 6);
+    await click(brain, 6);
     expect(dialog("Conectar uma IA para a Ada")).toBeNull();
     expect(screen().getByRole("dialog", { name: "Quem pensa pela Ada" })).toBeTruthy();
     cleanup();
     await open(seedState({ aiStatus: aiStatus(true, ATLAS_ID) }), `agents/${ADA_ID}`);
-    expect(screen().getByRole("region", { name: "Como trabalha" }).textContent).toContain("Pela API");
+    // Another agent without one: hers is her model, on the key she thinks with.
+    const hers = screen().getByRole("region", { name: "Como trabalha" }).textContent;
+    expect(hers).toContain("Claude Sonnet 5.5");
+    expect(hers).toContain("Claude da Acme");
+    expect(hers).not.toContain("Sem IA");
   });
 
   test("the agent's page: its account signed out names it, with Sign in again for whose it is; another thinking says so", async () => {
@@ -686,13 +692,13 @@ describe("no AI connected: above the composer", () => {
     expect(within(via).queryByRole("button")).toBeNull();
   });
 
-  test("the agent's page, for an agent of the person's on Codex: the cell and 'No AI' open her Who thinks, where an AI is added", async () => {
+  test("the agent's page, for an agent of the person's on Codex: its row and 'No AI' open her Who thinks, where an AI is added", async () => {
     const state = walters(seedState({ aiStatus: aiStatus(true, ADA_ID) }), ADA_ID);
     const ada = state.agents.find((a) => a.id === ADA_ID);
     if (ada) ada.brain = { kind: "codex", model: null };
     await open(state, `agents/${ADA_ID}`);
     const work = screen().getByRole("region", { name: "Como trabalha" });
-    await click(within(work).getByRole("button", { name: "Conectar uma IA" }), 6);
+    await click(within(work).getByRole("button", { name: /^Pensa com/ }), 6);
     const cell = screen().getByRole("dialog", { name: "Quem pensa pela Ada" });
     expect(dialog("Conectar uma IA para a Ada")).toBeNull();
     // Nothing to think with yet: Add account is its first screen's own action; ChatGPT's steps, never Claude's.

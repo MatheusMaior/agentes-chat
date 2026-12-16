@@ -102,6 +102,11 @@ export interface PluginInstallInput {
   /** By field id; a key file's text as it is. */
   values?: Record<string, string>;
   phone?: string;
+  /**
+   * Lodi's card of an installed .agentes package that asked for this plugin on this agent (its message): installed by
+   * its sender, a plugin with a program also turns Run code on for the agent (ADR 0301, addendum of 2026-12-15).
+   */
+  fromPackage?: string;
 }
 
 /** Whether the server is still at it or a person has something to do. */
