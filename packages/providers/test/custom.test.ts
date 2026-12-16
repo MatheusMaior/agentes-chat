@@ -262,6 +262,62 @@ describe("calls", () => {
     for (const r of requests.slice(2)) expect(JSON.stringify(r.body)).not.toContain("first second");
   });
 
+  test("streams emitting reasoning_content replay it during tool use even without model-list compatibility metadata", async () => {
+    const deepseek = customModelId(CRED, "deepseek-reasoner");
+    setCustomModels(ORG, { [deepseek]: unpriced });
+    const { fetcher, requests } = scripted(
+      chat([
+        { choices: [{ delta: { reasoning_content: "step one " } }] },
+        {
+          choices: [
+            {
+              delta: {
+                reasoning_content: "step two",
+                tool_calls: [{ index: 0, id: "c1", function: { name: "read", arguments: "{}" } }],
+              },
+              finish_reason: "tool_calls",
+            },
+          ],
+        },
+        { choices: [], usage: { prompt_tokens: 10, completion_tokens: 5 } },
+      ]),
+    );
+    const provider = createCustomProvider({ fetch: fetcher, maxRetries: 0 });
+    const opts = {
+      apiKey: "k-123456789",
+      endpoint: { style: "openai" as const, baseURL: "https://api.deepseek.example/v1" },
+      onDelta: () => {},
+    };
+    const first = { role: "user" as const, content: "check" };
+    const req = {
+      model: deepseek,
+      system: "s",
+      messages: [first],
+      tools: [{ name: "read", description: "read", inputSchema: { type: "object" } }],
+      maxTokens: 100,
+    };
+    const reply = await provider.stream(req, opts);
+    expect(reply.content[0]).toEqual({
+      type: "opaque",
+      provider: deepseek,
+      data: { reasoning_content: "step one step two" },
+    });
+    await provider.stream(
+      {
+        ...req,
+        messages: [
+          first,
+          { role: "assistant", content: reply.content },
+          { role: "user", content: [{ type: "tool_result", toolUseId: "c1", content: "ok" }] },
+        ],
+      },
+      opts,
+    );
+    expect(requests[1]?.body.messages).toContainEqual(
+      expect.objectContaining({ role: "assistant", reasoning_content: "step one step two" }),
+    );
+  });
+
   test("Chat Completions: the endpoint's address and model id, no OpenRouter extras, usage asked, its cost ignored", async () => {
     const { fetcher, requests } = scripted(
       chat([

@@ -641,7 +641,10 @@ export function createOpenRouterProvider(
       const calls: { id: string; name: string; args: string }[] = [];
       const details: Raw[] = [];
       const scope = compatible?.modelId ?? compatible?.id ?? "openrouter";
-      const replay = Boolean(compatible?.modelId && compatible.info?.reasoningContent && request.tools?.length);
+      // Any compatible endpoint that actually streams `delta.reasoning_content` during tool use expects it back on
+      // later turns (DeepSeek, OpenCode Go even before a `/models` refresh, vLLM, LiteLLM); endpoints that never
+      // stream it leave `reasoning` undefined and receive no extra field.
+      const replay = Boolean(compatible?.modelId && request.tools?.length);
       let reasoning: string | undefined;
       try {
         const client = new OpenAI({
@@ -686,8 +689,8 @@ export function createOpenRouterProvider(
           if (!choice) continue;
           if (choice.finish_reason) finish = choice.finish_reason;
           const delta = choice.delta;
-          if (replay && typeof delta?.reasoning_content === "string") {
-            reasoning = (reasoning ?? "") + delta.reasoning_content;
+          if (typeof delta?.reasoning_content === "string") {
+            if (replay) reasoning = (reasoning ?? "") + delta.reasoning_content;
             partial.outputChars += delta.reasoning_content.length;
           }
           if (typeof delta?.content === "string" && delta.content) {
