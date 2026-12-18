@@ -53,6 +53,7 @@ import {
   parseCustomModel,
   promptChars,
   type SystemPrompt,
+  systemText,
   type TokenPrices,
   type ToolSpec,
   tokensCost,
@@ -66,8 +67,10 @@ import {
 } from "@agenteschat/providers";
 import { type Agent, getAgent } from "./agents";
 import { agentOwnerIds } from "./audience";
+import { brainSessionId } from "./brains/claude-code";
 import { caches } from "./cache";
 import { decryptCredential, loadListedModels, modelInfoFor, usableCredentialRow } from "./credentials";
+import { sha256 } from "./crypto";
 import { loadEndpointModels } from "./endpoints";
 import { BudgetExceededError, MissingCredentialError, NotFoundError, ValidationError } from "./errors";
 import { publishUserEvent } from "./events";
@@ -204,8 +207,24 @@ export interface OrgCall {
   signal?: AbortSignal;
   /** The text as it streams (a call's spoken answer starts speaking before it ends). */
   onDelta?: (text: string) => void;
+  /**
+   * Session affinity id (`StreamOptions.session`) when the caller wants a specific one; on custom endpoints, repeated
+   * workspace calls without tools (`router`, `summary`) default to a deterministic session scoped to `(orgId, kind)`
+   * and the system prompt prefix (`orgCallSessionId`).
+   */
+  session?: string;
   /** Call this server's own endpoint instead of `model` (calls' model calls, ADR 0298). */
   server?: ServerModel;
+}
+
+/**
+ * A stable session id (`StreamOptions.session`) for repeated workspace-level calls that share the same
+ * `(orgId, kind)` and system prompt prefix on a custom endpoint (router, judge, summaries, learning, reflection),
+ * so session-sticky gateways route calls with the same system prefix to the same prefix cache without mixing
+ * distinct prompt shapes under `kind: "summary"` or different workspaces.
+ */
+export function orgCallSessionId(orgId: string, kind: OrgCall["kind"], system: SystemPrompt): string {
+  return brainSessionId(orgId, `${kind}:${sha256(systemText(system)).slice(0, 16)}`, "org_call");
 }
 
 /**
@@ -1799,6 +1818,11 @@ export function createModelGateway(deps: ModelGatewayDeps) {
         provider: providerId,
         requestedModel: model,
       };
+      const session =
+        call.session ??
+        (providerId === "custom" && !server && call.kind !== "voice" && !call.tools
+          ? orgCallSessionId(call.orgId, call.kind, call.system)
+          : undefined);
       let result: ModelResult;
       try {
         result = await streamWithinCap(
@@ -1808,6 +1832,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
             apiKey: key.apiKey,
             workspaceId: key.workspaceId,
             endpoint: key.endpoint,
+            ...(session ? { session } : {}),
             onDelta: call.onDelta ?? (() => {}),
           },
           key,
