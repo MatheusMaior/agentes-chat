@@ -2294,7 +2294,7 @@ export class RequestRunner {
     const room =
       free === null
         ? this.turns < TURNS_WITHOUT_MEMORY + (locked ? LOCKED_TURNS_PAST_COUNT : 0)
-        : free - this.admitted.length * TURN_BYTES >= floor;
+        : process.env.CORVUS_RUNNER_DISABLE_MEMORY_FLOOR === "1" || free - this.admitted.length * TURN_BYTES >= floor;
     if (room) {
       this.admitted.push(now);
       if (person) this.lastPersonTurn = now;

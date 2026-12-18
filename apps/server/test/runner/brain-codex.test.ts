@@ -597,18 +597,19 @@ test.skipIf(!posix)(
 
 const ACCOUNT = "0193ffff-0000-7000-8000-000000000002";
 
-test("effort: model_reasoning_effort, with xhigh and max as high; nothing for an unknown level", () => {
+test("effort: model_reasoning_effort preserves low..max; nothing for an unknown level", () => {
   expect(["low", "medium", "high", "xhigh", "max"].map((e) => codexEffort(e as never))).toEqual([
     "low",
     "medium",
     "high",
-    "high",
-    "high",
+    "xhigh",
+    "max",
   ]);
   const args = (effort?: string) =>
     codexTurnArgs({ cwd: "/w", lastFile: "/l.txt", runId: RUN, model: "gpt-5.5", effort: effort as never });
   const max = args("max");
-  expect(max[max.indexOf('model_reasoning_effort="high"') - 1]).toBe("-c");
+  expect(max[max.indexOf('model_reasoning_effort="max"') - 1]).toBe("-c");
+  expect(args("xhigh")).toContain('model_reasoning_effort="xhigh"');
   expect(args("low")).toContain('model_reasoning_effort="low"');
   expect(args("turbo").some((a) => a.startsWith("model_reasoning_effort"))).toBe(false);
   expect(args().some((a) => a.startsWith("model_reasoning_effort"))).toBe(false);

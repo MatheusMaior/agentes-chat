@@ -5,6 +5,7 @@ import { managesAgent, ownsAgent, REACH_COLUMNS } from "./audience";
 import { recordAudit } from "./audit";
 import { messageRoot } from "./authority";
 import { routineBriefOfRun } from "./background";
+import { corvusPriorityWebhookRoutines } from "./corvus";
 import { eligibleChannelAgents, type RunTrigger, startOrJoinRun, takeConsultation } from "./dispatch";
 import { isAgentOnlyDm } from "./dms";
 import { ForbiddenError } from "./errors";
@@ -34,7 +35,7 @@ const { agentConsultations, agentRuns, agents, channels, messages, usageRecords 
  * wake-up is held and one card in the conversation says why, with Continuar. Waiting costs nothing: only runs and
  * API spend count. A crowded computer never lowers these: its line orders and parks turns (ADR 0032 "Calm wakes").
  */
-export const STRETCH = { runs: 50, unattendedRuns: 10, selfWakes: 50, budgetShare: 0.2 } as const;
+export const STRETCH = { runs: 50, unattendedRuns: 25, selfWakes: 50, budgetShare: 0.2 } as const;
 
 /**
  * How long work a person asked for (a stretch they opened) goes before agents' own in a computer's line
@@ -43,8 +44,18 @@ export const STRETCH = { runs: 50, unattendedRuns: 10, selfWakes: 50, budgetShar
 export const PERSON_ASKED_MS = 4 * 3600_000;
 
 /** Nobody asked for the stretch's work: an agent wrote its first message, or it is a routine's brief. */
-const unattendedSql = (orgId: string, stretchId: string) => sql`exists (select 1 from ${messages} m
-  where m.org_id = ${orgId}::uuid and m.id = ${stretchId}::uuid and (m.author_type = 'agent' or m.meta ? 'routineBrief'))`;
+const unattendedSql = (orgId: string, stretchId: string) => {
+  const priority = corvusPriorityWebhookRoutines();
+  const excluded =
+    priority.length > 0
+      ? sql`and coalesce(m.meta->'routineBrief'->>'name', '') not in (${sql.join(
+          priority.map((name) => sql`${name}`),
+          sql`, `,
+        )})`
+      : sql``;
+  return sql`exists (select 1 from ${messages} m
+    where m.org_id = ${orgId}::uuid and m.id = ${stretchId}::uuid and (m.author_type = 'agent' or (m.meta ? 'routineBrief' ${excluded})))`;
+};
 
 /**
  * Whether a stretch is work a person asked for (their message, decision or Continuar opened it) within

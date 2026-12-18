@@ -137,8 +137,125 @@ export const endpointRows = (db: Executor, orgId: string) =>
       ),
   ) as Promise<EndpointRow[]>;
 
+type OpenCodeModelMeta = {
+  contextWindow?: number;
+  maxOutputTokens?: number;
+  efforts?: readonly string[];
+};
+
+const OPENCODE_EFFORTS_VALID = new Set(["none", "low", "medium", "high", "xhigh", "max"]);
+const OPENCODE_FALLBACK: Record<string, OpenCodeModelMeta> = {
+  "deepseek-v4.1-flash": { contextWindow: 1_000_000, maxOutputTokens: 384_000, efforts: ["low", "high", "max"] },
+  "deepseek-v4-pro": { contextWindow: 1_000_000, maxOutputTokens: 384_000, efforts: ["high", "max"] },
+  "glm-5.3": { contextWindow: 1_000_000, maxOutputTokens: 131_072, efforts: ["low", "high", "max"] },
+  "glm-5.3-flash": { contextWindow: 1_000_000, maxOutputTokens: 131_072, efforts: ["low", "high", "max"] },
+  "glm-5.4": { contextWindow: 1_000_000, maxOutputTokens: 131_072, efforts: ["low", "high", "max"] },
+  "grok-4.7": { contextWindow: 500_000, maxOutputTokens: 500_000, efforts: ["low", "medium", "high", "xhigh"] },
+  "gpt-5.6-luna": {
+    contextWindow: 1_050_000,
+    maxOutputTokens: 128_000,
+    efforts: ["none", "low", "medium", "high", "xhigh", "max"],
+  },
+  "gpt-6-luna": {
+    contextWindow: 1_050_000,
+    maxOutputTokens: 128_000,
+    efforts: ["none", "low", "medium", "high", "xhigh", "max"],
+  },
+  "kimi-k3.1-pro": { contextWindow: 1_048_576, maxOutputTokens: 1_048_576, efforts: ["low", "high", "max"] },
+  "kimi-k3": { contextWindow: 1_048_576, maxOutputTokens: 1_048_576, efforts: ["max"] },
+  "minimax-m3.1-flash": {
+    contextWindow: 1_000_000,
+    maxOutputTokens: 524_288,
+    efforts: ["low", "medium", "high", "xhigh", "max"],
+  },
+  "minimax-m4": {
+    contextWindow: 1_000_000,
+    maxOutputTokens: 262_144,
+    efforts: ["low", "medium", "high", "xhigh", "max"],
+  },
+  "qwen4-max": { contextWindow: 1_000_000, maxOutputTokens: 262_144, efforts: ["low", "high", "xhigh"] },
+};
+const opencodeMetaCache = new Map<string, { at: number; models: Record<string, OpenCodeModelMeta> }>();
+const opencodeMetaInflight = new Map<string, Promise<Record<string, OpenCodeModelMeta>>>();
+const OPENCODE_META_TTL_MS = 15 * 60_000;
+
+export function _resetOpenCodeMetaCacheForTest() {
+  opencodeMetaCache.clear();
+  opencodeMetaInflight.clear();
+}
+
+function isOpenCodeBase(baseURL?: string): boolean {
+  if (!baseURL) return false;
+  try {
+    const host = new URL(baseURL).hostname.toLowerCase();
+    return host === "opencode.ai" || host.endsWith(".opencode.ai");
+  } catch {
+    return false;
+  }
+}
+
+async function fetchOpenCodeMeta(baseURL: string): Promise<Record<string, OpenCodeModelMeta>> {
+  const cached = opencodeMetaCache.get(baseURL);
+  if (cached && Date.now() - cached.at < OPENCODE_META_TTL_MS) return cached.models;
+  const pending = opencodeMetaInflight.get(baseURL);
+  if (pending) return pending;
+  const task = (async () => {
+    try {
+      const res = await fetch(`${baseURL}/models`, {
+        headers: { accept: "application/json" },
+        signal: AbortSignal.timeout(4_000),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const body = (await res.json()) as { data?: unknown[] };
+      const parsed: Record<string, OpenCodeModelMeta> = { ...OPENCODE_FALLBACK };
+      if (Array.isArray(body?.data)) {
+        for (const raw of body.data) {
+          if (!raw || typeof raw !== "object") continue;
+          const row = raw as Record<string, unknown>;
+          const id = typeof row.id === "string" ? row.id : "";
+          if (!id) continue;
+          const lim = row.limit && typeof row.limit === "object" ? (row.limit as Record<string, unknown>) : null;
+          const cap =
+            row.capabilities && typeof row.capabilities === "object"
+              ? (row.capabilities as Record<string, unknown>)
+              : null;
+          const reas =
+            cap?.reasoning && typeof cap.reasoning === "object" ? (cap.reasoning as Record<string, unknown>) : null;
+          const rawEfforts = Array.isArray(reas?.effort) ? reas.effort : null;
+          const efforts = rawEfforts
+            ? rawEfforts.filter((e): e is string => typeof e === "string" && OPENCODE_EFFORTS_VALID.has(e))
+            : undefined;
+          const ctx =
+            typeof lim?.context === "number" && Number.isSafeInteger(lim.context) && lim.context > 0
+              ? lim.context
+              : undefined;
+          const out =
+            typeof lim?.output === "number" && Number.isSafeInteger(lim.output) && lim.output > 0
+              ? lim.output
+              : undefined;
+          parsed[id] = {
+            ...(ctx ? { contextWindow: ctx } : {}),
+            ...(out ? { maxOutputTokens: out } : {}),
+            ...(efforts && efforts.length > 0 ? { efforts } : {}),
+          };
+        }
+      }
+      opencodeMetaCache.set(baseURL, { at: Date.now(), models: parsed });
+      return parsed;
+    } catch {
+      const fallback = cached?.models ?? OPENCODE_FALLBACK;
+      opencodeMetaCache.set(baseURL, { at: Date.now() - OPENCODE_META_TTL_MS + 60_000, models: fallback });
+      return fallback;
+    } finally {
+      opencodeMetaInflight.delete(baseURL);
+    }
+  })();
+  opencodeMetaInflight.set(baseURL, task);
+  return task;
+}
+
 /** Only the admin picks the models, names and prices. Listings may supply limits for those exact ids. */
-function infoOf(row: EndpointRow, m: EndpointModel): ModelInfo {
+function infoOf(row: EndpointRow, m: EndpointModel, meta?: OpenCodeModelMeta): ModelInfo {
   const { listed, endpoint } = row.options;
   const own = listed?.models.find((entry) => entry.id === m.id);
   // Go's Anthropic list gives ids only. Its public plan list describes the same models on this exact address.
@@ -147,9 +264,9 @@ function infoOf(row: EndpointRow, m: EndpointModel): ModelInfo {
     endpoint?.style === "anthropic" && endpoint.baseURL === go?.baseUrl
       ? go.models.find((entry) => entry.id === m.id)
       : undefined;
-  const contextWindow = own?.contextWindow ?? plan?.contextWindow;
-  const maxOutputTokens = own?.maxOutputTokens ?? plan?.maxOutputTokens;
-  const efforts = own?.efforts ?? plan?.efforts;
+  const contextWindow = own?.contextWindow ?? plan?.contextWindow ?? meta?.contextWindow;
+  const maxOutputTokens = own?.maxOutputTokens ?? plan?.maxOutputTokens ?? meta?.maxOutputTokens;
+  const efforts = own?.efforts ?? plan?.efforts ?? meta?.efforts;
   return {
     provider: "custom",
     label: m.label ?? m.id,
@@ -162,19 +279,33 @@ function infoOf(row: EndpointRow, m: EndpointModel): ModelInfo {
     ...(own?.reasoningContent ? { reasoningContent: true } : {}),
     ...(listed ? { endpointListed: true } : {}),
     serverSideFallback: false,
-    structuredOutput: false,
+    ...(m.id === "deepseek-v4.1-flash" ? {} : { structuredOutput: false as const }),
   };
 }
 
 /** Puts an organization's selected endpoint models in memory, including the last known limits. */
 export async function loadEndpointModels(db: Executor, orgId: string) {
   const rows = await endpointRows(db, orgId);
+  const metaByBase = new Map<string, Record<string, OpenCodeModelMeta>>();
+  await Promise.all(
+    [...new Set(rows.map((r) => r.options.endpoint?.baseURL).filter((u): u is string => isOpenCodeBase(u)))].map(
+      async (baseURL) => {
+        metaByBase.set(baseURL, await fetchOpenCodeMeta(baseURL));
+      },
+    ),
+  );
   setCustomModels(
     orgId,
     Object.fromEntries(
-      rows.flatMap((r) =>
-        (r.options.endpoint?.models ?? []).map((m) => [customModelId(r.id, m.id), infoOf(r, m)] as const),
-      ),
+      rows.flatMap((r) => {
+        const baseURL = r.options.endpoint?.baseURL;
+        const catalog = baseURL ? metaByBase.get(baseURL) : undefined;
+        return (r.options.endpoint?.models ?? []).map((m) => {
+          const meta =
+            catalog?.[m.id] ?? (m.id === "deepseek-v4.1-flash" ? OPENCODE_FALLBACK["deepseek-v4.1-flash"] : undefined);
+          return [customModelId(r.id, m.id), infoOf(r, m, meta)] as const;
+        });
+      }),
     ),
   );
 }

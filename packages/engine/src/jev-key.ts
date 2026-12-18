@@ -168,18 +168,185 @@ async function systemOne(apiKey: string, call: JevCall) {
   };
 }
 
+const DECISION2_URL_DEFAULT = "https://generativelanguage.googleapis.com";
+const DECISION2_MODEL_DEFAULT = "gemini-decision-2";
+const DECISION2_USD_PER_INPUT_TOKEN = 0.1 / 1_000_000;
+let d2SkipUntil = 0;
+let d2Downs = 0;
+
+function decision2Key(): string | null {
+  const raw = process.env.GEMINI_DECISION_API_KEY?.trim() || "";
+  return raw && KEY_SHAPE.test(raw) ? raw : null;
+}
+
+export function decision2Usable(nowMs = Date.now()): boolean {
+  return decision2Key() !== null && nowMs >= d2SkipUntil;
+}
+
+export function _resetDecision2StateForTest() {
+  d2SkipUntil = 0;
+  d2Downs = 0;
+}
+
+function decision2StateOf(status: number, body?: unknown): JevState | null {
+  if (status >= 200 && status < 300) return "ok";
+  const b = body as { error?: { message?: unknown; status?: unknown; code?: unknown } } | null | undefined;
+  const words = `${typeof b?.error?.message === "string" ? b.error.message : ""} ${
+    typeof b?.error?.status === "string" ? b.error.status : ""
+  } ${typeof b?.error?.code === "string" ? b.error.code : ""}`;
+  if (status === 402 || /quota|credit|billing|exhausted|balance|funds/i.test(words)) return "no_credit";
+  if (status === 401 || status === 403) return "invalid";
+  if (status === 400 && /api.?key.*invalid|api_key_invalid|invalid.*api.?key/i.test(words)) return "invalid";
+  if (status === 429) return "rate_limited";
+  if (status >= 500) return "down";
+  return null;
+}
+
+function reportDecision2(s: JevState, retryAfterMs?: number, nowMs = Date.now()) {
+  if (s === "ok") {
+    d2SkipUntil = 0;
+    d2Downs = 0;
+  } else if (s === "invalid" || s === "no_credit") {
+    d2SkipUntil = nowMs + BAD_KEY_SKIP_MS;
+  } else if (s === "rate_limited") {
+    d2SkipUntil = nowMs + (retryAfterMs ?? RATE_LIMIT_SKIP_MS);
+  } else if (s === "down" && ++d2Downs >= DOWNS_TO_SKIP) {
+    d2SkipUntil = nowMs + DOWN_SKIP_MS;
+  }
+}
+
+function d2Instructions(inst: unknown): string {
+  if (typeof inst === "string") return inst;
+  return JSON.stringify(inst ?? "");
+}
+
+function toDecision2Payload(callBody: JevCall["body"], model: string): Record<string, unknown> {
+  const rawQuestions = (callBody.questions ?? {}) as Record<string, Record<string, unknown>>;
+  const questions: Record<string, Record<string, unknown>> = {};
+  for (const [id, q] of Object.entries(rawQuestions)) {
+    const qType = q?.type;
+    if (qType === "box") {
+      throw new Error("Gemini Decision 2 does not support box questions");
+    }
+    if (qType === "noul") {
+      const c = q.criteria as Record<string, unknown> | undefined;
+      const tDesc =
+        typeof c?.true_description === "string" ? c.true_description : typeof c?.true === "string" ? c.true : undefined;
+      const fDesc =
+        typeof c?.false_description === "string"
+          ? c.false_description
+          : typeof c?.false === "string"
+            ? c.false
+            : undefined;
+      questions[id] = {
+        type: "noul",
+        instructions: d2Instructions(q.instructions),
+        ...(tDesc !== undefined || fDesc !== undefined
+          ? {
+              criteria: {
+                ...(tDesc !== undefined ? { true_description: tDesc } : {}),
+                ...(fDesc !== undefined ? { false_description: fDesc } : {}),
+              },
+            }
+          : {}),
+      };
+    } else if (qType === "choice") {
+      questions[id] = {
+        type: "choice",
+        instructions: d2Instructions(q.instructions),
+        criteria: q.criteria ?? {},
+      };
+    } else if (qType === "score") {
+      questions[id] = {
+        type: "score",
+        instructions: d2Instructions(q.instructions),
+        criteria: Array.isArray(q.criteria) ? q.criteria : [],
+      };
+    } else {
+      throw new Error(`Gemini Decision 2 unsupported question type: ${String(qType)}`);
+    }
+  }
+
+  const rawState = callBody.state;
+  const stateText = typeof rawState === "string" ? rawState : JSON.stringify(rawState ?? "");
+  const assets = callBody.assets as Record<string, { data_base64?: string; format?: string }> | undefined;
+  let input: unknown = stateText;
+  if (assets && typeof assets === "object" && Object.keys(assets).length > 0) {
+    const parts: Array<Record<string, unknown>> = [{ type: "text", text: stateText }];
+    for (const [placeholder, asset] of Object.entries(assets)) {
+      if (!asset?.data_base64) continue;
+      parts.push({ type: "text", text: `Image ${placeholder}:` });
+      parts.push({
+        type: "image",
+        data: asset.data_base64,
+        mime_type: asset.format === "png" ? "image/png" : "image/jpeg",
+      });
+    }
+    input = parts;
+  }
+  return { model, input, questions };
+}
+
+async function callGeminiDecision2<T>(call: JevCall, jevError: Error | null): Promise<T> {
+  const apiKey = decision2Key();
+  if (!apiKey) throw jevError ?? new JevOffError();
+  const model = process.env.GEMINI_DECISION_MODEL?.trim() || DECISION2_MODEL_DEFAULT;
+  const baseUrl = (process.env.GEMINI_DECISION_BASE_URL?.trim() || DECISION2_URL_DEFAULT).replace(/\/$/, "");
+  const payload = toDecision2Payload(call.body, model);
+  const timeoutMs = Math.max(call.timeoutMs ?? 2000, 3000);
+  let res: Response;
+  try {
+    res = await (call.fetch ?? fetch)(`${baseUrl}/v1beta/decisions`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (error) {
+    const late = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
+    if (!late) reportDecision2("down");
+    throw new Error(`Gemini Decision 2 didn't answer${jevError ? ` (after ${jevError.message})` : ""}`);
+  }
+  const body = (await res.json().catch(() => null)) as {
+    answers?: Record<string, unknown>;
+    usage?: { total_input_tokens?: number; total_output_tokens?: number };
+    error?: { message?: string };
+  } | null;
+  const seconds = Number(res.headers.get("retry-after"));
+  const retryAfterMs = seconds > 0 ? seconds * 1000 : undefined;
+  const st = decision2StateOf(res.status, body);
+  if (st) reportDecision2(st, retryAfterMs);
+  if (st !== "ok" || body === null) {
+    throw new Error(`Gemini Decision 2 answered ${res.status}${jevError ? ` (after ${jevError.message})` : ""}`);
+  }
+  const inputTokens = typeof body.usage?.total_input_tokens === "number" ? body.usage.total_input_tokens : 0;
+  return {
+    model,
+    answers: body.answers ?? {},
+    usage: {
+      input_tokens: inputTokens,
+      output_tokens: 0,
+      cost: inputTokens * DECISION2_USD_PER_INPUT_TOKEN,
+    },
+  } as T;
+}
+
 /** A live call with the installation's key: its outcome reported, its answer returned. Any failure throws. */
 export async function callJev<T>(source: JevKeySource, call: JevCall): Promise<T> {
   const jev = typeof source === "string" ? { key: async () => source, report: () => {} } : source;
   const apiKey = await jev.key();
-  if (!apiKey) throw new JevOffError();
-  const r = await systemOne(apiKey, call);
-  if (r.state) jev.report(r.state, r.retryAfterMs, apiKey);
-  if (r.state !== "ok" || r.body === null) {
+  let jevError: Error | null = null;
+  if (apiKey) {
+    const r = await systemOne(apiKey, call);
+    if (r.state) jev.report(r.state, r.retryAfterMs, apiKey);
+    if (r.state === "ok" && r.body !== null) return r.body as T;
     const who = jevViaOf(apiKey) === "openrouter" ? "OpenRouter" : "TypeSafe";
-    throw new Error(r.status ? `${who} answered ${r.status}` : `${who} didn't answer`);
+    jevError = new Error(r.status ? `${who} answered ${r.status}` : `${who} didn't answer`);
   }
-  return r.body as T;
+  if (decision2Usable()) {
+    return await callGeminiDecision2<T>(call, jevError);
+  }
+  throw jevError ?? new JevOffError();
 }
 
 /** A tiny real call (about 50 tokens): only a real call can say that a key has no credit. */
@@ -310,7 +477,7 @@ export function createJevKey(deps: {
       await refresh();
       return now() < skipUntil ? null : current();
     },
-    usable: () => current() !== null && now() >= skipUntil,
+    usable: () => (current() !== null && now() >= skipUntil) || decision2Usable(now()),
     report,
     async view() {
       await refresh();

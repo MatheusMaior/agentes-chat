@@ -50,6 +50,7 @@ import {
   syncConnectorTrigger,
 } from "./connector-triggers";
 import { type ContextDeps, schedulesOf } from "./context/summaries";
+import { corvusSkipScheduledRoutine } from "./corvus";
 import { nextCronTime, zonedTimeForward } from "./cron";
 import { dashboardRights, viewerOf } from "./dashboards/access";
 import { isWidgetChangeRun, widgetFiring, widgetRunStarting } from "./dashboards/refresh-fire";
@@ -2677,6 +2678,8 @@ async function fireClaimedRun(deps: RoutineDeps, run: RunRow) {
   if (!agent || agent.archivedAt) return paused("agent_archived");
   // Its creator can no longer talk to the agent.
   if (!canTalkTo(agent, creator, speakerOf(membership))) return paused("audience");
+  const skippedReason = corvusSkipScheduledRoutine(routine.id, run.trigger);
+  if (skippedReason) return skip(skippedReason);
   const once = routine.triggerType === "once";
   // It ran: a one-off is done (it stays listed, inactive).
   const ran = async () => {

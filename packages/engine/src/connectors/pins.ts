@@ -73,7 +73,7 @@ export async function applyToolPins(
     } else if (pin.fingerprint !== fingerprint) changed.push({ tool, pin, fingerprint });
   }
   if (fresh.length > 0) await deps.db.insert(pins).values(fresh).onConflictDoNothing();
-  if (changed.length === 0) {
+  if (changed.length === 0 && fresh.length === 0) {
     // Every pin holds this very listing: the next listings like it need no read.
     pinsSeen.set(connection.id, prints);
     return tools;

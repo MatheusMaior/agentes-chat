@@ -387,9 +387,19 @@ export function reasoningNotes(parts: unknown[], clean: (text: string) => string
   });
 }
 
-/** Codex's `model_reasoning_effort` for a brain effort (it has no `xhigh` or `max`). */
-export function codexEffort(effort: BrainEffort): "low" | "medium" | "high" {
-  return effort === "low" || effort === "medium" ? effort : "high";
+/** Codex's `model_reasoning_effort` for a brain effort. */
+export function codexEffort(effort: BrainEffort): "low" | "medium" | "high" | "xhigh" | "max" {
+  return effort === "low" || effort === "medium" || effort === "high" || effort === "xhigh" || effort === "max"
+    ? effort
+    : "high";
+}
+
+export const CODEX_INLINE_INSTRUCTIONS_MAX_BYTES = 48 * 1024;
+
+export function codexNeedsStdinInstructions(instructions?: string, windows?: boolean): boolean {
+  if (windows) return true;
+  const trimmed = typeof instructions === "string" ? instructions.trim() : "";
+  return trimmed.length > 0 && Buffer.byteLength(JSON.stringify(trimmed), "utf8") > CODEX_INLINE_INSTRUCTIONS_MAX_BYTES;
 }
 
 /**
@@ -528,7 +538,9 @@ export function codexTurnArgs(input: {
   windows?: boolean;
   windowsSandbox?: CodexWindowsSandbox;
 }): string[] {
-  const instructions = input.windows ? undefined : input.instructions?.trim();
+  const instructions = codexNeedsStdinInstructions(input.instructions, input.windows)
+    ? undefined
+    : input.instructions?.trim();
   const sandbox = input.chat ? "read-only" : codexSandbox(input.profile ?? "work");
   return [
     "exec",
@@ -1085,8 +1097,10 @@ async function runCodexExec(input: CodexTurnInput, opts: CodexTurnOptions, versi
   const fresh = thread ? undefined : input.promptFresh;
   if (fresh) opts.emit({ type: "session_fresh" });
   const prompt = fresh ?? input.prompt;
-  // Windows: a new thread's instructions lead its first prompt (`codexTurnArgs` leaves them off the command line).
-  child.stdin?.end(windows && !thread ? codexStdinPrompt(input.system, prompt) : prompt);
+  // Windows or >48 KB instructions (Linux MAX_ARG_STRLEN E2BIG guard): a new thread's instructions lead its first prompt on stdin.
+  child.stdin?.end(
+    codexNeedsStdinInstructions(input.system, windows) && !thread ? codexStdinPrompt(input.system, prompt) : prompt,
+  );
 
   let killTimer: ReturnType<typeof setTimeout> | undefined;
   const abort = () => {

@@ -396,6 +396,7 @@ export function sentToolSteps(
     windowTokens: request?.windowTokens,
     maxOutputTokens: request?.maxOutputTokens ?? 0,
   });
+  if (modelProvider(model) === "custom" && window >= 500_000) return messages;
   const fixed = request ? estimateRequestTokens({ system: request.system, messages: [], tools }) : 0;
   const tokens = estimateRequestTokens({ system: [], messages });
   if (tokens < window * CUT_TOOL_STEPS_FROM && fixed + tokens <= budget) return messages;

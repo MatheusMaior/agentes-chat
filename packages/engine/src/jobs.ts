@@ -61,6 +61,7 @@ import { SETTLE_JOB, type SettleOrigin } from "./context/proposals";
 import { REFLECT_DEFAULTS, reflectThread } from "./context/reflect";
 import { judgeOf, summaryModelReady } from "./context/summaries";
 import { reportDroppedMentions, tellWakeSkipped } from "./continuation";
+import { corvusDisableLlmJudgeFallback } from "./corvus";
 import type { DatabaseDeps } from "./databases/connections";
 import { DEVICE_WAIT_EXPIRED_JOB, expireDeviceWait } from "./device-waits";
 import {
@@ -354,7 +355,11 @@ export function messageRouter(deps: JobDeps): RouterDeps | null {
           ),
         ]
       : []),
-    router.strategy ?? createLlmRouterStrategy({ gateway: deps.gateway, resolveModel: smallModel }),
+    ...(router.strategy
+      ? [router.strategy]
+      : corvusDisableLlmJudgeFallback()
+        ? []
+        : [createLlmRouterStrategy({ gateway: deps.gateway, resolveModel: smallModel })]),
     ...(plans ? [createPlanRouterStrategy({ db: deps.db, hub: plans, pubsub: deps.pubsub })] : []),
   ];
   return {

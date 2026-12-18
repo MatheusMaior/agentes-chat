@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   agentOutputTokens,
   type ModelMessage,
@@ -86,6 +87,7 @@ export class ModelBrain implements Brain {
     });
     const laid = turnNotes(system, notesAt, messages);
     const orderedSystem = orderModelSystem(laid.system);
+    const session = agent.model.startsWith("custom:") ? opencodeAgentSession(agent.id) : this.options.session;
     const specs: ToolSpec[] = turn.tools.map((t) => ({
       name: t.name,
       description: t.description,
@@ -106,7 +108,7 @@ export class ModelBrain implements Brain {
       ...(effort ? { effort } : {}),
       // The prompt up to the conversation stays cached for an hour: a message after a pause reads it.
       cacheTtl: "1h" as const,
-      ...(this.options.session ? { session: this.options.session } : {}),
+      ...(session ? { session } : {}),
     };
   }
 
@@ -216,4 +218,10 @@ function eventQueue<T>() {
       if (failed) throw failed.error;
     },
   };
+}
+
+export function opencodeAgentSession(agentId: string): string {
+  const h = createHash("sha256").update(`corvus-opencode-kv:${agentId}`).digest("hex");
+  const variant = ((Number.parseInt(h.slice(16, 17), 16) & 0x3) | 0x8).toString(16) + h.slice(17, 20);
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-${variant}-${h.slice(20, 32)}`;
 }

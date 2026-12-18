@@ -271,6 +271,7 @@ import {
   triedCalls,
   verdictRecord,
 } from "./continuation";
+import { corvusCodexSlots, corvusPriorityWebhookRoutines } from "./corvus";
 import { modelInfoFor } from "./credentials";
 import { sha256 } from "./crypto";
 import { tryWidgetRead } from "./dashboards/recipe-run";
@@ -2315,7 +2316,15 @@ async function executeRunInner(
   }
   // Claude Code defers our tools itself (its ToolSearch): a new run lists every tool the agent has, the same in every
   // run, instead of the groups a judge picks, so its cached prefix holds across runs and sessions (ADR 0043).
-  if (needsContext && deps.toolsOnDemand && agent && brainOf(agent.brain) === "claude_code") {
+  if (
+    needsContext &&
+    deps.toolsOnDemand &&
+    agent &&
+    (brainOf(agent.brain) === "claude_code" ||
+      (brainOf(agent.brain) === "model" &&
+        agent.model.startsWith("custom:") &&
+        (agent.contextTokens ?? (await modelInfoFor(db, agent.model, run.orgId))?.contextWindow ?? 0) >= 128_000))
+  ) {
     ctx.loadedGroups = [EVERY_TOOL];
   }
   const every = listsEveryTool(ctx);
@@ -2375,7 +2384,9 @@ async function executeRunInner(
    * brain, a mission's Codex) lists the core tools instead, the rest behind `find_tools`.
    */
   const onDemandForOtherBrain = (t: Transcript) => {
-    if (!listsEveryTool(ctx)) return;
+    if (!listsEveryTool(ctx) || (agent && brainOf(agent.brain) === "model" && agent.model.startsWith("custom:"))) {
+      return;
+    }
     ctx.loadedGroups = [];
     t.toolGroups = [];
     tools = welcomeOnly(presentTools(granted, isSensitive, ctx.loadedGroups));
@@ -5963,7 +5974,7 @@ async function executeRunInner(
 
   // A backstop for a run that runs away: one that goes in circles is stopped long before (`stuck.ts`). Each time it went
   // on by itself at the cap gave it a fresh count.
-  const backstop = deps.maxToolTurns ?? 200;
+  const backstop = deps.maxToolTurns ?? (run.background ? 40 : 120);
   const allowed = backstop * (1 + (transcript.autoContinued ?? 0));
   let maxTurns = Math.min(allowed, transcript.stuck?.endAt ?? allowed);
   /**
@@ -6237,7 +6248,10 @@ async function executeRunInner(
           transcript.roomAsked = true;
         }
         personWaiting =
-          !run.workId && (Boolean(transcript.roomPeople) || (!run.background && run.hop <= 1 && viaRoutine === null));
+          !run.workId &&
+          (Boolean(transcript.roomPeople) ||
+            (!run.background && run.hop <= 1 && viaRoutine === null) ||
+            (viaRoutine !== null && corvusPriorityWebhookRoutines().includes(viaRoutine.name)));
         // A routine's run: a person scheduled it.
         transcript.roomAsked ??=
           !personWaiting && (run.background || (await personAskedLately(db, run.orgId, runStretchOf(run))));
@@ -6249,7 +6263,8 @@ async function executeRunInner(
         } as const;
         // The right hand is how people find out what the line is doing: it never waits behind it. Its turn is
         // locked down, so the runner lets it in on a lower floor (`admit`).
-        const slotOf = (p: BrainPlan) => signInSlotOf(p, deps.signInConcurrency ?? 0);
+        const slotOf = (p: BrainPlan) =>
+          corvusCodexSlots(p.kind, p.account?.id, personWaiting) ?? signInSlotOf(p, deps.signInConcurrency ?? 0);
         // Its owner chose a computer of theirs for their agents' work (`spill_first`): anything but a person's reply
         // starts there while it is free, before lining up here.
         let askOn = roomMachine;
@@ -6266,7 +6281,8 @@ async function executeRunInner(
           else if (lookedAt === undefined) delete transcript.spillLookedAt;
           else transcript.spillLookedAt = lookedAt;
         }
-        let behind = isRightHand(agent) ? null : await roomGate(db, run, askOn, place, slotOf(plan));
+        let behind =
+          isRightHand(agent) && plan.kind !== "codex" ? null : await roomGate(db, run, askOn, place, slotOf(plan));
         // Behind others, or refused for room before: a person's reply looks for another computer at once, any other
         // fresh turn once it waited `SPILL_AFTER_MS`, then once per `SPILL_AFTER_MS` (`spillOver`).
         const waited = Date.now() - (transcript.roomWaitSince ?? Date.now());
@@ -6282,7 +6298,7 @@ async function executeRunInner(
         // Its sign-in thinks for all it takes at once: a fresh run goes on with another shared sign-in of the same
         // kind that has a free slot, before it waits. Only one under the pause line: never into someone's paid extra
         // usage, nor onto a plan near its limit, to save a short wait.
-        if (behind?.cause === "sign_in" && run.turns === 0 && !transcript.spill) {
+        if (plan.kind !== "codex" && behind?.cause === "sign_in" && run.turns === 0 && !transcript.spill) {
           const full = await fullSignIns(db, run.orgId, deps.signInConcurrency ?? 0);
           const next = await moveToNextAccount("busy", (usage, id) => !full.has(id) && underTheLine(usage));
           // Another sign-in starts another process: the CLI warmed on the first is not its.

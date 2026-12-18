@@ -1347,7 +1347,7 @@ export const CARD_MAX_AGENTS = 25;
 /** How much of a text a skipped swap returns, for the agent to retry with the exact words. */
 const CURRENT_CHARS = 2000;
 /** The editors' own limits (`PATCH …/agents/{id}`, the workspace settings): an accepted text must still save there. */
-const TEXT_MAX = { instructions: 50_000, context: 20_000 };
+const TEXT_MAX = { instructions: 500_000, context: 200_000 };
 
 /**
  * `text` with a change: a rule added (`withLearnedBullet`), or `replaces` swapped for `change`, only when it appears

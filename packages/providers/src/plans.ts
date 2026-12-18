@@ -743,7 +743,8 @@ export const ANTIGRAVITY_NEW_MODEL = /^gemini-4-(?:neon|hydrogen)-/;
 export const ANTIGRAVITY_PAID_MODEL = /^gemini-4-argon-/;
 
 /** The Antigravity CLI also lists other makers' models (Claude, GPT-OSS): the Gemini plan offers Gemini only. */
-export const isAntigravityGemini = (id: string) => id.startsWith("gemini-");
+export const isAntigravityGemini = (id: string) =>
+  id.startsWith("gemini-") || (process.env.CORVUS_ANTIGRAVITY_ALLOW_CLAUDE === "1" && id.startsWith("claude-"));
 
 /** An Antigravity model's name from the reserve (`gemini-4-argon-high` → "Gemini 4 Argon (High)"); else the slug. */
 export const antigravityLabel = (id: string) => ANTIGRAVITY_MODELS.find((m) => m.id === id)?.label ?? id;

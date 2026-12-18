@@ -1961,7 +1961,7 @@ export async function retrieveForRun(
   for (const item of picked) {
     // Context on demand (ADR 0043): a long item goes in cut short; `expand` opens it in full by its id.
     // A how-to's method is the point: it gets the room a pinned item does.
-    const room = item.pinned || isHowTo(item) ? 600 : MEMORY_ITEM_CHARS;
+    const room = item.pinned || isHowTo(item) ? 2000 : MEMORY_ITEM_CHARS;
     const content = item.content.replace(/\s+/g, " ");
     const shown = content.length > room ? `${cutText(content, room)}… [more with expand]` : content;
     const line = `- ${itemLabel(item, speakers.get(item.id))}${item.pinned ? " (pinned)" : ""} ${itemText(item, shown)} (id ${item.id})`;
@@ -2017,7 +2017,7 @@ export async function teamMemoryForPrompt(db: Database, orgId: string): Promise<
   const rest: ContextItem[] = [];
   let used = 0;
   for (const item of items) {
-    const line = `- ${itemLabel(item, speakers.get(item.id))} ${itemText(item, cutText(item.content.replace(/\s+/g, " "), 600))} (id ${item.id})`;
+    const line = `- ${itemLabel(item, speakers.get(item.id))} ${itemText(item, cutText(item.content.replace(/\s+/g, " "), 2000))} (id ${item.id})`;
     if (used + line.length > TEAM_PROMPT_CHARS) rest.push(item);
     else {
       lines.push(line);
@@ -2035,7 +2035,7 @@ export async function teamMemoryForPrompt(db: Database, orgId: string): Promise<
 }
 
 /** The team's memory in the cached prompt, at most (characters); the rest is named by title. */
-const TEAM_PROMPT_CHARS = 1500;
+const TEAM_PROMPT_CHARS = 8000;
 
 /** An item named in one line: its title, or a quote's own words (`isQuote`: its title is the agent's, for people). */
 const nameOf = (i: ContextItem) => (isQuote(i) ? i.content : i.title || i.content).replace(/\s+/g, " ");
@@ -2051,11 +2051,11 @@ const SAID_IN_PROMPT = 5;
 const ALSO_SHOWN = 5;
 
 /** Facts on who holds which access every run reads, the newest first; the rest come in when the request matches. */
-const ACCESS_IN_PROMPT = 8;
+const ACCESS_IN_PROMPT = 30;
 /** Memory in a run's prompt, at most (characters), pinned items aside. */
-export const MEMORY_BUDGET_CHARS = 3500;
+export const MEMORY_BUDGET_CHARS = 15000;
 /** One item's content in the prompt, at most (pinned ones: 600). */
-const MEMORY_ITEM_CHARS = 240;
+const MEMORY_ITEM_CHARS = 1000;
 
 /** Two items of the same family that share this much (`overlap`) say the same thing: only the newest goes in. */
 const SAME_ITEM = 0.7;

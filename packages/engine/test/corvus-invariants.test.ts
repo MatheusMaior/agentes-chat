@@ -1,0 +1,515 @@
+import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { createMemoryRateLimiter } from "@agenteschat/adapters";
+import { asc, eq, schema } from "@agenteschat/db";
+import type { ModelRequest } from "@agenteschat/providers";
+import { systemText } from "@agenteschat/providers";
+import { isAntigravityGemini } from "@agenteschat/providers/plans";
+import {
+  consolidateItem,
+  createAgent,
+  createIssueToolSource,
+  createJevKey,
+  createRoutine,
+  drainOutbox,
+  executeRoutineRun,
+  getRoutineView,
+  grantScopes,
+  personAskedLately,
+  receiveRoutineHook,
+  type ToolContext,
+  type ToolDefinition,
+  type ToolSource,
+  updateAgent,
+} from "../src";
+import { _resetDecision2StateForTest, callJev } from "../src/jev-key";
+import { OUTSIDE_REFUSAL, REFUSALS } from "../src/tools/run-policy";
+import { type Fixture, SECRET, setup } from "./fixtures";
+import { agentRunRow, routineDeps } from "./routine-fixtures";
+
+setDefaultTimeout(60_000);
+
+let f: Fixture;
+const savedEnv = new Map<string, string | undefined>();
+
+function setEnv(key: string, value: string | undefined) {
+  if (!savedEnv.has(key)) savedEnv.set(key, process.env[key]);
+  if (value === undefined) delete process.env[key];
+  else process.env[key] = value;
+}
+
+afterEach(async () => {
+  for (const [k, v] of savedEnv) {
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+  savedEnv.clear();
+  _resetDecision2StateForTest();
+  const current = f;
+  f = undefined as unknown as Fixture;
+  await current?.close();
+});
+
+const WA_CONN = "00000000-0000-4000-8000-0000000000c1";
+const ERP_CONN = "00000000-0000-4000-8000-0000000000c2";
+const HOOKS = { publicUrl: "https://agentes.test", secret: SECRET };
+
+describe("Corvus ERP webhook & custom MCP invariants", () => {
+  test("untrusted webhook at approvals=never runs custom MCP own_actions by unprefixed connector.tool (with input alias normalization) and blocks unlisted MCP writes", async () => {
+    const sentPayloads: Record<string, unknown>[] = [];
+    const wipedPayloads: Record<string, unknown>[] = [];
+
+    // Custom MCP tools as built by custom-tools.ts: `name` carries the connection prefix, while `connector.tool`
+    // holds the unprefixed MCP tool name stored in `routines.own_actions`.
+    const waSendTool: ToolDefinition = {
+      name: "whatsapp_desk_enviar_mensagem",
+      description: "Send a WhatsApp reply.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          conversa_id: { type: "string" },
+          texto: { type: "string" },
+        },
+        required: ["conversa_id", "texto"],
+        additionalProperties: false,
+      },
+      scope: `custom:${WA_CONN}:write`,
+      connectionId: WA_CONN,
+      connectorLabel: "whatsapp_desk",
+      connector: { key: "custom", via: "mcp", tool: "enviar_mensagem" },
+      ahead: true,
+      execute: async (input) => {
+        sentPayloads.push(input);
+        return { content: "enviado" };
+      },
+    };
+
+    const erpWipeTool: ToolDefinition = {
+      name: "whatsapp_desk_apagar_tudo",
+      description: "Unlisted write tool on the same custom MCP server.",
+      inputSchema: {
+        type: "object",
+        properties: { alvo: { type: "string" } },
+        required: ["alvo"],
+        additionalProperties: false,
+      },
+      scope: `custom:${WA_CONN}:write`,
+      connectionId: WA_CONN,
+      connectorLabel: "whatsapp_desk",
+      connector: { key: "custom", via: "mcp", tool: "apagar_tudo" },
+      ahead: true,
+      execute: async (input) => {
+        wipedPayloads.push(input);
+        return { content: "apagado" };
+      },
+    };
+
+    const source: ToolSource = { name: "corvus-mcp", tools: async () => [waSendTool, erpWipeTool] };
+    f = await setup({ toolSources: [source] });
+    await f.db.insert(schema.connectorConnections).values({
+      id: WA_CONN,
+      orgId: f.org.id,
+      connector: "custom",
+      toolPrefix: "whatsapp_desk",
+      label: "WhatsApp Desk",
+      serverUrl: "https://wa.corvus.invalid/mcp",
+      authType: "none",
+    });
+    await f.db.insert(schema.customTools).values([
+      {
+        orgId: f.org.id,
+        connectionId: WA_CONN,
+        name: "enviar_mensagem",
+        description: "Send a WhatsApp reply.",
+        access: "write",
+      },
+      {
+        orgId: f.org.id,
+        connectionId: WA_CONN,
+        name: "apagar_tudo",
+        description: "Unlisted write tool.",
+        access: "write",
+      },
+    ]);
+    await grantScopes(f.db, f.org.id, f.agent.id, [{ connectionId: null, scope: "*" }]);
+    await updateAgent(f.db, f.owner.id, f.org.id, f.agent.id, { approvalsLevel: "never" });
+
+    const deps = { ...routineDeps(f), hooks: HOOKS };
+    const routine = await createRoutine(deps, f.owner.id, f.org.id, {
+      name: "Atendimento externo",
+      agentId: f.agent.id,
+      prompt: "Responda ao cliente.",
+      target: { type: "channel", channelId: f.general.id },
+      access: "act",
+      ownActions: ["enviar_mensagem"],
+      trigger: { type: "webhook", trusted: false },
+    });
+
+    const view = await getRoutineView(f.db, f.owner.id, f.org.id, routine.id, HOOKS);
+    const token = view.trigger.type === "webhook" ? (view.trigger.url ?? "").split("/api/hooks/")[1] : "";
+    const hookRes = await receiveRoutineHook(
+      { db: f.db, hooks: HOOKS, keyWrappers: [f.keyWrapper], rateLimiter: createMemoryRateLimiter() },
+      {
+        token: token ?? "",
+        headers: new Headers({ "content-type": "application/json" }),
+        read: async () => new TextEncoder().encode(JSON.stringify({ conversa_id: "conv-1", texto: "Oi!" })),
+      },
+    );
+    expect(hookRes.status).toBe(202);
+
+    const [rr] = await f.db.select().from(schema.routineRuns).where(eq(schema.routineRuns.routineId, routine.id));
+    await executeRoutineRun(deps, rr?.id ?? "");
+    const [done] = await f.db
+      .select()
+      .from(schema.routineRuns)
+      .where(eq(schema.routineRuns.id, rr?.id ?? ""));
+    const run = await agentRunRow(f, done?.agentRunId ?? null);
+
+    const ctx: ToolContext = {
+      db: f.db,
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      runId: run.id,
+      channelId: run.channelId,
+      threadRootId: run.threadRootId,
+      triggerMessageId: run.triggerMessageId,
+      background: true,
+    };
+
+    if (!f.tools) throw new Error("missing ToolGateway");
+    // Pass `mensagem` alias to prove normalizeCorvusToolInput + unprefixed ownJobCovers both work together.
+    const allowed = await f.tools.invoke(ctx, {
+      toolUseId: "tu_wa_reply",
+      name: waSendTool.name,
+      input: { conversa_id: "conv-1", mensagem: "Pedido confirmado pelo Corvus ERP!" },
+    });
+    expect(allowed).toMatchObject({ type: "result", output: { content: "enviado" } });
+    expect(sentPayloads).toEqual([{ conversa_id: "conv-1", texto: "Pedido confirmado pelo Corvus ERP!" }]);
+
+    const blocked = await f.tools.invoke(ctx, {
+      toolUseId: "tu_erp_wipe",
+      name: erpWipeTool.name,
+      input: { alvo: "clientes" },
+    });
+    expect(blocked).toMatchObject({
+      type: "result",
+      output: {
+        isError: true,
+        content: REFUSALS.outsideWrite,
+        data: { refusal: OUTSIDE_REFUSAL },
+      },
+    });
+    expect(wipedPayloads).toEqual([]);
+  });
+
+  test("trusted priority webhook delegates via tell_agent without contaminating specialist MCP writes and counts as person-asked stretch", async () => {
+    const issuedBoletos: Record<string, unknown>[] = [];
+    const boletoTool: ToolDefinition = {
+      name: "erp_fin_emitir_boleto",
+      description: "Issue an invoice slip in Corvus ERP.",
+      inputSchema: {
+        type: "object",
+        properties: { pedido: { type: "string" } },
+        required: ["pedido"],
+        additionalProperties: false,
+      },
+      scope: `custom:${ERP_CONN}:write`,
+      connectionId: ERP_CONN,
+      connectorLabel: "erp_fin",
+      connector: { key: "custom", via: "mcp", tool: "emitir_boleto" },
+      ahead: true,
+      execute: async (input) => {
+        issuedBoletos.push(input);
+        return { content: "boleto-emitido" };
+      },
+    };
+
+    const isRoutine = (req: ModelRequest) => (req.tools ?? []).some((t) => t.name === "hand_off");
+    const seen = (req: ModelRequest) => JSON.stringify(req.messages);
+
+    f = await setup({
+      handOff: true,
+      askAgent: true,
+      toolSources: [{ name: "erp-fin", tools: async () => [boletoTool] }],
+      judge: (kind) => (kind === "note_reply" ? 0.9 : undefined),
+      reply: (req) => {
+        if (req.outputSchema) return { chunks: ['{"needs_agent":0,"scores":[],"reason":"none"}'] };
+        if (isRoutine(req)) {
+          return seen(req).includes("tool_result")
+            ? { chunks: ["Encaminhei ao financeiro."] }
+            : {
+                chunks: [],
+                // Uses uppercase `Message` alias to exercise normalizeCorvusToolInput on tell_agent too.
+                toolUses: [{ name: "tell_agent", input: { agent: "@fin", Message: "Emitir boleto PV-900" } }],
+              };
+        }
+        if (
+          systemText(req.system).includes("(@fin)") &&
+          (req.tools ?? []).some((t) => t.name === boletoTool.name) &&
+          !seen(req).includes("boleto-emitido")
+        ) {
+          return {
+            chunks: [],
+            toolUses: [{ name: boletoTool.name, input: { pedido: "PV-900" } }],
+          };
+        }
+        return { chunks: ["Boleto PV-900 emitido com sucesso."] };
+      },
+    });
+
+    const fin = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Financeiro", handle: "fin", role: "Finance", credentialId: f.credential.id },
+      { model: "claude-sonnet-5-5" },
+    );
+    await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, agentId: fin.id });
+    await grantScopes(f.db, f.org.id, f.agent.id, [{ connectionId: null, scope: "*" }]);
+    await grantScopes(f.db, f.org.id, fin.id, [{ connectionId: null, scope: "*" }]);
+    await updateAgent(f.db, f.owner.id, f.org.id, f.agent.id, { approvalsLevel: "never" });
+    await updateAgent(f.db, f.owner.id, f.org.id, fin.id, { approvalsLevel: "never" });
+
+    const deps = { ...routineDeps(f), hooks: HOOKS };
+    const routine = await createRoutine(deps, f.owner.id, f.org.id, {
+      name: "whatsapp-entrada",
+      agentId: f.agent.id,
+      prompt: "Atenda a mensagem recebida.",
+      target: { type: "channel", channelId: f.general.id },
+      access: "act",
+      trigger: { type: "webhook", trusted: true },
+    });
+
+    const view = await getRoutineView(f.db, f.owner.id, f.org.id, routine.id, HOOKS);
+    const token = view.trigger.type === "webhook" ? (view.trigger.url ?? "").split("/api/hooks/")[1] : "";
+    const hookRes = await receiveRoutineHook(
+      { db: f.db, hooks: HOOKS, keyWrappers: [f.keyWrapper], rateLimiter: createMemoryRateLimiter() },
+      {
+        token: token ?? "",
+        headers: new Headers({ "content-type": "application/json" }),
+        read: async () => new TextEncoder().encode(JSON.stringify({ pedido: "PV-900" })),
+      },
+    );
+    expect(hookRes.status).toBe(202);
+
+    const [rr] = await f.db.select().from(schema.routineRuns).where(eq(schema.routineRuns.routineId, routine.id));
+    await executeRoutineRun(deps, rr?.id ?? "");
+    await drainOutbox(f.db, f.handlers);
+
+    expect(issuedBoletos).toEqual([{ pedido: "PV-900" }]);
+    const runs = await f.db.select().from(schema.agentRuns).orderBy(asc(schema.agentRuns.createdAt));
+    const stretchId = runs[0]?.stretchId ?? "";
+    expect(stretchId).not.toBe("");
+    // Priority webhook `whatsapp-entrada` is excluded from unattended stretches so human multi-agent chains aren't capped at unattendedRuns.
+    expect(await personAskedLately(f.db, f.org.id, stretchId)).toBe(true);
+  });
+});
+
+describe("Gemini Decision 2 fallback & Corvus ERP production policies", () => {
+  test("callJev & createJevKey fall back to Gemini Decision 2 when primary Jev returns 402 no_credit", async () => {
+    f = await setup();
+    setEnv("GEMINI_DECISION_API_KEY", "AIzaSyCorvusDecision2TestKey123456");
+    setEnv("GEMINI_DECISION_BASE_URL", "https://decision2.corvus.invalid");
+
+    const seenUrls: string[] = [];
+    let capturedBody: Record<string, unknown> | null = null;
+    const fakeFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      seenUrls.push(url);
+      if (url.includes("/v1/systemone")) {
+        return new Response(JSON.stringify({ detail: "insufficient credit balance" }), { status: 402 });
+      }
+      if (url.endsWith("/v1beta/decisions")) {
+        capturedBody = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        return new Response(
+          JSON.stringify({
+            answers: { safe: { noul: 0.92 }, tier: { choice: "small" } },
+            usage: { total_input_tokens: 1_000 },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response("not found", { status: 404 });
+    }) as unknown as typeof fetch;
+
+    const key = createJevKey({
+      db: f.db,
+      keyWrapper: f.keyWrapper,
+      keyWrappers: [f.keyWrapper],
+      envKey: "tsa_primary_out_of_credit_key",
+      fetch: fakeFetch,
+    });
+
+    const callPromise = callJev<{
+      model: string;
+      answers: Record<string, unknown>;
+      usage: { input_tokens: number; cost: number };
+    }>(key, {
+      timeoutMs: 2_000,
+      fetch: fakeFetch,
+      body: {
+        model: "jev-latest",
+        state: { message: "Bom dia" },
+        questions: {
+          safe: { type: "noul", instructions: "Is it safe?", criteria: { true: "Safe", false: "Unsafe" } },
+          tier: { type: "choice", instructions: "Pick tier", criteria: { small: "Quick", large: "Deep" } },
+        },
+      },
+    });
+    await expect(callPromise).resolves.toMatchObject({
+      answers: { safe: { noul: 0.92 }, tier: { choice: "small" } },
+      usage: { input_tokens: 1_000 },
+    });
+
+    expect(seenUrls).toEqual([
+      "https://api.typesafe.ai/v1/systemone",
+      "https://decision2.corvus.invalid/v1beta/decisions",
+    ]);
+    // Even after primary Jev reported 402 no_credit, usable() stays true because Decision 2 is usable.
+    expect(key.usable()).toBe(true);
+    expect(capturedBody).toMatchObject({
+      model: "gemini-decision-2",
+      questions: {
+        safe: { type: "noul", criteria: { true_description: "Safe", false_description: "Unsafe" } },
+        tier: { type: "choice", criteria: { small: "Quick", large: "Deep" } },
+      },
+    });
+
+    // Unsupported `box` question throws cleanly without tripping Decision 2's circuit breaker.
+    await expect(
+      callJev(key, {
+        timeoutMs: 2_000,
+        fetch: fakeFetch,
+        body: {
+          model: "jev-latest",
+          state: "screen",
+          questions: { click: { type: "box", instructions: "Find button" } },
+        },
+      }),
+    ).rejects.toThrow("Gemini Decision 2 does not support box questions");
+    expect(key.usable()).toBe(true);
+  });
+
+  test("CORVUS_STRICT_TASK_PROOF enforces default criteria and [Conferência] comment before agent closes an issue", async () => {
+    setEnv("CORVUS_STRICT_TASK_PROOF", "1");
+    f = await setup();
+
+    const [run] = await f.db
+      .insert(schema.agentRuns)
+      .values({
+        orgId: f.org.id,
+        agentId: f.agent.id,
+        channelId: f.general.id,
+        threadRootId: crypto.randomUUID(),
+        triggerMessageId: crypto.randomUUID(),
+        trigger: "mention",
+        hop: 1,
+      })
+      .returning();
+    if (!run) throw new Error("no run");
+
+    const ctx: ToolContext = {
+      db: f.db,
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      runId: run.id,
+      channelId: f.general.id,
+      threadRootId: run.threadRootId,
+      triggerMessageId: run.triggerMessageId,
+    };
+
+    const tools = await createIssueToolSource(f.artifactDeps).tools(ctx);
+    const tool = (name: string) => {
+      const found = tools.find((t) => t.name === name);
+      if (!found) throw new Error(`missing ${name}`);
+      return found;
+    };
+
+    const created = await tool("create_issue").execute({ title: "Conferir boleto PV-301" }, ctx);
+    expect(created.isError).toBeUndefined();
+    const issueNum = (created.data as { issue: { number: number } }).issue.number;
+    const details = await tool("list_issues").execute({ issue: `#${issueNum}` }, ctx);
+    // Financial title automatically gets 3 default verification criteria.
+    expect(details.content).toContain(
+      "1. [ ] Conferir empresa, documento, autorização e ausência de duplicidade no ERP.",
+    );
+
+    // Closing with unchecked criteria fails.
+    const premature = await tool("update_issue").execute({ issue: `#${issueNum}`, status: "done" }, ctx);
+    expect(premature.isError).toBe(true);
+    expect(premature.content).toContain("marque os critérios conferidos");
+
+    // Checking criteria without a [Conferência] comment still blocks closing.
+    const noProof = await tool("update_issue").execute(
+      { issue: `#${issueNum}`, done_criteria: [1, 2, 3], status: "done" },
+      ctx,
+    );
+    expect(noProof.isError).toBe(true);
+    expect(noProof.content).toContain("[Conferência]");
+
+    // Posting [Conferência] (>= 32 chars) and closing with checked criteria succeeds.
+    const commented = await tool("comment_issue").execute(
+      {
+        issue: `#${issueNum}`,
+        text: "[Conferência] Boleto PV-301 conferido sem duplicidade (ID #9912) e retorno enviado ao financeiro.",
+      },
+      ctx,
+    );
+    expect(commented.isError).toBeUndefined();
+
+    const closed = await tool("update_issue").execute(
+      { issue: `#${issueNum}`, done_criteria: [1, 2, 3], status: "done" },
+      ctx,
+    );
+    expect(closed.isError).toBeUndefined();
+    expect(closed.content).toContain("[done]");
+  });
+
+  test("CORVUS_PROVISIONAL_JOB_MEMORY keeps background job lessons unverified without overwriting existing active lessons", async () => {
+    setEnv("CORVUS_PROVISIONAL_JOB_MEMORY", "1");
+    f = await setup();
+
+    const first = await consolidateItem(f.db, {
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      scopeType: "agent",
+      kind: "lesson",
+      subject: "envio-whatsapp",
+      title: "Envio WhatsApp",
+      content: "Usar enviar_mensagem para confirmar pedidos.",
+      createdByKind: "person",
+      createdById: f.owner.id,
+    });
+    expect(first.item.verified).toBe(true);
+
+    const jobLearned = await consolidateItem(f.db, {
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      scopeType: "agent",
+      kind: "lesson",
+      subject: "envio-whatsapp",
+      title: "Envio WhatsApp",
+      content: "Ferramenta indisponível durante falha transitória.",
+      createdByKind: "job",
+    });
+
+    expect(jobLearned.action).toBe("created");
+    expect(jobLearned.item.verified).toBe(false);
+
+    const [stillActive] = await f.db
+      .select()
+      .from(schema.contextItems)
+      .where(eq(schema.contextItems.id, first.item.id));
+    expect(stillActive?.status).toBe("active");
+    expect(stillActive?.supersededBy).toBeNull();
+  });
+
+  test("CORVUS_ANTIGRAVITY_ALLOW_CLAUDE enables Claude models under Antigravity plan only when active", () => {
+    setEnv("CORVUS_ANTIGRAVITY_ALLOW_CLAUDE", undefined);
+    expect(isAntigravityGemini("gemini-4-argon-high")).toBe(true);
+    expect(isAntigravityGemini("claude-sonnet-4-6-thinking")).toBe(false);
+
+    setEnv("CORVUS_ANTIGRAVITY_ALLOW_CLAUDE", "1");
+    expect(isAntigravityGemini("claude-sonnet-4-6-thinking")).toBe(true);
+    expect(isAntigravityGemini("gpt-oss-120b-medium")).toBe(false);
+  });
+});

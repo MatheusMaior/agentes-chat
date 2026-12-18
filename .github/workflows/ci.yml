@@ -15,6 +15,7 @@ name: CI
 # the runner has, so a smaller runner is slower, not broken. Everything but the arm64 image runs on x64: on ARM the backend shards took 2.5x as long (603 and 667 s against 229 and 275 s, 2026-10-26).
 on:
   pull_request:
+    branches: [main]
   push:
     branches: [main]
     tags: ["v*"]

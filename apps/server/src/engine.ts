@@ -338,7 +338,14 @@ export function buildEngine(o: EngineOptions) {
           fetch: o.jevFetch,
         }),
       ),
-      llmJudge,
+      process.env.CORVUS_DISABLE_LLM_JUDGE_FALLBACK === "1"
+        ? {
+            name: "none",
+            ask: async () => {
+              throw new Error("corvus-erp: primary judge unavailable");
+            },
+          }
+        : llmJudge,
       () => jevKey.usable(),
     );
     context.judge = platformCapFallback(db, fallback, async (orgId, model, reason) => {

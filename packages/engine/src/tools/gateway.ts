@@ -57,6 +57,7 @@ import { actionLevel, nameWords, openEnded } from "../connectors/classify";
 import { missingConnectors, type ServerCatalog } from "../connectors/listing";
 import { answersAgentsOnly, consultationOrigin } from "../consultations";
 import { recordOutcome } from "../context/outcomes";
+import { normalizeCorvusToolInput } from "../corvus";
 import { sha256 } from "../crypto";
 import { provenReadOnly } from "../databases/guard";
 import { errorNumber, isForeignKeyViolation, isUnexpectedError, ToolOffError } from "../errors";
@@ -1329,12 +1330,15 @@ export function createToolGateway(deps: {
     input: Record<string, unknown>,
   ) {
     if (!UUID.test(brief.routineId) || aheadRefusal(tool, input)) return false;
-    const names = tool.actions ? tool.actions(input) : [tool.name];
+    const names = tool.actions ? tool.actions(input) : [ownToolName(tool)];
     if (!names?.length) return false;
     const row = await routineOf(ctx, brief);
     if (!row?.creator || row.ownActions.length === 0) return false;
     const own = new Set(row.ownActions.map((a) => a.toLowerCase()));
-    if (!names.every((n) => own.has(n.toLowerCase()))) return false;
+    const covered = tool.actions
+      ? names.every((n) => own.has(n.toLowerCase()))
+      : own.has(ownToolName(tool).toLowerCase()) || own.has(tool.name.toLowerCase());
+    if (!covered) return false;
     return decidesAgentApprovals(ctx.db, ctx.orgId, row.creator, row.owner);
   }
 
@@ -1352,7 +1356,7 @@ export function createToolGateway(deps: {
     input: Record<string, unknown>,
   ): Promise<RememberedKind | null> {
     if (!UUID.test(brief.routineId) || tool.approvers || aheadRefusal(tool, input)) return null;
-    const names = tool.actions ? tool.actions(input) : [tool.name];
+    const names = tool.actions ? tool.actions(input) : [ownToolName(tool)];
     if (!names?.length || !names.every((n) => OWN_ACTION_NAME.test(n))) return null;
     if ([tool.name, tool.scope, ...names].some(neverInRoutine)) return null;
     const row = await routineOf(ctx, brief);
@@ -1633,6 +1637,7 @@ export function createToolGateway(deps: {
       const record: typeof addRunStep = (db, run, kind, data) =>
         ctx.runId ? addRunStep(db, run, kind, data) : Promise.resolve();
       let tool = unknownInDirectory ? undefined : (all.get(call.name) ?? directoryTool);
+      if (tool) call = { ...call, input: normalizeCorvusToolInput(tool.name, tool.inputSchema, call.input) };
       const alias = tool && !tool.connectionId ? INPUT_ALIASES.get(tool.name) : undefined;
       if (alias) call = { ...call, input: alias(call.input) };
       // What the live chip shows (the short label of a built-in tool, never a connector's input; the app and its
@@ -1901,7 +1906,10 @@ export function createToolGateway(deps: {
       if (problems.length > 0) {
         // Through a directory the model never saw the schema up front: show it, so the next call can be right.
         const listed = asListed(tool, decision, never);
-        const schemaHint = viaDirectory ? `\nInput schema of ${tool.name}: ${compactSchema(listed.inputSchema)}` : "";
+        const schemaHint =
+          viaDirectory || tool.name === "list_issues" || tool.name === "run_code" || tool.name.startsWith("erp_")
+            ? `\nInput schema of ${tool.name}: ${compactSchema(listed.inputSchema)}`
+            : "";
         // Everything the call lacks in one answer: told one field at a time, a model swaps one for the other.
         const needsWhy = whyMissing ? `. ${WHY_REFUSAL}` : "";
         return finish({

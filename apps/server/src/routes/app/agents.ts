@@ -214,7 +214,7 @@ const toAgent = (
 const AgentFields = z.object({
   name: z.string().trim().min(1).max(80),
   role: z.string().max(200).optional(),
-  instructions: z.string().max(50_000).optional(),
+  instructions: z.string().max(500_000).optional(),
   model: z.string().optional().openapi({
     description:
       "A catalog model id, an OpenRouter model id (`maker/model`, ADR 0087), or `auto` (each run picks the model tier and effort). Defaults to `auto`.",
@@ -1451,7 +1451,7 @@ export function agentRoutes(deps: AppDeps) {
             name: z.string().max(80).optional(),
             role: z.string().max(200).optional(),
             line: z.string().max(300).optional(),
-            instructions: z.string().max(50_000).optional(),
+            instructions: z.string().max(500_000).optional(),
             channel: z.string().max(81).optional(),
             firstTask: z.string().max(500).optional(),
           }),

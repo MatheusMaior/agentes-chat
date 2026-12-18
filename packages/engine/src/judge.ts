@@ -364,7 +364,7 @@ const LLM_SYSTEM =
  * How long a judgment waits for the small model (a request's own `timeoutMs` when longer). Each caller does without
  * an answer on failure, and a judgment ends a run's turn: a slow model must not hold the reply.
  */
-export const LLM_JUDGE_TIMEOUT_MS = 12_000;
+export const LLM_JUDGE_TIMEOUT_MS = 20_000;
 
 /**
  * The org's small model through the Model Gateway (usage kind `router`), with structured output and the least
@@ -453,7 +453,8 @@ export function createLlmJudge(deps: {
  * What a turn's end waits for its checks in all (`withJudgeBudget`): the reply waits on them, and a slow small model
  * would otherwise hold it `LLM_JUDGE_TIMEOUT_MS` per check, up to four checks a run.
  */
-export const TURN_END_CHECK_BUDGET_MS = 4_000;
+export const TURN_END_CHECK_BUDGET_MS =
+  Number(process.env.CORVUS_TURN_END_CHECK_BUDGET_MS) > 0 ? Number(process.env.CORVUS_TURN_END_CHECK_BUDGET_MS) : 4_000;
 
 /** A check that ran out of its turn end's wait, or skipped after an earlier one did. */
 export class JudgeBudgetError extends Error {

@@ -11,7 +11,7 @@ import { neutralizeUntrusted, untrustedBlock } from "./untrusted";
 const { agentNotebookVersions: versions } = schema;
 
 /** The most a notebook page holds, in characters: the prompt carries it whole in every run. */
-export const NOTEBOOK_MAX = 8000;
+export const NOTEBOOK_MAX = 20000;
 /** Versions kept per page; older ones go on the next save. */
 const KEPT_VERSIONS = 50;
 

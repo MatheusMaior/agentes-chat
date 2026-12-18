@@ -18,6 +18,7 @@ import { setsCredential } from "@agenteschat/ui/names";
 import { getAgent } from "../agents";
 import { agentIdsSeen, isPlaybook, ownsAgent, readsPlaybook, seesAgentDetails } from "../audience";
 import { caches, rulesPresenceKey } from "../cache";
+import { corvusProvisionalMemory } from "../corvus";
 import { isAgentOnlyDm, personAgentDmKey } from "../dms";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { type Judge, triesToChangePermissions } from "../judge";
@@ -385,7 +386,11 @@ export async function insertContextItem(tx: Executor, input: NewContextItem): Pr
       // Anything backed only by agent claims stays unverified (no evidence at all: job output, verified by construction).
       // A note is the agent's own reminder, not a claim about the world. Low trust never verifies (ADR 0120).
       verified:
-        input.trust === "low" ? false : input.kind === "note" || evidence.length === 0 ? true : isVerified(evidence),
+        corvusProvisionalMemory(input.kind, input.createdByKind) || input.trust === "low"
+          ? false
+          : input.kind === "note" || evidence.length === 0
+            ? true
+            : isVerified(evidence),
       evidence,
       confidence: Math.min(1, Math.max(0, input.confidence ?? 0.7)),
       pinned: input.pinned ?? false,
@@ -496,6 +501,13 @@ export async function consolidateItem(
       const done = await db.transaction((tx) => applyPlan(tx, input, plan, judging.mayReplace));
       if (done) return done;
     }
+  }
+  if (corvusProvisionalMemory(input.kind, input.createdByKind)) {
+    return db.transaction(async (tx) => {
+      const item = await insertContextItem(tx, input);
+      const [saved] = await tx.select().from(contextItems).where(eq(contextItems.id, item.id));
+      return { action: "created" as const, item: saved ?? item };
+    });
   }
   const subjectKey = normalizeSubject(input.subject ?? input.title ?? input.content.slice(0, 120));
   return db.transaction(async (tx) => {

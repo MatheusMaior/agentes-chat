@@ -20,6 +20,7 @@ import { audienceError, canTalkTo, speakerFor } from "./audience";
 import { recordAudit } from "./audit";
 import { runAuthorityById, runPerson, UUID } from "./authority";
 import { requireChannelAccess } from "./channels";
+import { corvusDefaultCriteria, corvusReadyCriteria, corvusStrictTaskProofEnabled } from "./corvus";
 import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import {
   publishChannelEvent,
@@ -439,12 +440,45 @@ async function agentReaches(db: Database, actor: AgentActor, orgId: string, t: T
   return row?.yes === true || row?.yes === "t";
 }
 
+export async function rightHandPrivateBoardOwner(
+  db: Database,
+  orgId: string,
+  agentId: string,
+  channelId: string,
+): Promise<string | null> {
+  const [agent] = await db
+    .select({ builtin: schema.agents.builtin, ownerUserId: schema.agents.ownerUserId })
+    .from(schema.agents)
+    .where(and(eq(schema.agents.orgId, orgId), eq(schema.agents.id, agentId)));
+  const ownerId = agent?.builtin === "right_hand" ? agent.ownerUserId : null;
+  if (!ownerId) return null;
+  const [ch] = await db
+    .select({ kind: channels.kind, visibility: channels.visibility })
+    .from(channels)
+    .where(and(eq(channels.orgId, orgId), eq(channels.id, channelId)));
+  if (!ch || (ch.kind === "channel" && ch.visibility === "public")) return null;
+  const [other] = await db
+    .select({ userId: channelMembers.userId })
+    .from(channelMembers)
+    .where(
+      and(
+        eq(channelMembers.orgId, orgId),
+        eq(channelMembers.channelId, channelId),
+        sql`${channelMembers.userId} is not null and ${channelMembers.userId} <> ${ownerId}`,
+      ),
+    )
+    .limit(1);
+  return other ? null : ownerId;
+}
+
 /** By id, an agent working for a person also reaches what that person reaches (ADR 0151). */
 export async function canSee(db: Database, actor: IssueActor, orgId: string, t: TaskRef) {
   if (actor.type === "person") return personSees(db, actor.userId, orgId, t);
   if (await agentReaches(db, actor, orgId, t)) return true;
   const person = await runPerson(db, orgId, actor.runId);
-  return person !== null && personSees(db, person, orgId, t);
+  if (person !== null && (await personSees(db, person, orgId, t))) return true;
+  const owner = await rightHandPrivateBoardOwner(db, orgId, actor.agentId, actor.channelId);
+  return owner !== null && personSees(db, owner, orgId, t);
 }
 
 /**
@@ -960,6 +994,9 @@ export async function createIssue(
     .filter(Boolean)
     .slice(0, 50)
     .map((text) => ({ id: Bun.randomUUIDv7(), text, done: false }));
+  if (corvusStrictTaskProofEnabled() && actor.type === "agent" && !criteria.length) {
+    criteria.push(...corvusDefaultCriteria(title).map((text) => ({ id: Bun.randomUUIDv7(), text, done: false })));
+  }
   const [parent] = input.parentIssueId
     ? await db
         .select({ channelId: issues.channelId, restricted: issues.restricted, audienceUserIds: issues.audienceUserIds })
@@ -1260,6 +1297,40 @@ export async function updateIssue(
   }
   // A board column carries its stage; a bare status lands on top of the stage's first column.
   const column = patch.columnId ? await columnForMove(db, orgId, patch.columnId) : null;
+  if (
+    corvusStrictTaskProofEnabled() &&
+    actor.type === "agent" &&
+    (column?.stage ?? patch.status) === "done" &&
+    current.status !== "done"
+  ) {
+    if (patch.criteria !== undefined || !corvusReadyCriteria(current.criteria)) {
+      throw new ValidationError(
+        "Registre a prova no item e marque os critérios conferidos antes de encerrar. Sem critérios, mantenha em revisão para aceite da pessoa.",
+      );
+    }
+    const [proof] =
+      current.conversationChannelId && current.conversationRootId
+        ? await db
+            .select({ id: schema.messages.id })
+            .from(schema.messages)
+            .where(
+              and(
+                eq(schema.messages.orgId, orgId),
+                eq(schema.messages.channelId, current.conversationChannelId),
+                eq(schema.messages.threadId, current.conversationRootId),
+                eq(schema.messages.authorAgentId, actor.agentId),
+                isNull(schema.messages.deletedAt),
+                sql`char_length(btrim(${schema.messages.body})) >= 32 and ${schema.messages.body} ~* '^[[:space:]]*[[]confer[êe]ncia[]]'`,
+              ),
+            )
+            .limit(1)
+        : [];
+    if (!proof) {
+      throw new ValidationError(
+        "Use comment_issue neste item. Inicie com [Conferência] e registre o resultado, referência verificável e o retorno ao solicitante antes de encerrar.",
+      );
+    }
+  }
   const status = column?.stage ?? patch.status;
   if (column) set.columnId = column.id;
   if (status && status !== current.status) {
@@ -1501,7 +1572,7 @@ export async function setCriterion(
     const [updated] = await tx
       .update(issues)
       .set({ criteria, updatedAt: new Date() })
-      .where(eq(issues.id, current.id))
+      .where(and(eq(issues.id, current.id), eq(issues.status, current.status)))
       .returning();
     if (!updated) throw new NotFoundError("Issue not found");
     await addActivity(tx, updated, {
@@ -2223,8 +2294,11 @@ export async function setWorkIssueState(
   const ended = input.ended ?? (view.status === "live" || view.status === "queued" ? null : view.status);
   // A run ending "done" only means its turn ended: with criteria still open the work isn't finished, a person reviews it.
   if (ended === "done")
-    status =
-      current.status === "in_review" || current.status === "done"
+    status = corvusStrictTaskProofEnabled()
+      ? current.status === "done"
+        ? "done"
+        : "in_review"
+      : current.status === "in_review" || current.status === "done"
         ? current.status
         : current.criteria.some((c) => !c.done)
           ? "in_review"
@@ -2246,7 +2320,7 @@ export async function setWorkIssueState(
         updatedAt: now,
         ...(status !== current.status ? { status, columnId: null, boardRank: topRank() } : {}),
       })
-      .where(eq(issues.id, current.id))
+      .where(and(eq(issues.id, current.id), eq(issues.status, current.status)))
       .returning();
     if (!updated) return null;
     if (status !== current.status) {
@@ -2355,7 +2429,7 @@ export async function setIssueAudience(
     const [updated] = await tx
       .update(issues)
       .set({ ...scope, updatedAt: new Date() })
-      .where(eq(issues.id, current.id))
+      .where(and(eq(issues.id, current.id), eq(issues.status, current.status)))
       .returning();
     if (!updated) throw new NotFoundError("Issue not found");
     for (const s of steps) {

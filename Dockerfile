@@ -22,7 +22,13 @@ RUN bun install --frozen-lockfile \
 ENV NODE_ENV=production \
     WEB_DIR=/app/apps/web/dist \
     FONTS_DIR=/app/fonts \
-    PORT=3000
+    PORT=3000 \
+    CORVUS_ERP_FORK=1 \
+    CORVUS_ANTIGRAVITY_ALLOW_CLAUDE=1 \
+    CORVUS_DISABLE_LLM_JUDGE_FALLBACK=1 \
+    CORVUS_STRICT_TASK_PROOF=1 \
+    CORVUS_PROVISIONAL_JOB_MEMORY=1 \
+    CORVUS_TURN_END_CHECK_BUDGET_MS=20000
 USER bun
 EXPOSE 3000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=120s \

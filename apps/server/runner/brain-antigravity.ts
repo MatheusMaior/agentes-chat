@@ -391,6 +391,7 @@ export async function runAntigravityTurn(input: AntigravityTurnInput, opts: Anti
     let tail = "";
     let streamed = false;
     let worked = false;
+    let lastToolError: string | null = null;
     const flush = (text: string, whole: boolean) => {
       const out = clean(tail + text);
       const at = whole ? out.length : Math.max(0, out.length - hold);
@@ -446,7 +447,10 @@ export async function runAntigravityTurn(input: AntigravityTurnInput, opts: Anti
       firstEventMs ??= clock() - startedAt;
       const step = ev.step_update;
       if (step.step_type === "agent_response") {
-        if (typeof step.text_delta === "string" && step.text_delta) flush(step.text_delta, false);
+        if (typeof step.text_delta === "string" && step.text_delta) {
+          lastToolError = null;
+          flush(step.text_delta, false);
+        }
         if (step.state === "DONE" && isRecord(step.usage)) {
           const u = usageOf(step.usage);
           used.input += u.input;
@@ -457,7 +461,17 @@ export async function runAntigravityTurn(input: AntigravityTurnInput, opts: Anti
         return;
       }
       const info = isRecord(step.tool_info) ? step.tool_info : null;
-      if (step.step_type !== "tool" || step.state !== "DONE" || !info) return;
+      const stepFailed = step.state === "ERROR" || step.state === "CANCELED";
+      const stepErrObj = isRecord(info?.error) ? info.error : isRecord(step.error) ? step.error : null;
+      const stepErrMsg = stepErrObj
+        ? String(stepErrObj.message ?? stepErrObj.type ?? "failed")
+        : typeof step.error === "string" && step.error
+          ? step.error
+          : stepFailed
+            ? String(info?.output || `tool ${String(step.state).toLowerCase()}`)
+            : null;
+      if (stepFailed && stepErrMsg) lastToolError = stepErrMsg;
+      if (step.step_type !== "tool" || (step.state !== "DONE" && !stepFailed) || !info) return;
       const name = typeof step.tool_name === "string" ? step.tool_name : String(info.name ?? "tool");
       // Probing our MCP server's resources, or CLI progress/task-list bookkeeping in a locked chat turn, ran no tool.
       if (isOurAgyMcpProbe(name, info) || (input.chat && !isOurAgyToolCall(name, info))) return;
@@ -465,14 +479,14 @@ export async function runAntigravityTurn(input: AntigravityTurnInput, opts: Anti
       // Our bridge's calls: the engine ran them.
       if (isOurAgyToolCall(name, info)) return;
       flush("", true);
-      const error = isRecord(info.error) ? info.error : null;
+      const error = stepErrObj;
       const output = error ? String(error.message ?? error.type ?? "failed") : String(info.output ?? "");
       opts.emit({
         type: "tool_call",
         id: `${String(step.conversation_id ?? "agy")}:${String(step.step_index ?? used.steps)}`,
         name,
         input: redactDeep(info.parameters ?? {}, clean),
-        executed: { content: clean(output.slice(0, 20_000)), ...(error ? { isError: true } : {}) },
+        executed: { content: clean(output.slice(0, 20_000)), ...(error || stepFailed ? { isError: true } : {}) },
       });
     });
     let killTimer: ReturnType<typeof setTimeout> | undefined;
@@ -538,6 +552,13 @@ export async function runAntigravityTurn(input: AntigravityTurnInput, opts: Anti
     const response = typeof r.response === "string" ? r.response : "";
     if (r.status === "SUCCESS" && exit.code === 0) {
       const text = clean(response.trimEnd());
+      if (!text && !streamed && lastToolError) {
+        return fail(
+          "antigravity_failed",
+          `The Antigravity CLI ended without response after tool error: ${clean(lastToolError).slice(0, 500)}`,
+          true,
+        );
+      }
       if (text && !streamed) opts.emit({ type: "text_delta", text });
       opts.emit({
         type: "done",

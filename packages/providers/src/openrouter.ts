@@ -494,9 +494,13 @@ function toBody(request: ModelRequest, compatible: CompatibleEndpoint | undefine
   // A workspace endpoint (#432): Chat Completions' own `reasoning_effort`, which OpenAI, vLLM, LiteLLM and most gateways
   // take. `none` is left out, since not every model can turn thinking off, and so is a request with no effort.
   const reasoningEffort =
-    compatible && request.effort && request.effort !== "none"
-      ? effortWithin(request.effort, compatible.info)
-      : undefined;
+    !compatible || !request.effort
+      ? undefined
+      : request.effort === "none" && request.model.endsWith("deepseek-v4.1-flash")
+        ? "none"
+        : request.effort !== "none"
+          ? effortWithin(request.effort, compatible.info)
+          : undefined;
   return {
     model: request.model,
     messages: toMessages(request, caching, scope, replay),
@@ -661,7 +665,7 @@ export function createOpenRouterProvider(
           : undefined;
         const support = supportKey ? effortSupport.get(supportKey) : undefined;
         const asked = typeof body.reasoning_effort === "string" ? body.reasoning_effort : undefined;
-        if (support && asked) {
+        if (support && asked && !(asked === "none" && request.model.endsWith("deepseek-v4.1-flash"))) {
           const near = nearestEffort(asked, support);
           if (near) body.reasoning_effort = near;
         }

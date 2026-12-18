@@ -8,7 +8,7 @@ import { routineCreatorOf } from "../requester";
 const { contextItems, users } = schema;
 
 /** One rule's text in the prompt, at most (characters). */
-const RULE_CHARS = 600;
+const RULE_CHARS = 2400;
 
 /**
  * Whose rules a run follows: the person it acts for (the trigger's chain, `runAuthority`), else the creator of the
@@ -74,7 +74,7 @@ export async function rulesForPerson(
       ),
     )
     .orderBy(contextItems.createdAt)
-    .limit(30);
+    .limit(120);
   const givers = [...new Set(rows.map((r) => r.by ?? ""))];
   const holds = new Map(
     await Promise.all(

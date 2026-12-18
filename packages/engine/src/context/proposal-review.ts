@@ -568,8 +568,8 @@ export async function settleProposals(
         model,
         system: personal ? REVIEW_SYSTEM_PERSONAL : REVIEW_SYSTEM,
         messages: [{ role: "user", content: cutTextEnd(blocks.join("\n\n"), INPUT_CHARS) }],
-        maxTokens: 1500,
-        effort: "low",
+        maxTokens: 64000,
+        effort: "max",
         outputSchema: REVIEW_SCHEMA,
       });
       verdicts = parseVerdicts(result.text);

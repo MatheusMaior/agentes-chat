@@ -1,0 +1,167 @@
+name: Corvus ERP Upstream Release Triage
+
+on:
+  schedule:
+    - cron: "15 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      upstream_tag:
+        description: "Tag vX.Y.Z específica do upstream para auditar (vazio = última release estável)"
+        required: false
+        type: string
+      force_report:
+        description: "Gerar relatório no resumo da execução mesmo se a tag já estiver na branch corvus"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: corvus-upstream-sync
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  triage:
+    name: Triagem de release upstream (quebra × melhoria)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: corvus
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - name: Cache Bun downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-${{ runner.arch }}-
+      - run: bun install --frozen-lockfile
+      - name: Detectar nova versão estável no upstream
+        id: detect
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.upstream_tag }}
+          FORCE_REPORT: ${{ inputs.force_report }}
+        run: |
+          git remote add upstream https://github.com/agentes-chat/agentes-chat.git 2>/dev/null || true
+          git fetch --tags --force upstream main
+          BASE_TAG="$(git describe --tags --abbrev=0 --match 'v[0-9]*' origin/corvus)"
+          if [[ -n "$INPUT_TAG" ]]; then
+            TARGET_TAG="$INPUT_TAG"
+          else
+            TARGET_TAG="$(gh api 'repos/agentes-chat/agentes-chat/releases?per_page=20' \
+              --jq '[.[] | select(.draft|not) | select(.prerelease|not) | .tag_name | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))][0] // empty')"
+          fi
+          if [[ -z "$TARGET_TAG" ]]; then
+            echo "Nenhuma release estável vX.Y.Z encontrada no upstream." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "needs_pr=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "base_tag=$BASE_TAG" >> "$GITHUB_OUTPUT"
+          echo "target_tag=$TARGET_TAG" >> "$GITHUB_OUTPUT"
+          if git merge-base --is-ancestor "$TARGET_TAG" origin/corvus; then
+            echo "Branch corvus já contém $TARGET_TAG (base atual: $BASE_TAG)." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "needs_pr=false" >> "$GITHUB_OUTPUT"
+            if [[ "$FORCE_REPORT" == "true" ]]; then
+              PREV_TAG="$(git describe --tags --abbrev=0 --match 'v[0-9]*' "${TARGET_TAG}^" 2>/dev/null || echo "$BASE_TAG")"
+              if [[ "$PREV_TAG" != "$TARGET_TAG" ]]; then
+                bun scripts/corvus-release-audit.ts "$PREV_TAG" "$TARGET_TAG" --corvus-ref origin/corvus >> "$GITHUB_STEP_SUMMARY"
+              fi
+            fi
+            exit 0
+          fi
+          echo "needs_pr=true" >> "$GITHUB_OUTPUT"
+      - name: Testar merge, rodar suíte de invariantes Corvus ERP e abrir/atualizar PR
+        if: steps.detect.outputs.needs_pr == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_TAG: ${{ steps.detect.outputs.base_tag }}
+          TARGET_TAG: ${{ steps.detect.outputs.target_tag }}
+          WEBHOOK_URL: ${{ secrets.CORVUS_RELEASE_WEBHOOK_URL }}
+        run: |
+          SYNC_BRANCH="corvus-sync/$TARGET_TAG"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$SYNC_BRANCH" origin/corvus
+
+          MERGE_CLEAN=true
+          CONFLICTS=""
+          INVARIANTS_STATUS="⏭️ Não executada (conflito de merge pendente)"
+          INVARIANTS_OK=false
+
+          if git merge --no-commit --no-ff "$TARGET_TAG"; then
+            git commit -m "chore(corvus): sincronizar release upstream $TARGET_TAG para revisão"
+            bun install --frozen-lockfile
+            if bun run corvus:privacy && bun run corvus:test > "$RUNNER_TEMP/invariants.log" 2>&1; then
+              INVARIANTS_STATUS="✅ Verde — todos os invariantes Corvus ERP e checagem de privacidade passaram"
+              INVARIANTS_OK=true
+            else
+              INVARIANTS_STATUS="❌ Falhou — ver detalhes no check do PR e revisar antes de aprovar"
+              INVARIANTS_OK=false
+            fi
+          else
+            MERGE_CLEAN=false
+            CONFLICTS="$(git diff --name-only --diff-filter=U | paste -sd, -)"
+            git merge --abort
+            git commit --allow-empty -m "chore(corvus): triagem upstream $TARGET_TAG (conflitos exigem resolução)"
+          fi
+
+          bun scripts/corvus-release-audit.ts "$BASE_TAG" "$TARGET_TAG" \
+            --corvus-ref origin/corvus \
+            --conflicts "$CONFLICTS" \
+            --md "$RUNNER_TEMP/audit.md" \
+            --json "$RUNNER_TEMP/audit.json"
+
+          RISK_LEVEL="$(jq -r .riskLevel "$RUNNER_TEMP/audit.json")"
+
+          {
+            echo "### Gate de Atualização Corvus ERP (\`$BASE_TAG\` → \`$TARGET_TAG\`)"
+            echo ""
+            echo "- **Suíte comportamental de invariantes Corvus ERP:** $INVARIANTS_STATUS"
+            echo "- **Fluxo de aprovação:** Somente após revisar os itens abaixo e fazer merge deste PR na branch \`corvus\` a imagem \`ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/agentes:${TARGET_TAG#v}\` será publicada no GHCR."
+            echo ""
+            cat "$RUNNER_TEMP/audit.md"
+          } > "$RUNNER_TEMP/pr-body.md"
+
+          cat "$RUNNER_TEMP/pr-body.md" >> "$GITHUB_STEP_SUMMARY"
+
+          git push --force-with-lease origin "$SYNC_BRANCH"
+
+          EXISTING_PR="$(gh pr list --repo "$GITHUB_REPOSITORY" --base corvus --head "$SYNC_BRANCH" --state open --json number --jq '.[0].number // empty')"
+          TITLE="chore(corvus): revisar atualização upstream $TARGET_TAG"
+          DRAFT_ARGS=()
+          if [[ "$MERGE_CLEAN" != "true" || "$INVARIANTS_OK" != "true" || "$RISK_LEVEL" == "high" ]]; then
+            DRAFT_ARGS=(--draft)
+          fi
+
+          if [[ -n "$EXISTING_PR" ]]; then
+            gh pr edit "$EXISTING_PR" --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file "$RUNNER_TEMP/pr-body.md"
+            PR_URL="$(gh pr view "$EXISTING_PR" --repo "$GITHUB_REPOSITORY" --json url --jq .url)"
+          else
+            PR_URL="$(gh pr create --repo "$GITHUB_REPOSITORY" --base corvus --head "$SYNC_BRANCH" --title "$TITLE" --body-file "$RUNNER_TEMP/pr-body.md" "${DRAFT_ARGS[@]}")"
+          fi
+          echo "PR de revisão: $PR_URL"
+
+          if [[ -n "$WEBHOOK_URL" ]]; then
+            jq -n \
+              --arg from "$BASE_TAG" \
+              --arg to "$TARGET_TAG" \
+              --arg risk "$RISK_LEVEL" \
+              --argjson mergeClean "$MERGE_CLEAN" \
+              --argjson invariantsOk "$INVARIANTS_OK" \
+              --arg prUrl "$PR_URL" \
+              --rawfile markdown "$RUNNER_TEMP/pr-body.md" \
+              '{event: "corvus_upstream_release_triage", from: $from, to: $to, riskLevel: $risk, mergeClean: $mergeClean, invariantsOk: $invariantsOk, prUrl: $prUrl, markdown: $markdown}' \
+              | curl -fsS -m 20 -H 'content-type: application/json' -d @- "$WEBHOOK_URL" || echo "::warning::Falha ao notificar CORVUS_RELEASE_WEBHOOK_URL"
+          fi

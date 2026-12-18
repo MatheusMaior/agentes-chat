@@ -22,6 +22,7 @@ import {
   listIssues,
   nameableIn,
   openTaskConversation,
+  rightHandPrivateBoardOwner,
   setCriterion,
   updateIssue,
   type WorkActor,
@@ -29,7 +30,7 @@ import {
 import { fileIdsOf, getMessage } from "./messages";
 import { can, getMembership, listMembers } from "./organizations";
 import { chosenAudience, personBehindCall, visibleToField } from "./requester";
-import { isRightHand, rightHandAway, rightHandReader } from "./right-hand";
+import { isRightHand, isRightHandId, rightHandReader } from "./right-hand";
 import { replyThreadOf } from "./runs";
 import { type Audience, audienceOfConversation } from "./task-access";
 import { ensureTaskConversation } from "./task-conversation";
@@ -196,8 +197,19 @@ const issueKey = (ref: string) => {
   return n ? { number: Number(n[1]) } : { id: ref.trim() };
 };
 
-async function find(deps: IssueDeps, ctx: ToolContext, ref: string) {
-  return getIssue(deps.db, actorOf(ctx), ctx.orgId, issueKey(ref));
+async function boardAccess(
+  deps: IssueDeps,
+  ctx: ToolContext,
+): Promise<{ away: boolean; reader: string | null; direct: boolean }> {
+  const directReader = await rightHandReader(ctx);
+  if (directReader) return { away: false, reader: directReader, direct: true };
+  if (!(await isRightHandId(deps.db, ctx.orgId, ctx.agentId))) return { away: false, reader: null, direct: false };
+  const owner = await rightHandPrivateBoardOwner(deps.db, ctx.orgId, ctx.agentId, ctx.channelId);
+  return owner ? { away: false, reader: owner, direct: false } : { away: true, reader: null, direct: false };
+}
+
+async function find(deps: IssueDeps, ctx: ToolContext, ref: string, reader?: string | null) {
+  return getIssue(deps.db, reader ? { type: "person", userId: reader } : actorOf(ctx), ctx.orgId, issueKey(ref));
 }
 
 /** `assignees` as given: the whole list in its order, or undefined when left out. An empty list is nobody. */
@@ -322,7 +334,8 @@ async function rightHandTaskRefusal(
   for (const assignee of assignees) {
     if (assignee.type !== "agent") continue;
     const [agent] = await deps.db.select().from(schema.agents).where(eq(schema.agents.id, assignee.id));
-    if (!agent || isRightHand(agent)) return "A task isn't yours to take: assign it to the agent whose job it is.";
+    if (!agent) return "Agent not found.";
+    if (isRightHand(agent)) continue;
     // The first one starts on it at once, in the task's conversation the person reads: only agents they may talk to.
     if (!canTalkTo(agent, person, await speakerFor(deps.db, ctx.orgId, person)))
       return `@${agent.handle} only works with some people, and this person isn't one of them. Tell them; its owner or an admin can let them in.`;
@@ -505,7 +518,7 @@ export function createIssueToolSource(deps: ArtifactDeps): ToolSource {
       scope: "issues:read",
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
       async execute(_input, ctx) {
-        if (await rightHandAway(ctx)) return ONLY_IN_DM;
+        if ((await boardAccess(deps, ctx)).away) return ONLY_IN_DM;
         const columns = await boardColumns(deps.db, ctx.orgId);
         return { content: columns.map((c) => `- ${c.name ?? c.stage} [${c.stage}] id=${c.id}`).join("\n") };
       },
@@ -538,17 +551,18 @@ export function createIssueToolSource(deps: ArtifactDeps): ToolSource {
       },
       async execute(input, ctx) {
         try {
-          if (await rightHandAway(ctx)) return ONLY_IN_DM;
+          const access = await boardAccess(deps, ctx);
+          if (access.away) return ONLY_IN_DM;
           if (str(input.issue))
             return {
               content: await describeIssue(
                 deps,
                 ctx,
-                await find(deps, ctx, str(input.issue)),
+                await find(deps, ctx, str(input.issue), access.reader),
                 Number(input.description_offset ?? 0),
               ),
             };
-          const reader = await rightHandReader(ctx);
+          const reader = access.reader;
           const list = await listIssues(
             deps.db,
             reader ? { type: "person", userId: reader } : actorOf(ctx),
@@ -608,10 +622,11 @@ export function createIssueToolSource(deps: ArtifactDeps): ToolSource {
       },
       async execute(input, ctx) {
         try {
-          if (await rightHandAway(ctx)) return ONLY_IN_DM;
+          const access = await boardAccess(deps, ctx);
+          if (access.away) return ONLY_IN_DM;
           const assignees = await assigneesFrom(deps, ctx, input.assignees);
           const people = (assignees ?? []).filter((a) => a.type === "person").map((a) => a.id);
-          const reader = await rightHandReader(ctx);
+          const reader = access.direct ? access.reader : null;
           if (reader) {
             const refused = await rightHandTaskRefusal(deps, ctx, reader, assignees ?? [], input.visible_to);
             if (refused) return { content: refused, isError: true };
@@ -675,8 +690,9 @@ export function createIssueToolSource(deps: ArtifactDeps): ToolSource {
           // The task stands either way: a start that fails is said, never a second task. One that waits on another
           // starts when that one is done.
           const waits = waitsLine(i);
+          const firstOther = i.assignees[0] && !(i.assignees[0].type === "agent" && i.assignees[0].id === ctx.agentId);
           const handed =
-            reader && !waits
+            reader && !waits && firstOther
               ? await handTask(deps, ctx, reader, i).catch((e: unknown) =>
                   e instanceof Error ? e : new Error(String(e)),
                 )
@@ -750,8 +766,9 @@ export function createIssueToolSource(deps: ArtifactDeps): ToolSource {
       async execute(input, ctx) {
         try {
           // The right hand changes a task for the person in their DM, one they see, as they could (ADR 0137 §13).
-          if (await rightHandAway(ctx)) return ONLY_IN_DM;
-          const reader = await rightHandReader(ctx);
+          const access = await boardAccess(deps, ctx);
+          if (access.away) return ONLY_IN_DM;
+          const reader = access.direct ? access.reader : null;
           const url = str(input.pull_request_url);
           const number = typeof input.pull_request_number === "number" ? input.pull_request_number : undefined;
           const fromUrl = Number(/\/pull\/(\d+)/.exec(url)?.[1] ?? Number.NaN);
@@ -788,7 +805,7 @@ export function createIssueToolSource(deps: ArtifactDeps): ToolSource {
               const i = await updateIssue(d, actorOf(ctx), ctx.orgId, current.id, {
                 ...(files.brought.length ? { addFiles: files.brought } : {}),
                 columnId,
-                status: (input.status as IssueStatus | undefined) ?? undefined,
+                status: input.status === "done" ? undefined : ((input.status as IssueStatus | undefined) ?? undefined),
                 priority: (input.priority as IssuePriority | undefined) ?? undefined,
                 title: str(input.title) || undefined,
                 description: typeof input.description === "string" ? input.description : undefined,
@@ -805,6 +822,9 @@ export function createIssueToolSource(deps: ArtifactDeps): ToolSource {
               for (const n of [...new Set(done)]) {
                 const c = last.criteria[n - 1];
                 if (c && !c.done) last = await setCriterion(d, actorOf(ctx), ctx.orgId, i.id, c.id, true);
+              }
+              if (input.status === "done" && last.status !== "done") {
+                last = await updateIssue(d, actorOf(ctx), ctx.orgId, current.id, { status: "done" });
               }
               return last;
             },
@@ -837,8 +857,9 @@ export function createIssueToolSource(deps: ArtifactDeps): ToolSource {
       async execute(input, ctx) {
         try {
           // The right hand comments for the person in their DM, on a task they see (ADR 0137 §13).
-          if (await rightHandAway(ctx)) return ONLY_IN_DM;
-          const reader = await rightHandReader(ctx);
+          const access = await boardAccess(deps, ctx);
+          if (access.away) return ONLY_IN_DM;
+          const reader = access.direct ? access.reader : null;
           if (reader)
             await getIssue(deps.db, { type: "person", userId: reader }, ctx.orgId, issueKey(str(input.issue)));
           const current = await find(deps, ctx, str(input.issue));
