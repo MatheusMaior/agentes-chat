@@ -1,7 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
-import { spawn, spawnSync } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { PassThrough } from "node:stream";
 import { accountCodeAad, CLI_HOME_ONLY } from "@agenteschat/adapters/machine-protocol";
 import { cutAtWord } from "@agenteschat/adapters/redact";
 import { sealSecret } from "@agenteschat/adapters/secret-box";
@@ -40,10 +42,14 @@ import {
   antigravityProblem,
   antigravityTurnArgs,
   handleAntigravityBrainTurn,
+  isAllowedAgyChatTool,
+  isOurAgyMcpProbe,
   isOurAgyTool,
+  isOurAgyToolCall,
   parseAgyError,
+  runAntigravityTurn,
 } from "../../runner/brain-antigravity";
-import type { CodexBrainEvent } from "../../runner/brain-codex";
+import { type CodexBrainEvent, CodexThreads } from "../../runner/brain-codex";
 import { detectExecutors, inHomeDirs, parseAgyModels } from "../../runner/executors";
 import { addUsualDirs } from "../../runner/login-path";
 import { CODEX_MCP_SERVER } from "../../runner/mcp";
@@ -223,6 +229,157 @@ test("a chat turn's guard: init with our server's tools alone; a tool of its own
   expect(antigravityChatBreach(lazyCall(CODEX_MCP_SERVER), true)).toBeNull();
   expect(antigravityChatBreach(lazyCall("evil_server"), true)).toContain("call_mcp_tool");
   expect(antigravityChatBreach(lazyCall(undefined), true)).toContain("call_mcp_tool");
+
+  // CLI 1.5.x also probes MCP resources via list_resources and tracks session steps/tasks with update_steps and
+  // manage_task({ Action: "list" }) even under --agent agenteschat-chat.
+  const stepWith = (name: string, parameters?: Record<string, unknown>) => ({
+    event: "step_update",
+    step_update: {
+      step_type: "tool",
+      tool_name: name,
+      tool_info: parameters ? { name, parameters } : { name },
+    },
+  });
+  expect(antigravityChatBreach(stepWith("list_resources", { ServerName: CODEX_MCP_SERVER }), true)).toBeNull();
+  expect(antigravityChatBreach(stepWith("list_resources", { ServerName: "evil_server" }), true)).toContain(
+    "list_resources",
+  );
+  expect(antigravityChatBreach(stepWith("list_resources"), true)).toContain("list_resources");
+  expect(antigravityChatBreach(stepWith("read_resource", { ServerName: CODEX_MCP_SERVER, Uri: "x" }), true)).toContain(
+    "read_resource",
+  );
+  expect(antigravityChatBreach(stepWith("update_steps", { steps: [] }), true)).toBeNull();
+  expect(antigravityChatBreach(stepWith("manage_task", { Action: "list" }), true)).toBeNull();
+  for (const forbidden of [
+    stepWith("manage_task"),
+    stepWith("manage_task", {}),
+    stepWith("manage_task", { Action: "list", TaskId: "t1" }),
+    stepWith("manage_task", { Action: "list", Input: "ls" }),
+    stepWith("manage_task", { Action: "status", TaskId: "t1" }),
+    stepWith("manage_task", { Action: "kill", TaskId: "t1" }),
+    stepWith("manage_task", { Action: "send_input", TaskId: "t1", Input: "ls" }),
+    stepWith("manage_subagents", { Action: "list" }),
+    stepWith("schedule", { Prompt: "later", DurationSeconds: 60 }),
+    stepWith("send_message", { Recipient: "c1", Message: "hi" }),
+  ]) {
+    expect(antigravityChatBreach(forbidden, true)).not.toBeNull();
+  }
+  // Probes and bookkeeping stay out of `isOurAgyToolCall`: probes ran no tool, and `work`/`plan` turns keep bookkeeping on the trail.
+  expect(isOurAgyMcpProbe("list_resources", { parameters: { ServerName: CODEX_MCP_SERVER } })).toBe(true);
+  expect(isOurAgyToolCall("list_resources", { parameters: { ServerName: CODEX_MCP_SERVER } })).toBe(false);
+  expect(isOurAgyToolCall("update_steps", { parameters: { steps: [] } })).toBe(false);
+  expect(isOurAgyToolCall("manage_task", { parameters: { Action: "list" } })).toBe(false);
+  expect(isAllowedAgyChatTool("list_resources", { parameters: { ServerName: CODEX_MCP_SERVER } })).toBe(true);
+  expect(isAllowedAgyChatTool("update_steps", { parameters: { steps: [] } })).toBe(true);
+  expect(isAllowedAgyChatTool("manage_task", { parameters: { Action: "list" } })).toBe(true);
+});
+
+test("streamed turn bookkeeping: silent and uncounted in locked chat turns, recorded as tool_call in work turns", async () => {
+  const root = tempDir("agy-bookkeeping-");
+  dirs.push(root);
+  const runStream = async (chat: boolean, extraLines: Record<string, unknown>[] = []) => {
+    const events: CodexBrainEvent[] = [];
+    const chats = new CodexThreads(path.join(root, chat ? "chat.json" : "work.json"));
+    const fakeSpawn: Spawn = () => {
+      const proc = new EventEmitter();
+      const stdout = new PassThrough();
+      const stderr = new PassThrough();
+      Object.assign(proc, { stdout, stderr, pid: 4242, kill: () => true });
+      queueMicrotask(() => {
+        const lines = [
+          {
+            event: "init",
+            conversation_id: FIRST,
+            init: { agent: AGY_CHAT_AGENT, tools: ["call_mcp_tool", "list_resources", "update_steps", "manage_task"] },
+          },
+          {
+            event: "step_update",
+            step_update: {
+              conversation_id: FIRST,
+              step_index: 1,
+              state: "DONE",
+              step_type: "tool",
+              tool_name: "list_resources",
+              tool_info: { name: "list_resources", parameters: { ServerName: CODEX_MCP_SERVER }, output: "[]" },
+            },
+          },
+          {
+            event: "step_update",
+            step_update: {
+              conversation_id: FIRST,
+              step_index: 2,
+              state: "DONE",
+              step_type: "tool",
+              tool_name: "update_steps",
+              tool_info: {
+                name: "update_steps",
+                parameters: { steps: [{ title: "Reply", status: "done" }] },
+                output: "OK",
+              },
+            },
+          },
+          {
+            event: "step_update",
+            step_update: {
+              conversation_id: FIRST,
+              step_index: 3,
+              state: "DONE",
+              step_type: "tool",
+              tool_name: "manage_task",
+              tool_info: { name: "manage_task", parameters: { Action: "list" }, output: "[]" },
+            },
+          },
+          ...extraLines,
+        ];
+        for (const line of lines) stdout.write(`${JSON.stringify(line)}\n`);
+        stdout.end();
+        stderr.end();
+        proc.emit("close", extraLines.some((l) => l.event === "result") ? 0 : 3);
+      });
+      return proc as unknown as ChildProcess;
+    };
+    await runAntigravityTurn(
+      {
+        runId: RUN,
+        sessionId: SESSION,
+        cwd: path.join(root, chat ? "chat-cwd" : "work-cwd"),
+        system: "You are Lodi.",
+        prompt: "oi",
+        mcp: { token: "tok" },
+        account: { id: ACCOUNT, home: path.join(root, "home") },
+        ...(chat ? { chat: true } : {}),
+      },
+      {
+        chats,
+        emit: (e) => events.push(e),
+        signal: new AbortController().signal,
+        spawn: fakeSpawn,
+        platform: "linux",
+      },
+    );
+    return events;
+  };
+
+  const ok = { event: "result", result: { conversation_id: FIRST, status: "SUCCESS", response: "Oi!" } };
+  const chatDone = await runStream(true, [ok]);
+  expect(chatDone.at(-1)).toMatchObject({ type: "done", text: "Oi!" });
+  expect(chatDone.filter((e) => e.type === "tool_call")).toEqual([]);
+
+  // Quota hit after bookkeeping alone in a chat turn still reports `worked: false`, so fallback/retry stays open.
+  const quota = {
+    event: "result",
+    result: { conversation_id: FIRST, status: "ERROR", response: "", error: "Quota exceeded." },
+  };
+  const chatLimited = await runStream(true, [quota]);
+  expect(chatLimited.at(-1)).toMatchObject({ type: "error", code: "plan_limit", worked: false });
+
+  // Work turn: list_resources on our MCP server is skipped as a bridge call, while CLI bookkeeping stays on the trail.
+  const workDone = await runStream(false, [ok]);
+  expect(workDone.at(-1)).toMatchObject({ type: "done", text: "Oi!" });
+  expect(workDone.filter((e) => e.type === "tool_call").map((e) => (e as { name: string }).name)).toEqual([
+    "update_steps",
+    "manage_task",
+  ]);
 });
 
 test("a turn that went wrong: AGY_ERROR's quota is a plan limit with its reset, a refused sign-in, anything else", () => {
@@ -630,9 +787,30 @@ test.skipIf(!posix)(
     expect(listed.at(-1)).toMatchObject({ code: "tools_not_locked", message: expect.stringContaining("run_command") });
     delete process.env.FAKE_AGY_TOOLS;
     // CLI 1.5.x chat turn: init confirms agenteschat-chat and MCP calls go through call_mcp_tool.
-    const lazyChat = await run(ctx, turn({ ...chat, runId: RUN.replace(/1$/, "9"), prompt: "BRIDGE_ONLY LAZY_MCP" }));
+    const lazyChat = await run(
+      ctx,
+      turn({ ...chat, runId: RUN.replace(/1$/, "9"), prompt: "BRIDGE_ONLY LAZY_MCP LIST_RESOURCES BOOKKEEPING" }),
+    );
     expect(lazyChat.at(-1)).toMatchObject({ type: "done" });
     expect(lazyChat.filter((e) => e.type === "tool_call")).toEqual([]);
+    const killChat = await run(
+      ctx,
+      turn({ ...chat, runId: RUN.replace(/1$/, "e"), prompt: "BRIDGE_ONLY LAZY_MCP BOOKKEEPING KILL_TASK" }),
+    );
+    expect(killChat.at(-1)).toMatchObject({
+      type: "error",
+      code: "tools_not_locked",
+      message: expect.stringContaining("manage_task"),
+    });
+    const resOther = await run(
+      ctx,
+      turn({ ...chat, runId: RUN.replace(/1$/, "f"), prompt: "BRIDGE_ONLY LAZY_MCP LIST_RESOURCES OTHER_MCP" }),
+    );
+    expect(resOther.at(-1)).toMatchObject({
+      type: "error",
+      code: "tools_not_locked",
+      message: expect.stringContaining("list_resources"),
+    });
     const lazyOther = await run(
       ctx,
       turn({ ...chat, runId: RUN.replace(/1$/, "a"), prompt: "BRIDGE_ONLY LAZY_MCP OTHER_MCP" }),

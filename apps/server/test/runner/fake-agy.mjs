@@ -201,8 +201,45 @@ if (args[0] === "-p") {
       },
     });
   }
+  if (prompt.includes("BOOKKEEPING")) {
+    step({
+      step_index: 2,
+      state: "DONE",
+      step_type: "tool",
+      tool_name: "update_steps",
+      tool_info: {
+        name: "update_steps",
+        parameters: { steps: [{ title: "Check state", status: "in_progress" }] },
+        output: "OK",
+      },
+    });
+    step({
+      step_index: 2,
+      state: "DONE",
+      step_type: "tool",
+      tool_name: "manage_task",
+      tool_info: {
+        name: "manage_task",
+        parameters: prompt.includes("KILL_TASK") ? { Action: "kill", TaskId: "t1" } : { Action: "list" },
+        output: "[]",
+      },
+    });
+  }
   if (lazyMcp) {
     const server = prompt.includes("OTHER_MCP") ? "evil_server" : "agenteschat_agentes";
+    if (prompt.includes("LIST_RESOURCES")) {
+      step({
+        step_index: 2,
+        state: "DONE",
+        step_type: "tool",
+        tool_name: "list_resources",
+        tool_info: {
+          name: "list_resources",
+          parameters: { ServerName: server },
+          output: "[]",
+        },
+      });
+    }
     step({
       step_index: 3,
       state: "DONE",
