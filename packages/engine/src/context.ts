@@ -247,6 +247,14 @@ export const WORK_IN_BACKGROUND_LINE =
 export const SAY_NOW_LINE =
   "- Before work that takes more than a few seconds, make say_now your very first call: one short line on what you'll do, in the same response as your first work call, then work: your final message brings the result. Once per request, once when they correct or add to it mid-work, and per new phase of long work; never for a quick answer, nor with work_in_background (its `say` is that line).";
 
+/**
+ * Interactive blocks and polls (ADR 0113): read only where people use the reply (never in a routine or background run),
+ * so like `SAY_NOW_LINE` and `WORK_IN_BACKGROUND_LINE` it belongs to the conversation rather than the agent's cached
+ * prefix.
+ */
+export const SHOW_BLOCK_LINE =
+  "- Something to use rather than read (a what-if, options to see side by side, a view to filter, a short form): show it yourself with show_block, inside your reply; what the person picks comes back to you. A group deciding together: start_poll. Plain numbers stay a table or a chart, and reports and anything to keep stay files.";
+
 export const finishWhatYouStart = (followUp: boolean) =>
   `- Before you end your turn, reread your reply. A promise or something left to check ('I'll send the numbers', 'vou checar de novo', 'I'll keep an eye on it'): do it now; a command of yours still running (tests, a build): wait for it. ${
     followUp
@@ -525,10 +533,11 @@ export interface ContextBlock extends SystemBlock {
 export const isConversationBlock = (block: SystemBlock) => (block as ContextBlock).conversation === true;
 
 /**
- * "How you work"'s lines a run gets by where it runs and who asked (`sayNowApplies`, `workMayStart`): a computer brain
- * reads them in "# This conversation", not in its system text (`agentSystemText`).
+ * Rules a run gets by where it runs and who asked (`sayNowApplies`, `workMayStart`, interactive `show_block`): a
+ * computer brain reads them in "# This conversation", not in its system text (`agentSystemText`), and the model brain
+ * places them after the agent-invariant prefix (`orderModelSystem`).
  */
-const RUN_LINES = [SAY_NOW_LINE, WORK_IN_BACKGROUND_LINE].map((line) => `\n${line}`);
+const RUN_LINES = [SAY_NOW_LINE, WORK_IN_BACKGROUND_LINE, SHOW_BLOCK_LINE].map((line) => `\n${line}`);
 
 const agentBlocks = (system: readonly SystemBlock[]) =>
   system.filter((b) => !isComputerTurnBlock(b) && !isConversationBlock(b));
@@ -656,6 +665,51 @@ export const stableFirst = <T extends SystemBlock>(system: T[]): T[] => [
   ...system.filter((b) => !isTurnBlock(b)),
   ...system.filter(isTurnBlock),
 ];
+
+/**
+ * The model brain's system blocks ordered for prefix caching: the agent-invariant blocks first (rules without
+ * run-specific lines, the organization, the agent, its skills, computer access, held secrets, plugins and devices),
+ * then the conversation's fixed blocks, then what follows the run's tools or where it runs (`# How you work here`,
+ * `# What you can do`, phones, a routine's delivery view, wiki writing), then any per-turn blocks left in the system
+ * (`notesAt === undefined`), then blocks moved `after` the trigger (`turnNotes`). Keeps the two prompt-cache
+ * breakpoints on the organization's block and the last agent-invariant block, never on a conversation or turn block.
+ */
+export function orderModelSystem(blocks: readonly SystemBlock[]): SystemBlock[] {
+  const input = blocks as readonly ContextBlock[];
+  const stripCache = (b: ContextBlock): ContextBlock => {
+    if (!("cache" in b)) return b;
+    const { cache: _cache, ...rest } = b;
+    return rest;
+  };
+  const live = input.filter((b) => !b.after);
+  const after = input.filter((b) => b.after).map(stripCache);
+  const runLines = runLinesOf(live);
+  const invariant: ContextBlock[] = [];
+  const convFixed: ContextBlock[] = [];
+  const convRefresh: ContextBlock[] = [];
+  const turnOrFound: ContextBlock[] = [];
+  for (const raw of live) {
+    const b = stripCache(raw);
+    if (isComputerTurnBlock(b)) {
+      turnOrFound.push(b);
+    } else if (isConversationBlock(b)) {
+      if (b.refresh) convRefresh.push(b);
+      else convFixed.push(b);
+    } else {
+      invariant.push({ ...b, text: withoutRunLines(b.text) });
+    }
+  }
+  const hadOrgCache = Boolean(live[1]?.cache);
+  const hadSettledCache = live.some((b, i) => i !== 1 && Boolean(b.cache));
+  if (hadOrgCache && invariant[1]) invariant[1] = { ...invariant[1], cache: true };
+  const lastInv = invariant.length - 1;
+  if ((hadSettledCache || (hadOrgCache && lastInv >= 2)) && lastInv >= 2 && invariant[lastInv]) {
+    invariant[lastInv] = { ...invariant[lastInv], cache: true };
+  }
+  const howHere: ContextBlock[] =
+    runLines.length > 0 ? [{ conversation: true, refresh: true, text: `${HOW_HERE}${runLines.join("")}` }] : [];
+  return [...invariant, ...convFixed, ...howHere, ...convRefresh, ...turnOrFound, ...after];
+}
 
 const THIS_TURN_INTRO = "What is true now, for this turn (it replaces what earlier turns said here):";
 
@@ -1552,9 +1606,7 @@ export async function buildRunContext(
           `- Write like ${personal ? "a trusted assistant texting the person" : "a colleague texting the team"}, not a report: short paragraphs in a natural spoken tone. No headings, no bold, no labeled bullets ('Size:', 'Cause:', 'Logs:') and no numbered recommendations: say each thing in a sentence. A list only for steps or a plain enumeration.`,
           '- Numbers you compare (categories, periods, a trend, a ranking, parts of a whole) get a chart without being asked: a ```chart block holding only JSON data, like {"type":"bar","title":"Conversion by trigger","subtitle":"Purchases ÷ views, week of Oct 18","unit":"%","labels":["a","b"],"series":[{"name":"Rate","values":[15,6.7]}]}. "unit" is a short suffix ("%", "ms"); what is counted goes in the subtitle. Types: bar (rankings), line (over time), pie (parts of a whole), number (one big figure: "value" and an optional "delta" like "+0.8 pp vs last week", with labels/series for a small trend line or empty). A bar goes right as rows; "vertical": true makes it columns (periods read well that way), and with up to 3 series they sit side by side, or one on top of another with "stacked": true (parts of each label\'s total). When the person asks for a style, draw that one. Every series has one value per label, at most 24 labels; people can flip the chart to a table, so don\'t repeat every number in your text: say the takeaway around it. A few rows of several columns go in a Markdown table. More data than that belongs in a table saved to the Drive.',
           options.liveFiles ? liveFilesLine(options.liveFiles.images, options.liveFiles.videos) : "",
-          options.blocks && !options.routine && !run.background
-            ? "- Something to use rather than read (a what-if, options to see side by side, a view to filter, a short form): show it yourself with show_block, inside your reply; what the person picks comes back to you. A group deciding together: start_poll. Plain numbers stay a table or a chart, and reports and anything to keep stay files."
-            : "",
+          options.blocks && !options.routine && !run.background ? SHOW_BLOCK_LINE : "",
           "- To point people to a channel, write its name with # (#engineering): it shows as a link to it. To a message, also one you only mention ('in my report this morning'), paste its link (search_context gives it): it shows as a pill.",
           "- Name what the data names, as it is: the person and where they are, the time with its zone, the version, the deploy ('Inês, from Braga, at 03:55', not 'a user'). Put news against what came before: is it new, the same pattern as always, how many so far.",
           CONTINUE_THE_CONVERSATION,
@@ -1721,7 +1773,7 @@ export async function buildRunContext(
     ...(routine
       ? [
           { conversation: true, text: routine.block },
-          { conversation: true, text: routine.deliverToView },
+          { conversation: true, refresh: true, text: routine.deliverToView },
         ]
       : []),
     // Per turn from here on: a computer brain reads these in "# This turn" (`thisTurnText`).
@@ -1832,7 +1884,7 @@ export async function buildRunContext(
   ];
   // Breakpoints: after the organization's block (shared by its agents), and after the last block that changes only
   // with settings (the agent's, what it can do, its team, its skills); what follows changes from run to run.
-  const settled = system[2 + [capabilities, team, options.skills?.length].filter(Boolean).length];
+  const settled = system[2 + [notebook, capabilities, team, options.skills?.length].filter(Boolean).length];
   if (settled) settled.cache = true;
   const systemChars = system.reduce((n, b) => n + b.text.length, 0);
 

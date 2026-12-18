@@ -8,7 +8,7 @@ import {
   type ToolSpec,
 } from "@agenteschat/providers";
 import type { Agent } from "../agents";
-import { turnNotes } from "../context";
+import { orderModelSystem, turnNotes } from "../context";
 import { sentToolSteps } from "../context-budget";
 import type { GatewayResult, ModelGateway } from "../gateway";
 import type { Brain, BrainEvent, BrainIO, BrainTurn } from "./types";
@@ -85,6 +85,7 @@ export class ModelBrain implements Brain {
       windowTokens: this.options.windowTokens,
     });
     const laid = turnNotes(system, notesAt, messages);
+    const orderedSystem = orderModelSystem(laid.system);
     const specs: ToolSpec[] = turn.tools.map((t) => ({
       name: t.name,
       description: t.description,
@@ -97,7 +98,7 @@ export class ModelBrain implements Brain {
       agent,
       runId: turn.runId,
       personId: turn.personId ?? null,
-      system: laid.system,
+      system: orderedSystem,
       messages: laid.messages ?? messages,
       maxTokens,
       ...(laid.notes ? { notes: laid.notes } : {}),
