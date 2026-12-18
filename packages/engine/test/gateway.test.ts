@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { envPlatformCredentials, noPlatformCredentials } from "@agenteschat/adapters";
 import { eq, schema } from "@agenteschat/db";
-import { costNanoUsd, maxCostNanoUsd, ProviderError, promptChars } from "@agenteschat/providers";
+import { costNanoUsd, customModelId, maxCostNanoUsd, ProviderError, promptChars } from "@agenteschat/providers";
 import {
   agentBudgetState,
   agentSpendThisMonth,
@@ -9,11 +9,14 @@ import {
   createCredential,
   createLocalKeyWrapper,
   createModelGateway,
+  createOrganization,
   drainOutbox,
+  endpointPricesFromUsd,
   executeRun,
   LEARNED_LIMIT_TTL_MS,
   listCredentials,
   MissingCredentialError,
+  orgCallSessionId,
   postPersonMessage,
   revokeCredential,
   rotateCredential,
@@ -683,4 +686,148 @@ test("workspace-scoped keys: the credential's workspace id (and the platform's) 
       workspaceId: "bad id!",
     }),
   ).rejects.toThrow("workspaceId");
+});
+
+test("internal gateway.complete calls on custom endpoints get a stable prefix-scoped session, while tool checks, voice, server and catalog calls stay unscoped", async () => {
+  f = await setup({ reply: () => ({ chunks: ["ok"] }) });
+  const endpointKey = await createCredential(f.db, f.keyWrapper, f.owner.id, f.org.id, {
+    provider: "custom",
+    label: "OpenCode Go",
+    apiKey: "oc_sk_test-key-12345678",
+    endpoint: {
+      style: "openai",
+      baseURL: "https://opencode.ai/zen/go/v1",
+      models: [{ id: "deepseek-v4.1-flash", prices: endpointPricesFromUsd({ input: 0.2, output: 0.5 }) }],
+    },
+  });
+  const model = customModelId(endpointKey.id, "deepseek-v4.1-flash");
+
+  await f.gateway.complete({
+    orgId: f.org.id,
+    kind: "router",
+    model,
+    system: "You route messages to the right agent.",
+    messages: [{ role: "user", content: "msg 1" }],
+    maxTokens: 256,
+  });
+  await f.gateway.complete({
+    orgId: f.org.id,
+    kind: "router",
+    model,
+    system: "You route messages to the right agent.",
+    messages: [{ role: "user", content: "msg 2" }],
+    maxTokens: 256,
+  });
+  // Distinct prompt shapes under `kind: "summary"` (e.g. learning vs reflection) do not share a prefix session.
+  await f.gateway.complete({
+    orgId: f.org.id,
+    kind: "summary",
+    model,
+    system: [{ text: "Extract durable team facts." }, { text: "Output JSON." }],
+    messages: [{ role: "user", content: "turn A" }],
+    maxTokens: 512,
+  });
+  await f.gateway.complete({
+    orgId: f.org.id,
+    kind: "summary",
+    model,
+    system: "Reflect on recent decisions.",
+    messages: [{ role: "user", content: "turn B" }],
+    maxTokens: 512,
+  });
+
+  // Another workspace with the same prompt gets its own session.
+  const { organization: otherOrg } = await createOrganization(f.db, f.owner.id, { name: "Beta", context: "" });
+  const otherKey = await createCredential(f.db, f.keyWrapper, f.owner.id, otherOrg.id, {
+    provider: "custom",
+    label: "OpenCode Go Beta",
+    apiKey: "oc_sk_beta-key-12345678",
+    endpoint: {
+      style: "openai",
+      baseURL: "https://opencode.ai/zen/go/v1",
+      models: [{ id: "deepseek-v4.1-flash", prices: endpointPricesFromUsd({ input: 0.2, output: 0.5 }) }],
+    },
+  });
+  await f.gateway.complete({
+    orgId: otherOrg.id,
+    kind: "router",
+    model: customModelId(otherKey.id, "deepseek-v4.1-flash"),
+    system: "You route messages to the right agent.",
+    messages: [{ role: "user", content: "msg 1" }],
+    maxTokens: 256,
+  });
+
+  // Endpoint connection checks (`tools`), voice replies (`kind: "voice"`), `server` endpoints, and catalog models keep `session` undefined unless explicitly supplied.
+  await f.gateway.complete({
+    orgId: f.org.id,
+    kind: "summary",
+    model,
+    system: "You are checking that a connection works.",
+    messages: [{ role: "user", content: "ping" }],
+    tools: [{ name: "report_status", description: "ok", inputSchema: { type: "object", properties: {} } }],
+    maxTokens: 128,
+  });
+  await f.gateway.complete({
+    orgId: f.org.id,
+    kind: "voice",
+    model,
+    system: "Speak concisely.",
+    messages: [{ role: "user", content: "hello" }],
+    maxTokens: 128,
+  });
+  await f.gateway.complete({
+    orgId: f.org.id,
+    kind: "router",
+    model: "voice-fast",
+    server: {
+      endpoint: { style: "openai", baseURL: "https://voice.example/v1" },
+      apiKey: "srv-key-12345678",
+      model: "voice-fast",
+      prices: endpointPricesFromUsd({ input: 0.1, output: 0.2 }),
+    },
+    system: "Who speaks next?",
+    messages: [{ role: "user", content: "turn" }],
+    maxTokens: 128,
+  });
+  await f.gateway.complete({
+    orgId: f.org.id,
+    kind: "router",
+    model: "claude-sonnet-5-5",
+    system: "You route messages to the right agent.",
+    messages: [{ role: "user", content: "catalog call" }],
+    maxTokens: 256,
+  });
+  await f.gateway.complete({
+    orgId: f.org.id,
+    kind: "router",
+    model,
+    system: "You route messages to the right agent.",
+    messages: [{ role: "user", content: "explicit override" }],
+    session: "explicit-session-id",
+    maxTokens: 256,
+  });
+
+  const sessions = f.provider.calls.map((c) => c.session);
+  const expectedRouter = orgCallSessionId(f.org.id, "router", "You route messages to the right agent.");
+  const expectedLearn = orgCallSessionId(f.org.id, "summary", [
+    { text: "Extract durable team facts." },
+    { text: "Output JSON." },
+  ]);
+  const expectedReflect = orgCallSessionId(f.org.id, "summary", "Reflect on recent decisions.");
+  const expectedOtherOrg = orgCallSessionId(otherOrg.id, "router", "You route messages to the right agent.");
+
+  expect(expectedRouter).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  expect(new Set([expectedRouter, expectedLearn, expectedReflect, expectedOtherOrg]).size).toBe(4);
+  expect(sessions).toEqual([
+    expectedRouter,
+    expectedRouter,
+    expectedLearn,
+    expectedReflect,
+    expectedOtherOrg,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    "explicit-session-id",
+  ]);
 });
