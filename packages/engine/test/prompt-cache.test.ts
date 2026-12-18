@@ -4,16 +4,22 @@ import { asc, eq, schema } from "@agenteschat/db";
 import { createAnthropicProvider, type ModelRequest } from "@agenteschat/providers";
 import {
   addRunStep,
+  agentSystemText,
   type Brain,
   type BrainTurn,
+  buildRunContext,
   type CodeSetup,
   computerPrompt,
   createJobHandlers,
   drainOutbox,
   grantScopes,
   type MachineStatus,
+  orderModelSystem,
   postPersonMessage,
   publishTyping,
+  SHOW_BLOCK_LINE,
+  turnNotes,
+  writeNotebook,
 } from "../src";
 import { inPhase, PHASE_AFTER_MS, PHASE_MIN_MS } from "../src/brains/phase";
 import { type Fixture, setup } from "./fixtures";
@@ -75,14 +81,14 @@ test("API brain: core tools first and cached for an hour whatever group loads; t
   expect((asking.tools ?? []).map((t) => t.name)).toContain("list_issues");
   expect((greeting.tools ?? []).map((t) => t.name)).not.toContain("list_issues");
 
-  // System: none on the rules, one after the organization's block (shared by its agents), one after the last settled
-  // block.
+  // System: none on the rules, one after the organization's block (shared by its agents), one after the last
+  // agent-invariant block (ahead of conversation/tool-dependent blocks like `# What you can do`).
   const system = greeting.system as { text: string; cache?: boolean }[];
   const marked = system.flatMap((b, i) => (b.cache ? [i] : []));
   expect(system[0]?.cache).toBeUndefined();
   expect(marked[0]).toBe(1);
   expect(marked).toHaveLength(2);
-  expect(system[marked[1] ?? 0]?.text).toStartWith("# What you can do");
+  expect(system[marked[1] ?? 0]?.text).toStartWith("You are Dev (@dev)");
 
   const [a, b] = await Promise.all([anthropicBody(greeting), anthropicBody(asking)]);
   const hour = { type: "ephemeral", ttl: "1h" };
@@ -159,6 +165,115 @@ test("API brain: each call reads the one before it from the cache, also when the
   // The second run's trigger carries a breakpoint, after the first run's exchange: the third run reads it back.
   const [second, third] = [bodies[2], bodies[3]].map((b) => lastMark(cachedPositions(b as Record<string, unknown>)));
   expect(third).toBeGreaterThan(second ?? 0);
+});
+
+test("API brain: agent-invariant blocks precede conversation blocks and keep a byte-identical prefix across routine and channel", async () => {
+  f = await setup();
+  const paired = await pairMachine({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, {
+    name: "Worker",
+    hostname: "worker",
+    os: "linux",
+    arch: "x64",
+    version: "0.8.0",
+    protocol: MACHINE_PROTOCOL_VERSION,
+    workspace: "/srv/agentes",
+    exec: true,
+  });
+  await f.db.update(schema.agents).set({ machineId: paired.machineId }).where(eq(schema.agents.id, f.agent.id));
+  await writeNotebook(f.db, {
+    orgId: f.org.id,
+    agentId: f.agent.id,
+    userId: null,
+    content: "Deploy window: 02:00 UTC.",
+  });
+  await f.db
+    .update(schema.machines)
+    .set({
+      access: {
+        folders: [{ path: "/srv/repo", agents: [f.agent.id] }],
+        tools: { claude: false, codex: false, commands: true },
+      },
+    })
+    .where(eq(schema.machines.id, paired.machineId));
+  const trigger = await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+    body: "@dev oi",
+  });
+  const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.triggerMessageId, trigger.id));
+  if (!run) throw new Error("no run");
+  const agent = (await f.db.select().from(schema.agents).where(eq(schema.agents.id, f.agent.id)))[0];
+  if (!agent) throw new Error("no agent");
+
+  const skills = [{ name: "deploy-check", description: "Verify release gates" }];
+  const channelCtx = await buildRunContext(f.db, run, agent, {
+    maxMessages: 10,
+    toolsAvailable: true,
+    sayNow: true,
+    work: true,
+    blocks: true,
+    choices: true,
+    skills,
+    capabilities: Promise.resolve("# What you can do\n- Issues: `list_issues`"),
+  });
+  const routineCtx = await buildRunContext(f.db, { ...run, background: true }, agent, {
+    maxMessages: 10,
+    toolsAvailable: true,
+    blocks: true,
+    skills,
+    capabilities: Promise.resolve("# What you can do\n- Drive: `list_artifacts`"),
+  });
+
+  // Even with a notebook present, buildRunContext's settled breakpoint lands on `# Available skills` (not off-by-one on capabilities).
+  const rawMarked = channelCtx.system.flatMap((b, i) => (b.cache ? [i] : []));
+  expect(channelCtx.system[rawMarked[1] ?? 0]?.text).toStartWith("# Available skills");
+
+  // Computer brains also keep SHOW_BLOCK_LINE out of their invariant system text between channel and background runs.
+  expect(agentSystemText(channelCtx.system)).toBe(agentSystemText(routineCtx.system));
+  expect(agentSystemText(channelCtx.system)).not.toContain(SHOW_BLOCK_LINE);
+
+  const channelOrdered = orderModelSystem(turnNotes(channelCtx.system, 0, channelCtx.messages).system).filter(
+    (b) => !b.after,
+  );
+  const routineOrdered = orderModelSystem(turnNotes(routineCtx.system, 0, routineCtx.messages).system).filter(
+    (b) => !b.after,
+  );
+  const marks = (blocks: { cache?: boolean }[]) => blocks.flatMap((b, i) => (b.cache ? [i] : []));
+  const [orgIdx, endInvIdx] = marks(channelOrdered);
+  if (orgIdx === undefined || endInvIdx === undefined) throw new Error("expected two prompt-cache breakpoints");
+  expect(orgIdx).toBe(1);
+  expect(endInvIdx).toBeGreaterThan(2);
+  expect(marks(routineOrdered)).toEqual([orgIdx, endInvIdx]);
+
+  // Skills and machine access sit inside the invariant prefix (before `# Options to pick from`, `# How you work here` and `# What you can do`).
+  const invText = channelOrdered
+    .slice(0, endInvIdx + 1)
+    .map((b) => b.text)
+    .join("\n\n");
+  expect(invText).toContain("# Available skills");
+  expect(invText).toContain("/srv/repo");
+  expect(invText).not.toContain("# What you can do");
+  expect(invText).not.toContain("# Options to pick from");
+  expect(invText).not.toContain(SHOW_BLOCK_LINE);
+
+  // Byte-for-byte identical invariant prefix between a person's channel message and a background routine firing.
+  expect(routineOrdered.slice(0, endInvIdx + 1)).toEqual(channelOrdered.slice(0, endInvIdx + 1));
+  expect(channelOrdered.some((b) => b.text.includes(SHOW_BLOCK_LINE) && b.text.startsWith("# How you work here"))).toBe(
+    true,
+  );
+  expect(routineOrdered.some((b) => b.text.includes(SHOW_BLOCK_LINE))).toBe(false);
+
+  // Legacy/unanchored call (`notesAt === undefined`): turn and found blocks (`# Now`, notebook) stay after conversation blocks, never in invariant.
+  const unanchored = orderModelSystem(turnNotes(channelCtx.system, undefined, channelCtx.messages).system);
+  const unanchoredMarks = marks(unanchored);
+  expect(unanchoredMarks).toEqual([orgIdx, endInvIdx]);
+  const unanchoredInv = unanchored
+    .slice(0, endInvIdx + 1)
+    .map((b) => b.text)
+    .join("\n\n");
+  expect(unanchoredInv).not.toContain("# Now\n");
+  expect(unanchoredInv).not.toContain("Deploy window: 02:00 UTC.");
+  const unanchoredFull = unanchored.map((b) => b.text).join("\n\n");
+  expect(unanchoredFull).toContain("# Now\n");
+  expect(unanchoredFull).toContain("Deploy window: 02:00 UTC.");
 });
 
 test("computer brain: one system text per session, recent work and where it starts read per turn, the message once", async () => {
