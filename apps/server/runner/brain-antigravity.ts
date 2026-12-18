@@ -109,6 +109,25 @@ export function isOurAgyToolCall(name: unknown, info?: Record<string, unknown> |
   return info.parameters.ServerName === CODEX_MCP_SERVER;
 }
 
+/** Antigravity CLI 1.5.x probing our MCP server's resources (`mcp.ts` answers `-32601`; no tool ran). */
+export function isOurAgyMcpProbe(name: unknown, info?: Record<string, unknown> | null): boolean {
+  if (name !== "list_resources" || !info || !isRecord(info.parameters)) return false;
+  return info.parameters.ServerName === CODEX_MCP_SERVER;
+}
+
+/**
+ * A step allowed in a locked `chat` turn: a call or resource probe to our MCP server, or the CLI's own read-only
+ * session bookkeeping that `--agent agenteschat-chat` leaves active in 1.5.x (`update_steps`, and `manage_task`
+ * listing the turn's background tasks with no task id or input). Kept separate from `isOurAgyToolCall` so `work` and
+ * `plan` turns still record native CLI bookkeeping steps on their trail.
+ */
+export function isAllowedAgyChatTool(name: unknown, info?: Record<string, unknown> | null): boolean {
+  if (isOurAgyToolCall(name, info) || isOurAgyMcpProbe(name, info) || name === "update_steps") return true;
+  if (name !== "manage_task" || !info || !isRecord(info.parameters)) return false;
+  const keys = Object.keys(info.parameters);
+  return keys.length === 1 && info.parameters.Action === "list";
+}
+
 /**
  * `--effort`: low, medium or high (`xhigh` and `max` as high: not every model has the extra level); a model that takes
  * none (`antigravityTakesEffort`) gets none, whatever an older server sent.
@@ -170,7 +189,7 @@ export function antigravityChatBreach(ev: Record<string, unknown>, sawInit: bool
   if (step.subagent_info !== undefined) return stop("The Antigravity CLI started another agent");
   const info = isRecord(step.tool_info) ? step.tool_info : null;
   const name = step.tool_name ?? info?.name;
-  if ((step.step_type === "tool" || name !== undefined) && !isOurAgyToolCall(name, info)) {
+  if ((step.step_type === "tool" || name !== undefined) && !isAllowedAgyChatTool(name, info)) {
     return stop(`The Antigravity CLI used a tool of its own (${String(name ?? "unknown").slice(0, 64)})`);
   }
   return null;
@@ -440,6 +459,8 @@ export async function runAntigravityTurn(input: AntigravityTurnInput, opts: Anti
       const info = isRecord(step.tool_info) ? step.tool_info : null;
       if (step.step_type !== "tool" || step.state !== "DONE" || !info) return;
       const name = typeof step.tool_name === "string" ? step.tool_name : String(info.name ?? "tool");
+      // Probing our MCP server's resources, or CLI progress/task-list bookkeeping in a locked chat turn, ran no tool.
+      if (isOurAgyMcpProbe(name, info) || (input.chat && !isOurAgyToolCall(name, info))) return;
       worked = true;
       // Our bridge's calls: the engine ran them.
       if (isOurAgyToolCall(name, info)) return;
