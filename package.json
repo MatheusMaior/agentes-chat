@@ -76,6 +76,6 @@
     "expo-widgets@58.0.29": "patches/expo-widgets@58.0.29.patch",
     "@lodev09/react-native-true-sheet@4.1.0": "patches/@lodev09%2Freact-native-true-sheet@4.1.0.patch"
   },
-  "packageManager": "bun@1.4.4",
+  "packageManager": "bun@1.5.0",
   "license": "AGPL-3.0-only"
 }

@@ -44,14 +44,14 @@ export function withoutTrailingSlashes(address: string): string {
  * need: the one the repo builds and tests with (`packageManager` in
  * package.json, kept equal by a test).
  */
-export const RUNNER_BUN_VERSION = "1.4.4";
+export const RUNNER_BUN_VERSION = "1.5.0";
 /** SHA-256 (hex) of each `bun-<target>.zip` of `RUNNER_BUN_VERSION`, checked before it is installed. */
 export const RUNNER_BUN_SHA256 = {
-  "linux-x64": "bf8ccbfb2b0b80159e0f9a6d15c55317add8077534dbc6130a3edb52fccb395c",
-  "linux-x64-baseline": "e0446eb55995772eb9894bebae9a6be368d985a8b9271ee124486f9946eedd76",
-  "linux-aarch64": "baa6bb36f51d6e58561e02bbea825038a9df454f673d6d776e8bbf86f8c7850e",
-  "darwin-x64-baseline": "d4a155adfbfd09155eb3ba05c9e3a544f39297d7a68616d3c7759f67ab5c47dc",
-  "darwin-aarch64": "c240d7f0ccb90c263a849fcdb09b7ee62630d921348ed6aafda86b9d577bc510",
+  "linux-x64": "a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e",
+  "linux-x64-baseline": "95e57eecbe15d4570b0353bad0e9eee33656c8a4e533aee867781adbe2da701d",
+  "linux-aarch64": "24f0230bcb70747cf48920197a22ba4e057d67636381a3a764b6a77f7062f159",
+  "darwin-x64-baseline": "4a680c67c2534ead464546ef32f541a74de6559790ff9876e029e937d0dfc4ec",
+  "darwin-aarch64": "f194c2c97c18cf3b1e55b5be86bcc6f31d8fb614e196da266986df44027e6e67",
 } as const;
 
 export { DESKTOP_APT_PACKAGES } from "@agenteschat/setup/src/programs";
@@ -1216,8 +1216,8 @@ export function expiredLinkScriptPowerShell(): string {
 
 /** SHA-256 (hex) of each Windows `bun-<target>.zip` of `RUNNER_BUN_VERSION` (x64: the baseline build, any CPU). */
 export const RUNNER_BUN_WINDOWS_SHA256 = {
-  "windows-x64-baseline": "0f20ce6674d4f2dbcc8c5d59fdf99f7ba45f8c3b367e0f5781cbfa30a1c78d99",
-  "windows-aarch64": "2d57a0eec0cb44d95c918c3f9734f60455a1306ae5085d76fc68f44e3ee30d09",
+  "windows-x64-baseline": "b6f2774ac46a886adfc51882b1246fb2bc7ea54eda23de045877c09c65990238",
+  "windows-aarch64": "57487677cf4310a3770b6eab8758611cb267a40b50df5f13eefd0bcdff2e42c5",
 } as const;
 
 /**

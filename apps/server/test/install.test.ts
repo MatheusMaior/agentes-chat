@@ -177,7 +177,7 @@ const plain = (text: string) => text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").repl
 const linuxRoot: Machine = { os: "Linux", arch: "x86_64", uid: 0 };
 const mac: Machine = { os: "Darwin", arch: "arm64", uid: 501 };
 const bunZip = (target: string) =>
-  `$ curl -fsSL --proto =https --retry 3 -o <tmp>/bun.zip https://github.com/oven-sh/bun/releases/download/bun-v1.4.4/bun-${target}.zip`;
+  `$ curl -fsSL --proto =https --retry 3 -o <tmp>/bun.zip https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-${target}.zip`;
 const composeDownload = (asset: string) =>
   `$ curl -fsSL --proto =https --retry 3 -o <tmp>/docker-compose https://github.com/docker/compose/releases/download/v5.5.1/${asset}`;
 

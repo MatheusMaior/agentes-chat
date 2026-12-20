@@ -8,7 +8,7 @@ RUN pip install --no-cache-dir --root-user-action=ignore "fonttools[woff]==4.60.
 COPY scripts/fonts /fonts-src
 RUN python -I /fonts-src/build.py /fonts-src/fonts.lock.json /fonts
 
-FROM oven/bun:1.4.4
+FROM oven/bun:1.5.0
 WORKDIR /app
 # The wiki sync worker uses Git's smart HTTP transport for connected repositories.
 RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*

@@ -26,7 +26,7 @@ main() {
   # The setup this installer hands over to, the Bun it runs on, and the Compose plugin it installs
   # when Docker has none (or one older than the 2.23.1 the compose file needs).
   SETUP_VERSION=0.1.1
-  BUN_VERSION=1.4.4
+  BUN_VERSION=1.5.0
   COMPOSE_VERSION=5.5.1
   MIN_COMPOSE=2.23.1
   INSTALL_URL=https://agentes.chat/install
@@ -82,26 +82,26 @@ main() {
       PLATFORM="Linux on x64"
       # Baseline: server CPUs may lack AVX2.
       BUN_TARGET=linux-x64-baseline
-      BUN_SHA256=e0446eb55995772eb9894bebae9a6be368d985a8b9271ee124486f9946eedd76
+      BUN_SHA256=95e57eecbe15d4570b0353bad0e9eee33656c8a4e533aee867781adbe2da701d
       COMPOSE_ASSET=docker-compose-linux-x86_64
       COMPOSE_SHA256=db1889184726840f75c4f9c001048430d4f25b3be3cb084d3ddd762bc0aed576
       ;;
     Linux-aarch64 | Linux-arm64)
       PLATFORM="Linux on arm64"
       BUN_TARGET=linux-aarch64
-      BUN_SHA256=baa6bb36f51d6e58561e02bbea825038a9df454f673d6d776e8bbf86f8c7850e
+      BUN_SHA256=24f0230bcb70747cf48920197a22ba4e057d67636381a3a764b6a77f7062f159
       COMPOSE_ASSET=docker-compose-linux-aarch64
       COMPOSE_SHA256=732e3a84c1a0f67256ce80bc2598a24546b10ca05f9faa97efceb1171ece2ef7
       ;;
     Darwin-x86_64)
       PLATFORM="macOS on Intel"
       BUN_TARGET=darwin-x64-baseline
-      BUN_SHA256=d4a155adfbfd09155eb3ba05c9e3a544f39297d7a68616d3c7759f67ab5c47dc
+      BUN_SHA256=4a680c67c2534ead464546ef32f541a74de6559790ff9876e029e937d0dfc4ec
       ;;
     Darwin-arm64)
       PLATFORM="macOS on Apple silicon"
       BUN_TARGET=darwin-aarch64
-      BUN_SHA256=c240d7f0ccb90c263a849fcdb09b7ee62630d921348ed6aafda86b9d577bc510
+      BUN_SHA256=f194c2c97c18cf3b1e55b5be86bcc6f31d8fb614e196da266986df44027e6e67
       ;;
     *)
       die "agentes.chat installs on macOS or Linux, on x64 or arm64, and this is $OS on $ARCH." \
