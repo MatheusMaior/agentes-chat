@@ -1,10 +1,11 @@
-import { afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
 import type { CallTrack } from "@agenteschat/client";
-import { FakePeer, fakeSfuServer } from "@agenteschat/client/calls/testing";
+import { FakePeer, fakeSfuServer, MARK_SCENARIOS } from "@agenteschat/client/calls/testing";
+import { CALL_BACKGROUND_KEY, type CallBackground } from "@agenteschat/client/lib/call-backgrounds";
 import type { FaceEvent } from "@agenteschat/client/lib/call-faces";
 import type { CallMember } from "@agenteschat/client/lib/call-store";
 import { type CallMedia, CallMediaError, type CallMediaHandlers } from "../src/calls/media";
@@ -40,8 +41,34 @@ class FakeStream {
   }
 }
 
+/** Each cut-out started on my camera (the real one needs WebGL); `ready` holds the next one's first picture. */
+let cutouts: { camera: string; track: FakeMediaTrack; stopped: boolean; switched: string[] }[] = [];
+let cutoutReady: Promise<void> = Promise.resolve();
+let cutoutFails = false;
+mock.module("../src/calls/backgrounds", () => ({
+  startCutout: async (camera: FakeMediaTrack, background: CallBackground) => {
+    if (cutoutFails) throw new Error("no WebGL");
+    await cutoutReady;
+    const c = {
+      camera: camera.id,
+      track: newTrack("video", `${background.id}-on-${camera.id}-${cutouts.length}`),
+      stopped: false,
+      switched: [] as string[],
+    };
+    cutouts.push(c);
+    return {
+      track: c.track,
+      switchTo: async (next: CallBackground) => void c.switched.push(next.id),
+      stop: async () => {
+        c.stopped = true;
+      },
+    };
+  },
+}));
+
 let peers: FakePeer<FakeMediaTrack>[] = [];
 let micDenied = false;
+let micAsked: unknown[] = [];
 let made: FakeMediaTrack[] = [];
 const newTrack = (kind: string, id: string) => {
   const t = new FakeMediaTrack(kind, id);
@@ -62,7 +89,8 @@ beforeAll(() => {
   Object.defineProperty(navigator, "mediaDevices", {
     configurable: true,
     value: {
-      getUserMedia: async (c: { audio?: boolean; video?: unknown }) => {
+      getUserMedia: async (c: { audio?: unknown; video?: unknown }) => {
+        if (c.audio) micAsked.push(c.audio);
         if (c.audio && micDenied) throw Object.assign(new Error("denied"), { name: "NotAllowedError" });
         return new FakeStream([c.audio ? newTrack("audio", "my-mic") : newTrack("video", "my-camera")]);
       },
@@ -86,6 +114,11 @@ afterEach(() => {
   peers = [];
   made = [];
   micDenied = false;
+  micAsked = [];
+  cutouts = [];
+  cutoutReady = Promise.resolve();
+  cutoutFails = false;
+  localStorage.clear();
   document.body.innerHTML = "";
 });
 
@@ -100,6 +133,7 @@ async function join(tracks: CallTrack[]) {
     faces: [] as [string, FaceEvent][],
     captions: [] as string[],
     status: [] as string[],
+    backgroundFailed: 0,
   };
   let push: (event: { type: string }) => void = () => {};
   const on: CallMediaHandlers = {
@@ -111,7 +145,9 @@ async function join(tracks: CallTrack[]) {
     status: (s) => void seen.status.push(s),
     speaking: () => {},
     micOff: () => {},
-    backgroundFailed: () => {},
+    backgroundFailed: () => {
+      seen.backgroundFailed++;
+    },
   };
   const media: CallMedia = await connectSfu(
     { kind: "sfu", iceServers: [{ urls: "stun:stun.example.com" }], expiresAt: "2030-01-01T00:00:00Z" },
@@ -152,6 +188,13 @@ describe("call media through the forwarding unit (web)", () => {
     expect(document.querySelectorAll("audio").length).toBe(0);
     expect(made.find((t) => t.id === "my-mic")?.stopped).toBe(true);
     expect(server.requests.at(-1)).toEqual({ op: "close", sessionId: "s1" });
+  });
+
+  test("my mic asks for voice isolation, keeping the browser's echo and noise handling, on the kept device too", async () => {
+    const { media } = await join([mic(ME)]);
+    await media.setDevice?.("audioinput", "desk-mic");
+    expect(micAsked).toEqual([{ voiceIsolation: true }, { voiceIsolation: true, deviceId: "desk-mic" }]);
+    media.disconnect();
   });
 
   test("faces, captions and activity come from agents only", async () => {
@@ -256,5 +299,135 @@ describe("call media through the forwarding unit (web)", () => {
       ),
     ).rejects.toEqual(new CallMediaError("connect"));
     expect(made.find((t) => t.id === "my-mic")?.stopped).toBe(true);
+  });
+});
+
+/** Someone's tile as the media builds it, from the marks the service keeps. */
+async function memberOf(s: (typeof MARK_SCENARIOS)[number]): Promise<CallMember | undefined> {
+  const { server, seen, media, event } = await join([mic(s.identity)]);
+  server.marks[s.identity] = s.sfu;
+  server.version++;
+  event({ type: "call.media", list: server.list() });
+  media.disconnect();
+  return byId(seen.members)[s.identity];
+}
+
+describe("a call's marks (web)", () => {
+  test.each(MARK_SCENARIOS)("$name", async (s) => {
+    const agent = s.identity.startsWith("a:");
+    expect(await memberOf(s)).toMatchObject({
+      hand: s.shows.hand,
+      quiet: agent && s.shows.quiet,
+      screenOn: agent && s.shows.screen,
+      cameraOn: agent && s.shows.camera,
+      scene: agent ? s.shows.scene : null,
+    });
+  });
+});
+
+test("my raised hand goes out with my state, for every other device to show, and comes down the same way", async () => {
+  const { server, seen, media } = await join([mic(ME)]);
+  await media.setHand(true);
+  await settle();
+  const sent = server.requests.filter((r) => r.op === "state").at(-1);
+  const at = sent?.op === "state" ? sent.hand : undefined;
+  expect(typeof at).toBe("number");
+  expect(byId(seen.members)[ME]?.hand).toBe(at as number);
+  expect(server.list().marks?.[ME]).toEqual({ hand: at });
+  await media.setHand(false);
+  await settle();
+  expect(server.requests.filter((r) => r.op === "state").at(-1)).toMatchObject({ hand: null });
+  expect(byId(seen.members)[ME]?.hand).toBeNull();
+  expect(server.list().marks?.[ME]).toEqual({ hand: null });
+  media.disconnect();
+});
+
+test("turning an agent's camera off or on is a media step of its own", async () => {
+  const { server, media } = await join([mic("a:ada")]);
+  await media.setAgentCamera("ada-id", false);
+  expect(server.requests.at(-1)).toEqual({ op: "agent_camera", sessionId: "s1", agentId: "ada-id", on: false });
+  media.disconnect();
+});
+
+describe("camera backgrounds on the forwarding unit's media (web)", () => {
+  /** What my camera's sender sends now, and what my own tile shows. */
+  const sending = () => peers[0]?.transceivers.find((t) => !t.stopped && t.sent?.kind === "video")?.sent?.id;
+  const myTile = (media: CallMedia) => {
+    const el = document.createElement("video");
+    media.attachVideo(ME, "camera", el);
+    return (el.srcObject as unknown as FakeStream | null)?.tracks[0]?.id;
+  };
+
+  test("a background picked with the camera off goes out with the camera when it turns on, never plain first", async () => {
+    localStorage.setItem(CALL_BACKGROUND_KEY, "blur-strong");
+    const { server, media } = await join([]);
+    await media.setCamera(true);
+    expect(server.requests.filter((r) => r.op === "publish")).toHaveLength(1);
+    expect(sending()).toBe("blur-strong-on-my-camera-0");
+    expect(myTile(media)).toBe("blur-strong-on-my-camera-0");
+    media.disconnect();
+    expect(cutouts[0]?.stopped).toBe(true);
+  });
+
+  test("a camera turned off while its cut-out still loads never goes out", async () => {
+    localStorage.setItem(CALL_BACKGROUND_KEY, "blur-strong");
+    let draw = () => {};
+    cutoutReady = new Promise((resolve) => {
+      draw = resolve;
+    });
+    const { server, media } = await join([]);
+    const on = media.setCamera(true);
+    await settle();
+    await media.setCamera(false);
+    draw();
+    await on;
+    expect(server.requests.filter((r) => r.op === "publish")).toHaveLength(0);
+    expect(made.find((t) => t.id === "my-camera")?.stopped).toBe(true);
+    expect(cutouts[0]?.stopped).toBe(true);
+    media.disconnect();
+  });
+
+  test("a cut-out that can't start turns the camera on plain and says so", async () => {
+    localStorage.setItem(CALL_BACKGROUND_KEY, "sky");
+    cutoutFails = true;
+    const { seen, media } = await join([]);
+    await media.setCamera(true);
+    expect(sending()).toBe("my-camera");
+    expect(seen.backgroundFailed).toBe(1);
+    media.disconnect();
+  });
+
+  test("a pick on a live camera swaps the sent track once the cut-out draws, and stays across off and on", async () => {
+    const { server, media } = await join([]);
+    await media.setCamera(true);
+    expect(sending()).toBe("my-camera");
+    let draw = () => {};
+    cutoutReady = new Promise((resolve) => {
+      draw = resolve;
+    });
+    const picked = media.setBackground({ id: "blur-light", kind: "blur", radius: 5 });
+    await settle();
+    // Still loading: the plain camera keeps going out, never a frozen or black frame.
+    expect(sending()).toBe("my-camera");
+    draw();
+    await picked;
+    expect(sending()).toBe("blur-light-on-my-camera-0");
+    expect(myTile(media)).toBe("blur-light-on-my-camera-0");
+    // Swapped in place: one publish for the camera, no new offer.
+    expect(server.requests.filter((r) => r.op === "publish")).toHaveLength(1);
+
+    await media.setBackground({ id: "sky", kind: "art" });
+    expect(cutouts.map((c) => c.switched)).toEqual([["sky"]]);
+
+    await media.setCamera(false);
+    expect(cutouts[0]?.stopped).toBe(true);
+    await media.setCamera(true);
+    expect(sending()).toBe("sky-on-my-camera-1");
+
+    await media.setBackground({ id: "off", kind: "off" });
+    expect(sending()).toBe("my-camera");
+    expect(myTile(media)).toBe("my-camera");
+    expect(cutouts[1]?.stopped).toBe(true);
+    media.disconnect();
   });
 });

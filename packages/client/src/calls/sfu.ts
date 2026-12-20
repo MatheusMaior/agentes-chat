@@ -21,6 +21,7 @@ export interface SfuTrack {
 export interface SfuTransceiver<T> {
   readonly mid: string | null;
   readonly receiver: { readonly track: T };
+  readonly sender: { replaceTrack(track: T): Promise<void> };
   stop(): void;
   setCodecPreferences?(codecs: { mimeType: string }[]): void;
 }
@@ -60,14 +61,18 @@ export interface SfuDeps<T extends SfuTrack> {
 /** `moved`: the same person's newer device took the call, so this one stopped. */
 export type SfuStatus = "connected" | "reconnecting" | "ended" | "moved";
 
+export type SfuState = { mic: boolean; camera: boolean; screen: boolean; hand?: number | null };
+
 export interface SfuSession<T extends SfuTrack> {
   readonly sessionId: string;
   /** The newest media list. */
   readonly list: CallMediaList;
   publish(name: TrackName, track: T, layers?: LayerSpec[]): Promise<void>;
   unpublish(name: TrackName): Promise<void>;
-  /** What others see of me; also sent every 10 s as my heartbeat. */
-  setState(state: { mic: boolean; camera: boolean; screen: boolean }): void;
+  /** Sends `track` in a published one's place (a camera's background on or off), with no new offer. */
+  replace(name: TrackName, track: T): Promise<void>;
+  /** What others see of me (my hand among it); also sent every 10 s as my heartbeat. */
+  setState(state: SfuState): void;
   /** Shows a camera or screen at a layer, or stops it (null). Every other person's and agent's mic plays on its own. */
   want(identity: string, name: TrackName, layer: Layer | null): void;
   /** A newer media list (from `call.media`); older ones are ignored. */
@@ -129,7 +134,7 @@ export async function openSfu<T extends SfuTrack>(deps: SfuDeps<T>, first: { mic
   let pc = null as SfuPeer<T> | null;
   let sessionId = "";
   let list: CallMediaList = { version: -1, members: [], tracks: [] };
-  let state = { mic: first.mic !== null, camera: false, screen: false };
+  let state: SfuState = { mic: first.mic !== null, camera: false, screen: false };
   let status: SfuStatus = "connected";
   let closed = false;
   let rebuilding = false;
@@ -200,7 +205,7 @@ export async function openSfu<T extends SfuTrack>(deps: SfuDeps<T>, first: { mic
 
   const takeList = (next: CallMediaList) => {
     if (next.version < list.version) return;
-    list = { version: next.version, members: next.members, tracks: next.tracks };
+    list = { version: next.version, members: next.members, tracks: next.tracks, marks: next.marks ?? {} };
     lists.emit(list);
     scheduleSync();
   };
@@ -492,6 +497,16 @@ export async function openSfu<T extends SfuTrack>(deps: SfuDeps<T>, first: { mic
         const offer = await offerOf(pcNow);
         const res = (await deps.media({ op: "unpublish", sessionId, offer, mids: [mid] })) as { answer: Sdp };
         await pcNow.setRemoteDescription(res.answer);
+      }),
+    replace: (name, track) =>
+      run(async () => {
+        const p = published.get(name);
+        if (!p) return;
+        // A rebuild adds `p.track` to its new connection, so the old connection's sender may refuse meanwhile.
+        p.track = track;
+        await p.transceiver?.sender.replaceTrack(track).catch((error) => {
+          if (!rebuilding) throw error;
+        });
       }),
     setState(next) {
       state = { ...next };

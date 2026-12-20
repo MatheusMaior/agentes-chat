@@ -213,7 +213,7 @@ export const LookBubbles: Story = {
 };
 export const GroupedBubbles: Story = {
   name: "Look: grouped bubbles in a channel",
-  decorators: [inLook(look("bubbles", { tone: "ink" }))],
+  decorators: [inLook(look("bubbles"))],
   render: (args) => (
     <>
       <Message {...args} run="start">
@@ -266,6 +266,18 @@ export const CardInBubbles: Story = {
   ),
 };
 
+export const LookBubblesNeutral: Story = {
+  name: "Look: bubbles, neutral tone",
+  decorators: [inLook(look("bubbles", { tone: "ink" }))],
+  render: (args) => (
+    <>
+      <Message {...args} />
+      <Message {...args} own time="9:45 AM">
+        <MessageText>Thanks, Ada.</MessageText>
+      </Message>
+    </>
+  ),
+};
 export const LookBubblesStrong: Story = {
   name: "Look: bubbles, strong tone, no names or faces",
   decorators: [inLook(look("bubbles", { tone: "strong", names: false, faces: false }))],

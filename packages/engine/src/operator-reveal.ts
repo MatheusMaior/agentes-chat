@@ -167,7 +167,7 @@ export async function requireRequester(db: Executor, orgId: string, userId: stri
 }
 
 /** The app's own check, asked as a question: its refusal is a no, anything else it throws is not an answer. */
-async function passes(check: () => Promise<unknown>) {
+export async function passesCheck(check: () => Promise<unknown>) {
   try {
     await check();
     return true;
@@ -252,7 +252,7 @@ const confidentialMessage = confidentialThreadSql(
 
 /** Who the app gives a run's steps to: who may see the agent's runs, and reads the conversation it ran in. */
 const readsRunsOf = async (db: Database, orgId: string, userId: string, agentId: string, channelId: string) =>
-  (await passes(() => requireUsageAccess(db, userId, orgId, agentId))) &&
+  (await passesCheck(() => requireUsageAccess(db, userId, orgId, agentId))) &&
   (await readableChannelIds(db, orgId, userId, [channelId])).has(channelId);
 
 const findMessage: Find = async (db, orgId, { id }) => {
@@ -280,7 +280,7 @@ const findMessage: Find = async (db, orgId, { id }) => {
     // thread's mark was being committed keeps its words until `sealStragglers` seals it).
     confidential: false,
     failure: false,
-    seenBy: (userId) => passes(() => requireChannelAccess(db, userId, orgId, m.channelId)),
+    seenBy: (userId) => passesCheck(() => requireChannelAccess(db, userId, orgId, m.channelId)),
     ofRun: (run) => id === run.triggerMessageId || m.agentRunId === run.id,
     text: async () =>
       (
@@ -361,7 +361,7 @@ const findAgent: Find = async (db, orgId, { id }) => {
     confidential: false,
     has: a.has,
     failure: false,
-    seenBy: (userId) => passes(() => requireAgentDetails(db, userId, orgId, id)),
+    seenBy: (userId) => passesCheck(() => requireAgentDetails(db, userId, orgId, id)),
     ofRun: (run) => id === run.agentId,
     text: async () => (await db.select({ text: agents.instructions }).from(agents).where(where))[0]?.text ?? null,
   };
@@ -382,7 +382,7 @@ const findRoutine: Find = async (db, orgId, { id, field }) => {
     failure: false,
     // The app shows a routine's name to whoever sees it, and its instructions only to who reads it.
     seenBy: (userId) =>
-      passes(async () => {
+      passesCheck(async () => {
         const view = await getRoutineView(db, userId, orgId, id);
         if (field !== "name" && view.prompt === null) throw new ForbiddenError();
       }),
@@ -450,7 +450,7 @@ const findChannel: Find = async (db, orgId, { id }) => {
     confidential: false,
     has: c.has,
     failure: false,
-    seenBy: (userId) => passes(() => requireChannelAccess(db, userId, orgId, id)),
+    seenBy: (userId) => passesCheck(() => requireChannelAccess(db, userId, orgId, id)),
     ofRun: () => false,
     text: async () => (await db.select({ text: channels.name }).from(channels).where(where))[0]?.text ?? null,
   };
@@ -482,7 +482,7 @@ const findConnection: Find = async (db, orgId, { id, field }) => {
     failure: false,
     // A person's own connection is opened by that person alone (ADR 0099 addendum).
     seenBy: async (userId) =>
-      c.owner ? c.owner === userId : passes(() => requirePermission(db, userId, orgId, "read")),
+      c.owner ? c.owner === userId : passesCheck(() => requirePermission(db, userId, orgId, "read")),
     ofRun: () => false,
     text: async () => {
       const text = (await db.select({ text: column }).from(cc).where(where))[0]?.text ?? null;

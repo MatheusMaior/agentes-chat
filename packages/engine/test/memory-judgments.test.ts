@@ -86,6 +86,35 @@ describe("memory judgments: the judge's question", () => {
     ]);
   });
 
+  test("Jev answers memory relations on its own release (JEV_MEMORY_MODEL), apart from other judgments", async () => {
+    f = await setup();
+    const a = await insertContextItem(f.db, fact(f, "We host the app on Railway."));
+    const models: unknown[] = [];
+    const typesafe = (async (_url: string, init: RequestInit) => {
+      models.push((JSON.parse(String(init.body)) as { model: string }).model);
+      return Response.json({ answers: {} });
+    }) as unknown as typeof fetch;
+    const other = {
+      orgId: f.org.id,
+      kind: "stop_request",
+      state: {},
+      questions: { q: { type: "noul" as const, instructions: "?", criteria: { true: "y", false: "n" } } },
+    };
+    const pinned = createJevJudge({ key: "tk", gateway: f.gateway, fetch: typesafe });
+    await judgeRelations(pinned, fact(f, "Deploy is on Railway"), [a]);
+    await pinned.ask(other);
+    const set = createJevJudge({
+      key: "tk",
+      gateway: f.gateway,
+      fetch: typesafe,
+      model: "jev-9.0.0",
+      memoryModel: "jev-8.0.0",
+    });
+    await judgeRelations(set, fact(f, "Deploy is on Railway"), [a]);
+    await set.ask(other);
+    expect(models).toEqual(["jev-1.14.0", "jev-1.16.0", "jev-8.0.0", "jev-9.0.0"]);
+  });
+
   test("when the judge fails, there is no plan (the caller falls back to words)", async () => {
     f = await setup();
     await insertContextItem(f.db, fact(f, "We host the app on Railway."));

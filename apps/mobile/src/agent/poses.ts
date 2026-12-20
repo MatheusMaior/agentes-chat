@@ -1,6 +1,7 @@
 import {
   ACCESSORIES,
   type AccessoryName,
+  callPose,
   type Expression,
   idlePose,
   type Pose,
@@ -28,6 +29,15 @@ export function poseFor(mode: AgentMode, t: number, seed: number, reduced = fals
   }
   if (mode === "rest" || mode === "sleep") return sleepPose(reduced ? undefined : t, seed);
   return idlePose(t, seed, { every: 12, expressions: IDLE_EXPRESSIONS });
+}
+
+/**
+ * The pose with a nod its call sent at `nod.at` (the clock's seconds) playing on it, as the web's call faces play it;
+ * as it was once the nod is over, and with reduced motion.
+ */
+export function nodded(pose: Pose, t: number, nod: { at: number; amp: number } | undefined, reduced = false): Pose {
+  if (!nod || reduced) return pose;
+  return callPose(pose, { gesture: { kind: "nod", elapsed: t - nod.at, amp: nod.amp } }).pose;
 }
 
 /** A stable seed per agent (keeps several agents out of step), from any string such as its id. */

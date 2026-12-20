@@ -317,6 +317,21 @@ describe("what carries a tip", () => {
     expect(await shows(row("Trabalhando em #vendas", {}))).toBe("Trabalhando em #vendas");
   });
 
+  test("words taller than their line only by a glyph's overhang are whole; a line hidden below them is cut", async () => {
+    const header = (taller: number) => {
+      const button = page(
+        `<button aria-label="Menu do workspace">${ICON}<span data-tip-whole style="line-height: 18px; font-size: 15.5px">Logística</span></button>`,
+      );
+      const name = button.lastElementChild as HTMLElement;
+      Object.defineProperty(name, "clientHeight", { configurable: true, value: 18 });
+      Object.defineProperty(name, "scrollHeight", { configurable: true, value: 18 + taller });
+      return button;
+    };
+    // The "g" of a 15.5px name past its 18px line: the header never repeats in a tip the name it shows.
+    expect(await shows(header(3))).toBeNull();
+    expect(await shows(header(18))).toBe("Logística");
+  });
+
   test("a titled row's cut words are the tip's alone: its title is given back as written, a new one keeps them", async () => {
     const a = page(
       '<a href="/x" title="Trabalhando em #vendas"><span data-tip-whole>Ada</span><span data-tip-whole>Bia mandou uma linha longa</span></a>',

@@ -912,18 +912,20 @@ function PartRows({
               {...(light && deep ? { tone: { light, deep } } : {})}
               end={formatTokensShort(t, i18n.language, part.tokens)}
             >
-              <span className="uso-parts__lead">
-                {model ? (
-                  <>
-                    {tone && <i style={{ background: tone }} />}
-                    {part.provider && <ProviderLogo id={part.provider} size="xs" />}
-                  </>
-                ) : (
-                  <AgentAvatar agentId={key} size="xs" name={part.name} />
-                )}
-              </span>
-              <span className="uso-parts__name" data-raw={!/\s/.test(part.name) || undefined}>
-                {part.name}
+              <span className="uso-parts__line">
+                <span className="uso-parts__lead">
+                  {model ? (
+                    <>
+                      {tone && <i style={{ background: tone }} />}
+                      {part.provider && <ProviderLogo id={part.provider} size="xs" />}
+                    </>
+                  ) : (
+                    <AgentAvatar agentId={key} size="xs" name={part.name} />
+                  )}
+                </span>
+                <span className="uso-parts__name" data-raw={!/\s/.test(part.name) || undefined}>
+                  {part.name}
+                </span>
               </span>
             </FillBar>
             <small className="tabular">{line}</small>

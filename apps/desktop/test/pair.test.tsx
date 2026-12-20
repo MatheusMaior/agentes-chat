@@ -617,8 +617,7 @@ describe("pairing from the app", () => {
         // This Mac is the kit's dialog, drawn in a portal.
         const el = document.body;
         const norte = "Estúdio Norte";
-        // Until the pairing is read every workspace reads as not here yet (Allow): wait for Acme's agents' faces,
-        // whose hover says how many can use it.
+        // Both the pairing state and the workspace list have arrived once Acme has faces and Norte has an offer.
         await until(
           () =>
             rowOf(el, norte) &&
@@ -629,7 +628,10 @@ describe("pairing from the app", () => {
         expect(on("Horizonte")).toBe("true");
         // Where the workspace is, then its agents' faces.
         expect(rowOf(el, "Acme")?.querySelector("small")?.textContent).toMatch(/^agentes\.tail1234\.ts\.net/);
-        // One not here yet: Allow, never a switch.
+        // Expand the workspaces without access before allowing one of them.
+        const offers = rowOf(el, norte)?.closest("details");
+        expect(offers?.open).toBe(false);
+        await act(async () => offers?.querySelector("summary")?.click());
         expect(rowOf(el, norte)?.querySelector('[role="switch"]')).toBeNull();
         // Allow says it: where it is, nothing more.
         expect(rowOf(el, norte)?.querySelector("small")?.textContent).toBe("agentes.tail1234.ts.net");

@@ -16,7 +16,9 @@ import {
   type Pose,
 } from "../agent/engine.js";
 import { ORBIT_RING, orbitShades } from "../components/PixelSpinner";
+import { actorPad, drawHandBehind, type HandMotion, handGaze, handLevel } from "./hand";
 import type { G } from "./kit";
+import { drawOfficeLive, type OfficeView, officeMoment, officeScene, presence } from "./office";
 import { type Head, type Out, REACTIONS, type Reaction, reactionOf } from "./reactions";
 import { H, type Layers, M, SCENE_DRAWINGS, type Scene, sceneDrawing, W } from "./scenes";
 
@@ -37,6 +39,10 @@ export interface CameraFrame {
   nod?: { t0: number; amp: number };
   /** The reaction playing, `t0` as `nod`'s. */
   react?: { id: string; t0: number };
+  /** Its raised hand going up or down, `at` in ms of `performance.now()` (`./hand.ts`). */
+  hand?: HandMotion | null;
+  /** It sits in a shared office: drawn from its desk there, the others behind it (`./office.ts`). */
+  office?: OfficeView | null;
 }
 
 /** The ids drawn here, for the test that holds them to `./catalog.ts`. */
@@ -46,19 +52,22 @@ const now = () => performance.now() / 1000;
 
 /**
  * What the agent does this frame: listening looks where its worker says, thinking looks up, speaking follows its
- * voice; a nod or a reaction on top, which takes over the pose while it plays.
+ * voice; a nod or a reaction on top, which takes over the pose while it plays. The nod its worker sends as it picks the
+ * agent to answer comes with its turn to thinking: that nod plays first, looking at whom it answers, then it looks up.
  */
-function cameraPose(st: CameraFrame, t: number, still: boolean) {
+export function cameraPose(st: CameraFrame, t: number, still: boolean, hand: number, look: number | undefined) {
   let base: Pose = still
     ? { turn: [0, 0], blink: false, squash: 0 }
     : idlePose(t, st.seed, { active: st.mode === "thinking", expressions: [], every: 99 });
   let gaze: readonly [number, number] | null = null;
   let gesture: { kind: "nod" | "shake" | "wave" | "inhale"; elapsed: number; amp?: number } | null = null;
   let level = 0;
-  if (st.mode === "listening") {
+  const nodding = st.nod && !still && now() - st.nod.t0 < 0.8 ? { ...st.nod, e: now() - st.nod.t0 } : null;
+  if (look !== undefined) gaze = [look, 0.06];
+  else if (hand > 0 && st.mode === "listening") gaze = handGaze(hand);
+  else if (st.mode === "listening" || (st.mode === "thinking" && nodding)) {
     gaze = st.gaze ?? [still ? 0 : 0.1 * Math.sin(t * 0.3 + st.seed), 0.08];
-    const e = st.nod ? now() - st.nod.t0 : 99;
-    if (!still && e < 0.8 && st.nod) gesture = { kind: "nod", elapsed: e, amp: st.nod.amp };
+    if (nodding) gesture = { kind: "nod", elapsed: nodding.e, amp: nodding.amp };
   } else if (st.mode === "thinking") {
     base = {
       ...base,
@@ -236,8 +245,16 @@ export function drawCamera(canvas: HTMLCanvasElement, st: CameraFrame, still: bo
   if (!g) return false;
   work ??= { far: mk(LW, LH), mid: mk(LW, LH), front: mk(LW, LH) };
   actor ??= mk(8, 8);
-  const sc = sceneDrawing(st.scene);
-  const t = still ? 0 : now() + st.seed * 17;
+  const seat = st.office;
+  const sc = seat ? officeScene(seat.office, seat.desk) : sceneDrawing(st.scene);
+  const wall = Date.now();
+  // A shared office runs on the call's clock, so every camera in it, on every device, shows the same moment.
+  const t = still ? 0 : seat ? (wall - seat.clock0) / 1000 : now() + st.seed * 17;
+  const who = seat ? seat.office.desks[seat.desk]?.who : undefined;
+  const moment = seat ? officeMoment(seat.office, seat.walks, wall, still) : { walk: null, now: wall };
+  const there: { rise: number; look?: number } =
+    seat && who ? presence(seat.office, who, moment.walk, moment.now) : { rise: 0 };
+  const gone = there.rise >= 1;
   const k = Math.max(cw / W, ch / H);
   const ox = (cw - W * k) / 2;
   const oy = (ch - H * k) / 2;
@@ -254,6 +271,7 @@ export function drawCamera(canvas: HTMLCanvasElement, st: CameraFrame, still: bo
     l[key] = wg;
   }
   if (!still) sc.live?.(l, t, st.mode === "speaking" ? (st.level?.current ?? 0) : 0);
+  if (seat && who) drawOfficeLive(l.far, seat.office, who, moment.walk, moment.now, t, seat.speaking);
   g.imageSmoothingEnabled = false;
   g.clearRect(0, 0, cw, ch);
   const layer = (c: HTMLCanvasElement, depth: number) =>
@@ -261,15 +279,16 @@ export function drawCamera(canvas: HTMLCanvasElement, st: CameraFrame, still: bo
   layer(work.far, 0.35);
   layer(work.mid, 0.7);
   // The agent, lit by the room, with its shadow on what is behind it.
-  const { pose, hop, drop, tilt, lean, out, playing } = cameraPose(st, t, still);
+  const hand = handLevel(st.hand, performance.now(), still);
+  const { pose, hop, drop, tilt, lean, out, playing } = cameraPose(st, t, still, hand, there.look);
   const size = BODY * (1 + lean);
   const s = size * k;
-  const seat = sc.seat ?? 80;
+  const floor = sc.seat ?? 80;
   const gx = W / 2 - size / 2 + dx * 0.9;
-  const gy = seat - size + dy * 0.9 - hop * size + drop * size;
+  const gy = floor - size + dy * 0.9 - hop * size + drop * size - there.rise * (floor + 4);
   const ax = ox + gx * k;
   const ay = oy + gy * k;
-  const pad = Math.ceil(s * 0.25);
+  const pad = actorPad(s, hand > 0);
   const side = Math.ceil(s + pad * 2);
   if (actor.width !== side) {
     actor.width = side;
@@ -279,6 +298,7 @@ export function drawCamera(canvas: HTMLCanvasElement, st: CameraFrame, still: bo
   a.globalCompositeOperation = "source-over";
   a.clearRect(0, 0, side, side);
   const custom = !!(out.eyes || out.blush || out.paw);
+  if (hand > 0) drawHandBehind(a, pad, s, hand, st.color, t);
   drawAgent(a, pad, pad, s, {
     color: st.color,
     eyes: st.eyes,
@@ -318,13 +338,15 @@ export function drawCamera(canvas: HTMLCanvasElement, st: CameraFrame, still: bo
     g.drawImage(body, x - ax - s / 2, y - ay - s);
     g.restore();
   };
-  g.save();
-  g.globalAlpha = sc.night ? 0.32 : 0.16;
-  g.filter = "brightness(0)";
-  put(ax - pad - key.side * s * 0.07, ay - pad + s * 0.03 + (key.side === 0 ? s * 0.04 : 0));
-  g.restore();
-  put(ax - pad, ay - pad);
-  if (st.mode === "thinking" && !playing)
+  if (!gone) {
+    g.save();
+    g.globalAlpha = sc.night ? 0.32 : 0.16;
+    g.filter = "brightness(0)";
+    put(ax - pad - key.side * s * 0.07, ay - pad + s * 0.03 + (key.side === 0 ? s * 0.04 : 0));
+    g.restore();
+    put(ax - pad, ay - pad);
+  }
+  if (st.mode === "thinking" && !playing && !gone)
     orbit(g, ax + s * 0.94, ay - s * 0.02, Math.max(2, Math.round(s * 0.065)), still);
   layer(work.front, 1.35);
   if (playing?.r.fx) {

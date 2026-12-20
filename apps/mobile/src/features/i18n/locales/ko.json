@@ -204,6 +204,7 @@
     "view": {
       "title": "대화 보기",
       "sections": "섹션",
+      "sectors": "부서",
       "dms": "다이렉트 메시지",
       "channels": "채널"
     },
@@ -889,6 +890,7 @@
       "admin_ask_voice": "{{names}} 님이 음성 메시지를 켜 달라고 요청합니다",
       "admin_ask_connector": "{{names}}님이 {{service}} 연결을 요청했어요",
       "routine_paused_other": "루틴 일시 중지됨",
+      "routine_script_other": "루틴이 습관이 됨",
       "routine_stalled_other": "루틴이 컴퓨터를 기다리는 중",
       "agent_unreached_other": "루틴이 에이전트를 부르지 못했어요",
       "routine_waiting_plan_other": "루틴이 요금제 한도 초기화를 기다리는 중",
@@ -1021,7 +1023,8 @@
       "computers": "기기, 머신, 컴퓨터, 휴대폰",
       "storage": "파일, S3, 저장소",
       "import": "내보내기, 가져오기, 이전",
-      "audit": "로그, 기록"
+      "audit": "로그, 기록",
+      "captcha": "captcha, 확인, 브라우저, HTTPS, 허용량"
     }
   },
   "homeLayout": {
@@ -3262,6 +3265,7 @@
       "title": "통화 요약",
       "meta_other": "{{count}}분 · 통화 참여 {{people}}명",
       "minutes_other": "{{count}}분",
+      "seconds_other": "{{count}}초",
       "actionItems": "다음 할 일",
       "decisions": "결정 사항",
       "summary": "요약",

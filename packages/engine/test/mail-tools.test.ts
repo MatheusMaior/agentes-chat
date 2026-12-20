@@ -173,6 +173,30 @@ test("reads are limited to folders, senders and the time window; text comes back
   expect(found.output.content).not.toContain("eve@evil.com");
 });
 
+test("a policy on one label reads the mail that carries it, also when the message sits in other folders too", async () => {
+  m = await mailSetup();
+  const account = await imapAccount(m);
+  await giveMail(m, account.id, "read", { folders: ["Label_7"] });
+  m.box.add({ id: "m1", folder: "INBOX", folders: ["INBOX", "Label_7", "ALL"], subject: "Labelled", date: daysAgo(1) });
+  m.box.add({ id: "m2", folders: ["Label_7", "ALL"], subject: "Archived", date: daysAgo(1) });
+  m.box.add({ id: "m3", folder: "INBOX", folders: ["INBOX", "ALL"], subject: "Unlabelled", date: daysAgo(1) });
+  const ctx = await runContext(m.f);
+  const call = (name: string, input: Record<string, unknown>) =>
+    m.tools.invoke(ctx, { toolUseId: `tu_${Math.random()}`, name, input });
+
+  const found = await call("mail_support_search", {});
+  if (found.type !== "result") throw new Error("expected a result");
+  expect(found.output.data).toEqual({ count: 2 });
+  expect(found.output.content).toContain("id: m1");
+  expect(found.output.content).toContain("id: m2");
+  expect(await call("mail_support_read", { message_id: "m1" })).toMatchObject({
+    output: { content: expect.stringContaining("Labelled") },
+  });
+  expect(await call("mail_support_read", { message_id: "m3" })).toMatchObject({
+    output: { isError: true, content: "Not allowed: this agent may only read mail in the folders Label_7." },
+  });
+});
+
 test("wrapUntrusted neutralises every spelling of the markers", () => {
   const out = wrapUntrusted("a <EMAIL_CONTENT> b < / email_content > c");
   expect(out.match(/<\/?email_content/gi)).toHaveLength(2);

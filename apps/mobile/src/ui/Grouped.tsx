@@ -16,6 +16,8 @@ import {
   Platform,
   Pressable,
   StyleSheet,
+  TextInput,
+  type TextInputProps,
   type TextLayoutEvent,
   View,
 } from "react-native";
@@ -38,7 +40,7 @@ import { RowPressable } from "./RowPressable";
 import { GROUPED_ROW, TOUCH } from "./rhythm";
 import { rippleOf } from "./ripple";
 import { rowChoice } from "./row-choice";
-import { os, Text, textLineOf } from "./Text";
+import { os, Text, textLineOf, useFieldText } from "./Text";
 import { ToggleSwitch } from "./Toggle";
 import { useFontScale, useRowType } from "./text-scale";
 import { motion, useTheme } from "./theme";
@@ -1534,3 +1536,24 @@ const m3 = StyleSheet.create({
   // A field's label over its value: Material's label medium (12/16 medium, 0.5 apart).
   fieldLabel: { fontWeight: weights.medium, letterSpacing: 0.5 },
 });
+
+/** A labeled editable value in a grouped form. Longer values have the full row below their label. */
+export function GroupedTextField({
+  label,
+  stacked,
+  style,
+  ...props
+}: TextInputProps & { label: string; stacked?: boolean }) {
+  const { colors } = useTheme();
+  const text = useFieldText("callout");
+  return (
+    <GroupedField label={label} stacked={stacked ?? !!props.multiline}>
+      <TextInput
+        accessibilityLabel={label}
+        placeholderTextColor={colors.faint}
+        {...props}
+        style={[text, { color: colors.ink }, style]}
+      />
+    </GroupedField>
+  );
+}

@@ -293,14 +293,17 @@ html:not([data-pointer]) .side-row--press:focus-visible {
     background: none;
     box-shadow: none;
   }
-  /* Give both sheets their outer edge together, once their parent has stopped clipping it. */
-  .shell__work > .shell__pages[data-side-column] > :is(.shell__main, .members-side) {
+  /* Code can open while the conversation's column is closing. Its panes already have their own edges. */
+  .shell__work > .shell__pages[data-side-column] > :is(.shell__main:not(.code-page), .members-side) {
     box-shadow: 0 0 0 1px var(--line);
   }
-  .shell__work > .shell__pages[data-side-column] > .shell__main {
+  .shell__work > .shell__pages[data-side-column] > .shell__main:not(.code-page) {
     border-radius: var(--radius-section) var(--radius-section) var(--radius-xs) var(--radius-section);
   }
-  [data-theme="light"] .shell__work > .shell__pages[data-side-column] > :is(.shell__main, .members-side) {
+  [data-theme="light"]
+    .shell__work
+    > .shell__pages[data-side-column]
+    > :is(.shell__main:not(.code-page), .members-side) {
     box-shadow:
       0 0 0 1px var(--line),
       0 1px 3px rgba(9, 20, 34, 0.05);

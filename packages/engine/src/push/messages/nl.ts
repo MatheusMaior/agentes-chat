@@ -29,6 +29,8 @@ export const strings: Partial<PushStrings> = {
   agentUnreachedBody: "Alleen de mensen met wie de agent werkt kunnen met hem praten. Tik om het toe te staan.",
   routineStalledTitle: "Een routine wacht op zijn computer",
   routineStalledBody: (c) => `Hij draait zodra ${c} terug is.`,
+  routinesStalledTitle: (n) => `${n} routines wachten op hun computer`,
+  routinesStalledBody: (c) => `Ze draaien zodra ${c} terug is.`,
   routineWaitingPlanTitle: "Een routine wacht tot het abonnement weer vrij is",
   routineWaitingPlanBody: "Hij draait zodra de limiet van het abonnement is gereset.",
   planResetUnknownTitle: (p) => `${p} zei niet wanneer de limiet wordt gereset`,

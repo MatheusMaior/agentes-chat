@@ -13,10 +13,20 @@ import {
 } from "@agenteschat/client";
 import { connectedIds, connectedItems, personalAllowed } from "@agenteschat/client/lib/connected";
 import { connectChoices } from "@agenteschat/client/lib/connector-use";
+import { isServerUrl } from "@agenteschat/client/lib/custom-tools";
 import { choiceOf } from "@agenteschat/client/lib/mail";
 import { ownerScopeOf } from "@agenteschat/client/lib/owner-split";
 import { can } from "@agenteschat/client/lib/permissions";
-import { Button, Dialog, DialogSections, Icon, type IconName, SearchField } from "@agenteschat/ui";
+import { markedParts, rankStore } from "@agenteschat/client/lib/store-search";
+import {
+  Button,
+  Dialog,
+  DialogSections,
+  Icon,
+  type IconName,
+  SearchSuggest,
+  type SearchSuggestOption,
+} from "@agenteschat/ui";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -24,7 +34,7 @@ import { type AppStoreRequest, appStoreReturn } from "@/components/app-store-con
 import { ConnectFlow, type FlowState, useConnectorReturn } from "@/components/ConnectFlow";
 import {
   type CatalogEntry,
-  matchEntries,
+  findEntries,
   ServiceDialog,
   StoreEmpty,
   StoreFeatured,
@@ -58,8 +68,26 @@ const CATEGORY_ICONS: Record<StoreTab, IconName> = {
   appStores: "phone",
 };
 
-/** The list's mark while a search shows: no category is the page then. */
+/** The list's mark while a search's results show: no category is the page then. */
 const SEARCHING = "search";
+
+/** How many services the search suggests as it is typed, and categories after them; the rest are its results. */
+const SUGGESTED_APPS = 6;
+const SUGGESTED_CATEGORIES = 2;
+
+/** A suggestion's value: a service by its key, a category, or a way to connect by address. */
+const APP = "app:";
+const CATEGORY = "category:";
+const ADDRESS = "~address";
+const OTHER = "~other";
+
+/** A name with what was typed in it heavier (`rankStore`'s marks). */
+function Marked({ text, marks }: { text: string; marks: [number, number][] }) {
+  return markedParts(text, marks).map((part, i) =>
+    // biome-ignore lint/suspicious/noArrayIndexKey: parts of one fixed text
+    part.mark ? <b key={i}>{part.text}</b> : part.text,
+  );
+}
 
 /** How long a closing dialog takes to leave (`--dur-fast` and a frame): the store lets go after it. */
 const CLOSE_MS = 200;
@@ -67,11 +95,13 @@ const CLOSE_MS = 200;
 /**
  * The app store ("Loja de apps"), one dialog over whatever page opened it (ADR 0016 addendum of 2026-12-13): the
  * categories in a list beside the page, "Featured" first (the suggestions as features, then a row of services per
- * category), a search over every service, and a line per service that opens its page over the store, where it
- * connects; a service the store doesn't list connects by its address in the connect dialog. Connecting goes straight
- * to the service's page and comes back to the page the store was over (`appStoreReturn`), where connecting ends (the
- * app's routine and one notice with Ajustar): who manages apps adds the team's, everyone else their own, and
- * "Configurações avançadas" on a service's page opens what that assumes. Who manages apps also installs plugins on an
+ * category), a search over every service on top of that list (addendum of 2026-12-17: as it is typed it suggests
+ * services and categories, Enter or its last row shows every result as the page), and a line per service that opens
+ * its page over the store, where it connects; a service the store doesn't list connects by its address in the connect
+ * dialog, which a typed address offers at once. Connecting goes straight to the service's page and comes back to the
+ * page the store was over (`appStoreReturn`), where connecting ends (the app's routine and one notice with Ajustar):
+ * who manages apps adds the team's, everyone else their own, and "Configurações avançadas" on a service's page opens
+ * what that assumes. Who manages apps also installs plugins on an
  * agent (ADR 0280). What is connected is cared for in Settings › Apps, which "Manage apps" opens.
  */
 export function AppStore({ request, onClose }: { request: AppStoreRequest; onClose: () => void }) {
@@ -104,7 +134,9 @@ export function AppStore({ request, onClose }: { request: AppStoreRequest; onClo
   const pluginCatalog = usePluginCatalog(org.id, admin);
   const installs = usePlugins(org.id, admin);
   const [tab, setTab] = useState<StoreTab>("featured");
+  // What is typed, and the search whose results are the page (Enter, or the suggestions' last row).
   const [q, setQ] = useState("");
+  const [sought, setSought] = useState("");
   const defs = catalog.data?.connectors ?? [];
   const personal = !admin;
   // Connected, for the viewer: the team's for who adds the team's, else their own.
@@ -171,13 +203,65 @@ export function AppStore({ request, onClose }: { request: AppStoreRequest; onClo
     const timer = window.setTimeout(onClose, CLOSE_MS);
     return () => window.clearTimeout(timer);
   }, [open, onClose]);
-  const needle = q.trim();
-  const found = needle ? matchEntries(t, entries, needle) : [];
+  const typed = q.trim();
+  const needle = sought.trim();
+  const found = needle ? findEntries(entries, needle) : [];
   // Any service by its address: the connect dialog itself says what to paste.
   const other = () => setFlow({ step: 0, def: null, personal });
   const pick = (e: CatalogEntry) => setApp(e.key);
   const tabs: StoreTab[] = ["featured", ...categories];
   const listed = entries.filter((e) => e.category === tab);
+  const categoryName = (c: StoreTab) =>
+    c === "featured" ? t("connectors.store.featured") : t(`connectors.category.${c}`);
+  const clear = () => {
+    setQ("");
+    setSought("");
+  };
+  // As it is typed: a server's address connects by it; else the closest services, then the categories it names.
+  const hits = typed ? findEntries(entries, typed) : [];
+  const shelves = typed ? rankStore(categories, typed, (c) => ({ name: categoryName(c), aliases: [c] })) : [];
+  const address = isServerUrl(typed) ? typed : null;
+  const grouped = hits.length > 0 && shelves.length > 0;
+  const nothing = hits.length === 0 && shelves.length === 0 && !address;
+  const suggestions: SearchSuggestOption[] = [
+    ...(address
+      ? [{ value: ADDRESS, label: t("connectors.otherConnect"), description: address, leading: <Icon name="link" /> }]
+      : []),
+    ...hits.slice(0, SUGGESTED_APPS).map(({ item: e, marks }) => ({
+      value: `${APP}${e.key}`,
+      label: <Marked text={e.name} marks={marks} />,
+      leading: e.icon("sm"),
+      // As the store's rows: connected, coming soon (or off on this server), else the shelf it is on.
+      side: e.connected ? (
+        <span className="store-suggest-ok">{t("connectors.store.connected")}</span>
+      ) : !e.available ? (
+        <>
+          <Icon name="lock" size={14} />
+          {t("connectors.soon")}
+        </>
+      ) : (
+        t(`connectors.category.${e.category}`)
+      ),
+      disabled: e.soon,
+      ...(grouped ? { group: "apps" } : {}),
+    })),
+    ...shelves.slice(0, SUGGESTED_CATEGORIES).map(({ item: c, marks }) => ({
+      value: `${CATEGORY}${c}`,
+      label: <Marked text={categoryName(c)} marks={marks} />,
+      leading: <Icon name={CATEGORY_ICONS[c]} />,
+      ...(grouped ? { group: "categories" } : {}),
+    })),
+    // Nothing matches: the way in for a service the store doesn't list.
+    ...(nothing ? [{ value: OTHER, label: t("connectors.otherConnect"), leading: <Icon name="link" /> }] : []),
+  ];
+  const onSuggestion = (option: SearchSuggestOption) => {
+    if (option.value === ADDRESS && address) setFlow({ step: 0, def: null, url: address, personal });
+    else if (option.value === OTHER) other();
+    else if (option.value.startsWith(CATEGORY)) {
+      clear();
+      setTab(option.value.slice(CATEGORY.length) as StoreTab);
+    } else setApp(option.value.slice(APP.length));
+  };
 
   return (
     <>
@@ -188,6 +272,12 @@ export function AppStore({ request, onClose }: { request: AppStoreRequest; onClo
         closeLabel={t("common.close")}
         size="xl"
         className="app-store"
+        // Esc leaves a search first (its results, what is typed), then the store.
+        onEscapeKeyDown={(e) => {
+          if (!q && !sought) return;
+          e.preventDefault();
+          clear();
+        }}
         actions={
           <Button asChild size="sm" variant="ghost" icon="settings">
             <Link
@@ -200,35 +290,49 @@ export function AppStore({ request, onClose }: { request: AppStoreRequest; onClo
           </Button>
         }
       >
-        <div className="ac-dialog__tools">
-          <SearchField
-            size="sm"
-            className="app-store__search"
-            aria-label={t("connectors.search")}
-            placeholder={t("connectors.searchPlaceholder")}
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            onClear={() => setQ("")}
-            clearLabel={t("filters.clearSearch")}
-          />
-        </div>
         <DialogSections
           label={t("connectors.categories")}
-          sections={tabs.map((c) => ({
-            value: c,
-            label: c === "featured" ? t("connectors.store.featured") : t(`connectors.category.${c}`),
-            icon: <Icon name={CATEGORY_ICONS[c]} />,
-          }))}
+          sections={tabs.map((c) => ({ value: c, label: categoryName(c), icon: <Icon name={CATEGORY_ICONS[c]} /> }))}
           value={needle ? (SEARCHING as StoreTab) : tab}
           onValueChange={(c) => {
-            setQ("");
+            clear();
             setTab(c);
           }}
+          search={
+            <SearchSuggest
+              value={q}
+              onValueChange={(v) => {
+                setQ(v);
+                // An empty field is no search: the category comes back.
+                if (!v.trim()) setSought("");
+              }}
+              options={suggestions}
+              onPick={onSuggestion}
+              onSubmit={setSought}
+              submitLabel={hits.length > 0 ? t("connectors.store.seeResults", { count: hits.length }) : undefined}
+              emptyText={nothing ? t("connectors.empty", { q: typed }) : undefined}
+              groupLabel={(g) => (g === "apps" ? t("connectors.store.apps") : t("connectors.categories"))}
+              labels={{
+                search: t("connectors.search"),
+                list: t("connectors.store.suggestions"),
+                clear: t("filters.clearSearch"),
+              }}
+              placeholder={t("connectors.search")}
+            />
+          }
         >
           <div className="store">
             {needle ? (
               found.length > 0 ? (
-                <StoreRows entries={found} onOpen={pick} />
+                <>
+                  <section className="store-sec" aria-labelledby="store-results">
+                    <div className="store-sec__head">
+                      <h3 id="store-results">{t("connectors.store.results", { count: found.length, q: needle })}</h3>
+                    </div>
+                    <StoreRows entries={found.map((hit) => hit.item)} onOpen={pick} />
+                  </section>
+                  <StoreFoot onOther={other} />
+                </>
               ) : (
                 <StoreEmpty query={needle} onOther={other} />
               )

@@ -210,11 +210,13 @@ html:not([data-pointer]) button.wg__title:focus-visible {
  * sentence on hover). Under a number it sits right under it and how it moved, and the trend takes the rest of the
  * card; after any other block it closes the card. After a failure it says why on the same line, the way out beside it.
  * With nothing to say, its face and name close the card; a wait says what for in the same place. No hairline: the card
- * is one surface.
+ * is one surface. Its row aligns by baseline: the way out stands on the balloon's words, and the row keeps to its top
+ * when it takes the card's free height.
  */
 .wg__say {
   display: flex;
   flex: none;
+  align-items: baseline;
   min-width: 0;
   padding: 0 20px 16px;
 }
@@ -223,9 +225,6 @@ html:not([data-pointer]) button.wg__title:focus-visible {
 }
 /* Under a number with no trend, the balloon takes the card's free height so it stays right under the number; with a
    trend after it, the trend takes that height and runs to the card's bottom. */
-.wg[data-kind="kpi"] > .wg__say {
-  align-items: flex-start;
-}
 .wg[data-kind="kpi"] > .wg__say:not(:has(+ .wg__bleed)) {
   flex: 1 1 auto;
 }
@@ -249,21 +248,21 @@ html:not([data-pointer]) button.wg__title:focus-visible {
 }
 .wg__line {
   flex: 1;
+  /* The balloon's baseline is its words', not its face's: what follows the balloon on its row stands on them. Its face
+     still centres on them, as tall as their line. */
+  align-self: baseline;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* After a failure, the way out beside the balloon (Resolve, Connect) on its words' line, never wrapping: the balloon
-   gives way first. */
+/* After a failure, the way out beside the balloon (Resolve, Connect) on its words' baseline and in their type, never
+   wrapping: the balloon gives way first. */
 .wg__sayact {
   flex: none;
-  /* At the balloon's foot, its words' middle as high as the balloon's: 4 + half of 20 = its 5 + half of 18. */
-  align-self: flex-end;
   margin-left: var(--space-2);
-  padding-bottom: var(--space-1);
   font-size: 13px;
-  line-height: 20px;
+  line-height: 18px;
   white-space: nowrap;
 }
 /* At work, the step opens the balloon ("Reading GitHub"): its words are written to follow the agent's name. */

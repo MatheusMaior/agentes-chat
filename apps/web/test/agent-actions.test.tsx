@@ -305,6 +305,29 @@ describe("receipts under the agent's reply", () => {
     expect(group.textContent).toContain("Criei a página Prompt por evento na wiki");
   });
 
+  test("a scope change links to Skills and a teammate's personal skill has no receipt here", async () => {
+    await open(
+      withActions([
+        action({
+          kind: "skill.scope_changed",
+          target: { type: "skill", id: "sk-1" },
+          params: { name: "weekly", scope: "team" },
+        }),
+        action({
+          id: "act-2",
+          kind: "skill.created",
+          requestedByUserId: "someone-else",
+          target: { type: "skill", id: "sk-2" },
+          params: { name: "draft", scope: "personal" },
+        }),
+      ]),
+    );
+    const row = receipts();
+    expect(row.textContent).toContain("Compartilhei weekly com o time");
+    expect(row.textContent).not.toContain("draft");
+    expect(within(row).getByRole("link", { name: "weekly" }).getAttribute("href")).toBe(`/org/${ORG_ID}/skills/sk-1`);
+  });
+
   test("what it learned or how it works takes no receipt: the reply's own words say it", async () => {
     await open(
       withActions([

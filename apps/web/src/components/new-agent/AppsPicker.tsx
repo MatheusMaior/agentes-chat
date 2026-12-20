@@ -50,8 +50,10 @@ export function AppsPickerDialog({
   const offered = connectors.filter(
     (d) => d.available && !d.soon && (!hiddenWithoutComposio(d) || connected.has(d.id)),
   );
-  const found = searchCatalog(offered, q, (d) => `${connectorName(t, d)} ${connectorDescription(t, d)}`);
-  const byName = (a: ConnectorDef, b: ConnectorDef) => connectorName(t, a).localeCompare(connectorName(t, b));
+  const found = searchCatalog(t, offered, q);
+  // Searching, the closest first (`searchCatalog`'s order); else by name.
+  const byName = (a: ConnectorDef, b: ConnectorDef) =>
+    q.trim() ? 0 : connectorName(t, a).localeCompare(connectorName(t, b));
   const top = suggested.flatMap((id) => found.filter((d) => d.id === id));
   const rest = found.filter((d) => !suggested.includes(d.id));
   // The rest: what is connected here first (one click away), then the catalog by name.

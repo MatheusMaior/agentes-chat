@@ -121,7 +121,7 @@ describe("personal skills, split as the Vault splits (ADR 0144)", () => {
     expect((await agentSkillByName(f.db, f.org.id, f.agent.id, "email-tone", others.id))?.id).toBe(team.id);
   });
 
-  test("a skill an agent makes when a person asks is that person's, where the workspace has more than one", async () => {
+  test("the requester can choose a personal skill even in a shared workspace", async () => {
     f = await setup({ skillTools: true });
     const member = await addMember(f.db, f.org.id, "member", "walter");
     const run = await runFor(member.id);
@@ -137,7 +137,12 @@ describe("personal skills, split as the Vault splits (ADR 0144)", () => {
     const r = await f.tools?.invoke(ctx, {
       toolUseId: "tu_personal",
       name: "create_skill",
-      input: { name: "email-tone", description: "How Walter writes e-mails.", body: "# Steps\n1. Short." },
+      input: {
+        scope: "personal",
+        name: "email-tone",
+        description: "How Walter writes e-mails.",
+        body: "# Steps\n1. Short.",
+      },
     });
     if (r?.type !== "result") throw new Error("expected a result");
     expect(r.output.isError).toBeFalsy();

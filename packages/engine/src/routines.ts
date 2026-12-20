@@ -51,8 +51,8 @@ import {
 } from "./connector-triggers";
 import { type ContextDeps, schedulesOf } from "./context/summaries";
 import { corvusSkipScheduledRoutine } from "./corvus";
-import { nextCronTime, zonedTimeForward } from "./cron";
-import { dashboardRights, viewerOf } from "./dashboards/access";
+import { cronOccurrences, nextCronTime, zonedTimeForward } from "./cron";
+import { requireWidget, viewerOf, widgetRights } from "./dashboards/access";
 import { isWidgetChangeRun, widgetFiring, widgetRunStarting } from "./dashboards/refresh-fire";
 import { widgetChangeOf, widgetRoutineGone, widgetRoutineHeld } from "./dashboards/refresh-ledger";
 import { openDm } from "./dms";
@@ -114,6 +114,19 @@ import {
 import { inboundOfRun } from "./routine-inbound";
 import { afterRoutineRunEnded, endRoutineRun } from "./routine-ledger";
 import { startRoutineRun } from "./routine-room";
+import { hasPreparedAction, scriptWork } from "./routine-scripts/guards";
+import { latestScript, NO_SCRIPT_LINE, retireScript, scriptableKind } from "./routine-scripts/store";
+import {
+  habitFits,
+  latestScripts,
+  type RoutineRunScriptMark,
+  type RoutineScriptDetail,
+  type RoutineScriptView,
+  runScriptMark,
+  scriptDetailOf,
+  scriptViewOf,
+} from "./routine-scripts/views";
+import { scriptableWidget } from "./routine-scripts/widget";
 import { pauseRoutine, personCanPost, type RoutinePausedReason } from "./routine-state";
 import {
   cronToRule,
@@ -157,6 +170,7 @@ const {
   webhookEndpoints,
   dashboards,
   dashboardWidgets,
+  dashboardWidgetRecipes,
   connectorConnections,
 } = schema;
 
@@ -330,6 +344,8 @@ export interface RoutineRunView {
   refused?: true;
   /** A webhook routine's run: how many calls it carried (readers only; who manages it reads them, `routineRunCalls`). */
   calls?: number;
+  /** What its script did (ADR 0317): alone (active), handed to the agent, or beside the agent in shadow or a recheck. */
+  script?: RoutineRunScriptMark;
   finishedAt: string | null;
 }
 
@@ -415,6 +431,18 @@ export interface RoutineView {
   ahead: RoutineAheadView[];
   /** A widget's routine (ADR 0135 §4): the widget it redoes, which it opens; absent for any other routine. */
   widget?: { id: string; dashboardId: string; title: string } | null;
+  /**
+   * Its script (ADR 0317 §5): proving itself in shadow, doing the scheduled firings, or retired lately (why it went);
+   * null when it has none. Its description only for who reads its instructions.
+   */
+  script: RoutineScriptView | null;
+  /**
+   * Whether its agent may make it a habit (`routines.scripts_allowed`, off by default): off, its habit retired at once
+   * and its agent does every firing, never asked for one (ADR 0317 §5).
+   */
+  scriptsAllowed: boolean;
+  /** A habit fits it, allowed or not (`habitFits`): its page shows the switch then, or while it has one. */
+  scriptable: boolean;
 }
 
 export interface RoutineInput {
@@ -492,12 +520,6 @@ const widgetIdOf = (r: RoutineRow) => {
   return t.type === "widget" ? t.widgetId : "";
 };
 
-/** The board of a widget routine's widget ('' for any other routine). */
-const widgetBoardOf = (r: RoutineRow) => {
-  const t = targetOf(r);
-  return t.type === "widget" ? t.dashboardId : "";
-};
-
 /**
  * Routines lists a widget's routine only while the widget updates on a schedule (ADR 0135 §4): one that updates only
  * when asked has no slot of its own to show.
@@ -513,13 +535,7 @@ export function nextRoutineTime(r: Pick<RoutineRow, "rule" | "cron" | "timezone"
 /** Slots of a scheduled routine in [from, to) (the calendar). */
 export function routineSlots(r: Pick<RoutineRow, "rule" | "cron" | "timezone">, from: Date, to: Date, limit = 200) {
   if (r.rule) return ruleOccurrences(r.rule as unknown as ScheduleRule, from, to, limit);
-  const out: Date[] = [];
-  let at = r.cron ? nextCronTime(r.cron, r.timezone ?? "UTC", new Date(from.getTime() - 1)) : null;
-  while (at && at < to && out.length < limit) {
-    out.push(at);
-    at = nextCronTime(r.cron as string, r.timezone ?? "UTC", at);
-  }
-  return out;
+  return r.cron ? cronOccurrences(r.cron, r.timezone ?? "UTC", from, to, limit) : [];
 }
 
 function triggerOf(
@@ -824,6 +840,10 @@ function runView(run: RunRow, details: RunDetails, detailed: boolean): RoutineRu
       ? { refused: true as const }
       : {}),
     ...(detailed && calls !== null ? { calls } : {}),
+    // A blocked report is an attempt in the ledger, never a completed habit in the history.
+    ...(run.script && (run.script.mode !== "active" || status === "reported" || status === "silent")
+      ? { script: runScriptMark(run.script) }
+      : {}),
     finishedAt: run.finishedAt?.toISOString() ?? null,
   };
 }
@@ -997,68 +1017,70 @@ async function views(
   const inWeek = and(eq(routineRuns.orgId, orgId), inArray(routineRuns.routineId, ids), gte(routineRuns.at, since));
   const webhookOf = (r: RoutineRow) => (r.triggerType === "event" ? EVENT_WEBHOOK[r.event as RoutineEvent] : undefined);
   const wantedHooks = [...new Set(rows.flatMap((r) => webhookOf(r) ?? []))];
-  const [details, rights, watches, hookKeys, weekRows, usageRows, agentRows, hookRows, ahead] = await Promise.all([
-    runDetails(db, orgId, recentRows),
-    viewerRights(db, orgId, rows, viewerId),
-    watchesOf(
-      db,
-      rows.filter((r) => r.event === "email.received").map((r) => r.id),
-    ),
-    routineHookKeys(
-      db,
-      rows.filter((r) => r.event === WEBHOOK_EVENT).map((r) => r.id),
-    ),
-    db
-      .select({
-        routineId: routineRuns.routineId,
-        status: routineRuns.status,
-        runs: sql<number>`count(*)::int`,
-        started: sql<number>`count(${routineRuns.agentRunId})::int`,
-      })
-      .from(routineRuns)
-      .where(inWeek)
-      .groupBy(routineRuns.routineId, routineRuns.status),
-    // Every usage row of a week of runs: the list's heaviest read, asked again on each run event by every open app.
-    // A minute-old sum is fine for "this week".
-    (caches.routineWeekUsage as TtlCache<RoutineWeekUsage[]>).getOrLoad(
-      `${orgId}:${[...ids].sort().join(",")}`,
-      async () =>
-        db
-          .select({
-            routineId: routineRuns.routineId,
-            tokens: sql<string>`coalesce(sum(${TOKENS}), 0)`,
-            cost: sql<string>`coalesce(sum(${usageRecords.costNanoUsd}), 0)`,
-            plan: sql<boolean>`coalesce(bool_or(${usageRecords.billedTo} = 'plan'), false)`,
-            api: sql<boolean>`coalesce(bool_or(${usageRecords.billedTo} <> 'plan'), false)`,
-          })
-          .from(routineRuns)
-          .innerJoin(usageRecords, eq(usageRecords.runId, routineRuns.agentRunId))
-          .where(inWeek)
-          .groupBy(routineRuns.routineId),
-    ),
-    db
-      .select({
-        id: agents.id,
-        brain: agents.brain,
-        machineId: agents.machineId,
-      })
-      .from(agents)
-      .where(and(eq(agents.orgId, orgId), inArray(agents.id, [...new Set(rows.map((r) => r.agentId))]))),
-    lookup(wantedHooks, () =>
+  const [details, rights, watches, hookKeys, weekRows, usageRows, agentRows, hookRows, ahead, scripts] =
+    await Promise.all([
+      runDetails(db, orgId, recentRows),
+      viewerRights(db, orgId, rows, viewerId),
+      watchesOf(
+        db,
+        rows.filter((r) => r.event === "email.received").map((r) => r.id),
+      ),
+      routineHookKeys(
+        db,
+        rows.filter((r) => r.event === WEBHOOK_EVENT).map((r) => r.id),
+      ),
       db
-        .selectDistinct({ provider: webhookEndpoints.provider })
-        .from(webhookEndpoints)
-        .where(
-          and(
-            eq(webhookEndpoints.orgId, orgId),
-            isNull(webhookEndpoints.revokedAt),
-            isNotNull(webhookEndpoints.lastDeliveryAt),
-            inArray(webhookEndpoints.provider, wantedHooks),
+        .select({
+          routineId: routineRuns.routineId,
+          status: routineRuns.status,
+          runs: sql<number>`count(*)::int`,
+          started: sql<number>`count(${routineRuns.agentRunId})::int`,
+        })
+        .from(routineRuns)
+        .where(inWeek)
+        .groupBy(routineRuns.routineId, routineRuns.status),
+      // Every usage row of a week of runs: the list's heaviest read, asked again on each run event by every open app.
+      // A minute-old sum is fine for "this week".
+      (caches.routineWeekUsage as TtlCache<RoutineWeekUsage[]>).getOrLoad(
+        `${orgId}:${[...ids].sort().join(",")}`,
+        async () =>
+          db
+            .select({
+              routineId: routineRuns.routineId,
+              tokens: sql<string>`coalesce(sum(${TOKENS}), 0)`,
+              cost: sql<string>`coalesce(sum(${usageRecords.costNanoUsd}), 0)`,
+              plan: sql<boolean>`coalesce(bool_or(${usageRecords.billedTo} = 'plan'), false)`,
+              api: sql<boolean>`coalesce(bool_or(${usageRecords.billedTo} <> 'plan'), false)`,
+            })
+            .from(routineRuns)
+            .innerJoin(usageRecords, eq(usageRecords.runId, routineRuns.agentRunId))
+            .where(inWeek)
+            .groupBy(routineRuns.routineId),
+      ),
+      db
+        .select({
+          id: agents.id,
+          brain: agents.brain,
+          machineId: agents.machineId,
+        })
+        .from(agents)
+        .where(and(eq(agents.orgId, orgId), inArray(agents.id, [...new Set(rows.map((r) => r.agentId))]))),
+      lookup(wantedHooks, () =>
+        db
+          .selectDistinct({ provider: webhookEndpoints.provider })
+          .from(webhookEndpoints)
+          .where(
+            and(
+              eq(webhookEndpoints.orgId, orgId),
+              isNull(webhookEndpoints.revokedAt),
+              isNotNull(webhookEndpoints.lastDeliveryAt),
+              inArray(webhookEndpoints.provider, wantedHooks),
+            ),
           ),
-        ),
-    ),
-    routinesAhead(db, orgId, ids, viewerId, now),
-  ]);
+      ),
+      routinesAhead(db, orgId, ids, viewerId, now),
+      latestScripts(db, orgId, ids),
+    ]);
   const hooked = new Set(hookRows.map((h) => h.provider));
   // A pull request's events also come without a webhook where the app is installed or GitHub connected.
   const githubReaches = rows.some((r) => isGitHubPrEvent(r.event)) && (await githubEventsReach(db, orgId));
@@ -1080,11 +1102,31 @@ async function views(
   const widgetIds = [...new Set(rows.map(widgetIdOf).filter(Boolean))];
   const widgetRows = await lookup(widgetIds, () =>
     db
-      .select({ id: dashboardWidgets.id, dashboardId: dashboardWidgets.dashboardId, title: dashboardWidgets.title })
+      .select({
+        id: dashboardWidgets.id,
+        dashboardId: dashboardWidgets.dashboardId,
+        title: dashboardWidgets.title,
+        // Whether a script may redo it (`scriptableWidget`): its block isn't read for a list, only whether it has one.
+        draft: dashboardWidgets.draft,
+        alertEnabled: dashboardWidgets.alertEnabled,
+        kind: dashboardWidgets.kind,
+        format: dashboardWidgets.format,
+        shaped: sql<boolean>`${dashboardWidgets.spec} is not null`,
+        recipe: dashboardWidgetRecipes.widgetId,
+      })
       .from(dashboardWidgets)
+      .leftJoin(dashboardWidgetRecipes, eq(dashboardWidgetRecipes.widgetId, dashboardWidgets.id))
       .where(and(eq(dashboardWidgets.orgId, orgId), inArray(dashboardWidgets.id, widgetIds))),
   );
-  const widgetById = new Map(widgetRows.map((w) => [w.id, w]));
+  const widgetById = new Map(
+    widgetRows.map((w) => [
+      w.id,
+      {
+        shown: { id: w.id, dashboardId: w.dashboardId, title: w.title },
+        redoable: scriptableWidget({ ...w, spec: w.shaped ? {} : null }, w.recipe !== null),
+      },
+    ]),
+  );
   const week = new Map<string, { status: string; runs: number; started: number }[]>();
   for (const w of weekRows) {
     const entry = { status: w.status, runs: Number(w.runs), started: Number(w.started) };
@@ -1199,6 +1241,8 @@ async function views(
     const theirs = !personal || personal === viewerId;
     const blank = source && !(personal ? theirs : right.reads);
     const hidden = source && !theirs && (model || !right.readsServices);
+    // A widget's routine (ADR 0135 §4): its widget, null once gone; undefined for any other routine.
+    const widget = targetOf(r).type === "widget" ? (widgetById.get(widgetIdOf(r)) ?? null) : undefined;
     return {
       id: r.id,
       name: r.name,
@@ -1250,9 +1294,20 @@ async function views(
         billedTo: billedTo(used, kind),
       },
       ahead: right.reads ? (ahead.get(r.id) ?? []).map((a) => ({ ...a, canCancel: right.cancelsAhead })) : [],
-      ...(targetOf(r).type === "widget" ? { widget: widgetById.get(widgetIdOf(r)) ?? null } : {}),
+      ...(widget !== undefined ? { widget: widget?.shown ?? null } : {}),
+      script: scriptViewOf(scripts.get(r.id), right.reads || right.publicPrompt, now),
+      scriptsAllowed: r.scriptsAllowed,
+      scriptable: habitFits(r, now, widget === undefined || Boolean(widget?.redoable)),
     };
   });
+}
+
+/** A direct lookup must respect the widget's audience just as the routines list does (ADR 0135 §8). */
+async function requireRoutineReader(db: Database, actorId: string, orgId: string, row: RoutineRow) {
+  if (!(await routineSeer(db, orgId, actorId))(row)) throw new NotFoundError("Routine not found");
+  const target = targetOf(row);
+  if (target.type === "widget") return (await requireWidget(db, actorId, orgId, target.widgetId, "see")).rights;
+  return null;
 }
 
 /** One routine as the person sees it (after a stop or a take-over, for instance). */
@@ -1265,9 +1320,55 @@ export async function getRoutineView(
 ) {
   await requirePermission(db, actorId, orgId, "read");
   const row = await loadRoutine(db, orgId, id);
-  if (!(await routineSeer(db, orgId, actorId))(row)) throw new NotFoundError("Routine not found");
+  const widget = await requireRoutineReader(db, actorId, orgId, row);
   const [view] = await views(db, [row], actorId, hooks);
+  if (view && widget && !widget.edit) view.canManage = false;
   return view as RoutineView;
+}
+
+/**
+ * A routine's script with its code (ADR 0317 §5), as its page shows it (`scriptViewOf`; null without one), for the
+ * same people who read its instructions.
+ */
+export async function getRoutineScript(
+  db: Database,
+  actorId: string,
+  orgId: string,
+  id: string,
+): Promise<RoutineScriptDetail | null> {
+  await requirePermission(db, actorId, orgId, "read");
+  const row = await loadRoutine(db, orgId, id);
+  await requireRoutineReader(db, actorId, orgId, row);
+  const right = (await viewerRights(db, orgId, [row], actorId)).get(row.id);
+  if (!right?.reads && !right?.publicPrompt)
+    throw new ForbiddenError("Only who reads a routine's instructions reads its script", "routine.script_hidden");
+  return scriptDetailOf(await latestScript(db, orgId, row.id));
+}
+
+/**
+ * "Voltar ao agente" (ADR 0317 §4): who may change the routine retires its live script; its agent does every firing
+ * again, and the routine invites another only after a while. The routine as the person sees it.
+ */
+export async function undoRoutineScript(
+  deps: RoutineDeps,
+  actorId: string,
+  orgId: string,
+  id: string,
+): Promise<RoutineView> {
+  const current = await loadRoutine(deps.db, orgId, id);
+  await requireRoutineEditor(deps.db, actorId, orgId, current);
+  const retired = await retireScript(deps.db, { orgId, routineId: id, reason: "undone", byUserId: actorId });
+  if (retired) {
+    await recordAudit(deps.db, {
+      orgId,
+      actor: { type: "person", id: actorId },
+      action: "routine.script_undone",
+      target: { type: "routine", id },
+      details: { name: current.name },
+    });
+    await publishListChanged(deps.pubsub, orgId, "routines");
+  }
+  return getRoutineView(deps.db, actorId, orgId, id, deps.hooks);
 }
 
 /** The reader of schedule phrases; none without the context deps (then only cron expressions are read). */
@@ -1695,23 +1796,31 @@ export async function listRoutines(db: Database, actorId: string, orgId: string,
     .where(and(eq(routines.orgId, orgId), isNull(routines.deletedAt)))
     .orderBy(routines.createdAt);
   const sees = await routineSeer(db, orgId, actorId);
-  // A widget's routine shows only to who sees its board (ADR 0135 §8): a private board's are its owner's alone.
-  const boardIds = [...new Set(rows.map(widgetBoardOf).filter(Boolean))];
+  // Use the widget's current board and draft status, just as a direct read does (ADR 0135 §8).
+  const listed = rows.filter((r) => sees(r) && listedInRoutines(r));
+  const widgetIds = listed.map(widgetIdOf).filter(Boolean);
   const viewer = viewerOf(membership, actorId);
-  const boards = await lookup(boardIds, () =>
+  const widgets = await lookup(widgetIds, () =>
     db
-      .select()
-      .from(dashboards)
-      .where(and(eq(dashboards.orgId, orgId), inArray(dashboards.id, boardIds))),
+      .select({
+        id: dashboardWidgets.id,
+        draft: dashboardWidgets.draft,
+        createdByUserId: dashboardWidgets.createdByUserId,
+        board: dashboards,
+      })
+      .from(dashboardWidgets)
+      .innerJoin(dashboards, eq(dashboards.id, dashboardWidgets.dashboardId))
+      .where(
+        and(eq(dashboards.orgId, orgId), eq(dashboardWidgets.orgId, orgId), inArray(dashboardWidgets.id, widgetIds)),
+      ),
   );
-  const seenBoards = new Set(boards.filter((b) => dashboardRights(b, viewer).see).map((b) => b.id));
-  const listed = (r: RoutineRow) => listedInRoutines(r) && (!widgetBoardOf(r) || seenBoards.has(widgetBoardOf(r)));
-  return views(
-    db,
-    rows.filter((r) => sees(r) && listed(r)),
-    actorId,
-    hooks,
-  );
+  const rights = new Map(widgets.map((w) => [w.id, widgetRights(w, w.board, viewer)]));
+  const visible = listed.filter((r) => targetOf(r).type !== "widget" || rights.get(widgetIdOf(r))?.see);
+  const list = await views(db, visible, actorId, hooks);
+  for (const view of list) {
+    if (view.target.type === "widget" && !rights.get(view.target.widgetId)?.edit) view.canManage = false;
+  }
+  return list;
 }
 
 /**
@@ -1790,9 +1899,18 @@ async function loadRoutine(db: Database, orgId: string, id: string, options: { d
   return row;
 }
 
+/** An agent manager still needs the widget's own edit right to act on a widget routine. */
+async function requireManagedRoutine(db: Database, actorId: string, orgId: string, routine: RoutineRow) {
+  const target = targetOf(routine);
+  if (target.type === "widget") await requireWidget(db, actorId, orgId, target.widgetId, "edit");
+  await requireRoutineManager(db, actorId, orgId, routine.agentId);
+}
+
 /** Edit: its creator, or who manages the agent's routines (`managesRoutinesOf`, ADR 0085 addendum of 2026-11-17). */
 async function requireRoutineEditor(db: Database, actorId: string, orgId: string, routine: RoutineRow) {
   const membership = await requirePermission(db, actorId, orgId, "read");
+  const target = targetOf(routine);
+  if (target.type === "widget") await requireWidget(db, actorId, orgId, target.widgetId, "edit");
   if (routine.createdByUserId === actorId) return;
   const agent = await getAgent(db, orgId, routine.agentId);
   if (!agent || !managesRoutinesOf(agent, actorId, membership)) {
@@ -1849,6 +1967,11 @@ export interface RoutinePatch {
    * approvals; any editor may take them away.
    */
   ownActions?: string[];
+  /**
+   * Whether its agent may make it a habit (ADR 0317 §5), a widget's routine's too: off retires its habit at once;
+   * on, its next firing may ask its agent for one.
+   */
+  scriptsAllowed?: boolean;
 }
 
 /**
@@ -1912,6 +2035,11 @@ export async function updateRoutine(
   }
   if (patch.access !== undefined) set.access = routineAccessOf(patch.access);
   if (patch.report !== undefined) set.report = routineReportOf(patch.report);
+  if (patch.scriptsAllowed !== undefined && patch.scriptsAllowed !== current.scriptsAllowed) {
+    set.scriptsAllowed = patch.scriptsAllowed;
+    // Allowed: its next firing may ask its agent for a habit, whatever it answered before.
+    if (patch.scriptsAllowed) set.scriptAskedAt = null;
+  }
   if (patch.ownActions !== undefined) {
     const ownActions = ownActionsOf(patch.ownActions);
     if (JSON.stringify(ownActions) !== JSON.stringify(current.ownActions)) {
@@ -2006,17 +2134,38 @@ export async function updateRoutine(
           : null;
   }
   const hooks = patch.trigger?.type === "webhook" || patch.trigger?.type === "connector" ? hooksOf(deps) : null;
-  const changed = Object.keys(set).filter((k) => k !== "nextRunAt") as (keyof typeof set)[];
+  const changed = Object.keys(set).filter((k) => k !== "nextRunAt" && k !== "scriptAskedAt") as (keyof typeof set)[];
   if (changed.length === 0 && set.nextRunAt === undefined) {
     const [view] = await views(db, [current], actorId, deps.hooks);
     return view as RoutineView;
   }
-  const [row] = await db
-    .update(routines)
-    .set({ ...set, updatedAt: new Date() })
-    .where(and(eq(routines.id, current.id), eq(routines.orgId, orgId)))
-    .returning();
-  if (!row) throw new NotFoundError("Routine not found");
+  // Publish an edit and retire the old habit atomically. A concurrent proposal or delivery takes the same row lock.
+  const row = await db.transaction(async (tx) => {
+    const [updated] = await tx
+      .update(routines)
+      .set({ ...set, updatedAt: new Date() })
+      .where(and(eq(routines.id, current.id), eq(routines.orgId, orgId)))
+      .returning();
+    if (!updated) throw new NotFoundError("Routine not found");
+    const changedWork = scriptWork(updated) !== scriptWork(current);
+    const off = current.scriptsAllowed && !updated.scriptsAllowed;
+    if (off || changedWork) {
+      await retireScript(tx, {
+        orgId,
+        routineId: updated.id,
+        reason: off ? "off" : updated.agentId !== current.agentId ? "agent_changed" : "edited",
+        byUserId: actorId,
+      });
+      if (changedWork && updated.scriptAskedAt) {
+        await tx
+          .update(routines)
+          .set({ scriptAskedAt: null })
+          .where(and(eq(routines.id, updated.id), eq(routines.orgId, orgId)));
+        updated.scriptAskedAt = null;
+      }
+    }
+    return updated;
+  });
   // What was approved ahead covered its next run at that time, for that agent: a run moved or gone (paused: a
   // one-off resumed never fires again) or another agent needs a new approval.
   const moved = current.nextRunAt?.getTime() !== row.nextRunAt?.getTime();
@@ -2128,7 +2277,7 @@ export async function duplicateRoutine(
 ) {
   const { db } = deps;
   const current = await loadRoutine(db, orgId, id);
-  await requireRoutineManager(db, actorId, orgId, current.agentId);
+  await requireManagedRoutine(db, actorId, orgId, current);
   // A widget has one routine (ADR 0135 §4): a copy would redo it twice.
   if (targetOf(current).type === "widget") throw new ForbiddenError(WIDGET_ROUTINE_FIXED, "routine.widget_fixed");
   const agent = await getAgent(db, orgId, current.agentId);
@@ -2184,7 +2333,7 @@ export async function setRoutineActive(
   active: boolean,
 ): Promise<RoutineView> {
   const current = await loadRoutine(deps.db, orgId, id);
-  await requireRoutineManager(deps.db, actorId, orgId, current.agentId);
+  await requireManagedRoutine(deps.db, actorId, orgId, current);
   const row = await switchRoutine(deps, current, active, actorId);
   const [view] = await views(deps.db, row ? [row] : [], actorId, deps.hooks);
   return view as RoutineView;
@@ -2377,7 +2526,11 @@ export async function handRoutinesTo(
         const connector = await connectorOf(tx, r.id);
         if (connector) await checkConnectorTrigger(tx, orgId, toId, connector, r.createdByUserId);
         if (startsRuns(r.triggerType, target)) await checkRoutineCap(tx, orgId, toId, r.id);
-        await tx.update(routines).set({ agentId: toId, updatedAt: new Date() }).where(eq(routines.id, r.id));
+        await tx
+          .update(routines)
+          .set({ agentId: toId, scriptAskedAt: null, updatedAt: new Date() })
+          .where(and(eq(routines.id, r.id), eq(routines.orgId, orgId)));
+        await retireScript(tx, { orgId, routineId: r.id, reason: "agent_changed", byUserId: actorId });
         await tx
           .update(dashboardWidgets)
           .set({ agentId: toId, updatedAt: new Date() })
@@ -2442,7 +2595,7 @@ export async function startRoutineNow(
   id: string,
 ): Promise<{ view: RoutineView; runId: string | null }> {
   const routine = await loadRoutine(deps.db, orgId, id);
-  await requireRoutineManager(deps.db, actorId, orgId, routine.agentId);
+  await requireManagedRoutine(deps.db, actorId, orgId, routine);
   // A person is waiting on this one: told now, where a scheduled slot just passes.
   await assertCanWork(deps.db, orgId, routine.agentId);
   // A try queued for later after a failure (`retryOutsideFailure`, the only scheduled run queued ahead of its time)
@@ -2480,7 +2633,7 @@ export async function listRoutineRuns(
 ): Promise<RoutineRunView[]> {
   await requirePermission(db, actorId, orgId, "read");
   const routine = await loadRoutine(db, orgId, id, { deleted: true });
-  if (!(await routineSeer(db, orgId, actorId))(routine)) throw new NotFoundError("Routine not found");
+  await requireRoutineReader(db, actorId, orgId, routine);
   const [runs, rights] = await Promise.all([
     db
       .select()
@@ -2741,7 +2894,14 @@ async function fireClaimedRun(deps: RoutineDeps, run: RunRow) {
       });
     }
     await ran();
-    await afterRoutineRunEnded(deps, { ...ref, status: "reported", code: "reminder_sent", event: null });
+    // A reminder has no script beside it (ADR 0317): nothing to settle, nothing read for it.
+    await afterRoutineRunEnded(deps, {
+      ...ref,
+      status: "reported",
+      code: "reminder_sent",
+      event: null,
+      line: NO_SCRIPT_LINE,
+    });
     return;
   }
 
@@ -2766,8 +2926,11 @@ async function fireClaimedRun(deps: RoutineDeps, run: RunRow) {
   if (target.type === "channel" || target.type === "conversation") {
     if (!(await personCanPost(db, routine.orgId, creator, target.channelId))) return paused("creator_no_access");
     // Its run is the creator calling the agent there: a channel exception that takes that away pauses it (ADR 0134).
+    // Its plan's "Atender todos" is the run's to check, as for any target: it asks the plan's owner (`insertPlanAsk`).
     const [talks] = await db
-      .select({ ok: audienceSql("agents", sql`${creator}::text`, { channelId: sql`${target.channelId}::uuid` }) })
+      .select({
+        ok: audienceSql("agents", sql`${creator}::text`, { channelId: sql`${target.channelId}::uuid`, plan: false }),
+      })
       .from(agents)
       .where(eq(agents.id, agent.id));
     if (!talks?.ok) return paused("audience");
@@ -2823,6 +2986,12 @@ async function fireClaimedRun(deps: RoutineDeps, run: RunRow) {
     dueAt: run.at.toISOString(),
     ...(widget ? { widget } : {}),
     ...(aiUserId !== undefined ? { aiUserId } : {}),
+    // The habit's switch, read here with the routine (ADR 0317 §5): its run reads it from the brief alone.
+    ...(routine.scriptsAllowed &&
+    scriptableKind(routine) &&
+    !(await hasPreparedAction(deps.db, routine.orgId, routine.id, run.at))
+      ? { scripts: true as const, scriptWork: scriptWork(routine) }
+      : {}),
   };
   // The widget shows it is being redone (its last data stays on screen).
   if (widget) await widgetRunStarting(deps, routine.orgId, widget.widgetId);
@@ -2927,7 +3096,7 @@ export async function takeOverRoutine(
 ): Promise<RoutineView> {
   const { db } = deps;
   const current = await loadRoutine(db, orgId, routineId);
-  await requireRoutineManager(db, actorId, orgId, current.agentId);
+  await requireManagedRoutine(db, actorId, orgId, current);
   const agent = await getAgent(db, orgId, current.agentId);
   if (!agent || agent.archivedAt) throw new NotFoundError("Agent not found");
   if (!canTalkTo(agent, actorId, await speakerFor(db, orgId, actorId))) throw await audienceError(db, agent, actorId);
@@ -2941,12 +3110,23 @@ export async function takeOverRoutine(
       "routine.take_over_no_access",
     );
   }
-  const [row] = await db
-    .update(routines)
-    .set({ createdByUserId: actorId, pausedReason: null, updatedAt: new Date() })
-    .where(and(eq(routines.id, current.id), eq(routines.orgId, orgId)))
-    .returning();
-  if (!row) throw new NotFoundError("Routine not found");
+  // The new creator has different access. Never reuse the preceding creator's script or its cursor.
+  const row = await db.transaction(async (tx) => {
+    const [updated] = await tx
+      .update(routines)
+      .set({
+        createdByUserId: actorId,
+        pausedReason: null,
+        updatedAt: new Date(),
+        ...(current.createdByUserId !== actorId ? { scriptAskedAt: null } : {}),
+      })
+      .where(and(eq(routines.id, current.id), eq(routines.orgId, orgId)))
+      .returning();
+    if (!updated) throw new NotFoundError("Routine not found");
+    if (current.createdByUserId !== actorId)
+      await retireScript(tx, { orgId, routineId: updated.id, reason: "edited", byUserId: actorId });
+    return updated;
+  });
   // Trust hands the creator's authority to whoever holds the address; the new creator never chose that.
   const untrusted = await db
     .update(schema.routineHooks)

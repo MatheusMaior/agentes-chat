@@ -1,9 +1,5 @@
 import type { DevicesList, PersonalBrowser } from "@agenteschat/client";
-import {
-  BROWSER_EXTENSION_FILE,
-  BROWSER_EXTENSION_PATH,
-  browserExtensionUrl,
-} from "@agenteschat/client/lib/browser-extension";
+import { BROWSER_EXTENSION_STORE_URL } from "@agenteschat/client/lib/browser-extension";
 import { browserAccess, browserPairingText, browserStatus, LINK_POLL_MS } from "@agenteschat/client/lib/devices";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { isHandheld } from "@agenteschat/client/lib/machines";
@@ -37,25 +33,19 @@ import { useToast } from "@/lib/toast";
 import type { FlowProps } from "./flow";
 import { AccessHint, StatusPill, useOwner } from "./parts";
 import { useDevices, usePairBrowser, useRemoveBrowser, useUpdateBrowser } from "./queries";
-import { Step } from "./Step";
 
 type Details = { browser: PersonalBrowser; list: DevicesList };
 
-type BrowserStep = "start" | "install" | "pair" | "code";
+type BrowserStep = "start" | "pair" | "code";
 
-function ExtensionDownload({
-  variant = "default",
-  onDownload,
-}: {
-  variant?: "primary" | "default" | "link";
-  onDownload?: () => void;
-}) {
+/** The extension's Chrome Web Store page in a new tab. A phone can't install it, so it copies the link instead. */
+function ExtensionStore({ variant = "default", onOpen }: { variant?: "primary" | "default"; onOpen?: () => void }) {
   const { t } = useTranslation();
   const toast = useToast();
   if (isHandheld(navigator.userAgent)) {
     const copy = async () => {
       try {
-        await navigator.clipboard.writeText(browserExtensionUrl(location.origin));
+        await navigator.clipboard.writeText(BROWSER_EXTENSION_STORE_URL);
         toast.show(t("common.copied"));
       } catch {
         toast.show(t("common.unknownError"), "error");
@@ -69,30 +59,10 @@ function ExtensionDownload({
   }
   return (
     <Button asChild variant={variant}>
-      <a
-        href={BROWSER_EXTENSION_PATH}
-        download={BROWSER_EXTENSION_FILE}
-        onClick={onDownload && (() => requestAnimationFrame(onDownload))}
-      >
-        <Icon name="download" /> {t("devices.browser.download")}
+      <a href={BROWSER_EXTENSION_STORE_URL} target="_blank" rel="noopener noreferrer" onClick={onOpen}>
+        <Icon name="external" /> {t("devices.browser.store")}
       </a>
     </Button>
-  );
-}
-
-function Installation() {
-  const { t } = useTranslation();
-  const address = /Edg\//.test(navigator.userAgent) ? "edge://extensions" : "chrome://extensions";
-  return (
-    <ol className="dv-steps dv-browser-step">
-      <Step state="waiting" title={t("devices.browser.extract")}>
-        <ExtensionDownload variant="link" />
-      </Step>
-      <Step state="waiting" title={t("devices.browser.address")}>
-        <CommandBlock command={address} labelled />
-      </Step>
-      <Step state="waiting" title={t("devices.browser.developerMode")} text={t("devices.browser.load")} />
-    </ol>
   );
 }
 
@@ -103,6 +73,8 @@ export function BrowserFlow({ onClose, setTitle }: FlowProps) {
   const make = usePairBrowser(org.id);
   const pair = make.data;
   const [steps, setSteps] = useState<BrowserStep[]>(["start"]);
+  // Back from the store, "I've installed it" is the next thing to press.
+  const [storeOpened, setStoreOpened] = useState(false);
   const now = useNow(pair ? 1000 : false);
   const expired = !!pair && Date.parse(pair.expiresAt) <= now;
   const list = useDevices(org.id, pair && !expired ? LINK_POLL_MS : false);
@@ -116,14 +88,8 @@ export function BrowserFlow({ onClose, setTitle }: FlowProps) {
   const push = (next: BrowserStep) => setSteps((stack) => [...stack, next]);
   const back = () => setSteps(steps.slice(0, -1));
   const connect = () => {
-    const proceed = () => {
-      // Only advance the step that made the request. The user can go back or download while it's in flight.
-      setSteps((current) => {
-        if (current !== steps || pairing) return current;
-        // A second download during pairing returns to the same screen and code.
-        return step === "install" && steps.at(-2) !== "start" ? steps.slice(0, -1) : [...steps, "pair"];
-      });
-    };
+    // Only the first screen moves on, once, and only while it still shows: an expired code is replaced in place.
+    const proceed = () => setSteps((current) => (current !== steps || pairing ? current : [...steps, "pair"]));
     if (pair && !expired) proceed();
     else make.mutate(undefined, { onSuccess: proceed });
   };
@@ -131,25 +97,22 @@ export function BrowserFlow({ onClose, setTitle }: FlowProps) {
   const local = pair && isLoopbackOrigin(pair.server) && isLoopbackOrigin(location.origin);
   const here = !!pair && (pair.server === location.origin || local) && !inDesktopApp() && !handheld;
   const showCode = step === "code" || !here;
-  const download = (
-    <ExtensionDownload variant={step === "start" ? "primary" : "default"} onDownload={() => push("install")} />
-  );
+  const leads = step === "start" && !storeOpened;
+  const store = <ExtensionStore variant={leads ? "primary" : "default"} onOpen={() => setStoreOpened(true)} />;
   const nextAction = (
-    <Button variant={step === "start" && !handheld ? "ghost" : "primary"} loading={make.isPending} onClick={connect}>
+    <Button variant={leads && !handheld ? "ghost" : "primary"} loading={make.isPending} onClick={connect}>
       {t(handheld || pairing ? "devices.browser.generate" : "devices.browser.installed")}
     </Button>
   );
   return (
     <>
       <DialogBody>
-        {step === "install" ? (
-          <Installation />
-        ) : pairing && (!pair || expired) ? (
+        {pairing && (!pair || expired) ? (
           <div className="dv-browser-step">
             <EmptyState
               size="panel"
               title={<span role="status">{t("devices.browser.expired")}</span>}
-              actions={download}
+              actions={store}
             />
           </div>
         ) : pairing && pair ? (
@@ -167,10 +130,10 @@ export function BrowserFlow({ onClose, setTitle }: FlowProps) {
                   labelled
                 />
                 <p className="small muted">{t("devices.browser.paste")}</p>
-                <div>{download}</div>
+                <div>{store}</div>
               </>
             ) : (
-              <EmptyState size="panel" agent mood="thinking" title={t("devices.browser.confirm")} actions={download}>
+              <EmptyState size="panel" agent mood="thinking" title={t("devices.browser.confirm")} actions={store}>
                 {t("devices.browser.toolbar")}
               </EmptyState>
             )}
@@ -183,8 +146,8 @@ export function BrowserFlow({ onClose, setTitle }: FlowProps) {
               title={t("devices.browser.line")}
               actions={
                 <Stack gap={1} align="center">
-                  {handheld ? nextAction : download}
-                  {handheld ? download : nextAction}
+                  {handheld ? nextAction : store}
+                  {handheld ? store : nextAction}
                 </Stack>
               }
             >

@@ -11,6 +11,7 @@ import type {
 } from "../api/types";
 import { errorText } from "./errors";
 import { joinNames, relativeTime } from "./format";
+import { headingOf } from "./markdown";
 import { ownerSplit, ownerTabsShown } from "./owner-split";
 
 /** A save refused because the skill moved past the version it was begun on (`saveSkillText`). */
@@ -302,7 +303,9 @@ export const skillsSplit = ownerTabsShown;
 
 /** A skill's text to read under its name: a first heading that only says the name again (`# PR review`) is left out. */
 export function skillBodyToRead(body: string, name: string) {
-  const first = /^\s*#{1,2}[ \t]+(.+?)[ \t]*#*[ \t]*(?:\r?\n|$)/.exec(body);
-  if (!first || first[1]?.trim().toLowerCase() !== name.trim().toLowerCase()) return body;
-  return body.slice(first[0].length).replace(/^\s*\n/, "");
+  const start = body.length - body.trimStart().length;
+  const end = body.indexOf("\n", start);
+  const first = headingOf(body.slice(start, end < 0 ? undefined : end));
+  if (!first?.title || first.level > 2 || first.title.toLowerCase() !== name.trim().toLowerCase()) return body;
+  return end < 0 ? "" : body.slice(end + 1).replace(/^\s*\n/, "");
 }

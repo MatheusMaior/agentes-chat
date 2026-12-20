@@ -2,6 +2,7 @@ import type { ManagedTask } from "@agenteschat/client";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import { fakeAgentBrain, LODI_ID, seedDm, withRightHand } from "../../test/fake-api";
+import { fakeVoiceCalls } from "../../test/fakes/calls";
 import { account, withAccounts } from "../ai-accounts/shared";
 import { ADA_ID, ATLAS_ID, ENG_ID, NOW, ORG_ID, screen } from "../app";
 import { withoutAi } from "../onboarding/setup";
@@ -219,3 +220,44 @@ export const AgentTasksOpen: StoryObj = {
   tags: ["long-text"],
 };
 AgentTasksOpen.name = "Agent's tasks open";
+
+/**
+ * An agent on a Claude plan with a task waiting on you, its header short of room: the AI's button gives way to its
+ * model alone, then to its maker's mark (the whole line in its tip), then the tasks to their counts, so the glyphs keep
+ * the name's row and the line under the name stays whole.
+ */
+export const AgentHeaderShortOfRoom: StoryObj = {
+  ...screen(`/org/${ORG_ID}/dm/agent/${ATLAS_ID}`, {
+    state: (s) => {
+      seedDm(s, { type: "agent", id: ATLAS_ID }, { ago: 12, body: "Version 2.3 is ready for the stores." });
+      const atlas = s.agents.find((a) => a.id === ATLAS_ID);
+      if (atlas) {
+        atlas.role = "App store releases";
+        atlas.brain = { kind: "claude_code", model: "Opus 5.5", computer: "MacBook" };
+      }
+      s.voiceCalls = fakeVoiceCalls();
+      s.taskManager = {
+        tasks: [
+          atlasTask({
+            runId: "r-release",
+            label: "Publish version 2.3 to the stores",
+            status: "waiting_approval",
+            brain: "claude_code",
+          }),
+        ],
+        ended: [],
+        activity: {},
+      };
+      return s;
+    },
+  }),
+  parameters: {
+    layout: "fullscreen",
+    covers: {
+      route: "/org/$orgId/dm/agent/$agentId",
+      files: ["components/ai/ModelPicker.tsx", "components/tasks/AgentTasksPanel.tsx"],
+    },
+  },
+  tags: ["mid-width", "long-text"],
+};
+AgentHeaderShortOfRoom.name = "Agent header short of room";

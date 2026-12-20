@@ -1,5 +1,6 @@
 import { useNotificationCount } from "@agenteschat/client";
 import { workspaceLabel, workspaceNotes } from "@agenteschat/client/lib/deletion";
+import { isAppLocale } from "@agenteschat/i18n/locale";
 import { MenuAt, MenuHeading, MenuItem, MenuReactions, MenuSeparator } from "@agenteschat/ui";
 import { useRouter } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -14,7 +15,7 @@ import {
   selectedTextAt,
   setMenuHost,
 } from "@/lib/context-menu";
-import { inDesktopApp, thisMac } from "@/lib/desktop";
+import { desktopFollowsLocale, inDesktopApp, thisMac } from "@/lib/desktop";
 import { useToast } from "@/lib/toast";
 import { useNavDrawer } from "./NavDrawer";
 import { useOrg } from "./org-context";
@@ -170,6 +171,19 @@ export function useDesktopOrgs(organizations: Parameters<typeof workspaceNotes>[
 }
 
 /**
+ * The language the person reads the site in, for the app: its own windows (This {{device}}, the menu bar's) follow it
+ * while no language is picked in the app's settings, so they speak as the account does. Sent where the person is
+ * signed in: the workspace and the onboarding.
+ */
+export function useDesktopLocale() {
+  const { i18n } = useTranslation();
+  const language = i18n.language;
+  useEffect(() => {
+    if (desktopFollowsLocale() && isAppLocale(language)) void thisMac.locale(language).catch(() => {});
+  }, [language]);
+}
+
+/**
  * The Mac's menu bar choices that are the site's (menus.rs `SITE_ACTIONS`): the app calls
  * `window.__agentesMenu(action)`. Mounted in the workspace, where they make sense.
  */
@@ -218,6 +232,7 @@ export function MenuBarActions({ orgId }: { orgId: string }) {
 
   const { me } = useOrg();
   useDesktopOrgs(me.organizations);
+  useDesktopLocale();
 
   // The Dock's badge: what waits on the person in this organization (a dot for unread only).
   const counts = useNotificationCount(orgId).data;

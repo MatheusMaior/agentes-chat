@@ -10,6 +10,12 @@ export { DEFAULT_LOCALE };
 /** This computer's choice in Preferences (`agentes.desktop.locale`, shared by every window): a code or "auto". */
 export const LOCALE_PREF = "locale";
 
+/**
+ * The language the person reads the site in, as the site last said it (`this_mac` `locale`, main_window.rs): the app's
+ * own windows follow it, like the account's, until a language is picked in the app's settings.
+ */
+export const SITE_LOCALE_PREF = "siteLocale";
+
 /** The languages people can pick, each by its own name. */
 export const locales = readyLocales().map((l) => ({ code: l.code, label: l.native }));
 
@@ -23,16 +29,26 @@ export function detectedLocale(): AppLocale {
   return pickLocale(navigator.languages?.length ? navigator.languages : [navigator.language]);
 }
 
-/** The language picked in Preferences, else the system's. */
-export function systemLocale(): AppLocale {
+/** One of the app's languages kept under `agentes.desktop.<pref>`, if one is. */
+function storedLocale(pref: string): AppLocale | null {
   try {
-    const raw = localStorage.getItem(`agentes.desktop.${LOCALE_PREF}`);
+    const raw = localStorage.getItem(`agentes.desktop.${pref}`);
     const choice = raw ? JSON.parse(raw) : null;
-    if (isAppLocale(choice)) return choice;
+    return isAppLocale(choice) ? choice : null;
   } catch {
-    // No storage: the system's language.
+    // No storage: none.
+    return null;
   }
-  return detectedLocale();
+}
+
+/** With no language picked: the one the person reads the site in, else the system's. */
+export function autoLocale(): AppLocale {
+  return storedLocale(SITE_LOCALE_PREF) ?? detectedLocale();
+}
+
+/** The language picked in Preferences, else the site's, else the system's. */
+export function systemLocale(): AppLocale {
+  return storedLocale(LOCALE_PREF) ?? autoLocale();
 }
 
 const desktopLoaders: Record<AppLocale, () => Promise<LocaleStrings>> = {

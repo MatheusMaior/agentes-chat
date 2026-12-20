@@ -210,6 +210,7 @@
     "view": {
       "title": "Gesprekken tonen",
       "sections": "Secties",
+      "sectors": "Afdelingen",
       "dms": "Directe berichten",
       "channels": "Kanalen"
     },
@@ -937,6 +938,8 @@
       "admin_ask_connector": "{{names}} vraagt je {{service}} te koppelen",
       "routine_paused_one": "Routine gepauzeerd",
       "routine_paused_other": "Routines gepauzeerd",
+      "routine_script_one": "Routine werd een gewoonte",
+      "routine_script_other": "Routines werden gewoonten",
       "routine_stalled_one": "Routine wacht op de computer",
       "routine_stalled_other": "Routines wachten op de computer",
       "agent_unreached_one": "Een routine kon een agent niet bereiken",
@@ -1102,7 +1105,8 @@
       "computers": "apparaten, machines, computer, telefoon",
       "storage": "bestanden, S3, opslag",
       "import": "exporteren, importeren, migreren",
-      "audit": "logboek, geschiedenis"
+      "audit": "logboek, geschiedenis",
+      "captcha": "captcha, verificatie, browser, HTTPS, tegoed"
     }
   },
   "homeLayout": {
@@ -3405,6 +3409,8 @@
       "meta_other": "{{count}} minuten · {{people}} in het gesprek",
       "minutes_one": "{{count}} minuut",
       "minutes_other": "{{count}} minuten",
+      "seconds_one": "{{count}} seconde",
+      "seconds_other": "{{count}} seconden",
       "actionItems": "Volgende stappen",
       "decisions": "Besluiten",
       "summary": "Samenvatting",

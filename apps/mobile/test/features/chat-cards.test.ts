@@ -397,7 +397,9 @@ describe("an approval card's layout", () => {
   const cards = source("cards.tsx");
   const fn = (name: string) => {
     const start = cards.indexOf(`function ${name}(`);
-    return cards.slice(start, cards.indexOf("\nfunction ", start + 1));
+    if (start < 0) throw new Error(`Missing card function ${name}`);
+    const end = cards.slice(start + 1).search(/\n(?:export )?function /);
+    return cards.slice(start, end < 0 ? undefined : start + 1 + end);
   };
 
   test("one decision everywhere: Refuse, then Approve (held when risky); on a card no ⋯, Details opens the rest", () => {

@@ -3,9 +3,9 @@ import type { SoundName } from "./sounds";
 
 /**
  * A call whose connection dropped (the network, the media server, the voice service restarting) comes back by itself
- * (ADR 0297): the media library retries first, and when it gives up or the room is gone, the app asks core for a fresh
- * join and connects again to the same call, with the same mic and camera. Web and phone run this same loop and the same
- * sounds; only how they connect differs.
+ * (ADR 0297): the media connection retries first, and when it gives up or the call's media is gone, the app asks core
+ * for a fresh join and connects again to the same call, with the same mic and camera. Web and phone run this same loop
+ * and the same sounds; only how they connect differs.
  */
 
 /** How long a dropped call keeps trying before it asks the person, as most call apps do. */
@@ -108,6 +108,21 @@ export function startRejoin(o: {
       run();
     },
   };
+}
+
+/**
+ * What a connected or reconnecting call shows once the network or its media changed: Reconnecting while the device is
+ * offline or the media says it's down, connected again once neither holds; null for no change (any other state, a
+ * rejoin's or a final one, is not this to move).
+ */
+export function dropShown(
+  status: string,
+  o: { offline: boolean; mediaDown: boolean },
+): "connected" | "reconnecting" | null {
+  const down = o.offline || o.mediaDown;
+  if (status === "connected" && down) return "reconnecting";
+  if (status === "reconnecting" && !down) return "connected";
+  return null;
 }
 
 /** A blip shorter than this makes no sound: most drops heal in well under a second. */

@@ -18,7 +18,7 @@
     "social": {
       "failed": "Die Anmeldung klappt gerade nicht. Versuch es noch einmal.",
       "unfinished": "Die Anmeldung wurde nicht abgeschlossen. Versuch es noch einmal oder nutze deine E-Mail.",
-      "scanLead": "Öffne auf einem Computer, auf dem du angemeldet bist, Dein Konto › Auf einem anderen Gerät öffnen › Handy."
+      "scanLead": "Klicke auf einem Computer, auf dem du angemeldet bist, auf deinen Namen und wähle Auf einem anderen Gerät öffnen › Handy."
     },
     "errors": {
       "network": "Keine Verbindung. Prüf dein Internet und versuch es noch einmal.",
@@ -27,8 +27,8 @@
     },
     "flow": {
       "email": "Wie lautet deine E-Mail?",
-      "ownerElsewhere": "Hast du diesen Server auf deinem Computer eingerichtet? Öffne dort agentes.chat, geh zu Dein Konto › Auf einem anderen Gerät öffnen › Handy und scanne den Code.",
-      "noPasswordScan": "Öffne auf einem Gerät, auf dem du angemeldet bist, Dein Konto › Auf einem anderen Gerät öffnen › Handy und scanne den Code.",
+      "ownerElsewhere": "Hast du diesen Server auf deinem Computer eingerichtet? Klicke dort auf deinen Namen, wähle Auf einem anderen Gerät öffnen › Handy und scanne den Code.",
+      "noPasswordScan": "Klicke auf einem Computer, auf dem du angemeldet bist, auf deinen Namen, wähle Auf einem anderen Gerät öffnen › Handy und scanne den Code.",
       "emailUp": "Erstelle dein Konto",
       "emailUpLead": "Beginne mit deiner E-Mail.",
       "signUp": "Wie nennt dich das Team?"

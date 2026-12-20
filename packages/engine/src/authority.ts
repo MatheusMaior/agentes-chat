@@ -36,8 +36,13 @@ const { agentRuns, agentWorks, messages, missionParticipants, missions, routineR
  * notice's run, the run on a task's or a folder request's line) are followed, within the workspace.
  */
 export type RunAuthority =
-  /** `relayed`: the person's message it roots in wasn't typed in our apps (`ownTyped`): theirs to answer, not to teach. */
-  | { kind: "person"; personId: string; relayed?: true }
+  /**
+   * `relayed`: the person's message it roots in wasn't typed in our apps (`ownTyped`): theirs to answer, not to teach.
+   * `answerOnly`: the asker's DM copy of a question whose answer uses wiki content their conversation (`channelId`) may
+   * not see (`wiki-dm.ts`): it only answers and changes that content, the run where they asked does the rest
+   * (`run-policy.ts`), until the asker writes into it (`steeredBy`).
+   */
+  | { kind: "person"; personId: string; relayed?: true; answerOnly?: { channelId: string } }
   | { kind: "routine"; personId: null; brief: RoutineBrief | null }
   /**
    * `brief`: the routine whose report or work woke it (reasons `routine_report` and `routine`), whose bounds it keeps.
@@ -60,8 +65,8 @@ const conversationOf = (at: RootAt) => `${at.channelId}:${at.threadId ?? at.mess
 
 /** What a message's chain roots in. `at`: the message the walk stopped at (none when the chain couldn't be read). */
 export type MessageRoot =
-  /** `relayed`: that person's message wasn't typed in our apps (`ownTyped`, ADR 0250). */
-  | { kind: "person"; personId: string; relayed?: true; at?: RootAt }
+  /** `relayed`: that person's message wasn't typed in our apps (`ownTyped`, ADR 0250). `answerOnly`: see `RunAuthority`. */
+  | { kind: "person"; personId: string; relayed?: true; answerOnly?: { channelId: string }; at?: RootAt }
   /** `briefMessageId`: the routine's brief the chain started from, when known. */
   | { kind: "routine"; briefMessageId: string | null }
   /** `backgroundRunId`: the routine's run that handed it off (the notice's `refs.runId`). */
@@ -186,6 +191,15 @@ async function walkRoot(db: Executor, orgId: string, messageId: string, walked: 
     if (notice?.kind === "routine_handoff") {
       const runId = notice.refs?.runId;
       return { kind: "routine_report", backgroundRunId: typeof runId === "string" ? runId : null };
+    }
+    // The asker's DM copy of a held answer (`sendHeldToDm`): theirs, answer-only. One from before it named the person
+    // falls through to the run it came from, as before.
+    const held = notice?.kind === "agent_note" && typeof notice.refs?.heldFrom === "string" ? notice.refs : null;
+    if (held && typeof held.personId === "string" && held.personId && typeof held.heldIn === "string") {
+      const answerOnly = { channelId: held.heldIn };
+      return held.relayed === "1"
+        ? { kind: "person", personId: held.personId, relayed: true, answerOnly, at }
+        : { kind: "person", personId: held.personId, answerOnly, at };
     }
     // What happened on GitHub (`git/github-events.ts`): the member whose linked account wrote it, or who asked the
     // agent to answer it; nobody for anyone else. What a person passed on to a work that ended (`followUpWork`): that
@@ -421,7 +435,10 @@ export async function runAuthority(db: Executor, run: AuthorityRun): Promise<Run
     return { kind: "routine", personId: null, brief: routineBriefOf(trigger?.meta) };
   }
   const root = await messageRoot(db, run.orgId, run.triggerMessageId);
-  if (root.kind === "person") return root;
+  if (root.kind === "person") {
+    const steeredBy = root.answerOnly ? steeredByOf(run.transcript ?? run.state) : null;
+    return steeredBy ? steeredAuthority(db, run, steeredBy, run.transcript ?? run.state) : root;
+  }
   if (root.kind === "app") return { kind: "unattended", personId: null, reason: "app", appId: root.appId };
   const unsteered: RunAuthority =
     root.kind === "agent"
@@ -517,14 +534,12 @@ export async function runAuthorityById(db: Executor, orgId: string, runId: strin
     .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.id, runId)));
   if (!run) return { kind: "unattended", personId: null, reason: "agent" };
   const authority = await runAuthority(db, run);
-  if (
-    authority.kind !== "unattended" ||
-    authority.reason === "app" ||
-    fedByWebhook(authority) ||
-    fedByInbound(authority)
-  )
-    return authority;
-  // `steeredBy` (read off the run's state copy) only for a run no person is behind yet.
+  const steerable =
+    authority.kind === "unattended"
+      ? authority.reason !== "app" && !fedByWebhook(authority) && !fedByInbound(authority)
+      : authority.kind === "person" && Boolean(authority.answerOnly);
+  if (!steerable) return authority;
+  // `steeredBy` (read off the run's state copy) only for a run no person is behind yet, or only to answer.
   const [steered] = await db
     .select({ transcript: transcriptKeys("steeredBy") })
     .from(agentRuns)

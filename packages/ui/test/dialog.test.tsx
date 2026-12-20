@@ -11,6 +11,7 @@ import {
   DialogBody,
   DialogFooter,
   DialogSearchList,
+  Icon,
   InfoHint,
   Input,
   useUnsavedInDialog,
@@ -265,11 +266,24 @@ describe("Dialog", () => {
     let closes = 0;
     render(
       <>
+        {/* As the web app draws one (`lib/toast.tsx`): its tone's icon, its words and its action in an action line, its ×. */}
         <div className="ac-toasts">
-          <div className="ac-toast">
-            Salvo{" "}
-            <button type="button" className="ac-btn ac-btn--ghost ac-btn--sm">
-              Dispensar
+          <div className="ac-toast ac-toast--success">
+            <Icon name="check" />
+            <span className="ac-actline">
+              <span className="ac-toast__text">Salvo</span>
+              <span className="ac-toast__acts ac-acts">
+                <button type="button" className="ac-btn ac-btn--ghost ac-btn--sm">
+                  Dispensar
+                </button>
+              </span>
+            </span>
+            <button
+              type="button"
+              className="ac-btn ac-btn--ghost ac-btn--sm ac-btn--icon ac-toast__close"
+              aria-label="Fechar"
+            >
+              <Icon name="close" size={16} />
             </button>
           </div>
         </div>

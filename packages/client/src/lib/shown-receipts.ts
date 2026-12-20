@@ -34,18 +34,26 @@ const MADE_WITH_ITS_CARD = new Set(["create_agent", "create_team"]);
 
 /**
  * The changes a reply shows receipts for, the same on the web and the phone. Not what it learned or how it works
- * (`memory.*`, `skill.*`): its own words say it, and the tools card lists the call. Not a change a card on the reply
+ * (memories, skill fixes and automatic learning). An explicit audience is a decision to show, with a link only the
+ * people who can read the skill should see. Leave out a change a card on the reply
  * already shows (the server writes the receipt of a card's change on the card's own message, its Undo's record), nor
  * what a workspace card applied with its own Undo, nor an agent or team made with its card, nor a file it shared here
  * whose card is on the reply, nor a task it handed on, whose chip stands for it.
  */
-export function shownReceipts(m: { actions?: readonly AgentAction[] | null; meta?: Record<string, unknown> | null }) {
+export function shownReceipts(
+  m: { actions?: readonly AgentAction[] | null; meta?: Record<string, unknown> | null },
+  viewer?: string | null,
+) {
   if (!m.actions?.length) return [];
   const card = actionCardOf(m.meta)?.kind;
   const onCards = cardProposalIdsOf(m.meta);
   const handed = new Set(handedTasksOf(m.meta).map((h) => h.issueId));
   const files = new Set(artifactRefs(m.meta ?? undefined).map((f) => f.id));
   return m.actions.filter((a) => {
+    if (a.kind === "skill.created" || a.kind === "skill.scope_changed")
+      return (
+        a.params?.scope === "team" || (a.params?.scope === "personal" && !!viewer && viewer === a.requestedByUserId)
+      );
     const change = receiptProposalId(a);
     const workspace = a.kind === "workspace.changed";
     const shared = workspace && a.params.action === "drive_file" && a.params.variant === "share";

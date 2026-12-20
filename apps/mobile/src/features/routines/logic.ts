@@ -9,11 +9,14 @@ import type {
   RoutineInput,
   RoutinePatch,
   RoutineReport,
+  RoutineRunScript,
+  RoutineScript,
   RoutineTarget,
   RoutineTargetInput,
 } from "@agenteschat/client";
 import { createsRoutinesFor } from "@agenteschat/client/lib/audience";
 import { githubFilterOf, isGitHubPrEvent, sameGitHubFilter } from "@agenteschat/client/lib/routine-github";
+import { doneByScript, type HabitShown, habitShown } from "@agenteschat/client/lib/routine-script";
 import {
   hasFired,
   isEventDriven,
@@ -228,6 +231,47 @@ export function fixFor(
   const fix = r.canManage ? pausedFix(r) : null;
   return fix === "take_over" && !createsRoutinesFor(agent) ? null : fix;
 }
+
+// ── Its script (ADR 0317) ───────────────────────────────────────────────────
+
+/** A script's state in the phone's set (the web's): tested beside its agent, doing the runs, back with the agent. */
+export const SCRIPT_ICON: Record<RoutineScript["status"], IconName> = {
+  shadow: "code",
+  active: "bolt",
+  retired: "undo",
+};
+
+/** What the routine's habit offers me on its screen (`scriptChoices`). */
+export interface ScriptChoices extends HabitShown {
+  /** Its code, for who reads the routine's instructions (the server leaves the summary out for anyone else). */
+  read: boolean;
+  /**
+   * For who changes the routine, the way back: "Parar o teste" while it is tested beside the agent, "Voltar ao
+   * agente" while it does the runs, none once it went back.
+   */
+  back: "stopTest" | "undo" | null;
+}
+
+/**
+ * What the routine's habit offers me on its screen, the web's rule (`habitShown`): its state while habits are
+ * allowed, with its code and the way back, and the switch "Pode virar hábito" (off by default) for who changes the
+ * routine where a habit fits it or it has one. Null for nothing at all.
+ */
+export function scriptChoices(
+  r: Pick<Routine, "script" | "scriptsAllowed" | "scriptable" | "canManage">,
+): ScriptChoices | null {
+  const shown = habitShown(r);
+  if (!shown) return null;
+  const s = shown.script;
+  return {
+    ...shown,
+    read: s !== null && s.summary !== null,
+    back: !s || !r.canManage || s.status === "retired" ? null : s.status === "shadow" ? "stopTest" : "undo",
+  };
+}
+
+/** A run's script line's icon: done without AI, or tested or handed to the agent. */
+export const runScriptIcon = (mark: RoutineRunScript | undefined): IconName => (doneByScript(mark) ? "bolt" : "code");
 
 // ── What the row says under the "when" ──────────────────────────────────────
 

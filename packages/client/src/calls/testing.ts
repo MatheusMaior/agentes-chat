@@ -3,6 +3,7 @@
  * one call's media list and canned SDP. No network, no WebRTC.
  */
 
+import type { CallMarks } from "../lib/call-room";
 import type { SfuPeer, SfuTransceiver } from "./sfu";
 import type { CallMediaList, CallTrack, MediaRequest, MediaResponse } from "./types";
 
@@ -27,6 +28,11 @@ export class FakePeer<T = FakeTrack> implements SfuPeer<T> {
       stopped: false,
       sent: track as T | null,
       receiver: { track },
+      sender: {
+        replaceTrack: async (next: T) => {
+          tr.sent = next;
+        },
+      },
       stop: () => {
         tr.stopped = true;
       },
@@ -57,6 +63,11 @@ export class FakePeer<T = FakeTrack> implements SfuPeer<T> {
         stopped: false,
         sent: null as T | null,
         receiver: { track },
+        sender: {
+          replaceTrack: async (next: T) => {
+            tr.sent = next;
+          },
+        },
         stop: () => {
           tr.stopped = true;
         },
@@ -103,11 +114,15 @@ export function fakeSfuServer(initial: CallTrack[] = []) {
     failNext: null as null | { op: string; code: string },
     /** The next subscribe's tracks fail on the media server (a track it doesn't know yet). */
     failTracks: false,
+    /** Who this device is: its state's hand becomes its marks. */
+    me: "u:me",
+    marks: {} as Record<string, Partial<CallMarks>>,
     list(): CallMediaList {
       return {
         version: s.version,
         members: [...new Set(s.tracks.map((t) => t.identity))],
         tracks: s.tracks.map((t) => ({ ...t })),
+        marks: { ...s.marks },
       };
     },
     async media(req: MediaRequest): Promise<MediaResponse> {
@@ -150,12 +165,64 @@ export function fakeSfuServer(initial: CallTrack[] = []) {
           };
         }
         case "state":
+          if (req.hand !== undefined && (s.marks[s.me]?.hand ?? null) !== req.hand) {
+            s.marks = { ...s.marks, [s.me]: { hand: req.hand } };
+            s.version++;
+          }
           return { op: "state", ...s.list() };
         default:
-          return { op: req.op };
+          return { op: req.op } as MediaResponse;
       }
     },
     ops: () => s.requests.map((r) => r.op),
   };
   return s;
 }
+
+/**
+ * Marks as the call's media list carries them, and what every device shows; the web's and the phone's tests run all
+ * of them.
+ */
+export const MARK_SCENARIOS: {
+  name: string;
+  identity: string;
+  sfu: Partial<CallMarks>;
+  shows: CallMarks;
+}[] = [
+  {
+    name: "a person's raised hand",
+    identity: "u:ana",
+    sfu: { hand: 1_765_000_000_000 },
+    shows: { hand: 1_765_000_000_000, quiet: false, screen: false, camera: true, scene: null },
+  },
+  {
+    name: "a person's hand back down",
+    identity: "u:ana",
+    sfu: { hand: null },
+    shows: { hand: null, quiet: false, screen: false, camera: true, scene: null },
+  },
+  {
+    name: "an agent quieted from its tile's menu",
+    identity: "a:ada",
+    sfu: { hand: null, quiet: true, screen: false, camera: true, scene: null },
+    shows: { hand: null, quiet: true, screen: false, camera: true, scene: null },
+  },
+  {
+    name: "an agent with its hand up, showing its computer's screen",
+    identity: "a:ada",
+    sfu: { hand: 1_765_000_000_500, quiet: false, screen: true, camera: true, scene: null },
+    shows: { hand: 1_765_000_000_500, quiet: false, screen: true, camera: true, scene: null },
+  },
+  {
+    name: "an agent's camera turned off, in the room it moved to",
+    identity: "a:ada",
+    sfu: { hand: null, quiet: false, screen: false, camera: false, scene: "cabin" },
+    shows: { hand: null, quiet: false, screen: false, camera: false, scene: "cabin" },
+  },
+  {
+    name: "an agent with nothing to show",
+    identity: "a:ada",
+    sfu: {},
+    shows: { hand: null, quiet: false, screen: false, camera: true, scene: null },
+  },
+];

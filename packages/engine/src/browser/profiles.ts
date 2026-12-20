@@ -859,6 +859,8 @@ async function profileRefusalError(
 
 /** Devolver: the person's control ends; agents granted it may use it again. */
 export async function endProfileControl(deps: ProfileControlDeps, userId: string, orgId: string, profileId: string) {
+  // Membership, not driver permission: a person who lost `control_browsers` can still hand control back.
+  await requireActiveMembership(deps.db, userId, orgId);
   await requireProfile(deps.db, orgId, profileId);
   await releaseProfileControl(deps.db, orgId, profileId, userId);
   await announceProfile(deps, orgId, profileId);

@@ -2,6 +2,7 @@ import { lookup } from "node:dns/promises";
 import type { request as httpsRequest } from "node:https";
 import { BlockList, isIP } from "node:net";
 import { OutboundAddressError } from "@agenteschat/adapters";
+import { embeddedIpv4, ipv6Groups, opaqueTranslation } from "@agenteschat/adapters/ip-address";
 import { ValidationError } from "./errors";
 
 /** Resolves a host name to its addresses (injected in tests). */
@@ -13,32 +14,6 @@ function ipv4Parts(ip: string) {
   return ip.split(".").map((p) => Number(p));
 }
 
-/**
- * The eight 16-bit groups of a valid IPv6 literal, in any notation: compressed
- * (`::`), full, or with an embedded dotted IPv4 tail. Classifying the groups (not
- * a prefix string) is what keeps the range checks from being fooled by an
- * alternate spelling of the same address, such as a hex IPv4-mapped form.
- */
-type Ipv6Groups = [number, number, number, number, number, number, number, number];
-
-function ipv6Groups(ip: string): Ipv6Groups | null {
-  let s = ip;
-  const dotted = /:(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(s);
-  if (dotted) {
-    const [b0 = 0, b1 = 0, b2 = 0, b3 = 0] = dotted.slice(1, 5).map(Number);
-    if ([b0, b1, b2, b3].some((n) => n > 255)) return null;
-    s = `${s.slice(0, dotted.index + 1)}${((b0 << 8) | b1).toString(16)}:${((b2 << 8) | b3).toString(16)}`;
-  }
-  const halves = s.split("::");
-  if (halves.length > 2) return null;
-  const parse = (part: string) => (part === "" ? [] : part.split(":").map((x) => Number.parseInt(x, 16)));
-  const head = parse(halves[0] ?? "");
-  const tail = halves.length === 2 ? parse(halves[1] ?? "") : [];
-  const groups = halves.length === 2 ? [...head, ...new Array(8 - head.length - tail.length).fill(0), ...tail] : head;
-  if (groups.length !== 8 || groups.some((n) => Number.isNaN(n) || n < 0 || n > 0xffff)) return null;
-  return groups as Ipv6Groups;
-}
-
 /** Private, loopback, link-local (cloud metadata), CGNAT, multicast and reserved addresses. */
 export function isBlockedAddress(address: string): boolean {
   let ip = address.toLowerCase();
@@ -46,25 +21,23 @@ export function isBlockedAddress(address: string): boolean {
   if (isIP(ip) === 6) {
     const g = ipv6Groups(ip);
     if (!g) return true; // can't be classified → treat as internal
-    // IPv4-mapped (::ffff:a.b.c.d) and IPv4-compatible (::a.b.c.d), in any notation,
-    // carry an IPv4 address the socket connects to: check it under the IPv4 rules.
-    // This also catches ::1 and :: (as 0.0.0.1 and 0.0.0.0, both blocked below).
-    if (g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0 && (g[5] === 0 || g[5] === 0xffff)) {
-      return isBlockedAddress(`${g[6] >> 8}.${g[6] & 0xff}.${g[7] >> 8}.${g[7] & 0xff}`);
-    }
-    if ((g[0] & 0xfe00) === 0xfc00) return true; // unique local fc00::/7 (incl. fd00:ec2::254)
-    if ((g[0] & 0xffc0) === 0xfe80) return true; // link-local fe80::/10
-    if ((g[0] & 0xff00) === 0xff00) return true; // multicast ff00::/8
-    return false;
+    // Also catches ::1 and :: (as 0.0.0.1 and 0.0.0.0, both blocked below).
+    const v4 = embeddedIpv4(g);
+    if (v4) return isBlockedAddress(v4);
+    if (opaqueTranslation(g)) return true;
+    // Only global unicast 2000::/3 is public; the rest (unique local fc00::/7 with fd00:ec2::254, link-local,
+    // multicast, site-local, discard, the reserved ::/8) is not.
+    return (g[0] & 0xe000) !== 0x2000;
   }
   if (isIP(ip) === 4) {
-    const [a = 0, b = 0] = ipv4Parts(ip);
+    const [a = 0, b = 0, c = 0] = ipv4Parts(ip);
     if (a === 0 || a === 10 || a === 127) return true;
     if (a === 169 && b === 254) return true; // link-local, incl. 169.254.169.254 metadata
     if (a === 172 && b >= 16 && b <= 31) return true;
     if (a === 192 && b === 168) return true;
     if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
     if (a === 192 && b === 0) return true;
+    if (a === 192 && b === 88 && c === 99) return true; // 6to4 relay anycast (deprecated)
     if (a === 198 && (b === 18 || b === 19)) return true;
     return a >= 224; // multicast and reserved
   }
@@ -85,20 +58,17 @@ function alwaysBlocked(address: string): boolean {
   }
   const g = isIP(ip) === 6 ? ipv6Groups(ip) : null;
   if (!g) return true;
-  if ((g[0] & 0xffc0) === 0xfe80 || (g[0] & 0xff00) === 0xff00) return true;
+  if ((g[0] & 0xffc0) === 0xfe80 || (g[0] & 0xff00) === 0xff00 || opaqueTranslation(g)) return true;
   return g[0] === 0xfd00 && g[1] === 0xec2 && g.slice(2, 7).every((n) => n === 0) && g[7] === 0x254;
 }
 
-/** An address as the socket sees it: no brackets, lowercase, and an IPv4 address carried in IPv6 as IPv4. */
+/** An address as the socket sees it: no brackets, lowercase, and an IPv4 address carried in IPv6 (`embeddedIpv4`) as IPv4. */
 function plainAddress(address: string): string {
   let ip = address.toLowerCase();
   if (ip.startsWith("[") && ip.endsWith("]")) ip = ip.slice(1, -1);
   if (isIP(ip) !== 6) return ip;
   const g = ipv6Groups(ip);
-  if (g?.slice(0, 5).every((n) => n === 0) && (g[5] === 0 || g[5] === 0xffff)) {
-    return `${g[6] >> 8}.${g[6] & 0xff}.${g[7] >> 8}.${g[7] & 0xff}`;
-  }
-  return ip;
+  return (g && embeddedIpv4(g)) ?? ip;
 }
 
 let allowedHosts: readonly string[] = [];
@@ -553,33 +523,19 @@ export function publicHttpsFetch(
   return guarded as typeof fetch;
 }
 
-let privateOutbound = false;
-
-/**
- * Lets addresses a workspace names be fetched with plain `fetch`. Off unless the server turns it on at boot, where
- * its operator lets workspaces reach its own network (`allowsPrivateEndpoints`: self-hosted and closed to sign-up, or
- * `MODEL_ENDPOINTS_PRIVATE=true`).
- */
-export function allowPrivateOutbound(on = true) {
-  privateOutbound = on;
-}
-
 const MAX_OWN_REDIRECTS = 3;
 
 /**
  * The `fetch` for an address a workspace's people, agents or connected servers named (a custom MCP server and its
  * token endpoint, the workspace's own bucket, a page an agent reads), never for one the operator set by env:
- * `publicHttpsFetch`, so the address is checked and pinned at every request, not only when it was saved, unless
- * `allowPrivateOutbound` is on and `allowOutbound` named nothing. `ownRedirects` follows a 307 or 308 that stays on
+ * `publicHttpsFetch`, so the address is checked and pinned at every request and every hop, not only when it was
+ * saved, whatever the private switch says (it opens model endpoints only, ADR 0146). `ownRedirects` follows a 307 or 308 that stays on
  * the same origin (a trailing slash, a moved path), each hop checked and pinned again: what the request carries never
  * leaves the host it was meant for.
  */
 export function outboundFetch(
   options: { resolveHost?: ResolveHost; ownRedirects?: boolean; request?: typeof httpsRequest } & OutboundReach = {},
 ): typeof fetch {
-  // With an allow-list set, the private addresses it lets through are only safe pinned and checked at connect time
-  // (DNS rebinding onto a metadata address), so the plain fetch is never used then.
-  if (privateOutbound && !allowedHosts.length && !allowedRanges) return fetch;
   const { resolveHost } = options;
   const pinned = publicHttpsFetch({
     request: options.request,

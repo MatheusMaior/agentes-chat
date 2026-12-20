@@ -29,6 +29,8 @@ export const strings: Partial<PushStrings> = {
   agentUnreachedBody: "Hanya orang yang bekerja dengan agen ini yang bisa bicara dengannya. Ketuk untuk mengizinkan.",
   routineStalledTitle: "Sebuah rutinitas menunggu komputernya",
   routineStalledBody: (c) => `Rutinitas ini berjalan saat ${c} kembali.`,
+  routinesStalledTitle: (n) => `${n} rutinitas menunggu komputernya`,
+  routinesStalledBody: (c) => `Rutinitas ini berjalan saat ${c} kembali.`,
   routineWaitingPlanTitle: "Sebuah rutinitas menunggu paketnya diperbarui",
   routineWaitingPlanBody: "Rutinitas ini berjalan saat paketnya diperbarui.",
   planResetUnknownTitle: (p) => `${p} tidak bilang kapan batasnya diperbarui`,

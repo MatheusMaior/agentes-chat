@@ -50,6 +50,17 @@ describe("the bubbles' colors", () => {
     }
   });
 
+  test("every color: my words on the light bubble, the default, are AA in both themes", () => {
+    for (const theme of ["light", "dark"] as const) {
+      const palette = appColors(theme);
+      expect(bubbleInk("light", palette)).toBeUndefined();
+      for (const color of colors) {
+        const fill = bubbleFill(color, "light", palette, theme === "dark");
+        expect(contrastOf(palette.ink, fill)).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
   test("every color: a name is AA on the bubble of both themes", () => {
     for (const color of colors) {
       expect(contrastOf(nameInk(color, false), appColors("light").bubble)).toBeGreaterThanOrEqual(4.5);
@@ -80,7 +91,7 @@ describe("the rows follow the same choice as the web", () => {
     for (const dm of [true, false]) {
       const { style, tone } = chatLookOf(undefined, dm);
       expect(style).toBe("bubbles");
-      expect(tone).toBe("ink");
+      expect(tone).toBe("light");
       expect(mineOnRight(style)).toBe(true);
       expect(facesShown(style, dm)).toBe(!dm);
     }

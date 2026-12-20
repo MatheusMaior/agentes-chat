@@ -13,6 +13,8 @@ export interface SceneHandle {
   setFocus(slug: string | null): void;
   setIsolate(folder: number): void;
   setPaused(paused: boolean): void;
+  /** Back to the start view. */
+  reset(): void;
   resize(): void;
   destroy(): void;
 }
@@ -33,6 +35,7 @@ export function mountWikiScene(
     setFocus: (slug) => stage.setFocus(slug),
     setIsolate: (f) => stage.setIsolate(f),
     setPaused: (p) => stage.setPaused(p),
+    reset: () => stage.reset(),
     resize: () => stage.resize(),
     destroy: () => stage.destroy(),
   };

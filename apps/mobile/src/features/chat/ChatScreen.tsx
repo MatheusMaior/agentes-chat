@@ -365,6 +365,7 @@ function Chat({
     unseen,
     waitingFirst,
     waitingHere,
+    approvalsAway,
     markTouched,
   } = follow;
   const { freeze, leavePlace, placeNow, stickers, takeOver } = useKeepPlace({ sheet, follow });
@@ -1138,6 +1139,7 @@ function Chat({
                 awayAsk={awayAsk}
                 seeAsk={seeAsk}
                 asking={shownMessages}
+                approvalsAway={approvalsAway}
                 runs={runs}
                 lineBase={lineBase}
                 consultData={consultData}

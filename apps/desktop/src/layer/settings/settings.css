@@ -22,15 +22,16 @@
   -webkit-user-select: none;
   user-select: none;
 }
-/* Something on this computer needs the person: a dot in the waiting colour after Overview. */
-.dk-sx__dot {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
+/* The label alone still names the page. The alert after it has the same count as the overview. */
+.dk-sx__attention {
   margin-inline-start: var(--space-2);
-  border-radius: 50%;
-  background: var(--warn);
-  vertical-align: middle;
+}
+.dk-sx__summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--ink2);
+  overflow-wrap: anywhere;
 }
 
 /* The page: its groups 24 apart, the kit's sections inside spaced by the same gap alone. */
@@ -40,6 +41,10 @@
   flex-direction: column;
   gap: var(--space-6);
   min-width: 0;
+}
+/* Leave the heading clear of the scroll fade when search jumps to a group taller than the page. */
+.dk-group {
+  scroll-margin-block: var(--space-4);
 }
 :is(.dk-page, .dk-group) > .ac-section + .ac-section {
   margin-top: 0;
@@ -51,7 +56,7 @@
 /* A section's state line, when it has one, starts the page. */
 .dk-pagelead {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
   color: var(--muted);
 }
@@ -83,6 +88,68 @@
   align-items: center;
   gap: var(--space-2);
 }
+/* The install column keeps its width when an installed program replaces its download with a check. */
+.dk-tools {
+  --dk-install-width: 10.5em;
+}
+.dk-tool-lead,
+.dk-tool-columns {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+}
+.dk-tool-columns {
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: center;
+  font-weight: 600;
+  margin-top: var(--space-1);
+}
+.dk-tool-columns > :first-child {
+  grid-column: 1 / action;
+}
+.dk-tool-columns > :nth-child(2) {
+  grid-column: action;
+}
+.dk-tool-columns > :nth-child(2),
+.dk-tool-install {
+  width: var(--dk-install-width);
+  max-width: 100%;
+  justify-self: end;
+  text-align: center;
+}
+.dk-tool-install {
+  padding-inline: var(--space-2);
+}
+.dk-tool-columns > :nth-child(3) {
+  grid-column: value / -1;
+  text-align: end;
+  max-inline-size: 11em;
+  justify-self: end;
+}
+@container ac-aligned (max-width: 519px) {
+  .dk-tool-columns {
+    display: none;
+  }
+}
+/* Keep system icons and workspace marks on the same axis as the program logos. */
+.dk-tool-mark {
+  display: grid;
+  place-items: center;
+  width: var(--space-6);
+  color: var(--ink-muted);
+}
+.dk-tool-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+.dk-tool-actions:empty {
+  display: none;
+}
 /* A folder's agents, under its path, with room above for a face's hat, which reaches up past its tile. */
 .dk-folder__agents {
   display: flex;
@@ -96,53 +163,55 @@
 .dk-sx .dk-help,
 .dk-sx .dk-honest,
 .dk-sx .dk-reach-stage {
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
 }
 /* Its own box, so a long path wraps on its own 18px lines, not the row line's taller ones. */
 .dk-sx .dk-path {
   display: inline-block;
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 18px;
   overflow-wrap: anywhere;
 }
 .dk-sx .dk-code-inline {
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 18px;
   padding: 0;
   background: none;
 }
 .dk-sx .dk-upd__label {
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
 }
 .dk-sx .dk-steps-list,
 .dk-sx .dk-changes {
   gap: var(--space-1);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
 }
 
-/* ---- States in words ---- */
+/* Status text uses the same inks as the rest of the page. Only the small alert icon needs colour. */
 .dk-sx__ok,
 .dk-sx__on {
-  color: var(--ok);
+  color: var(--muted);
   font-weight: 600;
 }
 .dk-sx__on {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   white-space: nowrap;
 }
-.dk-sx__warn {
-  color: var(--warn);
+.dk-sx__warn,
+.dk-sx .dk-state-waiting {
+  color: var(--ink2);
   font-weight: 600;
 }
-/* In a row's line, a state reads in its colour at the line's own weight. */
+/* A row keeps its status line quiet, including updates and backups. */
 .ac-setrow__status :is(.dk-sx__warn, .dk-sx__ok) {
+  color: var(--muted);
   font-weight: 500;
 }
 /* A phone's state, first on its line: on the line's top, so its words share the baseline of the words after it (an
@@ -152,23 +221,29 @@
   vertical-align: top;
   align-items: center;
   gap: var(--space-1);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   font-weight: 500;
   color: var(--muted);
 }
 .dk-sx__state[data-tone="warn"] {
-  color: var(--warn);
+  color: var(--ink2);
   font-weight: 600;
 }
 
 /* ---- Overview: the computer's picture, its name, whether it needs the person, and a line under ---- */
 .dk-sx__head {
+  scroll-margin-block: var(--space-4);
   display: flex;
   align-items: center;
   gap: var(--space-4);
 }
+/* Keep the pixel portrait at its native scale, with the visible drawing on the group's edges. */
+.dk-sx__portrait {
+  margin-block: calc(-1 * var(--art-top)) calc(-1 * var(--art-bottom));
+}
 .dk-sx__headtext {
+  flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -178,7 +253,7 @@
   align-items: center;
   gap: var(--space-2);
   margin: 0;
-  font-size: 22px;
+  font-size: var(--text-h2);
   line-height: 28px;
   font-weight: 650;
   letter-spacing: -0.02em;
@@ -192,43 +267,197 @@
 .dk-sx__headtext h2 .ac-btn:focus-visible {
   color: var(--muted);
 }
-/* The line under the name: its state first, then who uses it and the version. */
+/* The computer’s status, or the address of its server. */
 .dk-sx__headtext > p {
   margin: var(--space-1) 0 0;
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
 }
-.dk-sx__rename .ac-input {
-  max-width: 320px;
+.dk-sx__headtext > :is(.dk-sx__ok, .dk-sx__warn) {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.dk-sx__rename {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.dk-sx__name {
+  flex: 1 1 16ch;
+  min-width: 0;
+}
+@media (max-width: 640px) {
+  .dk-sx__head:has(.dk-sx__rename) {
+    flex-direction: column;
+    align-items: stretch;
+  }
 }
 .dk-sx__sub {
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
   color: var(--muted);
   text-wrap: pretty;
 }
 
-/* The phone's QR code at its row's end, on white so any camera reads it, edged with a hairline. */
-.dk-sx__qr {
-  display: block;
-  flex: none;
-  width: 92px;
-  padding: var(--space-1);
-  border-radius: var(--radius-md);
-  background: #fff;
-  box-shadow: inset 0 0 0 1px var(--line);
+/* ---- Server on this computer: its head (the portrait beside its state and the address for people), then one line on
+   how they get there with its actions, beside it while it fits on one line (centred on it: `.ac-actline--middle`),
+   else under it ---- */
+.dk-sx__top {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
 }
-/* Quiet links under a row ("Change", "Turn off", "Back up now"), from the row's edge (ADR 0265 §4). */
-.dk-sx__rowlinks {
+.dk-sx__headtext > .dk-sx__address {
+  font-size: var(--text-base);
+  line-height: 22px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.dk-sx__headline {
+  margin: 0;
+  font-size: var(--text-md);
+  line-height: 20px;
+  color: var(--muted);
+  text-wrap: pretty;
+}
+
+/* Use on another device: the phone's QR code beside its steps, which go under it where the room runs out; another
+   computer's code over its steps. */
+.dk-sx__device {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-1) var(--space-4);
-  font-size: 13px;
-  line-height: 18px;
+  align-items: flex-start;
+  gap: var(--space-4) var(--space-6);
 }
-.dk-sx__rowlinks .ac-link:disabled {
-  opacity: 0.5;
-  cursor: default;
+.dk-sx__device--computer {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: var(--space-4);
+}
+.dk-sx__devicetext {
+  flex: 1 1 280px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+/* The QR code on white so any camera reads it, in both themes, edged with a hairline; the spinner or the alert in its
+   place keeps the square. */
+.dk-sx__qr {
+  display: grid;
+  place-items: center;
+  flex: none;
+  box-sizing: border-box;
+  width: 148px;
+  aspect-ratio: 1;
+  padding: var(--space-2);
+  border-radius: var(--radius-lg);
+  background: #fff;
+  color: #1e1e1f;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.dk-sx__qr:not([data-state="ready"]) {
+  background: var(--sunken);
+  color: var(--muted);
+}
+.dk-sx__qr > :is(svg, canvas, img) {
+  width: 100%;
+  height: auto;
+}
+/* The steps, numbered in a ring each: the step's words, and its buttons under them. */
+.dk-sx__steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: dk-sx-step;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.dk-sx__steps > li {
+  counter-increment: dk-sx-step;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  column-gap: var(--space-3);
+  row-gap: var(--space-2);
+  font-size: var(--text-md);
+  line-height: 20px;
+  text-wrap: pretty;
+}
+.dk-sx__steps > li::before {
+  content: counter(dk-sx-step);
+  grid-row: span 2;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: var(--text-xs);
+  line-height: 1;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  box-shadow: inset 0 0 0 1px var(--line2);
+}
+/* A step that is its words alone: the number beside that one line, no empty row under it. */
+.dk-sx__steps > li:not(:has(> :nth-child(2)))::before {
+  grid-row: auto;
+}
+.dk-sx__steps > li > * {
+  grid-column: 2;
+}
+.dk-sx__steps b {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.dk-sx__stores {
+  flex-wrap: wrap;
+  row-gap: var(--space-2);
+}
+/* Who can use what's shown, and for how long: a quiet line under the steps. */
+.dk-sx__note {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 18px;
+  color: var(--muted);
+  text-wrap: pretty;
+}
+/* Another computer's sign-in code, read off this screen and typed there: its time over it, then the code drawn as a
+   field with its Copy at the end, 8 from the field's edges (the field's corner its button's plus that 8). */
+.dk-sx__codebox {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.dk-sx__codelabel {
+  font-size: var(--text-sm);
+  line-height: 18px;
+  color: var(--muted);
+}
+.dk-sx__code {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--control-h-lg);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  border-radius: calc(var(--radius-md) + var(--space-2));
+  background: var(--field-bg);
+  box-shadow: var(--field-inset);
+}
+.dk-sx__code > span {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-variant-ligatures: none;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-h2);
+  line-height: 28px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
 }
 /* How people get here, chosen inline under reach's row: the shared picker, then Cancel and the button that applies
    it. */

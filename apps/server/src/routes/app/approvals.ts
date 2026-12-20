@@ -245,7 +245,11 @@ const Decision = z.object({ reason: z.string().max(APPROVAL_REASON_MAX).optional
 const Approve = Decision.extend({
   always: z.boolean().optional().openapi({
     description:
-      "Also approve this kind for good (only where `approveAlways` is set, else 409 `approval.always_unavailable`).",
+      "Also approve this kind for good (only where `approveAlways` is set, else 409 `approval.always_unavailable`). On a plan ask (`answer_with_plan`): its plan answers this person from now on.",
+  }),
+  everyone: z.boolean().optional().openapi({
+    description:
+      "On a plan ask (`answer_with_plan`) only: its plan answers everyone from now on (its owner or an admin), then this one is approved.",
   }),
 });
 
@@ -365,7 +369,7 @@ export function approvalRoutes(deps: AppDeps) {
       }),
       async (c) => {
         const { orgId, approvalId } = c.req.valid("param");
-        const input: { reason?: string; always?: boolean; via?: string } = c.req.valid("json");
+        const input: { reason?: string; always?: boolean; everyone?: boolean; via?: string } = c.req.valid("json");
         const view = await decideApproval(
           {
             db,
@@ -375,7 +379,13 @@ export function approvalRoutes(deps: AppDeps) {
           c.get("user").id,
           orgId,
           approvalId,
-          { decision, reason: input.reason, always: decision === "approve" && input.always === true, via: input.via },
+          {
+            decision,
+            reason: input.reason,
+            always: decision === "approve" && input.always === true,
+            everyone: decision === "approve" && input.everyone === true,
+            via: input.via,
+          },
         );
         deps.wakeWorkers?.();
         return c.json(view, 200);

@@ -131,7 +131,7 @@ export function useSetAgentVoice(agentId: string) {
   const orgId = useOrgId();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (patch: { voiceId?: string; callLook?: CallLook; cameraScene?: string }) =>
+    mutationFn: (patch: { voiceId?: string; callLook?: CallLook; cameraScene?: string; shareOffice?: boolean }) =>
       calls.setAgentVoice(orgId, agentId, patch),
     meta: { silent: true },
     onSettled: () => {

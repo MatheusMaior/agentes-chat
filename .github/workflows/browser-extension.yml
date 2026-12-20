@@ -1,8 +1,8 @@
 name: Browser extension
 
-# The Chromium extension (apps/browser-extension), as the ZIP its README installs and the server serves at
-# /downloads/agentes-chat-chromium.zip from its own build. Started by hand on main with `release` =
-# fix/feature/major: the version job bumps the version (patch/minor/major) in public/manifest.json and
+# The Chromium extension (apps/browser-extension), as the ZIP the Chrome Web Store installs (Devices links there)
+# and the server serves at /downloads/agentes-chat-chromium.zip from its own build. Started by hand on main with
+# `release` = fix/feature/major: the version job bumps the version (patch/minor/major) in public/manifest.json and
 # package.json, commits and tags `browser-extension-v<version>` on main; build tests and packs it; release puts the
 # ZIP and its .sha256 in a GitHub Release; store uploads the same ZIP to the Chrome Web Store and submits it for
 # review (published when approved). `none` only builds the current version, as an artifact of the run, from any

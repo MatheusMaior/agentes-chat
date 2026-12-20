@@ -26,7 +26,7 @@ export const CHANNEL_JOINED_JOB = "channel.joined";
 export const JOIN_LINE_DELAY_MS = 5_000;
 
 /** The welcome only with room: a plan or budget this far used gets the line alone, never a model call. */
-export const WELCOME_ROOM_PERCENT = Math.round(BUDGET_WARNING_RATIO * 100);
+const welcomeRoomPercent = () => Math.round(BUDGET_WARNING_RATIO * 100);
 
 type Member = { type: "person"; id: string } | { type: "agent"; id: string };
 
@@ -266,7 +266,7 @@ export async function welcomeNewcomer(
 
 /**
  * Whether a welcome may spend a model call: the workspace has its plan and no hold, the welcomer has an AI, its plan's
- * busiest window and its budget are under `WELCOME_ROOM_PERCENT`, and the workspace's platform AI isn't used up.
+ * busiest window and its budget are under `welcomeRoomPercent`, and the workspace's platform AI isn't used up.
  */
 export async function hasRoomToWelcome(deps: JoinsDeps, orgId: string, agentId: string): Promise<boolean> {
   const { db } = deps;
@@ -288,9 +288,9 @@ export async function hasRoomToWelcome(deps: JoinsDeps, orgId: string, agentId: 
       agent.brainAccountId ?? undefined,
     ).catch(() => null);
     const top = planBinding(usage, { model: null, now: Date.now() });
-    if (top && top.used >= WELCOME_ROOM_PERCENT) return false;
+    if (top && top.used >= welcomeRoomPercent()) return false;
   }
   const budget = await budgetUsedPercent(db, agent);
-  if (budget.held >= WELCOME_ROOM_PERCENT) return false;
+  if (budget.held >= welcomeRoomPercent()) return false;
   return !(await platformCapReached(db, orgId));
 }

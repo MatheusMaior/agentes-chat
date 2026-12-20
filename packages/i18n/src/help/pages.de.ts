@@ -322,7 +322,7 @@ export const helpDe: Partial<Record<HelpSlug, HelpDocument>> = {
     archive:
       "Packe den Inhalt von team mit manifest.json ganz oben in `team.agentes`. Alternativ kannst du diesen Code mit Python 3 im übergeordneten Ordner ausführen.",
     review:
-      "Sende Lodi eine Datei pro Nachricht oder erwähne @lodi im Kanal. Wähle **Inhalt prüfen** und sieh Anweisungen, Skripte, Verbindungen und Zeiten durch. Nur der Absender kann **Paket installieren** wählen. Routinen werden aktiv. Bei einem Namenskonflikt wird nichts installiert. Korrigiere das Paket und sende es erneut.",
+      "Sende Lodi eine Datei pro Nachricht oder erwähne @lodi im Kanal. Wähle **Inhalt prüfen**, um jeden Eintrag mit seinem Text zu sehen, abzuwählen, was du nicht willst, und die Agenten zu bearbeiten. Nur der Absender kann **Paket installieren** wählen. Routinen werden aktiv. Ein Agent, dessen @ vergeben ist, bekommt das nächste freie, etwa @luma-2. Ist der Name eines Skills oder einer Spalte vergeben, wird nichts installiert. Lass den Eintrag weg oder korrigiere das Paket und sende es erneut.",
   }),
   import: {
     title: "Bring deine Agenten mit",
@@ -671,7 +671,7 @@ export const helpDe: Partial<Record<HelpSlug, HelpDocument>> = {
               "Die Seite oder den Bildschirm, den ein Agent gerade nutzt, Screenshots eingeschlossen",
             ],
           },
-          "TypeSafe betreibt Jev in den USA und trainiert seine Modelle nicht mit dem, was du sendest. Daten werden so lange aufbewahrt, wie es für den Dienst nötig ist. Null Aufbewahrung gibt es in den Enterprise-Tarifen.",
+          "TypeSafe betreibt Jev in den USA und in weiteren Regionen, in denen es tätig ist, und trainiert seine Modelle nicht mit dem, was du sendest. Daten werden so lange aufbewahrt, wie es für den Dienst nötig ist. Null Aufbewahrung gibt es in den Enterprise-Tarifen.",
           "Die Datenschutzerklärung von TypeSafe: https://typesafe.ai/legal/privacy-policy. Der Auftragsverarbeitungsvertrag: https://typesafe.ai/legal/data-processing.",
           "Mit einem OpenRouter-Schlüssel laufen dieselben Anfragen auf dem Weg zu TypeSafe über OpenRouter, unter den Bedingungen von OpenRouter und deinen Datenschutzeinstellungen dort: https://openrouter.ai/privacy.",
         ],
@@ -1082,6 +1082,15 @@ export const helpDe: Partial<Record<HelpSlug, HelpDocument>> = {
         blocks: [
           "**Agent erstellen** in der Seitenleiste legt einen neuen Agenten an, oder du [holst Agenten aus einer anderen App](/help/import). Jeder Agent hat eine eigene Seite, die sich über seinen Namen öffnet: seine Anweisungen, die KI, mit der er denkt, wer mit ihm sprechen und wer ihn bearbeiten darf, seine Apps, sein Rechner, sein Budget und sein Gedächtnis.",
           "Ein Agent nutzt nur, was sein Zugriff erlaubt (**Einstellungen\u00a0›\u00a0Agenten und Zugriff**), und auf [einem Rechner](/help/computers) nur, was die Person an diesem Rechner erlaubt.",
+        ],
+      },
+      {
+        id: "skills",
+        heading: "Persönliche Skills und Team-Skills",
+        blocks: [
+          "Jeder kann einen Agenten bitten „Mach daraus einen Skill für das Team“ oder „Speichere diesen Skill nur für mich“. Wenn ihr mehrere Personen seid und du nichts angibst, fragt der Agent vor dem Speichern nach. Wähle **Nur ich** oder **Das ganze Team**.",
+          "Schreib zum Beispiel „Teile meinen Skill wochenbericht mit dem Team“. Einen selbst erstellten Team-Skill kannst du auch wieder persönlich machen. Der Link und die aktuellen Dateien bleiben erhalten. Frühere Versionen und der Nutzungsverlauf werden nicht übernommen.",
+          "Team-Skills sind unter **Skills** für alle sichtbar. Nur wer einen Agenten bearbeiten darf, kann sie für ihn aktivieren. Persönliche Skills nutzt der Agent nur für die Person, der sie gehören.",
         ],
       },
       {

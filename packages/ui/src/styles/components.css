@@ -331,7 +331,12 @@ html:not([data-pointer]) .ac-rings-inside :is(.ac-btn, .ac-select__trigger):focu
 .ac-titlecount > :not(:first-child) {
   flex: none;
 }
-.ac-iconline > :first-child {
+/* A call tile can have several marks before a name. All of them lead its first line. */
+.ac-call-tile__name > [role="img"] {
+  align-self: flex-start;
+}
+.ac-iconline > :first-child,
+.ac-call-tile__name > [role="img"] {
   flex: none;
   /* Browsers without the lh unit: the page's 22px line. */
   translate: 0 calc(11px - var(--cap-mid) - 50%);
@@ -339,7 +344,8 @@ html:not([data-pointer]) .ac-rings-inside :is(.ac-btn, .ac-select__trigger):focu
 /* Behind @supports, not a second `translate` in the rule: a declaration holding var() parses even where lh is
    unknown, so it would replace the fallback there and then compute to none. */
 @supports (top: 1lh) {
-  .ac-iconline > :first-child {
+  .ac-iconline > :first-child,
+  .ac-call-tile__name > [role="img"] {
     translate: 0 calc(0.5lh - var(--cap-mid) - 50%);
   }
 }
@@ -2606,6 +2612,11 @@ html:not([data-pointer]) .ac-eventpill__action:focus-visible {
   background: var(--chip-fill);
   color: var(--ink);
 }
+.ac-chip--sm {
+  height: calc(var(--space-4) + var(--space-half));
+  padding-inline: var(--space-1);
+  border-radius: var(--radius-xs);
+}
 .ac-chip--waiting {
   background: var(--attention-soft);
   color: var(--attention);
@@ -2948,6 +2959,59 @@ html:not([data-pointer]) .ac-chip--button:focus-visible {
   max-height: var(--radix-select-content-available-height);
 }
 /*
+ * A menu laid on its trigger (Menu `head`): moved so its head row, the trigger's own look, lies exactly on the trigger
+ * (`useOpenFrom` measures it), and at least as wide as the trigger, so no edge of the trigger shows past it. It never
+ * shifts to fit, so it is no wider than the room from the trigger's edge it starts at to the window's. The head row is
+ * flush with the menu's edge on the side the menu opens from and at least the trigger's height, so what the app lays
+ * in it sits where it sits in the trigger; a group's room sets it apart from the rows, never a line, so whatever the
+ * app lays behind it (the workspace's sky) runs on unbroken. A click on it closes the menu, as one on the trigger does.
+ */
+.ac-menu[data-head] {
+  translate: var(--head-x, 0px) var(--head-y, 0px);
+  min-width: var(--radix-dropdown-menu-trigger-width);
+  max-width: var(--radix-dropdown-menu-content-available-width);
+  /* Radix measures from the far edge of the trigger. The menu covers the trigger too. */
+  max-height: calc(var(--radix-dropdown-menu-content-available-height) + var(--radix-dropdown-menu-trigger-height));
+  overflow: hidden;
+}
+/* The head stays on its trigger, including when the last item opens more choices. Leave the focused row clear of
+   the fade at either end as the arrow keys move through the list. */
+.ac-menu__body {
+  --ac-fade: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: var(--ac-fade);
+}
+.ac-menu__head {
+  display: flex;
+  flex: none;
+  min-height: var(--radix-dropdown-menu-trigger-height);
+  margin: calc(-1 * var(--menu-pad)) calc(-1 * var(--menu-pad)) var(--space-2);
+  cursor: pointer;
+}
+.ac-menu[data-side="top"] > .ac-menu__head {
+  margin: var(--space-2) calc(-1 * var(--menu-pad)) calc(-1 * var(--menu-pad));
+}
+/*
+ * One laid on a card its trigger is a row of (Menu `onCard`): as wide as the card (`useOpenFrom` measures it), its head
+ * row inside its padding as its rows are, so the menu's edge and corner lie on the card's and what the row shows keeps
+ * the card's room around it. The line between the rows and it is a separator's, with a separator's room.
+ */
+.ac-menu[data-head="card"] {
+  width: var(--head-card-width, auto);
+}
+.ac-menu[data-head="card"] > .ac-menu__head {
+  margin: 0;
+}
+/* A submenu that opens in the same column on a phone. Its choices tuck under its label. */
+.ac-menu__branch {
+  padding-inline-start: var(--space-4);
+}
+/*
  * A select's rows scroll in its viewport: the room at the ends goes inside it, so the last row keeps it once
  * scrolled to the bottom (the menu's own padding, outside the scroll, reads as next to none there).
  */
@@ -3102,13 +3166,28 @@ html:not([data-pointer]) .ac-menu__item:focus-visible,
 .ac-time__option[aria-selected="true"] {
   font-weight: 600;
 }
-.ac-menu__item[data-state="checked"] .ac-menu__check {
+/* The place you're in, in a list of places (MenuItem `current`: your workspaces), marked as a chosen option is. */
+.ac-menu__item[aria-current="true"] {
+  font-weight: 600;
+}
+.ac-menu__item:is([data-state="checked"], [aria-current="true"]) .ac-menu__check {
   visibility: visible;
 }
-/* On a one-line row's name, in its middle as the name is, however tall the lead beside them (a logo's tile). */
-.ac-menu__item:not(:has(> .ac-menu__label > .ac-menu__desc)) > .ac-menu__check {
+/* On a one-line row's name, in its middle as the name is, however tall the lead beside them (a logo's tile) or the row
+   (a select's option among described ones). A dropdown's row with no such lead is left as it is (below). */
+.ac-menu__item:not(:has(> .ac-menu__label > .ac-menu__desc)):not(
+  .ac-menu--dropdown:not(:has(.ac-menu__leading > .ac-avatar)) .ac-menu__item:not(:has(> .ac-menu__leading))
+) > .ac-menu__check {
   align-self: center;
   margin-top: 0;
+}
+/* A dropdown's row led by an icon, a mark or nothing ends on its name's first line, as it starts: its check and a count
+   stay beside the name when it wraps or has a line under it. One line fills such a row, so a one-line row looks the
+   same. */
+.ac-menu--dropdown:not(:has(.ac-menu__leading > .ac-avatar))
+  .ac-menu__item:not(:has(> .ac-menu__leading))
+  > .ac-menu__hint:not(.ac-hint) {
+  align-self: flex-start;
 }
 .ac-menu__label {
   display: flex;
@@ -3125,6 +3204,20 @@ html:not([data-pointer]) .ac-menu__item:focus-visible,
 .ac-menu__leading .ac-icon {
   margin-top: 0;
 }
+/* A picture as small as an icon (MenuItem `mark`: a workspace's logo, your own face): in the icons' 16px column, as
+   tall as the name's first line (the item's 20) and in its middle, where an icon sits. Never a face list's lead (below),
+   so the menu keeps its rows and its names wrap. */
+.ac-menu__mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  width: 16px;
+  height: 20px;
+}
+.ac-menu__mark > .ac-avatar {
+  width: 16px;
+  height: 16px;
+}
 /* Every name of a menu starts on one edge: a lead narrower than an icon (a dot, a badge) sits in the middle of the
    icons' 16px column, and a row with no lead (a checkbox's, a radio's) keeps that column empty when another row of the
    menu leads with one. A list with faces lines its rows up by the face instead (OptionRow, below). */
@@ -3132,10 +3225,10 @@ html:not([data-pointer]) .ac-menu__item:focus-visible,
   min-width: 16px;
   justify-content: center;
 }
-:is(.ac-menu--dropdown, .ac-popover):has(.ac-menu__item > :is(.ac-icon:first-child, .ac-menu__leading)):not(
-    :has(.ac-menu__leading > .ac-avatar)
-  )
-  .ac-menu__item:not(:has(> :is(.ac-icon:first-child, .ac-menu__leading))) {
+:is(.ac-menu--dropdown, .ac-popover):has(
+    .ac-menu__item > :is(.ac-icon:first-child, .ac-menu__leading, .ac-menu__mark)
+  ):not(:has(.ac-menu__leading > .ac-avatar))
+  .ac-menu__item:not(:has(> :is(.ac-icon:first-child, .ac-menu__leading, .ac-menu__mark))) {
   padding-inline-start: calc(var(--menu-item-px) + 16px + var(--space-2));
 }
 /* An emoji suggested for a ":name" in the icons' 16px column, its name starting where theirs do. */
@@ -3219,9 +3312,11 @@ html:not([data-pointer]) .ac-menu__item:focus-visible,
   min-width: var(--option-face);
   translate: none;
 }
-/* A row of that list led by a bare glyph (another group's, an action's): in the middle of a face's width, so its name
-   starts where the faces' names do. */
-:is(.ac-menu, .ac-palette__list):has(.ac-menu__leading > .ac-avatar) .ac-menu__item > .ac-icon:first-child {
+/* A row of that list led by a bare glyph or a mark (another group's, an action's): in the middle of a face's width, so
+   its name starts where the faces' names do. */
+:is(.ac-menu, .ac-palette__list):has(.ac-menu__leading > .ac-avatar)
+  .ac-menu__item
+  > :is(.ac-icon:first-child, .ac-menu__mark) {
   margin-inline: calc((var(--option-face) - 16px) / 2);
 }
 :is(.ac-menu, .ac-palette__list) .ac-menu__leading > .ac-avatar {
@@ -3254,9 +3349,9 @@ html:not([data-pointer]) .ac-menu__item:focus-visible,
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* An action in a dropdown with faces, led by a bare glyph (Adicionar outra conta, Adicionar workspace): its line goes
-   under its name and wraps at the menu's width, as in a menu without faces, its glyph on the name's line. What that line
-   says (the server's address) is the point of it, so it is never cut. */
+/* An action in a dropdown with faces, led by a bare glyph: its line goes under its name and wraps at the menu's width,
+   as in a menu without faces, its glyph on the name's line. What that line says is the point of it, so it is never
+   cut. */
 .ac-menu--dropdown:has(.ac-menu__leading > .ac-avatar)
 .ac-menu__item:not(:has(> .ac-menu__leading)):has(> .ac-menu__label > .ac-menu__desc) {
   align-items: flex-start;
@@ -3650,7 +3745,28 @@ html:not([data-pointer]) .ac-tab:focus-visible {
   z-index: var(--z-scrim);
   background: var(--scrim);
 }
+/*
+ * A dialog that is a place of its own (`backdrop`, a computer's settings): the page's own ground over the blurred page
+ * in place of the dark scrim, as under the workspace's menu (`.ac-mo__scrim`), its horizon low behind the dialog.
+ * Where nothing behind it can blur (the desktop app's layer, a web view over the site's), the app sets how much the
+ * ground covers (`--dialog-ground`) and no blur (`--dialog-ground-blur: none`).
+ */
+.ac-dialog__scrim--ground {
+  background: color-mix(in srgb, var(--bg) var(--dialog-ground, 58%), transparent);
+  -webkit-backdrop-filter: var(--dialog-ground-blur, blur(22px) saturate(1.15));
+  backdrop-filter: var(--dialog-ground-blur, blur(22px) saturate(1.15));
+}
+.ac-dialog__backdrop {
+  position: absolute;
+  inset: auto 0 0;
+  height: 34%;
+  overflow: hidden;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(transparent, #000 80%);
+  mask-image: linear-gradient(transparent, #000 80%);
+}
 .ac-dialog {
+  --dialog-nav-width: 200px;
   position: fixed;
   z-index: var(--z-dialog);
   left: 50%;
@@ -3729,7 +3845,8 @@ html:not([data-pointer]) .ac-tab:focus-visible {
 }
 /* A title alone is as tall as the small buttons beside it, its 24px line in their middle: under it, actions that went
    to a row of their own stand clear of its words. */
-.ac-actline > .ac-dialog__title {
+.ac-actline > .ac-dialog__title,
+.ac-dialog__section-titles {
   padding-block: var(--dialog-title-pad);
 }
 .ac-dialog__lead {
@@ -3863,12 +3980,15 @@ html:not([data-pointer]) .ac-tab:focus-visible {
 }
 /* Beside a title alone, they sit on its capitals' middle, as an `.ac-iconline` lead does. An app measures that middle
    for its title's face (`--title-cap-mid`): --cap-mid here would resolve in the actions' own font. */
+.ac-dialog__section-titles + .ac-dialog__acts,
+.ac-actline:has(> .ac-dialog__section-titles) + .ac-dialog__close,
 .ac-dialog__title + .ac-dialog__acts,
 .ac-actline:has(> .ac-dialog__title) + .ac-dialog__close {
   translate: 0 calc(-1 * var(--title-cap-mid, var(--cap-mid)));
 }
 /* One title for every dialog, an item's details too. */
 .ac-dialog__title,
+.ac-dialog__page-title,
 .ac-details__title {
   margin: 0;
   /* A long word (an address, a file's name) wraps inside the head instead of pushing the close out. */
@@ -4027,7 +4147,7 @@ html:not([data-pointer]) .ac-tab:focus-visible {
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
-  grid-template-columns: 200px minmax(0, 1fr);
+  grid-template-columns: var(--dialog-nav-width) minmax(0, 1fr);
   column-gap: var(--space-4);
   padding-inline-start: var(--dialog-pad);
 }
@@ -4055,6 +4175,10 @@ html:not([data-pointer]) .ac-tab:focus-visible {
   color: var(--muted);
   cursor: pointer;
 }
+.ac-dialog--sectioned .ac-dialog__navitem > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .ac-dialog__navitem:hover {
   color: var(--ink);
   background: var(--plate-soft);
@@ -4075,12 +4199,83 @@ html:not([data-pointer]) .ac-dialog__navitem:focus-visible {
   padding-inline-start: var(--ring-room);
   padding-bottom: var(--dialog-pad);
 }
+/* A search over the list (`search`): on top of the list's column, its top on the page's first line, the list 12 under
+   it scrolling on its own; the page beside both takes the whole height. */
+.ac-dialog__sections:has(> .ac-dialog__navsearch) {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.ac-dialog__navsearch {
+  grid-column: 1;
+  grid-row: 1;
+  min-width: 0;
+  padding-top: var(--dialog-ring);
+}
+.ac-dialog__navsearch + .ac-dialog__nav {
+  grid-column: 1;
+  grid-row: 2;
+  padding-top: var(--space-3);
+}
+.ac-dialog__navsearch ~ .ac-dialog__page {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+/* Two fixed headings share the columns below them. The navigation plates extend to either side of their words.
+   When the list becomes a strip, the selected tab itself names the page. */
+.ac-dialog__page-title {
+  display: none;
+}
+@media (min-width: 641px) {
+  .ac-dialog--sectioned {
+    --dialog-sidebar: calc(var(--dialog-nav-width) + 2 * var(--plate-px));
+    --dialog-nav-bg: var(--bg);
+    background: linear-gradient(
+      to right,
+      var(--dialog-nav-bg) var(--dialog-sidebar),
+      var(--raised) var(--dialog-sidebar)
+    );
+  }
+  @supports (background: color-mix(in srgb, black, white)) {
+    .ac-dialog--sectioned {
+      --dialog-nav-bg: color-mix(in srgb, var(--sunken) 65%, var(--raised));
+    }
+  }
+  .ac-dialog__section-titles {
+    display: grid;
+    grid-template-columns: calc(var(--dialog-sidebar) - var(--dialog-pad)) minmax(0, 1fr);
+    column-gap: var(--dialog-pad);
+  }
+  .ac-dialog__page-title {
+    display: block;
+  }
+  .ac-dialog--sectioned > .ac-dialog__sections {
+    padding-inline-start: var(--plate-px);
+    column-gap: calc(var(--plate-px) + var(--dialog-pad));
+  }
+  .ac-dialog--sectioned .ac-dialog__navitem[aria-current="page"] {
+    background: var(--raised);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+}
 @media (max-width: 640px) {
   .ac-dialog__sections {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
     row-gap: var(--space-2);
     padding-inline-start: 0;
+  }
+  /* On a phone the search, then the row, then the page, each over the next. */
+  .ac-dialog__sections:has(> .ac-dialog__navsearch) {
+    grid-template-rows: auto auto minmax(0, 1fr);
+  }
+  .ac-dialog__navsearch {
+    padding-inline: var(--dialog-pad);
+  }
+  .ac-dialog__navsearch + .ac-dialog__nav {
+    padding-top: var(--dialog-ring);
+  }
+  .ac-dialog__navsearch ~ .ac-dialog__page {
+    grid-column: 1;
+    grid-row: 3;
   }
   .ac-dialog__nav {
     flex-direction: row;
@@ -4432,9 +4627,11 @@ html:not([data-pointer]) .ac-dialog__navitem:focus-visible {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+/* It grows into the room past the words, its number at the end: on a line of its own it still starts at the line's
+   start, as a wrapped row's every line does (`strayend`). */
 .ac-fillbar__end {
-  flex: none;
-  margin-left: auto;
+  flex: 1 0 auto;
+  text-align: end;
 }
 /* A label at the end, inset by a space from the top, the bottom and the end: its corners the bar's less that space. */
 .ac-fillbar__tag {
@@ -4552,7 +4749,9 @@ html:not([data-pointer]) .ac-dialog__navitem:focus-visible {
   color: var(--ink);
   text-decoration: none;
 }
-.ac-list__row + .ac-list__row {
+/* Rows of a list, and an item list's (`.ac-itemrow`), stand apart by one hairline. */
+.ac-list__row + .ac-list__row,
+.ac-itemrow + .ac-itemrow {
   border-top: 1px solid var(--line);
 }
 /* A face line in a list (the name risen to its face's top, what ends that line risen with it): the rise takes the
@@ -6628,7 +6827,8 @@ html:not([data-pointer]) .ac-switch:not([data-state="checked"]):focus-visible {
 }
 
 /*
- * Motion (2026-10): enters and exits, 120–200 ms (`--dur-fast`, `--dur-base`; a side panel's slide `--dur-panel`), ease-out,
+ * Motion (2026-10): enters and exits, 120–200 ms (`--dur-fast`, `--dur-base`; a side panel's slide `--dur-panel`, a
+ * menu that grows out of its trigger `--dur-unfold`), ease-out,
  * exits faster than entrances, opacity and transform only (no layout shift). Nothing moves with
  * prefers-reduced-motion: what arrives only fades in (120ms). What people do by keyboard many times a day (⌘K) has
  * none. A size change in place is `useMorph` and `MorphRoom` (motion.tsx).
@@ -6640,6 +6840,10 @@ html:not([data-pointer]) .ac-switch:not([data-state="checked"]):focus-visible {
   /* Exits: Radix keeps the element until its exit ends. */
   .ac-dialog__scrim[data-state="closed"] {
     animation: ac-fade-out var(--dur-fast) ease-out forwards;
+  }
+  /* The horizon comes up after the ground, slower, as under the workspace's menu. */
+  .ac-dialog__scrim[data-state="open"] > .ac-dialog__backdrop {
+    animation: ac-mo-fade 0.9s var(--out) 0.15s both;
   }
   .ac-dialog[data-state="closed"],
   .ac-details[data-state="closed"] {
@@ -6727,6 +6931,36 @@ html:not([data-pointer]) .ac-switch:not([data-state="checked"]):focus-visible {
   .ac-menu[data-state="open"][data-side="right"],
   .ac-hint__bubble[data-state="open"][data-side="right"] {
     animation-name: ac-pop-right;
+  }
+  /*
+   * A menu that grows out of its trigger (Menu `grow`: the workspace's, your account's) is the trigger opening: it
+   * starts on the trigger's own box (`useOpenFrom` measures it), on the trigger when the menu lies over it (Menu
+   * `head`), else on its edge nearest the trigger, as wide as the trigger and as round, and unfolds to its size from
+   * there as a spring settles: no jump at the start, most of the way in its first hundred milliseconds, a
+   * long soft landing, so the eye follows its edge. Its rows come in one after another from the trigger's side as the
+   * edge reaches them, a few pixels from where they come from; it reads at once and never waits on its last row. It
+   * lifts (its shadow comes) once it has its size. Closing, it goes back the way it came, faster: its rows go first,
+   * it sets down and folds onto the trigger's box, and fades into the trigger there. The other menus pop.
+   */
+  .ac-menu[data-grow][data-state="open"] {
+    animation: ac-grow var(--dur-unfold) var(--unfold);
+  }
+  .ac-menu[data-grow][data-state="open"] [data-grow-row] {
+    animation: ac-grow-row var(--dur-fast) var(--out) backwards;
+    animation-delay: calc(20ms + min(var(--row, 0), 10) * 12ms);
+  }
+  .ac-menu[data-grow][data-side="top"][data-state="open"] [data-grow-row] {
+    animation-name: ac-grow-row-up;
+  }
+  /* Sliding the last row below its scroll area would signal more options while the menu opens. */
+  .ac-menu[data-grow][data-side="top"][data-state="open"] .ac-menu__body > [data-grow-row]:last-child {
+    animation-name: ac-fade-in;
+  }
+  .ac-menu[data-grow][data-state="closed"] {
+    animation: ac-shrink var(--dur-base) var(--move) forwards;
+  }
+  .ac-menu[data-grow][data-state="closed"] [data-grow-row] {
+    animation: ac-fade-out var(--dur-fast) ease-out forwards;
   }
 }
 /*
@@ -6873,6 +7107,74 @@ html:not([data-pointer]) .ac-switch:not([data-state="checked"]):focus-visible {
   to {
     opacity: 1;
     transform: none;
+  }
+}
+/*
+ * What shows grows from the trigger's box to the menu's, flat, then the menu lifts: its shadow comes in once it has its
+ * size, so no edge ever cuts through it. A clip and not a scale: the words inside keep their size and place. Only while
+ * it opens: the menu keeps no clip.
+ */
+@keyframes ac-grow {
+  from {
+    opacity: 0;
+    box-shadow: none;
+    clip-path: inset(
+      var(--grow-top, 0px) var(--grow-right, 0px) var(--grow-bottom, 0px) var(--grow-left, 0px) round
+        var(--grow-round, 0px)
+    );
+  }
+  6% {
+    opacity: 1;
+  }
+  80% {
+    box-shadow: none;
+    clip-path: inset(0 round calc(var(--radius-item) + var(--menu-pad)));
+    animation-timing-function: ease-out;
+  }
+  80.01%,
+  to {
+    clip-path: none;
+  }
+  to {
+    box-shadow: var(--overlay);
+  }
+}
+/* A row of a growing menu, coming in from the trigger's side: from above in one that opens down. */
+@keyframes ac-grow-row {
+  from {
+    opacity: 0;
+    translate: 0 -6px;
+  }
+}
+@keyframes ac-grow-row-up {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+/*
+ * The way back: the menu sets down (its shadow goes, the clip comes in from past it to its edge), then folds onto the
+ * trigger's box and fades into the trigger there.
+ */
+@keyframes ac-shrink {
+  from {
+    box-shadow: var(--overlay);
+    clip-path: inset(-48px -48px -96px round calc(var(--radius-item) + var(--menu-pad)));
+  }
+  20% {
+    box-shadow: none;
+    clip-path: inset(0 round calc(var(--radius-item) + var(--menu-pad)));
+  }
+  80% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    box-shadow: none;
+    clip-path: inset(
+      var(--grow-top, 0px) var(--grow-right, 0px) var(--grow-bottom, 0px) var(--grow-left, 0px) round
+        var(--grow-round, 0px)
+    );
   }
 }
 @keyframes ac-rise {
@@ -7051,9 +7353,11 @@ html:not([data-pointer]) .ac-switch:not([data-state="checked"]):focus-visible {
 }
 /*
  * A toggle that is on (`aria-pressed`) stays pushed in, hovered or not; a ghost one keeps its hover plate. Keyboard
- * focus still rings it.
+ * focus still rings it. A face of its own (a main action, a tinted one) keeps its face and its words while on, at rest,
+ * hovered and held: under the pointer its face came back beneath the well's ink, one tone on the other (Organize's
+ * "Done" on a board).
  */
-.ac-btn[aria-pressed="true"] {
+.ac-btn[aria-pressed="true"]:where(:not(.ac-btn--primary, .ac-btn--tint)) {
   background: var(--sunken);
   color: var(--ink);
   box-shadow:
@@ -7797,6 +8101,17 @@ html:not([data-pointer]) .ac-seg__item:focus-visible {
   letter-spacing: 0.06em;
   color: var(--faint);
   padding: 6px var(--menu-item-px) 2px;
+}
+/* A group's own name under a section's heading (MenuHeading `plain`: a server, an account's address): as it is
+   written, never in capitals. Its icon on its first line (`.ac-iconline`) in the middle of the items' 16px column, so
+   its words start where the items' names do. */
+.ac-menu__heading--plain {
+  font-size: var(--text-xs);
+  letter-spacing: normal;
+  text-transform: none;
+}
+.ac-menu__heading--plain > .ac-icon {
+  margin-inline: 1px;
 }
 .ac-menu__separator {
   margin: 4px var(--menu-item-px);
@@ -9013,9 +9328,10 @@ article.ac-msg[data-bubble-face]:not(:has(> .ac-msg__bubble-time)) {
   font-size: var(--text-xs);
   line-height: 1;
 }
-/* The face's badge hangs 4 past its corner (`.ac-avatar__badge`), past a bubble's foot: the row holds it in its plate,
-   since a long list skips painting what leaves a row off screen (`content-visibility`), which cut it. */
-article.ac-msg[data-bubble-face]:is([data-run="end"], [data-run="solo"]) {
+/* The badge hangs 4 past the face, beside the last bubble or on a byline waiting for its card.
+   Keep it inside the row so content-visibility never clips it. The list gives the extra padding back. */
+article.ac-msg[data-bubble-face]:is([data-run="end"], [data-run="solo"]),
+article.ac-msg[data-bare]:has(> .ac-msg__body > .ac-msg__bubble-head:only-child > .ac-msg__avatar) {
   --msg-block-end: max(var(--msg-block), var(--space-1));
 }
 /* The face is absolute. Its empty anchor follows the last bubble without adding a gap before the reactions. */
@@ -9237,8 +9553,17 @@ article.ac-msg[data-bubble-face]:is([data-run="end"], [data-run="solo"]) {
 .ac-msg[data-look="bubbles"] .ac-msg__text .md > :is(.code-card, .md__table):last-child {
   margin-bottom: calc(var(--bubble-x) - var(--space-2));
 }
+/* An address's pill has no plate on a bubble, where it made a third gray (ADR 0259): its words take a message link's
+   underline in its place, so it still reads as a link. Nothing pads it from the stop after it. */
 .ac-msg[data-look="bubbles"] .ac-msg__text .link-pill {
+  padding-right: 0;
   background: none;
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+.ac-msg[data-look="bubbles"] .ac-msg__text .link-pill:hover {
+  text-decoration-color: currentColor;
 }
 .ac-msg--own[data-look="bubbles"]:not([data-tone="light"]) .ac-msg__text .md > :not(.md__table, .code-card) {
   --ink: var(--own-words);
@@ -9248,16 +9573,24 @@ article.ac-msg[data-bubble-face]:is([data-run="end"], [data-run="solo"]) {
   --faint: var(--own-words);
   --line: color-mix(in srgb, var(--own-words) 20%, transparent);
   --line2: color-mix(in srgb, var(--own-words) 32%, transparent);
+  /* A link's underline: the page's gray faded into a colored bubble. */
+  --line-strong: color-mix(in srgb, var(--own-words) 50%, transparent);
 }
 .ac-msg--own[data-look="bubbles"]:not([data-tone="light"])
   .ac-msg__text
   :is(a, .ac-mention, code:not(pre code)):not(.md__table *) {
   color: var(--own-words);
 }
+/* A solid bubble of mine: a mention, code and a #channel's, a message's or a file's pill on a plate of its words, never
+   the page's (white words on white in the light theme). A service's logo in the words' color too: a brand's own (a
+   blue, a yellow) faded into the bubble. */
 .ac-msg--own[data-look="bubbles"]:not([data-tone="light"])
   .ac-msg__text
-  :is(.ac-mention, code:not(pre code)):not(.md__table *) {
+  :is(.ac-mention, code:not(pre code), .channel-ref:not(.link-pill)):not(.md__table *) {
   background: color-mix(in srgb, var(--own-words) 14%, transparent);
+}
+.ac-msg--own[data-look="bubbles"]:not([data-tone="light"]) .ac-msg__text .link-pill__mark {
+  background: var(--own-words);
 }
 .ac-msg--own[data-look="bubbles"] .ac-msg__text :is(.md__table, .code-card) {
   color: var(--ink);
@@ -12348,6 +12681,67 @@ html:not([data-pointer]) .ac-recur__day:focus-visible {
   width: var(--option-face);
   height: var(--option-face);
 }
+/*
+ * SearchSuggest: a search field that suggests as it is typed (the app store's). The field is its anchor, as wide as its
+ * place; the list floats under it at least 360 wide, its corner concentric with its rows' as SearchSelect's. Every row
+ * is a menu's line (32, 40 on touch) led by a square of that line's 20 (an app's tile, or a glyph in its middle), every
+ * row 50 in a list where one has a line under its name (the select lists' rule), that row's lead on its name's line;
+ * the name in the ink with what was typed heavier, quiet words at the end.
+ */
+.ac-searchsuggest {
+  display: block;
+  min-width: 0;
+}
+.ac-searchsuggest__menu.ac-menu {
+  --menu-pad: 6px;
+  width: max(360px, var(--radix-popover-trigger-width, 360px));
+  max-width: calc(100vw - 2 * var(--space-3));
+  max-height: min(440px, var(--radix-popover-content-available-height));
+  padding: 0;
+  overflow: hidden;
+}
+/* A row is a div of the list itself, outside any group, which the list's column rule (`.ac-tz__list > div`) would take. */
+.ac-searchsuggest__option.ac-tz__option {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+}
+/* As tall as the row's one line (`.ac-tz__option`'s 20), so it never makes the line taller. */
+.ac-searchsuggest__lead {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  color: var(--muted);
+}
+.ac-searchsuggest__option:has(> .ac-searchsuggest__label > .ac-menu__desc) > .ac-searchsuggest__lead {
+  align-self: flex-start;
+}
+/* A name or an address too long for the row wraps, never cut. */
+.ac-searchsuggest__label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ac-searchsuggest__name b {
+  font-weight: 650;
+}
+.ac-searchsuggest__side {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+/* Every result: its words and glyph as heavy as a link's, so the row reads as the way on. */
+.ac-searchsuggest__all .ac-searchsuggest__name {
+  font-weight: 600;
+}
+.ac-searchsuggest__all .ac-searchsuggest__lead {
+  color: var(--ink);
+}
 .ac-recur__period {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -13071,7 +13465,8 @@ html:not([data-pointer]) .ac-grouphead__title > button:focus-visible {
     display: none;
   }
 }
-/* Its corner the field's less its room. A finger's target past the drawn 22: the field's height, as wide. */
+/* Its corner the field's less its room. A finger's target past the drawn 22: the field's height, as wide. No padding:
+   the browser's own (6 a side) left its 14 glyph 6 from the plate's left and 2 from its right. */
 .ac-searchfield__clear {
   position: absolute;
   right: var(--clear-in);
@@ -13081,6 +13476,7 @@ html:not([data-pointer]) .ac-grouphead__title > button:focus-visible {
   place-items: center;
   width: var(--clear-size);
   height: var(--clear-size);
+  padding: 0;
   border: 0;
   border-radius: calc(var(--tool-r, var(--control-r-md)) - var(--clear-in));
   background: var(--tray, var(--sunken));
@@ -13244,11 +13640,15 @@ html:not([data-pointer]) .ac-filter__clear:focus-visible {
 /* As far from the chip's end as from its top and bottom, its corner the chip's less that room. */
 .ac-filter__clear {
   --in: calc((var(--tool-h, var(--control-h-sm)) - 22px) / 2);
+  /* Square in a squeezed chip too: with no padding a flex item may shrink to its glyph's 14. */
+  flex: none;
   display: inline-grid;
   place-items: center;
   width: 22px;
   height: 22px;
   margin-right: var(--in);
+  /* Its glyph in the plate's middle, not where the browser's own padding puts it. */
+  padding: 0;
   border: 0;
   border-radius: calc(var(--tool-r, var(--control-r-sm)) - var(--in));
   background: transparent;
@@ -13706,14 +14106,13 @@ html:not([data-pointer]) .ac-filter__option:focus-visible {
   .ac-searchfield:not(:has(> .ac-searchfield__clear)) .ac-searchfield__input {
     padding-right: var(--control-px-sm);
   }
-  /* No keyboard hints: a button's keys (its `kbd` or a key among its words), the send button's, a search field's,
-     the palette's and a menu's. */
+  /* No keyboard hints: a button's keys (its `kbd` or a key among its words), the send button's, a search field's and
+     the palette's. */
   .ac-btn__kbd,
   .ac-btn > .ac-kbd,
   .ac-composer__send-text .ac-kbd,
   .ac-searchfield__hint,
-  .ac-palette .ac-kbd,
-  .ac-mo__kbd {
+  .ac-palette .ac-kbd {
     display: none;
   }
 }
@@ -14826,6 +15225,27 @@ html:not([data-pointer])
   font-weight: 650;
   letter-spacing: -0.015em;
 }
+/* A page with many settings needs a clear step between its groups and the labels of their controls. */
+.ac-dialog--sectioned .ac-section__title {
+  font-size: var(--text-h3);
+  line-height: var(--space-6);
+}
+/* A quiet hover keeps each control connected to its words across a wide settings page. */
+@media (hover: hover) {
+  .ac-dialog--sectioned:not(:has([data-search-target]))
+    :is(.ac-disclosure__summary, .ac-setrow--toggle:not(:has(.ac-switch:disabled))):hover {
+    border-radius: var(--radius-sm);
+    background: var(--plate-soft);
+    box-shadow: 0 0 0 var(--ring-room) var(--plate-soft);
+  }
+}
+/* Picking a search result marks its row until the next interaction, even when the pointer is over another switch. */
+.ac-dialog--sectioned :is(.ac-section__title, .ac-disclosure__summary)[data-search-target],
+.ac-dialog--sectioned .ac-setrow:has(> :is(.ac-setrow__text, .ac-setrow__end) [data-search-target]) {
+  border-radius: var(--radius-sm);
+  background: var(--plate);
+  box-shadow: 0 0 0 var(--ring-room) var(--plate);
+}
 /* Small text's own 13/18 line wherever it sits: a dialog's or a page's 22px line spreads a note's lines apart. */
 .ac-setnote {
   margin: 12px 0 0;
@@ -15132,6 +15552,126 @@ html:not([data-pointer]) .ac-setrow--open:focus-visible {
     flex-basis: content;
   }
 }
+/* A list of settings with the same action on several rows. Only reserve space for logos and switches
+   when present. The heading, disclosures and anything under a row still take the full width. */
+.ac-section--aligned {
+  container: ac-aligned / inline-size;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) [menu] max-content [action] fit-content(40%) [value] max-content [switch] max-content;
+  column-gap: 0;
+}
+.ac-section--aligned > * {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.ac-section--aligned > .ac-setrow {
+  display: grid;
+  grid-template-columns: subgrid;
+  column-gap: 0;
+  align-items: center;
+  min-height: var(--control-h-md);
+}
+.ac-section--aligned > .ac-setrow > .ac-setrow__text {
+  grid-column: 1 / action;
+  grid-row: 1;
+  display: grid;
+  grid-template-columns: subgrid;
+  column-gap: 0;
+  align-items: center;
+  padding-inline-end: var(--space-3);
+}
+/* A menu takes room from its own title only. */
+.ac-section--aligned > .ac-setrow:has(> .ac-setrow__end > .ac-more) > .ac-setrow__text {
+  grid-column-end: menu;
+}
+.ac-section--aligned > .ac-setrow > .ac-setrow__text > :not(.ac-setrow__head),
+.ac-section--aligned > .ac-setrow > .ac-setrow__text > .ac-setrow__head > :not(.ac-setrow__lead) {
+  grid-column: 2 / -1;
+}
+.ac-section--aligned > .ac-setrow > .ac-setrow__text > .ac-setrow__head,
+.ac-section--aligned > .ac-setrow > .ac-setrow__end {
+  display: contents;
+}
+.ac-section--aligned > .ac-setrow > .ac-setrow__text .ac-setrow__lead {
+  grid-column: 1;
+  justify-self: center;
+  margin-inline-end: var(--space-3);
+}
+.ac-section--aligned > .ac-setrow > .ac-setrow__text:has(> small) .ac-setrow__lead {
+  grid-row: 1 / span 2;
+}
+/* Each control must remain above the switch label's full-row hit area. */
+.ac-section--aligned > .ac-setrow > .ac-setrow__end > * {
+  position: relative;
+  z-index: var(--z-raised);
+  grid-column: action;
+  justify-self: end;
+  min-width: 0;
+  max-width: 100%;
+}
+.ac-section--aligned > .ac-setrow > .ac-setrow__end > .ac-more {
+  grid-column: menu;
+  grid-row: 1;
+  margin-inline-end: var(--space-2);
+}
+/* Reserve the same room for both states, so changing a switch never moves the install buttons. */
+.ac-section--aligned > .ac-setrow > .ac-setrow__end > .ac-setrow__value {
+  grid-column: value;
+  grid-row: 1;
+  margin-inline-start: var(--space-6);
+  inline-size: 7.5em;
+  justify-content: flex-end;
+  text-align: end;
+}
+.ac-section--aligned > .ac-setrow > .ac-setrow__end:not(:has(> .ac-switch)) > .ac-setrow__value {
+  grid-column: value / -1;
+  inline-size: auto;
+  max-inline-size: 10em;
+}
+/* A plain value describes the switch and shares the row label's hit target. */
+.ac-section--aligned > .ac-setrow--toggle > .ac-setrow__end > .ac-setrow__value:not(:has(*)) {
+  pointer-events: none;
+}
+.ac-section--aligned > .ac-setrow > .ac-setrow__end > .ac-switch {
+  grid-column: switch;
+  grid-row: 1;
+  margin-inline-start: var(--space-2);
+}
+.ac-section--aligned > .ac-setrow > .ac-setrow__under {
+  grid-column: 1 / -1;
+}
+@container ac-aligned (max-width: 559px) {
+  .ac-section--aligned > .ac-setrow > .ac-setrow__end > .ac-setrow__value {
+    margin-inline-start: var(--space-3);
+    max-inline-size: 30cqi;
+  }
+}
+/* On narrow rows the menu sits by the title. Keep the action and the labelled switch together below. */
+@container ac-aligned (max-width: 519px) {
+  .ac-section--aligned > .ac-setrow > .ac-setrow__text {
+    grid-column: 1 / -1;
+    padding-inline-end: 0;
+  }
+  .ac-section--aligned > .ac-setrow:has(> .ac-setrow__end > .ac-more) > .ac-setrow__text {
+    grid-column: 1 / switch;
+  }
+  .ac-section--aligned > .ac-setrow > .ac-setrow__end > .ac-more {
+    grid-column: switch;
+    margin-inline-end: 0;
+  }
+  .ac-section--aligned > .ac-setrow > .ac-setrow__end > :not(.ac-more) {
+    grid-row: 2;
+  }
+  .ac-section--aligned > .ac-setrow > .ac-setrow__end > :not(.ac-more, .ac-switch, .ac-setrow__value) {
+    grid-column: 1 / value;
+  }
+  .ac-section--aligned:not(:has(> .ac-setrow > .ac-setrow__end > :is(.ac-switch, .ac-setrow__value)))
+    > .ac-setrow
+    > .ac-setrow__end
+    > :not(.ac-more) {
+    grid-column: 1 / -1;
+  }
+}
 /*
  * `SettingRows`: rows in a card, grouped by space (no hairlines), each the card's width so its hover reaches the card's
  * edges. One compact control's height and the row's room above and below it (48); a status line makes it two lines,
@@ -15304,297 +15844,6 @@ html:not([data-pointer]) .ac-msg__note:focus-visible {
   }
 }
 
-/* ---------- MenuOverlay: our menu at full screen ---------- */
-.ac-mo__scrim {
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-scrim);
-  /* The page's own color over the blurred app (light in light mode), not the dialogs' dark scrim. */
-  background: color-mix(in srgb, var(--bg) 58%, transparent);
-}
-.ac-mo {
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-dialog);
-  overflow: auto;
-  padding: calc(88px + var(--window-corner)) 24px 56px;
-  outline: none;
-  font-family: var(--font-sans);
-  color: var(--ink);
-}
-@keyframes ac-mo-fade {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-.ac-mo__backdrop {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 34%;
-  pointer-events: none;
-  -webkit-mask-image: linear-gradient(transparent, #000 80%);
-  mask-image: linear-gradient(transparent, #000 80%);
-}
-.ac-mo__close {
-  position: fixed;
-  top: calc(20px + var(--window-corner));
-  right: 24px;
-  z-index: var(--z-lifted);
-}
-.ac-mo__wrap {
-  position: relative;
-  max-width: 560px;
-  margin: 0 auto;
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-}
-.ac-mo__head {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-4);
-}
-/* As tall as the name and the line under it (52 + 6 + 24). */
-.ac-mo__mark {
-  flex: none;
-  display: grid;
-  width: 82px;
-  height: 82px;
-}
-/* Photos and marks at the header's size (an xl avatar is bigger; a mark comes at its own size). */
-.ac-mo__mark > .ac-avatar,
-.ac-mo__mark > img,
-.ac-mo__mark > svg {
-  width: 82px;
-  height: 82px;
-}
-.ac-mo__mark > .ac-avatar {
-  font-size: 30px;
-}
-/* In the mark's middle while shorter than it; a name that wraps runs down from the mark's top. */
-.ac-mo__titles {
-  align-self: center;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-/* A long name wraps whole, never cut: it is what the menu is about. */
-.ac-mo__title {
-  margin: 0;
-  font-family: var(--font-display, var(--font-sans));
-  font-weight: var(--font-display-weight, 300);
-  font-size: 48px;
-  line-height: 52px;
-  letter-spacing: -0.03em;
-  overflow-wrap: anywhere;
-  text-wrap: balance;
-}
-.ac-mo__meta {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: 14px;
-  line-height: 24px;
-  color: var(--ink-muted);
-  overflow-wrap: anywhere;
-}
-.ac-mo__group {
-  --menu-pad: var(--space-2);
-  position: relative;
-  max-height: none;
-  overflow: visible;
-  padding: var(--menu-pad);
-  border-radius: var(--radius-section);
-  box-shadow: var(--e2), var(--top);
-}
-.ac-mo__group > .ac-menu__heading {
-  padding: 6px 14px 4px;
-}
-/*
- * The touch row (40) under any pointer: a menu that fills the screen in 15px type. The lead sits in the middle of the
- * words (a mark) or on the name's line (an icon), and the line under the name takes the row's width, under the value
- * too.
- */
-.ac-mo__item {
-  align-items: center;
-  gap: var(--space-3);
-  padding: 10px 14px;
-  border-radius: calc(var(--radius-section) - var(--space-2));
-  font-size: 15px;
-  line-height: 20px;
-  white-space: normal;
-}
-.ac-mo__item .ac-menu__label {
-  flex: 1;
-}
-@keyframes ac-mo-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-.ac-mo__item > .ac-icon {
-  width: 20px;
-  height: 20px;
-  margin: 0;
-  color: var(--ink-muted);
-}
-/* An icon on the name's first line, as a menu option's lead is, however many lines the name, its value or the line
-   under it (Adicionar workspace, Convidar pessoas) take: never in the middle of them. A described item keeps its own
-   room, a touch menu's described row (58). */
-.ac-mo__item > .ac-icon:first-child {
-  align-self: flex-start;
-  /* Browsers without the lh unit: the item's 20px line. */
-  translate: 0 calc(10px - var(--cap-mid) - 50%);
-}
-@supports (top: 1lh) {
-  .ac-mo__item > .ac-icon:first-child {
-    translate: 0 calc(0.5lh - var(--cap-mid) - 50%);
-  }
-}
-.ac-mo__item:hover > .ac-icon,
-.ac-mo__item:focus-visible > .ac-icon {
-  color: var(--ink);
-}
-.ac-mo__item.ac-menu__item--danger > .ac-icon {
-  color: currentColor;
-}
-/* The value ends the name's first line while the name keeps 8em beside it (about sixteen letters); past that it goes
-   under the name, on its edge, and the name takes the whole line. A long name wraps inside the card, its count after its
-   last word, on the capitals' middle (the chip's figures on the name's baseline). */
-.ac-mo__line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  column-gap: var(--space-3);
-}
-.ac-mo__name {
-  flex: 1 1 8em;
-  overflow-wrap: anywhere;
-}
-.ac-mo__name > .ac-countchip {
-  margin-left: var(--space-2);
-}
-/* One line tall, so a count alone in it (an unread workspace's) sits in that line's middle. Browsers without the lh
-   unit: the row's 20px line. */
-.ac-mo__item .ac-menu__hint {
-  align-self: flex-start;
-  min-height: 20px;
-  margin-left: 0;
-  padding-left: 0;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: 13px;
-  color: var(--ink-muted);
-  text-align: start;
-}
-@supports (top: 1lh) {
-  .ac-mo__item .ac-menu__hint {
-    min-height: 1lh;
-  }
-}
-.ac-mo__kbd {
-  visibility: hidden;
-}
-/* A row with no shortcut (a workspace) keeps no room for one: its hint ("You're here", a count) ends on the row's
-   padding, as its face starts on the other side, instead of a hidden key's width further in. */
-.ac-mo__kbd:empty {
-  display: none;
-}
-.ac-mo__item:hover .ac-mo__kbd:not(:empty),
-.ac-mo__item:focus-visible .ac-mo__kbd:not(:empty) {
-  visibility: visible;
-}
-/* A workspace's mark where the icon goes, with the name lined up with the other labels. */
-.ac-mo__leading {
-  flex: none;
-  display: grid;
-  width: 32px;
-  height: 32px;
-  margin: -6px;
-}
-/* A face there (a personal workspace's, ADR 0159) is the slot's size, as a workspace's mark is: a larger one would
-   reach into the gap before the name. Also when a wrapper holds it (the desktop app's list by server dims an offline
-   server's rows in one). */
-.ac-mo__leading .ac-avatar {
-  width: 32px;
-  height: 32px;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .ac-mo__scrim {
-    animation: ac-mo-fade var(--dur-panel) var(--out) both;
-  }
-  .ac-mo__scrim[data-state="closed"] {
-    animation: ac-mo-fade var(--dur-base) var(--out) reverse both;
-  }
-  .ac-mo[data-state="closed"] {
-    animation: ac-mo-fade var(--dur-base) var(--out) reverse both;
-  }
-  .ac-mo__backdrop {
-    animation: ac-mo-fade 0.9s var(--out) 0.15s both;
-  }
-  /* Rows rise in as a list's do: short, and never hidden long enough to wait for. */
-  .ac-mo__item {
-    animation: ac-mo-in var(--dur-base) var(--out) both;
-  }
-  .ac-mo__item:nth-child(2) {
-    animation-delay: 20ms;
-  }
-  .ac-mo__item:nth-child(3) {
-    animation-delay: 40ms;
-  }
-  .ac-mo__item:nth-child(4) {
-    animation-delay: 60ms;
-  }
-  .ac-mo__item:nth-child(5) {
-    animation-delay: 80ms;
-  }
-  .ac-mo__item:nth-child(n + 6) {
-    animation-delay: 100ms;
-  }
-}
-@media (max-width: 720px) {
-  .ac-mo {
-    padding: 72px 12px 40px;
-  }
-  .ac-mo__title {
-    font-size: 36px;
-    line-height: 40px;
-  }
-  .ac-mo__mark,
-  .ac-mo__mark > .ac-avatar,
-  .ac-mo__mark > img,
-  .ac-mo__mark > svg {
-    width: 70px;
-    height: 70px;
-  }
-  /* A name that can't stand beside the mark on one line goes under it, on the phone's whole width: beside it a long
-     word would break inside itself. Only the name decides: the line under it wraps wherever the name is. */
-  .ac-mo__head {
-    flex-wrap: wrap;
-  }
-  .ac-mo__titles {
-    flex: 1 1 auto;
-  }
-  .ac-mo__meta {
-    contain: inline-size;
-  }
-}
-hr.ac-menu__separator {
-  border: 0;
-}
-
 /*
  * Carousel: one row that slides item by item. The arrows float over its edges, only where there is
  * more to see, and the row fades out under them: the first item always starts where rows that fit do.
@@ -15681,6 +15930,47 @@ hr.ac-menu__separator {
 html:not([data-pointer]) .ac-carousel__arrow:focus-visible {
   outline: none;
   box-shadow: var(--e1), var(--field-ring);
+}
+
+/* One large picture at a time (`PictureCarousel`): the slides side by side in a track that snaps to one, each the
+   track's whole width at the picture's 16:9, a chevron over each side 8 in from it. A mouse drags it: snapping waits
+   until the slide settles, or it would jump instead of gliding. */
+.ac-pics__track {
+  display: flex;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  border-radius: var(--radius-lg);
+  background: var(--sunken);
+  cursor: grab;
+}
+.ac-pics__track::-webkit-scrollbar {
+  display: none;
+}
+.ac-pics__track[data-drag] {
+  scroll-snap-type: none;
+  cursor: grabbing;
+  user-select: none;
+}
+.ac-pics__slide {
+  display: grid;
+  flex: none;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+.ac-pics > .ac-carousel__arrow {
+  width: var(--space-8);
+  height: var(--space-8);
+}
+.ac-pics > .ac-carousel__arrow:first-child {
+  left: var(--space-2);
+}
+.ac-pics > .ac-carousel__arrow:last-child {
+  right: var(--space-2);
 }
 
 /* Who has access to something (AccessDialog): a search that adds, then one row per person, role or agent. */
@@ -16250,6 +16540,11 @@ html:not([data-pointer]) .ac-carousel__arrow:focus-visible {
 .ac-actline > :is(span, div):empty {
   display: none;
 }
+/* One line of words beside buttons taller than it (a page head's line and its buttons): while the buttons sit beside
+   the words they centre on them, as a notice's and a section head's do. */
+.ac-actline--middle {
+  align-items: center;
+}
 
 /*
  * A wrapping row that ends on one thing (`.ac-tail`: a time left, a status, a link): it ends the first line while it
@@ -16283,37 +16578,55 @@ html:not([data-pointer]) .ac-carousel__arrow:focus-visible {
 }
 
 /*
- * An item and whose it is (a call's action item, a task's criterion, a checklist line): its owner (`.ac-itemrow__by`, an
- * `ActorWho` or faces) ends the words' first line, never a line of its own under them, and the words past that line take
- * the row's whole width (a float, so a narrow row never squeezes them into a column beside the owner). The owner comes
- * first in the markup, as a float must. What else the item says (a due date) follows its words, muted.
- *   .ac-itemrow > .ac-itemrow__by, .ac-itemrow__text
+ * Items and whose each is (a call's action items and decisions, a recap's parts): one row an item with a hairline
+ * between rows, the words in the facts' size, and the owner (`.ac-itemrow__by`, an `ActorWho`) in one column at the
+ * rows' end that every row shares, so the faces line up, on the words' first line. A row with no owner leaves that
+ * cell empty. What else the item says (a due date) follows its words, muted.
+ *   .ac-itemlist > .ac-itemrow > .ac-itemrow__text, .ac-itemrow__by
  */
-.ac-itemrow {
-  container: ac-itemrow / inline-size;
-  display: flow-root;
-  min-width: 0;
+.ac-itemlist {
+  container: ac-itemlist / inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(35%);
+  column-gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
   line-height: 20px;
+}
+.ac-itemrow {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  min-width: 0;
+  padding-block: var(--space-2);
   overflow-wrap: anywhere;
 }
+.ac-itemrow:first-child {
+  padding-top: 0;
+}
+.ac-itemrow:last-child {
+  padding-bottom: 0;
+}
+.ac-itemrow__text {
+  grid-column: 1;
+  min-width: 0;
+}
 .ac-itemrow__by {
-  float: inline-end;
-  max-width: 45%;
-  margin-inline-start: var(--space-3);
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
   color: var(--muted);
-  font-size: var(--text-sm);
-  /* The words' 20px line: its baseline sits on theirs. */
-  line-height: inherit;
-  text-align: end;
 }
 /* A long name wraps at its spaces inside its own box, never past it, nor inside a word. */
 .ac-itemrow__by > .ac-who {
   white-space: normal;
   overflow-wrap: normal;
 }
-/* A narrow row (a phone, a side panel) keeps the words their width: the owner is its face, its name in its tip and
+/* A narrow list (a phone, a side panel) keeps the words their width: the owner is its face, its name in its tip and
    for screen readers. */
-@container ac-itemrow (max-width: 479px) {
+@container ac-itemlist (max-width: 479px) {
   .ac-itemrow__by > .ac-who > :not(.ac-avatar) {
     position: absolute;
     width: 1px;
@@ -16898,12 +17211,17 @@ html:not([data-pointer]) .ac-resize:focus-visible::after {
 [data-theme="dark"] .ac-call-tile[data-speaking]::after {
   box-shadow: inset 0 0 0 3px var(--call-ring-d);
 }
+/*
+ * One cell exactly the tile's size: a canvas drawn at an older size (a square on a narrow stage) would otherwise size
+ * an auto row by its pixels and keep that shape in a wider tile, its picture cropped.
+ */
 .ac-call-tile__backdrop,
 .ac-call-tile__video {
   position: absolute;
   inset: 0;
   z-index: var(--z-under);
   display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 }
 .ac-call-tile__video {
   z-index: var(--z-raised);
@@ -16934,6 +17252,9 @@ html:not([data-pointer]) .ac-resize:focus-visible::after {
   display: grid;
   height: 52%;
   max-height: calc(var(--space-8) * 4);
+  /* A photo's own size is no floor: as a grid item it would grow the face past 52% and push it off the middle. */
+  min-width: 0;
+  min-height: 0;
   aspect-ratio: 1;
   transition: opacity 0.2s ease-out;
 }
@@ -17051,35 +17372,105 @@ html:not([data-pointer]) .ac-call-tile__muted:focus-visible {
 .ac-call-tile__top > * {
   pointer-events: auto;
 }
-.ac-call-tile__hand {
-  display: inline-grid;
-  place-items: center;
-  width: var(--space-6);
+/* A raised hand's mark (`HandChip`), on a tile's corner and a roster's row: white in both themes, as a hand held up
+   reads on any camera or sky, the pixel hand in its owner's tones and its place in line. */
+.ac-hand-chip {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: calc(var(--space-1) * 1.5);
   height: var(--space-6);
-  border-radius: var(--control-r-sm);
-  background: var(--attention);
-  color: var(--on-attention, var(--ink));
+  padding-inline: var(--space-2);
+  border-radius: 999px;
+  background: #fff;
+  color: #17181b;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 25%);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: var(--space-6);
+}
+.ac-hand-chip:not(:has(.ac-hand-chip__place)) {
+  padding-inline: var(--space-1);
+}
+/* On the capitals' middle, as `.ac-iconline` centres an icon on its line (half the chip's line without lh). */
+.ac-hand-chip__hand {
+  flex: none;
+  width: var(--space-4);
+  aspect-ratio: 12 / 11;
+  translate: 0 calc(12px - var(--cap-mid) - 50%);
+}
+.ac-hand-chip[data-size="sm"] .ac-hand-chip__hand {
+  translate: 0 calc(8px - var(--cap-mid) - 50%);
+}
+@supports (top: 1lh) {
+  .ac-hand-chip .ac-hand-chip__hand {
+    translate: 0 calc(0.5lh - var(--cap-mid) - 50%);
+  }
+}
+/* A roster row's: at its marks' 16 height. */
+.ac-hand-chip[data-size="sm"] {
+  height: var(--space-4);
+  padding-inline: var(--space-1);
+  font-size: var(--text-xs);
+  line-height: var(--space-4);
+}
+.ac-hand-chip[data-size="sm"] .ac-hand-chip__hand {
+  width: var(--space-3);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .ac-call-tile__hand {
-    animation: ac-call-hand 0.6s ease-out;
-    transform-origin: 50% 90%;
+  .ac-hand-chip {
+    animation: ac-hand-chip-in 0.25s ease-out;
   }
 }
-@keyframes ac-call-hand {
-  0% {
-    transform: translateY(4px) rotate(0deg);
+@keyframes ac-hand-chip-in {
+  from {
     opacity: 0;
+    transform: scale(0.6);
   }
-  40% {
-    transform: translateY(0) rotate(-12deg);
-    opacity: 1;
+}
+/* The camera-off tile's raised hand (`HandFace`): the camera's pixel hand slides out from behind the face, stops by
+   the top of its head and bobs a pixel now and then; it slides back behind it as it comes down. */
+.ac-hand-face {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  width: 100%;
+  height: 100%;
+}
+.ac-hand-face > :not(.ac-hand-face__hand) {
+  grid-area: 1 / 1;
+  width: 100%;
+  height: 100%;
+}
+.ac-hand-face__hand {
+  position: absolute;
+  z-index: var(--z-under);
+  left: 91%;
+  top: -18%;
+  width: 54.5%;
+  opacity: 0;
+  translate: -75% 60%;
+  transition:
+    translate 0.4s cubic-bezier(0.3, 1.25, 0.5, 1),
+    opacity 0.2s ease-out;
+}
+.ac-hand-face[data-up] .ac-hand-face__hand {
+  opacity: 1;
+  translate: 0 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ac-hand-face[data-up] .ac-hand-face__hand {
+    animation: ac-hand-bob 1.4s steps(1) 0.5s infinite;
   }
-  70% {
-    transform: rotate(10deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ac-hand-face__hand {
+    transition: none;
   }
-  100% {
-    transform: rotate(0deg);
+}
+@keyframes ac-hand-bob {
+  50% {
+    transform: translateY(-9%);
   }
 }
 /* The ⋯ on its dark glass, seen on a pointer's hover or focus, always on a touch screen and while its menu is open. */
@@ -17107,7 +17498,8 @@ html:not([data-pointer]) .ac-call-tile__muted:focus-visible {
     opacity: 1;
   }
 }
-.ac-call-tile__silenced {
+.ac-call-tile__silenced,
+.ac-call-tile__camera {
   display: inline-grid;
   color: var(--on-dark-soft);
 }
@@ -17130,6 +17522,149 @@ html:not([data-pointer]) .ac-call-tile__muted:focus-visible {
   .ac-call-tile__face {
     transition: none;
   }
+}
+
+/* The voice panel's toggles (VoiceToggle): the toggle and its chevron, one plate in two halves, the chevron narrow.
+   Off (muted, deafened), both halves keep the danger tint, a state and not a hover. */
+.ac-voice-toggle {
+  flex: none;
+  display: flex;
+  border-radius: var(--control-r-sm);
+}
+.ac-voice-toggle > .ac-btn:first-child {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+.ac-voice-toggle > .ac-voice-toggle__more.ac-btn {
+  width: calc(var(--control-h-sm) - var(--space-4));
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+  color: var(--ink-muted);
+}
+.ac-voice-toggle > .ac-voice-toggle__more .ac-icon {
+  width: var(--space-3);
+  height: var(--space-3);
+}
+.ac-voice-toggle[data-off] {
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+}
+.ac-voice-toggle[data-off] > .ac-btn {
+  color: var(--danger);
+}
+.ac-voice-toggle[data-off] > .ac-btn[aria-pressed="true"] {
+  background: none;
+}
+.ac-voice-toggle[data-off] > .ac-btn:hover {
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+}
+
+/* The call over the voice panel (VoiceConnection): the bars and the state, where (pressed, it opens the call) and
+   Leave on one line; the person's own buttons in a row under it, sharing its width. */
+.ac-voice-conn {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.ac-voice-conn--card {
+  padding: var(--space-2);
+  border-radius: var(--radius-lg);
+  background: var(--raised);
+  box-shadow: var(--e1);
+}
+/* The bars' tile beside two lines (`.ac-faceline`): the state's capitals start at its top; Leave centres on both. */
+.ac-voice-conn__head {
+  gap: var(--space-2);
+}
+.ac-voice-conn__signal {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--control-h-sm);
+  height: var(--control-h-sm);
+  border-radius: var(--control-r-sm);
+  background: var(--plate);
+  color: var(--ink-muted);
+}
+.ac-voice-conn[data-state="connected"] .ac-voice-conn__signal {
+  color: var(--ok);
+}
+.ac-voice-conn__signal[data-quality="fair"] {
+  color: var(--warn);
+}
+.ac-voice-conn__signal[data-quality="poor"] {
+  color: var(--danger);
+}
+/* The bars the connection doesn't reach, faint; none lit before it is measured or while it isn't up. */
+.ac-voice-conn__signal :is(.ac-signal__1, .ac-signal__2, .ac-signal__3) {
+  opacity: 0.3;
+}
+.ac-voice-conn[data-state="connected"] .ac-voice-conn__signal[data-quality="good"] path,
+.ac-voice-conn[data-state="connected"] .ac-voice-conn__signal[data-quality="fair"] :is(.ac-signal__1, .ac-signal__2),
+.ac-voice-conn[data-state="connected"] .ac-voice-conn__signal[data-quality="poor"] .ac-signal__1 {
+  opacity: 1;
+}
+.ac-voice-conn__words {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ac-voice-conn__state {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--warn);
+}
+.ac-voice-conn[data-state="connected"] .ac-voice-conn__state {
+  color: var(--ok);
+}
+.ac-voice-conn[data-state="lost"] .ac-voice-conn__state {
+  color: var(--danger);
+}
+/* The call's place, wrapped whole when long (a channel's name can be one long word): it opens the call, underlined on
+   hover as a link is. */
+.ac-voice-conn__place {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-muted);
+  font: inherit;
+  font-size: var(--text-xs);
+  line-height: 16px;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.ac-voice-conn__place:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+html:not([data-pointer]) .ac-voice-conn__place:focus-visible {
+  outline: none;
+  border-radius: var(--radius-sm);
+  box-shadow: var(--focus-ring);
+}
+.ac-voice-conn__leave.ac-btn {
+  flex: none;
+  align-self: center;
+  color: var(--danger);
+}
+.ac-voice-conn__acts {
+  display: flex;
+  gap: var(--space-2);
+}
+/* Each on its plate, as wide as the row shares: a lone icon floating in the card reads as no button. */
+.ac-voice-conn__acts > .ac-btn {
+  flex: 1;
+  width: auto;
+  background: var(--plate);
+}
+.ac-voice-conn__acts > .ac-btn:not(:disabled):hover {
+  background: color-mix(in srgb, var(--ink) 8%, var(--plate));
+}
+.ac-voice-conn__acts > .ac-btn[aria-pressed="true"] {
+  color: var(--ok);
 }
 
 /* The call's bar (CallControls): its start (the time), the toggles in the middle, leave at the end. Narrow, invite and
@@ -17175,6 +17710,20 @@ html:not([data-pointer]) .ac-call-tile__muted:focus-visible {
   flex-wrap: wrap;
   justify-content: center;
   gap: var(--space-2);
+}
+/* The camera and its chevron, one split control: the two buttons share a border, the chevron narrower. */
+.ac-call-controls__split {
+  display: flex;
+}
+.ac-call-controls__split > .ac-btn:first-child {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+.ac-call-controls__split > .ac-btn:last-child {
+  width: var(--space-6);
+  border-inline-start-width: 0;
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
 }
 .ac-call-controls .ac-btn[data-off] {
   color: var(--danger);

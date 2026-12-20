@@ -33,7 +33,6 @@ import {
   type OpenPageCard,
   openPageWords,
   packageFan,
-  packageSections,
   proposalLines,
   proposalStatus,
   type RuleChoiceCard,
@@ -50,6 +49,7 @@ import {
 import { actionTextValues } from "../src/lib/actions";
 import { appPagePath } from "../src/lib/app-pages";
 import { hasWordsFor } from "../src/lib/errors";
+import { routineWhen, skillText } from "../src/lib/package-choices";
 
 const HOUR = 3_600_000;
 const NOW = Date.parse("2026-10-30T12:00:00Z");
@@ -920,26 +920,22 @@ describe("an agent package's review", () => {
   const i18n = i18next.createInstance();
   void i18n.init({ lng: "en", resources, initAsync: false });
   const en = i18n.getFixedT("en") as unknown as TFunction;
-  test("each routine says when it runs on its own before what it does", () => {
-    const rows = packageSections(en, "en", {
-      agents: [],
-      skills: [],
-      wiki: [],
-      routines: [
-        {
-          name: "Digest",
-          agent: "ada",
-          prompt: "Sum up the week.",
-          time: "09:00",
-          timezone: "UTC",
-          weekdays: ["MO", "FR"],
-        },
-        { name: "Check", agent: "ada", prompt: "Look at the queue.", time: "18:30", timezone: "UTC", weekdays: [] },
-      ],
-    });
-    expect(rows).toEqual([
-      { title: "Digest · @ada", text: "Mon, Fri 09:00 (UTC)\n\nSum up the week." },
-      { title: "Check · @ada", text: "Every day 18:30 (UTC)\n\nLook at the queue." },
-    ]);
+  test("each routine says when it runs on its own: its days, its time on the zone's clock, and the zone", () => {
+    expect(routineWhen(en, "en", { time: "09:00", timezone: "UTC", weekdays: ["MO", "FR"] })).toBe(
+      "Mon, Fri\u00a009:00 (UTC)",
+    );
+    expect(routineWhen(en, "en", { time: "18:30", timezone: "America/Sao_Paulo", weekdays: [] })).toBe(
+      "Every day\u00a018:30 (America/Sao_Paulo)",
+    );
+  });
+  test("a skill's whole text is its body, then its files with their sizes", () => {
+    const skill = {
+      name: "pacing",
+      description: "",
+      body: "",
+      files: [{ path: "refs/a.csv", size: 2048, script: false }],
+    };
+    expect(skillText("en", skill, "Keep cuts short.")).toBe("Keep cuts short.\n\nrefs/a.csv · 2 kB");
+    expect(skillText("en", { ...skill, files: [] }, "Keep cuts short.")).toBe("Keep cuts short.");
   });
 });

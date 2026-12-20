@@ -39,7 +39,14 @@ test("every push kind in every language: words, within the phone's limits (ADR 0
     for (const kind of KINDS)
       for (const variant of [
         { actorName: "Ana", actorType: "user" as const, text: "olha", title: "Deploy", label: "geral" },
-        { actorType: "agent" as const, highRisk: true, reminder: true, screen: "desktop", suggestedBy: "Bia" },
+        {
+          actorType: "agent" as const,
+          highRisk: true,
+          reminder: true,
+          screen: "desktop",
+          suggestedBy: "Bia",
+          routines: 3,
+        },
         // A personal workspace's words (ADR 0159), with no words of the agent's own to stand in for them.
         { actorName: "Ana", actorType: "user" as const, title: "Deploy", reason: "creator_left", personal: true },
         { actorType: "agent" as const, suggestedBy: "Bia", personal: true },

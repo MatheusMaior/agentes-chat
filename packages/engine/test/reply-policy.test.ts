@@ -57,6 +57,22 @@ describe("replyPolicyFor", () => {
     });
   });
 
+  test("a follow-up owes the asks passed on to its work, unless its own request went moot", () => {
+    const followUp = {
+      authorType: "agent" as const,
+      meta: { notice: { kind: "work_follow_up", refs: { asks: "m1,m2" } } },
+    };
+    expect(replyPolicyFor(run({ trigger: "mention" }), followUp)).toEqual({
+      mayPass: true,
+      background: false,
+      asks: ["m1", "m2"],
+    });
+    expect(replyPolicyFor(run({ trigger: "mention" }), followUp, { moot: true })).toEqual({
+      mayPass: true,
+      background: false,
+    });
+  });
+
   test("another agent's message about its routine's report: an agent the router brings in may still pass", () => {
     const report = { routine: { id: "r", name: "Sentry", runId: "rr" } };
     expect(replyPolicyFor(run(), { authorType: "agent", meta: report }).mayPass).toBe(true);

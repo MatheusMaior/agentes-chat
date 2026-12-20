@@ -5,6 +5,7 @@ import { Avatar } from "../src/components/Avatar";
 import { Button } from "../src/components/Button";
 import { CallTile, type CallTileState } from "../src/components/CallTile";
 import { CallTileSky } from "../src/components/CallTileSky";
+import { HandFace } from "../src/components/PixelHand";
 
 const sky = (color: AgentColorName, state?: CallTileState) => <CallTileSky color={color} state={state} level={voice} />;
 const ada = <Avatar kind="agent" name="Ada" size="fill" framed={false} appearance={{ color: "sky", eyes: "round" }} />;
@@ -168,6 +169,52 @@ export const AgentCameraSpeaking: Story = {
         label="Ada's camera: Desk by the city at night"
       />
     ),
+  },
+};
+/** Its hand up on camera: the pixel hand beside its head, its face glancing at it, first in line at the corner. */
+export const AgentCameraHand: Story = {
+  name: "Agent camera, hand raised",
+  args: {
+    state: "listening",
+    hand: "Ada raised a hand, number 1 in line",
+    handPlace: 1,
+    handColor: "sky",
+    video: <AgentCamera scene="tidy" color="sky" handUp still label="Ada's camera: Tidy office" />,
+  },
+};
+/** Camera off, hand up: the same hand comes up from behind its face on the sky tile. */
+export const AgentHandCameraOff: Story = {
+  name: "Camera off, hand raised",
+  args: {
+    state: "listening",
+    hand: "Atlas raised a hand, number 2 in line",
+    handPlace: 2,
+    handColor: "amber",
+    backdrop: sky("amber"),
+    face: (
+      <HandFace up color="amber">
+        <Avatar
+          kind="agent"
+          name="Atlas"
+          size="fill"
+          framed={false}
+          gaze={[0.35, -0.35]}
+          appearance={{ color: "amber", eyes: "round" }}
+        />
+      </HandFace>
+    ),
+  },
+};
+/** A person's hand: the chip's hand in amber, third in line. */
+export const PersonHand: Story = {
+  name: "A person's hand, third in line",
+  args: {
+    name: "Maya",
+    face: <Avatar name="Maya Demo" size="fill" />,
+    backdrop: undefined,
+    color: undefined,
+    hand: "Maya raised a hand, number 3 in line",
+    handPlace: 3,
   },
 };
 /** Six agents, six rooms, three of them reacting: one loop draws them all. */

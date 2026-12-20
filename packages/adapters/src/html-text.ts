@@ -534,26 +534,31 @@ function withoutDoctypes(html: string): string {
 export function htmlToText(html: string): string {
   let text = withoutDoctypes(withoutUnreadElements(withoutComments(html)));
   text = dropHidden(text);
-  text = text.replace(/<a\b([^>]*)>([\s\S]*?)<\/a\s*>/gi, (_match, attrs: string, inner: string) => {
-    const href = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(attrs);
-    const url = decodeEntities((href?.[1] ?? href?.[2] ?? href?.[3] ?? "").trim());
-    const label = withoutTags(inner).replace(/\s+/g, " ").trim();
-    const labelText = decodeEntities(label);
-    if (!url || /^(javascript|data):/i.test(url) || url.startsWith("#")) return label;
-    const shownUrl = url.replace(/^mailto:/i, "");
-    if (!labelText || labelText === url || labelText === shownUrl) return shownUrl;
-    return `${label} (${shownUrl})`;
-  });
-  text = text.replace(/<img\b[^>]*?\balt\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>/gi, (_m, a?: string, b?: string) => {
+  // A tag's attributes stop at the next `<`, and a link's text at the next `<a`: an open one read to the end of the
+  // page from each of many `<a`/`<img` is quadratic.
+  text = text.replace(
+    /<a\b([^<>]*)>([^<]*(?:<(?!a\b|\/a\s*>)[^<]*)*)<\/a\s*>/gi,
+    (_match, attrs: string, inner: string) => {
+      const href = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(attrs);
+      const url = decodeEntities((href?.[1] ?? href?.[2] ?? href?.[3] ?? "").trim());
+      const label = withoutTags(inner).replace(/\s+/g, " ").trim();
+      const labelText = decodeEntities(label);
+      if (!url || /^(javascript|data):/i.test(url) || url.startsWith("#")) return label;
+      const shownUrl = url.replace(/^mailto:/i, "");
+      if (!labelText || labelText === url || labelText === shownUrl) return shownUrl;
+      return `${label} (${shownUrl})`;
+    },
+  );
+  text = text.replace(/<img\b[^<>]*?\balt\s*=\s*(?:"([^"]*)"|'([^']*)')[^<>]*>/gi, (_m, a?: string, b?: string) => {
     const alt = (a ?? b ?? "").trim();
     return alt ? `[${alt}]` : "";
   });
   text = withoutTags(
     text
       .replace(/<br\s*\/?>/gi, "\n")
-      .replace(/<li\b[^>]*>/gi, "\n- ")
+      .replace(/<li\b[^<>]*>/gi, "\n- ")
       .replace(/<\/(td|th)\s*>/gi, "\t")
-      .replace(new RegExp(`</?(${BLOCK_TAGS})\\b[^>]*>`, "gi"), "\n")
+      .replace(new RegExp(`</?(${BLOCK_TAGS})\\b[^<>]*>`, "gi"), "\n")
       .replace(/<\/li\s*>/gi, ""),
   );
   text = decodeEntities(text).replace(/ /g, " ");

@@ -41,6 +41,7 @@ import {
   useBrowserProfiles,
   useBrowserScreen,
   useBrowserStuck,
+  useCancelCaptcha,
   useMachines,
   wheelEvent,
 } from "@agenteschat/client";
@@ -190,6 +191,7 @@ export function stepText(t: TFunction, s: BrowserStep, screen: ScreenKind = "bro
         : t("desktop.watch.step.desktop_open_plain");
     return isDesktopStep(s.tool) ? t(`desktop.watch.step.${s.tool}`) : t("desktop.watch.step.other");
   }
+  if (s.tool === "browser_solve") return t("browser.watch.step.browser_solve");
   if (s.tool === "browser_open")
     return s.detail
       ? t("browser.watch.step.browser_open", { detail: s.detail })
@@ -474,6 +476,16 @@ export function BrowserCard({
   const control = useAgentScreenControl(org.id, agentId, !given && !profile);
   const mayDrive = canTakeOver && (profile ? profile.canDrive : given !== null || control.data !== false);
   const actions = useBrowserHandoffMutations(org.id);
+  const cancelCaptcha = useCancelCaptcha(org.id);
+  const captchaStep = steps.findLast((step) => step.tool === "browser_solve" && step.running && step.captchaAttemptId);
+  const cancelAttempt = async (attemptId: string) => {
+    try {
+      const result = await cancelCaptcha.mutateAsync(attemptId);
+      if (!result.cancellationRequested) toast.show(t("browser.watch.captchaCancelRefused"), "error");
+    } catch {
+      toast.show(t("browser.watch.captchaCancelFailed"), "error");
+    }
+  };
   const machines = useMachines(org.id);
   const imgRef = useRef<HTMLImageElement>(null);
   // The agent's desktop runs (its Chrome shows there): "Ver a tela inteira" opens it in the computer dialog.
@@ -1553,6 +1565,33 @@ export function BrowserCard({
             </span>
           )}
         </div>
+        {captchaStep?.captchaAttemptId && (
+          <div className="brw-log">
+            <div className="ac-iconline" role="status">
+              <Icon name="shield" size={14} />
+              <span>{t("browser.watch.captchaPending")}</span>
+            </div>
+            <div className="brw-captcha__actions">
+              <Button
+                size="sm"
+                variant="ghost"
+                loading={cancelCaptcha.isPending}
+                disabled={cancelCaptcha.isPending}
+                onClick={() => {
+                  const attemptId = captchaStep.captchaAttemptId;
+                  if (attemptId) void cancelAttempt(attemptId);
+                }}
+              >
+                {t("common.cancel")}
+              </Button>
+              {mayDrive && (
+                <Button size="sm" variant="ghost" disabled={actions.takeover.isPending} onClick={takeover}>
+                  {t("browser.watch.takeover")}
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
         {showLog && (
           <ol className="brw-log">
             {steps.slice(-5).map((s, i, all) => {

@@ -1,6 +1,6 @@
 import { usdToNanoUsd } from "@agenteschat/providers";
 import { cutText } from "./format";
-import { callJev, type JevKeySource, JevOffError } from "./jev-key";
+import { callJev, DEFAULT_JEV_ROUTER_MODEL, type JevKeySource, JevOffError } from "./jev-key";
 import {
   asksAddressee,
   ROUTER_MESSAGE_CHARS,
@@ -198,13 +198,13 @@ export function createJevRouterStrategy(options: {
       }>(options.key, {
         fetch: options.fetch,
         baseURL: options.baseURL,
-        body: { state, model: options.model ?? "jev-latest", questions },
+        body: { state, model: options.model ?? DEFAULT_JEV_ROUTER_MODEL, questions },
         timeoutMs: options.timeoutMs ?? 2000,
       });
       await options
         .recordUsage({
           orgId: input.orgId,
-          model: body.model ?? options.model ?? "jev-latest",
+          model: body.model ?? options.model ?? DEFAULT_JEV_ROUTER_MODEL,
           inputTokens: body.usage?.input_tokens ?? 0,
           outputTokens: body.usage?.output_tokens ?? 0,
           costNanoUsd: jevCostOf(body.usage),

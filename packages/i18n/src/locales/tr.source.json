@@ -107,6 +107,9 @@
   "common.fullScreen": {
     "value": "Full screen"
   },
+  "common.exitFullScreen": {
+    "value": "Exit full screen"
+  },
   "common.wrapLines": {
     "value": "Wrap lines"
   },
@@ -1296,7 +1299,7 @@
     "value": "Type the code"
   },
   "auth.code.lead": {
-    "value": "On a device where you're signed in, open Your account › Open on another device › Computer."
+    "value": "On a device where you're signed in, click your name and choose Open on another device › Computer."
   },
   "auth.code.label": {
     "value": "Sign-in code"
@@ -1521,7 +1524,7 @@
     "value": "This account signs in from the agentes.chat app."
   },
   "auth.flow.ownerElsewhere": {
-    "value": "Set up this server on your computer? Open agentes.chat there, go to Your account › Open on another device › Computer, and type the code here."
+    "value": "Set up this server on your computer? There, click your name and choose Open on another device › Computer, then type the code here."
   },
   "auth.flow.noPasswordEmail": {
     "value": "This account has no password yet."
@@ -5613,9 +5616,6 @@
   "shell.yourWorkspaces": {
     "value": "Your workspaces"
   },
-  "shell.youAreHere": {
-    "value": "You are here"
-  },
   "shell.createdOn": {
     "value": "Created on {{date}}"
   },
@@ -5624,6 +5624,18 @@
   },
   "shell.addWorkspace": {
     "value": "Add workspace"
+  },
+  "shell.createWorkspace": {
+    "value": "Create a workspace"
+  },
+  "shell.otherServer": {
+    "value": "Sign in to another server"
+  },
+  "shell.otherServerAny": {
+    "value": "agentes.chat or your team's"
+  },
+  "shell.otherServerTeam": {
+    "value": "Your team's, by its address"
   },
   "shell.addAccount": {
     "value": "Add another account"
@@ -5639,9 +5651,6 @@
   },
   "shell.serverOffline": {
     "value": "offline since {{time}}"
-  },
-  "shell.serverSignedOut": {
-    "value": "not signed in"
   },
   "shell.serverSignIn": {
     "value": "Sign in"
@@ -11046,6 +11055,21 @@
   "agentActions.skill.created_asked": {
     "value": "Created the skill <b>{{name}}</b>"
   },
+  "agentActions.skill.created_personal": {
+    "value": "Created the personal skill <b>{{name}}</b>"
+  },
+  "agentActions.skill.created_team": {
+    "value": "Created the team skill <b>{{name}}</b>"
+  },
+  "agentActions.skill.scope_changed": {
+    "value": "Changed who can use <b>{{name}}</b>"
+  },
+  "agentActions.skill.scope_changed_personal": {
+    "value": "Made <b>{{name}}</b> personal"
+  },
+  "agentActions.skill.scope_changed_team": {
+    "value": "Shared <b>{{name}}</b> with the team"
+  },
   "agentActions.skill.updated": {
     "value": "Fixed the skill <b>{{name}}</b>"
   },
@@ -11576,6 +11600,21 @@
   },
   "agentActions.several.skill.created_asked": {
     "value": "Created the skills {{refs}}"
+  },
+  "agentActions.several.skill.created_personal": {
+    "value": "Created the personal skills {{refs}}"
+  },
+  "agentActions.several.skill.created_team": {
+    "value": "Created the team skills {{refs}}"
+  },
+  "agentActions.several.skill.scope_changed": {
+    "value": "Changed who can use {{refs}}"
+  },
+  "agentActions.several.skill.scope_changed_personal": {
+    "value": "Made {{refs}} personal"
+  },
+  "agentActions.several.skill.scope_changed_team": {
+    "value": "Shared {{refs}} with the team"
   },
   "agentActions.several.skill.updated": {
     "value": "Fixed the skills {{refs}}"
@@ -13991,6 +14030,18 @@
   "ask.bar.see": {
     "value": "See"
   },
+  "approval.planAsk.once": {
+    "value": "Answer {{person}} once"
+  },
+  "approval.planAsk.always": {
+    "value": "Always for {{person}}"
+  },
+  "approval.planAsk.everyone": {
+    "value": "Everyone"
+  },
+  "approval.planAsk.no": {
+    "value": "No"
+  },
   "approval.expiredChip": {
     "value": "Expired · {{when}}"
   },
@@ -14528,6 +14579,12 @@
   "approval.titles.vault_make_password": {
     "value": "Make a password"
   },
+  "approval.titles.answer_with_plan": {
+    "value": "Answer {{person}} with {{owner}}'s plan"
+  },
+  "approval.titles.answer_with_plan_routine": {
+    "value": "Run the routine “{{routine}}” for {{person}} with {{owner}}'s plan"
+  },
   "approval.titles.pg_query": {
     "value": "Query {{target}}"
   },
@@ -14840,6 +14897,48 @@
   "notifications.summaryNothing": {
     "value": "Nothing new here."
   },
+  "notifications.brief.title": {
+    "value": "Today’s summary"
+  },
+  "notifications.brief.attention": {
+    "value": "Needs your attention"
+  },
+  "notifications.brief.follow": {
+    "value": "For your information"
+  },
+  "notifications.brief.changed": {
+    "value": "What changed"
+  },
+  "notifications.brief.reply": {
+    "value": "Reply"
+  },
+  "notifications.brief.access": {
+    "value": "Access"
+  },
+  "notifications.brief.check": {
+    "value": "Review"
+  },
+  "notifications.brief.workspace": {
+    "value": "Workspace access"
+  },
+  "notifications.brief.pending": {
+    "value": {
+      "one": "{{count}} pending item",
+      "other": "{{count}} pending items"
+    }
+  },
+  "notifications.brief.updates": {
+    "value": {
+      "one": "{{count}} update",
+      "other": "{{count}} updates"
+    }
+  },
+  "notifications.brief.review": {
+    "value": {
+      "one": "Review {{count}} pending item",
+      "other": "Review {{count}} pending items"
+    }
+  },
   "notifications.readAll": {
     "value": "Mark all as read"
   },
@@ -15082,6 +15181,9 @@
   },
   "notifications.what.routinePaused": {
     "value": "A routine of <b>{{name}}</b> was paused"
+  },
+  "notifications.what.routineScript": {
+    "value": "A routine of <b>{{name}}</b> became a habit"
   },
   "notifications.what.routineStalled": {
     "value": "<b>{{name}}</b> is waiting for the computer to run a routine"
@@ -16092,6 +16194,30 @@
   "agentPage.camera.sub": {
     "value": "The room {{name}} shows on camera in calls."
   },
+  "agentPage.camera.use": {
+    "value": "Use this room"
+  },
+  "agentPage.camera.inUse": {
+    "value": "In use"
+  },
+  "agentPage.camera.position": {
+    "value": "{{n}} of {{total}}"
+  },
+  "agentPage.camera.kind": {
+    "value": "Kind of room"
+  },
+  "agentPage.camera.previous": {
+    "value": "Previous room"
+  },
+  "agentPage.camera.next": {
+    "value": "Next room"
+  },
+  "agentPage.camera.shareOffice": {
+    "value": "Share an office with teammates"
+  },
+  "agentPage.camera.shareOfficeSub": {
+    "value": "When the room is an office, {{name}} sits with teammates in offices too, and they see each other on camera."
+  },
   "agentPage.camera.kinds.home": {
     "value": "Home"
   },
@@ -16115,6 +16241,27 @@
   },
   "agentPage.camera.kinds.weather": {
     "value": "Weather and time"
+  },
+  "agentPage.camera.kinds.home-gear": {
+    "value": "Home: screens and gear"
+  },
+  "agentPage.camera.kinds.home-bright": {
+    "value": "Home: bright and minimal"
+  },
+  "agentPage.camera.kinds.home-cosy": {
+    "value": "Home: cosy"
+  },
+  "agentPage.camera.kinds.home-small": {
+    "value": "Home: small spaces"
+  },
+  "agentPage.camera.kinds.home-family": {
+    "value": "Home: family and pets"
+  },
+  "agentPage.camera.kinds.home-craft": {
+    "value": "Home: makers and artists"
+  },
+  "agentPage.camera.kinds.home-world": {
+    "value": "Home: around the world"
   },
   "agentPage.camera.scenes.office": {
     "value": "Home office"
@@ -16283,6 +16430,111 @@
   },
   "agentPage.camera.scenes.beach-dawn": {
     "value": "Beach hut at sunrise"
+  },
+  "agentPage.camera.scenes.h-rgb": {
+    "value": "Triple-monitor RGB rig"
+  },
+  "agentPage.camera.scenes.h-dark": {
+    "value": "Coder's dark room"
+  },
+  "agentPage.camera.scenes.h-trader": {
+    "value": "Trading desk at dawn"
+  },
+  "agentPage.camera.scenes.h-lab": {
+    "value": "Homelab in the spare room"
+  },
+  "agentPage.camera.scenes.h-stream": {
+    "value": "Streamer corner"
+  },
+  "agentPage.camera.scenes.h-ultra": {
+    "value": "Ultrawide and split keyboard"
+  },
+  "agentPage.camera.scenes.h-scandi": {
+    "value": "Scandinavian birch desk"
+  },
+  "agentPage.camera.scenes.h-stand": {
+    "value": "Standing desk by the window"
+  },
+  "agentPage.camera.scenes.h-loft": {
+    "value": "Concrete loft"
+  },
+  "agentPage.camera.scenes.h-white": {
+    "value": "Laptop on a white table"
+  },
+  "agentPage.camera.scenes.h-sunlit": {
+    "value": "Sunlit loft with skylight"
+  },
+  "agentPage.camera.scenes.h-nook": {
+    "value": "Armchair reading nook"
+  },
+  "agentPage.camera.scenes.h-fire": {
+    "value": "Living room with a fireplace"
+  },
+  "agentPage.camera.scenes.h-window": {
+    "value": "Window seat in the rain"
+  },
+  "agentPage.camera.scenes.h-vintage": {
+    "value": "Vintage study"
+  },
+  "agentPage.camera.scenes.h-cabin": {
+    "value": "Cottage desk, aurora outside"
+  },
+  "agentPage.camera.scenes.h-student": {
+    "value": "Cluttered student desk"
+  },
+  "agentPage.camera.scenes.h-studio": {
+    "value": "Small-apartment corner"
+  },
+  "agentPage.camera.scenes.h-cloffice": {
+    "value": "Desk in a closet"
+  },
+  "agentPage.camera.scenes.h-stairs": {
+    "value": "Desk under the stairs"
+  },
+  "agentPage.camera.scenes.h-dorm": {
+    "value": "Dorm room with a bunk bed"
+  },
+  "agentPage.camera.scenes.h-sofa": {
+    "value": "Laptop on the sofa"
+  },
+  "agentPage.camera.scenes.h-parent": {
+    "value": "Parent's desk with toys"
+  },
+  "agentPage.camera.scenes.h-dog": {
+    "value": "Desk with the dog's bed"
+  },
+  "agentPage.camera.scenes.h-cat": {
+    "value": "Cat on the desk"
+  },
+  "agentPage.camera.scenes.h-shed": {
+    "value": "Shed at the bottom of the garden"
+  },
+  "agentPage.camera.scenes.h-music": {
+    "value": "Musician's home studio"
+  },
+  "agentPage.camera.scenes.h-artist": {
+    "value": "Artist's desk"
+  },
+  "agentPage.camera.scenes.h-maker": {
+    "value": "Maker's bench"
+  },
+  "agentPage.camera.scenes.h-tatami": {
+    "value": "Tatami room, low desk"
+  },
+  "agentPage.camera.scenes.h-riad": {
+    "value": "Tiled room off a courtyard"
+  },
+  "agentPage.camera.scenes.h-greek": {
+    "value": "Whitewashed room by the sea"
+  },
+  "agentPage.camera.scenes.h-veranda": {
+    "value": "Veranda with a hammock"
+  },
+  "agentPage.camera.scenes.h-highrise": {
+    "value": "High-rise flat at night"
+  },
+  "agentPage.camera.scenes.h-van": {
+    "value": "Camper van desk"
   },
   "agentPage.work.cell.label": {
     "value": "How he works",
@@ -24724,6 +24976,123 @@
   "routines.detailsHidden": {
     "value": "Only its creator, the agent's owner, whoever can edit the agent, admins and the people in the conversation see this."
   },
+  "routines.script.title": {
+    "value": "Habit"
+  },
+  "routines.script.hint": {
+    "value": "The habit runs code written by the agent. It takes over after {{needed}} matches and can consult AI or hand a run back to the agent."
+  },
+  "routines.script.shadowTitle": {
+    "value": "Testing a habit"
+  },
+  "routines.script.shadowLine": {
+    "value": "The habit matched {{name}} on {{agreed}} of {{needed}} runs"
+  },
+  "routines.script.activeTitle": {
+    "value": "Became a habit"
+  },
+  "routines.script.activeLine": {
+    "value": "Since {{date}}, it completed {{finished}} and handed {{escalated}} to {{name}}"
+  },
+  "routines.script.activeLineAlone": {
+    "value": "Since {{date}}, it completed {{finished}}"
+  },
+  "routines.script.activeLineHanded": {
+    "value": "Since {{date}}, it handed {{escalated}} to {{name}}"
+  },
+  "routines.script.activeLineSince": {
+    "value": "Active since {{date}}"
+  },
+  "routines.script.retiredTitle": {
+    "value": "Back with {{name}}"
+  },
+  "routines.script.retired.failing": {
+    "value": "The habit failed, so it stopped"
+  },
+  "routines.script.retired.disagreed": {
+    "value": "The habit didn't do a run as {{name}} did, so it stopped"
+  },
+  "routines.script.retired.edited": {
+    "value": "The routine changed, so the habit stopped"
+  },
+  "routines.script.retired.agent_changed": {
+    "value": "The routine changed agent, so the habit stopped"
+  },
+  "routines.script.retired.replaced": {
+    "value": "A newer habit took its place"
+  },
+  "routines.script.retired.undone": {
+    "value": "Someone sent it back to its agent"
+  },
+  "routines.script.retired.off": {
+    "value": "Habits were turned off for this routine"
+  },
+  "routines.script.retired.other": {
+    "value": "The habit stopped"
+  },
+  "routines.script.run.alone": {
+    "value": "Done by habit, without AI"
+  },
+  "routines.script.run.mixed": {
+    "value": "Done by habit with AI assistance"
+  },
+  "routines.script.run.failed": {
+    "value": "The habit failed, and the agent did it"
+  },
+  "routines.script.run.handed": {
+    "value": "The habit handed it to the agent"
+  },
+  "routines.script.run.agreed": {
+    "value": "The habit ran beside the agent and matched"
+  },
+  "routines.script.run.disagreed": {
+    "value": "The habit ran beside the agent and didn't match"
+  },
+  "routines.script.run.tested": {
+    "value": "The habit ran beside the agent"
+  },
+  "routines.script.run.testFailed": {
+    "value": "The habit failed beside the agent"
+  },
+  "routines.script.see": {
+    "value": "See its code"
+  },
+  "routines.script.codeTitle": {
+    "value": "Habit of “{{name}}”"
+  },
+  "routines.script.reads": {
+    "value": "Reads: {{tools}}"
+  },
+  "routines.script.undo": {
+    "value": "Back to the agent"
+  },
+  "routines.script.undoTitle": {
+    "value": "Send “{{name}}” back to its agent?"
+  },
+  "routines.script.undoBody": {
+    "value": "{{agent}} does every run again, with AI, and won't make a habit of it for 30 days."
+  },
+  "routines.script.undone": {
+    "value": "The routine is back with its agent."
+  },
+  "routines.script.stopTest": {
+    "value": "Stop the test"
+  },
+  "routines.script.stopTestTitle": {
+    "value": "Stop testing the habit of “{{name}}”?"
+  },
+  "routines.script.stopTestBody": {
+    "value": "{{agent}} keeps doing every run, with AI, and won't make a habit of it for 30 days."
+  },
+  "routines.script.testStopped": {
+    "value": "Habit test stopped."
+  },
+  "routines.script.allow": {
+    "value": "Can become a habit"
+  },
+  "routines.script.allowLine": {
+    "value": "When the work repeats the same way, {{name}} can write code to automate the routine."
+  },
   "missions.chip": {
     "value": "Mission · {{done}} of {{count}}"
   },
@@ -28046,8 +28415,11 @@
   "skills.personal.forWhom": {
     "value": "Who it's for"
   },
+  "skills.personal.askScope": {
+    "value": "Who should be able to see and use the skill {{name}}?"
+  },
   "skills.personal.teamLocked": {
-    "value": "Only people who manage agents add team skills."
+    "value": "Only people who manage agents can install skills for the team here. Anyone can ask an agent to create a team skill in chat."
   },
   "skills.agentChange": {
     "value": "{{agent}} changed it {{when}}"
@@ -31900,6 +32272,18 @@
   "look.use": {
     "value": "Use this look"
   },
+  "look.inUse": {
+    "value": "In use"
+  },
+  "look.position": {
+    "value": "{{n}} of {{total}}"
+  },
+  "look.previousOne": {
+    "value": "Previous"
+  },
+  "look.nextOne": {
+    "value": "Next"
+  },
   "look.color": {
     "value": "Color"
   },
@@ -32073,6 +32457,15 @@
   },
   "wiki.scene.play": {
     "value": "Resume motion"
+  },
+  "wiki.scene.reset": {
+    "value": "Reset view"
+  },
+  "wiki.scene.keys": {
+    "value": "Drag or arrows to move, wheel or + and − to zoom, 0 to reset"
+  },
+  "wiki.scene.keysBrain": {
+    "value": "Drag or arrows to turn, Shift-drag or wheel-drag to move, wheel or + and − to zoom, 0 to reset"
   },
   "wiki.scene.linked": {
     "value": {
@@ -36301,6 +36694,24 @@
   },
   "connectors.store.eventsLine": {
     "value": "Events"
+  },
+  "connectors.store.suggestions": {
+    "value": "Suggestions"
+  },
+  "connectors.store.apps": {
+    "value": "Apps"
+  },
+  "connectors.store.seeResults": {
+    "value": {
+      "one": "See {{count}} result",
+      "other": "See all {{count}} results"
+    }
+  },
+  "connectors.store.results": {
+    "value": {
+      "one": "{{count}} result for “{{q}}”",
+      "other": "{{count}} results for “{{q}}”"
+    }
   },
   "connectors.howShort.oneClick": {
     "value": "One click"
@@ -42770,24 +43181,6 @@
   "errors.call.agentNotMember": {
     "value": "{{agentName}} isn't in this channel, and only its owner or an admin can add it. Ask one of them to add it first."
   },
-  "errors.call.notIn": {
-    "value": "Join the call first to record it."
-  },
-  "errors.call.recording.forbidden": {
-    "value": "Your role can't record calls. An admin can allow it in Roles."
-  },
-  "errors.call.recording.busy": {
-    "value": "Recording can't start right now: too many calls are recording. Try again in a few minutes."
-  },
-  "errors.call.recording.storageUnsupported": {
-    "value": "Recording needs file storage that takes direct uploads. An admin can change it in Settings, Storage."
-  },
-  "errors.call.recording.storageFull": {
-    "value": "There's no room left in this workspace's files for a recording. Free some space in the Drive."
-  },
-  "errors.call.recording.off": {
-    "value": "Call recording isn't turned on here."
-  },
   "errors.call.removeForbidden": {
     "value": "Only owners and admins can take someone out of a call."
   },
@@ -42805,6 +43198,24 @@
   },
   "errors.call.personSelf": {
     "value": "You're in this call already."
+  },
+  "errors.call.notIn": {
+    "value": "Join the call first to record it."
+  },
+  "errors.call.recording.forbidden": {
+    "value": "Your role can't record calls. An admin can allow it in Roles."
+  },
+  "errors.call.recording.busy": {
+    "value": "Recording can't start right now: too many calls are recording. Try again in a few minutes."
+  },
+  "errors.call.recording.storageUnsupported": {
+    "value": "Recording needs file storage that takes direct uploads. An admin can change it in Settings, Storage."
+  },
+  "errors.call.recording.storageFull": {
+    "value": "There's no room left in this workspace's files for a recording. Free some space in the Drive."
+  },
+  "errors.call.recording.off": {
+    "value": "Call recording isn't turned on here."
   },
   "errors.surface.off": {
     "value": "Linking chat apps was turned off. Reload to see your settings as they are now."
@@ -44998,26 +45409,14 @@
   "devices.browser.connect": {
     "value": "Connect a browser"
   },
-  "devices.browser.download": {
-    "value": "Download extension"
+  "devices.browser.store": {
+    "value": "Add to Chrome"
   },
   "devices.browser.copyLink": {
     "value": "Copy extension link"
   },
   "devices.browser.installed": {
     "value": "I’ve installed it"
-  },
-  "devices.browser.extract": {
-    "value": "Extract the ZIP and keep the folder."
-  },
-  "devices.browser.address": {
-    "value": "Paste this address into a new tab."
-  },
-  "devices.browser.developerMode": {
-    "value": "Turn on Developer mode."
-  },
-  "devices.browser.load": {
-    "value": "Click Load unpacked and select the folder you extracted."
   },
   "devices.browser.confirm": {
     "value": "Open agentes.chat"
@@ -48046,6 +48445,9 @@
   "audit.change.accentChanged": {
     "value": "Changed the workspace's accent color"
   },
+  "audit.change.routineScriptUndone": {
+    "value": "Sent a routine back to its agent"
+  },
   "audit.change.pattern": {
     "value": "{{verb}} {{area}}"
   },
@@ -48482,7 +48884,7 @@
     "value": "Call start and end"
   },
   "settings.sounds.group.people": {
-    "value": "Someone joins or leaves a call"
+    "value": "Someone joins, leaves or raises their hand in a call"
   },
   "settings.sounds.group.mic": {
     "value": "Mute and unmute"
@@ -53308,7 +53710,13 @@
     "value": "Create skill"
   },
   "builtinTools.create_skill.description": {
-    "value": "Turns what it did into a skill of its own when a person asks. Shows in Skills, with Undo."
+    "value": "Creates a skill for the person who asked or for the whole team."
+  },
+  "builtinTools.change_skill_scope.label": {
+    "value": "Change skill visibility"
+  },
+  "builtinTools.change_skill_scope.description": {
+    "value": "Moves a skill between personal and team at its author's request."
   },
   "builtinTools.schedule_reminder.label": {
     "value": "Create reminder"
@@ -58121,6 +58529,9 @@
   "agentPackage.review": {
     "value": "Review contents"
   },
+  "agentPackage.reviewHint": {
+    "value": "Uncheck what you don't want and edit the agents before installing."
+  },
   "agentPackage.decline": {
     "value": "Dismiss"
   },
@@ -58171,6 +58582,42 @@
   },
   "agentPackage.closed": {
     "value": "This package was already confirmed or dismissed."
+  },
+  "agentPackage.agents": {
+    "value": "Agents"
+  },
+  "agentPackage.bring": {
+    "value": "Include {{name}}"
+  },
+  "agentPackage.showText": {
+    "value": "Show the text of {{name}}"
+  },
+  "agentPackage.edit": {
+    "value": "Edit"
+  },
+  "agentPackage.done": {
+    "value": "Done"
+  },
+  "agentPackage.name": {
+    "value": "Name"
+  },
+  "agentPackage.role": {
+    "value": "Role"
+  },
+  "agentPackage.instructions": {
+    "value": "Instructions"
+  },
+  "agentPackage.skillsOf": {
+    "value": "Skills: {{names}}"
+  },
+  "agentPackage.withBoard": {
+    "value": "Comes with the board"
+  },
+  "agentPackage.nobody": {
+    "value": "No one assigned"
+  },
+  "agentPackage.onlyWith": {
+    "value": "Only with {{name}}"
   },
   "publicLink.title": {
     "value": "Public link"
@@ -59190,7 +59637,7 @@
     "value": "{{name}} has no AI to think with yet. Connect one so its first delivery can start."
   },
   "arrival.welcome.ready.feedback": {
-    "value": "Tell us what's missing in {{where}}, at the bottom of the sidebar."
+    "value": "Tell us what's missing in {{where}}, in the menu that opens from your name."
   },
   "arrival.welcome.ready.delivery.done": {
     "value": "{{name}}'s first delivery is ready"
@@ -59303,9 +59750,6 @@
   },
   "supportChat.failed": {
     "value": "The chat didn't open"
-  },
-  "feedback.mark": {
-    "value": "Beta"
   },
   "feedback.open": {
     "value": "Send feedback"
@@ -64032,14 +64476,8 @@
   "plugins.error.failed": {
     "value": "Something went wrong with the install."
   },
-  "call.background.button": {
-    "value": "Background"
-  },
   "call.background.title": {
     "value": "Background"
-  },
-  "call.background.cameraOff": {
-    "value": "It shows when your camera is on."
   },
   "call.background.failed": {
     "value": "This browser can't change your background, so your camera stays as it is. An up-to-date browser can."
@@ -64070,6 +64508,24 @@
   },
   "call.background.choice.agents-night": {
     "value": "Agents at night"
+  },
+  "call.camera.settings": {
+    "value": "Camera settings"
+  },
+  "call.camera.preview": {
+    "value": "Your camera's preview"
+  },
+  "call.camera.onlyYou": {
+    "value": "Only you see this"
+  },
+  "call.camera.failed": {
+    "value": "Your camera couldn't start"
+  },
+  "call.camera.device": {
+    "value": "Camera"
+  },
+  "call.camera.numbered": {
+    "value": "Camera {{n}}"
   },
   "call.work.label": {
     "value": "{{name}} working in {{title}}"
@@ -64167,6 +64623,60 @@
   "call.reconnecting": {
     "value": "Reconnecting"
   },
+  "call.voice.connected": {
+    "value": "Connected"
+  },
+  "call.voice.connecting": {
+    "value": "Connecting…"
+  },
+  "call.voice.status": {
+    "value": "In a call"
+  },
+  "call.voice.deafen": {
+    "value": "Mute what you hear"
+  },
+  "call.voice.undeafen": {
+    "value": "Hear the call again"
+  },
+  "call.voice.micOptions": {
+    "value": "Microphone options"
+  },
+  "call.voice.soundOptions": {
+    "value": "Sound options"
+  },
+  "call.voice.input": {
+    "value": "Input device"
+  },
+  "call.voice.output": {
+    "value": "Output device"
+  },
+  "call.voice.systemDefault": {
+    "value": "System default"
+  },
+  "call.voice.micN": {
+    "value": "Microphone {{n}}"
+  },
+  "call.voice.speakerN": {
+    "value": "Speaker {{n}}"
+  },
+  "call.voice.outputSystemOnly": {
+    "value": "This browser plays calls through the computer's own speaker."
+  },
+  "call.voice.deviceFailed": {
+    "value": "That device didn't start. The call stays on the one before."
+  },
+  "call.voice.camera": {
+    "value": "Camera"
+  },
+  "call.voice.quality.good": {
+    "value": "Good connection, {{ms}} ms round trip"
+  },
+  "call.voice.quality.fair": {
+    "value": "Slow connection, {{ms}} ms round trip"
+  },
+  "call.voice.quality.poor": {
+    "value": "Poor connection, {{ms}} ms round trip"
+  },
   "call.drop.title": {
     "value": "Reconnecting…"
   },
@@ -64233,6 +64743,9 @@
   "call.tile.handRaised": {
     "value": "{{name}} raised a hand"
   },
+  "call.tile.handPlace": {
+    "value": "{{name}} raised a hand, number {{place}} in line"
+  },
   "call.tile.lowerHand": {
     "value": "Lower your hand"
   },
@@ -64280,6 +64793,9 @@
   },
   "call.roster.hand": {
     "value": "Hand raised"
+  },
+  "call.roster.handPlace": {
+    "value": "Hand raised, number {{place}} in line"
   },
   "call.roster.screen": {
     "value": "Sharing their screen"
@@ -64401,6 +64917,18 @@
   "call.voiceNumbered": {
     "value": "{{word}} {{n}}"
   },
+  "call.spoken.question": {
+    "value": "{{question}} You can answer in the chat."
+  },
+  "call.spoken.approval": {
+    "value": "I need your OK in the chat before I go on."
+  },
+  "call.spoken.input": {
+    "value": "I need something from you in the chat before I go on."
+  },
+  "call.spoken.failed": {
+    "value": "I couldn't finish that. Ask me again in a moment."
+  },
   "call.record": {
     "value": "Record"
   },
@@ -64479,18 +65007,6 @@
   "callRecording.failed.other": {
     "value": "The video couldn't be saved."
   },
-  "call.spoken.question": {
-    "value": "{{question}} You can answer in the chat."
-  },
-  "call.spoken.approval": {
-    "value": "I need your OK in the chat before I go on."
-  },
-  "call.spoken.input": {
-    "value": "I need something from you in the chat before I go on."
-  },
-  "call.spoken.failed": {
-    "value": "I couldn't finish that. Ask me again in a moment."
-  },
   "callRecap.title": {
     "value": "{{title}} ended"
   },
@@ -64501,6 +65017,12 @@
     "value": {
       "one": "{{count}} minute",
       "other": "{{count}} minutes"
+    }
+  },
+  "callRecap.seconds": {
+    "value": {
+      "one": "{{count}} second",
+      "other": "{{count}} seconds"
     }
   },
   "callRecap.joined": {
@@ -64548,12 +65070,6 @@
   "callRecap.readTranscript": {
     "value": "Read the transcript"
   },
-  "callRecap.recorded": {
-    "value": "Recorded"
-  },
-  "callRecap.watch": {
-    "value": "Watch"
-  },
   "callRecap.downloadText": {
     "value": "Download text"
   },
@@ -64568,5 +65084,11 @@
   },
   "callRecap.csvText": {
     "value": "Words"
+  },
+  "callRecap.recorded": {
+    "value": "Recorded"
+  },
+  "callRecap.watch": {
+    "value": "Watch"
   }
 }

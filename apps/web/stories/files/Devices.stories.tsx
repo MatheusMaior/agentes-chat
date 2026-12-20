@@ -91,29 +91,30 @@ export const ConnectDialog: StoryObj = withDevices(devices, async () => {
   await dialogOpen("Connect a device");
 });
 
-const browserDownload = () => page().findByRole("link", { name: "Download extension" });
+const browserStore = () => page().findByRole("link", { name: "Add to Chrome" });
 
 export const BrowserInstall: StoryObj = withDevices(devices, async () => {
   await press("Connect a device");
   await press(/^Browser/);
-  await expect(await browserDownload()).toBeVisible();
+  await expect(await browserStore()).toBeVisible();
   await expect(page().queryByRole("button", { name: "Back" })).not.toBeInTheDocument();
 });
 
-export const BrowserInstructions: StoryObj = withDevices(devices, async () => {
+/** Back from the extension's Chrome Web Store page, opened in a new tab: I’ve installed it leads. */
+export const BrowserStoreOpened: StoryObj = withDevices(devices, async () => {
   await press("Connect a device");
   await press(/^Browser/);
-  const link = await browserDownload();
+  const link = await browserStore();
   link.addEventListener("click", (event) => event.preventDefault(), { once: true });
   await userEvent.click(link);
-  await expect(await page().findByText(/Turn on Developer mode/)).toBeVisible();
+  await waitFor(() => expect(page().getByRole("button", { name: "I’ve installed it" })).toHaveClass("ac-btn--primary"));
 });
 
 export const ConnectBrowser: StoryObj = withDevices(devices, async () => {
   await press("Connect a device");
   await press(/^Browser/);
   await press("I’ve installed it");
-  await expect(await browserDownload()).toBeVisible();
+  await expect(await browserStore()).toBeVisible();
 });
 
 export const BrowserAccess: StoryObj = screen(devices, {

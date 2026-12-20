@@ -4,11 +4,13 @@ import { fillPluralGaps } from "@agenteschat/i18n/plurals";
 import i18next, { type i18n as I18n, type InitOptions } from "i18next";
 import { initReactI18next } from "react-i18next";
 import type { Platform } from "../control/platform";
+import { writePref } from "../prefs";
 import type { DesktopTranslations } from "./keys.en";
-import { deviceNameFrom, loadDesktopLocale } from "./strings";
+import { deviceNameFrom, loadDesktopLocale, SITE_LOCALE_PREF, systemLocale } from "./strings";
 
 export {
   type AppLocale,
+  autoLocale,
   DEFAULT_LOCALE,
   detectedLocale,
   LOCALE_PREF,
@@ -16,6 +18,7 @@ export {
   loadDesktopStrings,
   locales,
   pickLocale,
+  SITE_LOCALE_PREF,
   systemLocale,
 } from "./strings";
 
@@ -81,4 +84,14 @@ export function switchDesktopLocale(instance: I18n, lng: AppLocale, platform: Pl
       apply(deviceNameFrom(loaded.desktop, en as DesktopTranslations, platform));
     })
     .catch(() => {});
+}
+
+/**
+ * The language the site says it shows (`this_mac` `locale`), kept for every window of the app: the others hear it
+ * through `storage`, and `instance`, this window's, changes here, each only while no language is picked in settings.
+ */
+export function keepSiteLocale(instance: I18n, locale: AppLocale, platform: Platform) {
+  writePref(SITE_LOCALE_PREF, locale);
+  const now = systemLocale();
+  if (instance.language !== now) switchDesktopLocale(instance, now, platform);
 }

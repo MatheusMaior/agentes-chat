@@ -2343,7 +2343,7 @@ fn install(app: &AppHandle, choice: &Choice) -> Result<(), String> {
     open_window_here(app, port, token);
 
     step(app, "computer", "active");
-    crate::host_sync::sync_now(app, &[]);
+    crate::host_sync::sync_now(app, &[]).map_err(|why| fail("computer", why))?;
     go_on(app)?;
     step(app, "computer", "done");
 
@@ -3316,12 +3316,12 @@ pub async fn local_server_reach(
     .map_err(|e| e.to_string())?
 }
 
-/// The phone's QR code (ADR 0265 §3): a one-time sign-in for the phone app, made with the window's own session at the
-/// loopback address (`POST /api/app/phone-sign-in`, as the phone asks: no `Origin`, `X-Agentes-Client: mobile`), so
-/// it is tied to that session and its rate limit, and gone once it signs out. `{ link, server, expiresIn }`, with the
-/// address for people in the link. Refused while Tailscale doesn't share it (`not_served`: no phone reaches it), and
-/// with `signed_out` when the window isn't signed in there. The token lasts a few minutes: the screen asks again
-/// while its code is shown.
+/// The phone's QR code and another computer's code (ADR 0265 §3): a one-time sign-in for another device of the same
+/// person, made with the window's own session at the loopback address (`POST /api/app/phone-sign-in`, as the phone
+/// asks: no `Origin`, `X-Agentes-Client: mobile`), so it is tied to that session and its rate limit, and gone once it
+/// signs out. `{ link, signIn, code, server, expiresIn }` (`phone_link_of`), with the address for people in the links.
+/// Refused while Tailscale doesn't share it (`not_served`: no other device reaches it), and with `signed_out` when the
+/// window isn't signed in there. The token lasts a few minutes: the screen asks again while its code is shown.
 pub fn phone_link(app: &AppHandle) -> Result<Value, String> {
     if !is_running(app) {
         return Err("not_running".into());
@@ -3341,8 +3341,11 @@ pub fn phone_link(app: &AppHandle) -> Result<Value, String> {
     phone_link_of(&answer.body).ok_or_else(|| "not an answer".into())
 }
 
-/// The link the phone opens from `POST /api/app/phone-sign-in`'s answer (`agenteschat://connect?server=…&token=…`,
-/// packages/client lib/server.ts `connectLink`). Only an https server and a plain token pass.
+/// What another device signs in with, from `POST /api/app/phone-sign-in`'s answer: the link the phone opens
+/// (`link`, `agenteschat://connect?server=…&token=…`, packages/client lib/server.ts `connectLink`), the link that signs
+/// a browser in (`signIn`, `…/desktop/handover#token=…`, lib/server.ts `signInLink`: the token stays in the fragment)
+/// and the code typed on the sign-in page (`code`, `ABCD-EFGH`). One sign-in: spending one spends the others. Only an
+/// https server and a plain token pass; a code of another shape is left out.
 pub fn phone_link_of(body: &str) -> Option<Value> {
     let answer: Value = serde_json::from_str(body).ok()?;
     let server = answer["server"].as_str().and_then(crate::servers::origin_of).filter(|s| s.starts_with("https://"))?;
@@ -3352,7 +3355,22 @@ pub fn phone_link_of(body: &str) -> Option<Value> {
     let expires_in = answer["expiresIn"].as_u64().unwrap_or(180);
     let mut link = Url::parse("agenteschat://connect").ok()?;
     link.query_pairs_mut().append_pair("server", &server).append_pair("token", token);
-    Some(json!({ "link": link.as_str(), "server": server, "expiresIn": expires_in }))
+    let mut sign_in = Url::parse(&server).ok()?;
+    sign_in.set_path("/desktop/handover");
+    sign_in.set_fragment(Some(&format!("token={token}")));
+    let mut out = json!({ "link": link.as_str(), "signIn": sign_in.as_str(), "server": server, "expiresIn": expires_in });
+    if let Some(code) = answer["code"].as_str().filter(|c| is_sign_in_code(c)) {
+        out["code"] = json!(code);
+    }
+    Some(out)
+}
+
+/// The shape of the server's sign-in code (`generateConnectCode`, packages/engine device-links.ts): two groups of four
+/// capital letters and digits.
+fn is_sign_in_code(code: &str) -> bool {
+    let bytes = code.as_bytes();
+    let plain = |b: &u8| b.is_ascii_uppercase() || b.is_ascii_digit();
+    bytes.len() == 9 && bytes[4] == b'-' && bytes[..4].iter().all(plain) && bytes[5..].iter().all(plain)
 }
 
 #[tauri::command]
@@ -3591,7 +3609,7 @@ pub async fn local_server_sync(app: AppHandle, webview: tauri::Webview, rotate: 
     }
     tauri::async_runtime::spawn_blocking(move || crate::host_sync::sync_now(&app, &rotate))
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]
@@ -4216,18 +4234,29 @@ mod tests {
     #[test]
     fn the_phone_s_link_from_the_server_s_answer() {
         let token = "a".repeat(43);
-        let body = json!({ "token": token, "server": "https://agentes.tail1234.ts.net", "expiresIn": 180 }).to_string();
+        let server = "https://agentes.tail1234.ts.net";
+        let body = json!({ "token": token, "code": "K7QM-2XPA", "server": server, "expiresIn": 180 }).to_string();
         let link = phone_link_of(&body).unwrap();
         assert_eq!(
             link["link"],
             json!(format!("agenteschat://connect?server=https%3A%2F%2Fagentes.tail1234.ts.net&token={token}"))
         );
+        // Another computer's: the browser's link keeps the token in the fragment, and the code typed on the sign-in page.
+        assert_eq!(link["signIn"], json!(format!("https://agentes.tail1234.ts.net/desktop/handover#token={token}")));
+        assert_eq!(link["code"], json!("K7QM-2XPA"));
         assert_eq!(link["server"], json!("https://agentes.tail1234.ts.net"));
         assert_eq!(link["expiresIn"], json!(180));
         // Only an https server the phone can reach, and a plain token.
         assert!(phone_link_of(&json!({ "token": token, "server": "http://127.0.0.1:4310" }).to_string()).is_none());
         assert!(phone_link_of(&json!({ "token": "x&y=z", "server": "https://agentes.tail1234.ts.net" }).to_string()).is_none());
         assert!(phone_link_of("not json").is_none());
+        // A code of another shape is left out; the links stay.
+        for code in [json!("k7qm-2xpa"), json!("K7QM2XPA"), json!("K7QM-2XPA\n"), json!("<b>-1234"), json!(12345678)] {
+            let body = json!({ "token": token, "code": code, "server": "https://agentes.tail1234.ts.net" }).to_string();
+            let link = phone_link_of(&body).unwrap();
+            assert!(link.get("code").is_none(), "{code}");
+            assert!(link["signIn"].as_str().unwrap().ends_with(&format!("#token={token}")));
+        }
     }
 
     #[test]

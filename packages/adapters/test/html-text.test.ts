@@ -146,3 +146,12 @@ test("a tag's quoted values are read whole, and tags that never close read in li
   }
   expect(performance.now() - started).toBeLessThan(1000);
 });
+
+test("links, images and list items that never close read in linear time", () => {
+  expect(htmlToText('<a href="https://example.com/x">outer <a href="https://example.com/y">inner</a></a>')).toBe(
+    "outer inner (https://example.com/y)",
+  );
+  const started = performance.now();
+  for (const open of ["<a h", "<a>x", "<img a", "<li ", "<div "]) htmlToText(`<p>${open.repeat(50_000)}`);
+  expect(performance.now() - started).toBeLessThan(1000);
+});

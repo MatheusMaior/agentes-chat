@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { LOCALE_CODES } from "@agenteschat/i18n/locale";
 import { Glob } from "bun";
 
 /**
@@ -51,6 +52,8 @@ const EVER_ASKED = {
     "cacheClear",
     // A call over everything: the main window floats small and on top (call_float.rs).
     "callFloat",
+    // The language the site shows: the app's own windows follow it while none is picked in their settings.
+    "locale",
   ],
   prefsTabs: ["folders", "tools", "updates", "servers"],
   privacyPanes: ["microphone", "camera", "network"],
@@ -133,5 +136,10 @@ describe("an older server's web app still finds every app command it asks for", 
     expect(EVER_ASKED.privacyPanes.filter((p) => !rustList("PRIVACY_PANES").includes(p))).toEqual([]);
     const tsTabs = strings(/export type PrefsTab = ([^;]+);/.exec(answer)?.[1] ?? "", /"(\w+)"/g);
     expect(EVER_ASKED.prefsTabs.filter((t) => !tsTabs.includes(t))).toEqual([]);
+  });
+
+  test("the site's language passes Rust's check for every language of the app, and only for those", () => {
+    const rust = strings(/const APP_LOCALES: &\[&str\] = &\[([^\]]*)\]/.exec(mainWindow)?.[1] ?? "", /"([\w-]+)"/g);
+    expect([...rust].sort()).toEqual([...LOCALE_CODES].sort());
   });
 });

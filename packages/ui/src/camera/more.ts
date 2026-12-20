@@ -54,7 +54,17 @@ export function sky(g: G, x: number, y: number, w: number, h: number, tod: Tod, 
 }
 
 /** A soft ridge: hills, dunes, a forest edge. */
-function ridge(g: G, x: number, w: number, base: number, amp: number, c: string, seed: number, f = 0.06, down = 60) {
+export function ridge(
+  g: G,
+  x: number,
+  w: number,
+  base: number,
+  amp: number,
+  c: string,
+  seed: number,
+  f = 0.06,
+  down = 60,
+) {
   for (let i = 0; i < w; i++) {
     const v = 0.5 + 0.3 * Math.sin((i + seed * 37) * f) + 0.2 * Math.sin((i + seed * 11) * f * 2.7);
     const top = Math.round(base - amp * v);
@@ -62,7 +72,7 @@ function ridge(g: G, x: number, w: number, base: number, amp: number, c: string,
   }
 }
 
-function peaks(
+export function peaks(
   g: G,
   x: number,
   w: number,
@@ -84,7 +94,7 @@ function peaks(
   }
 }
 
-function pines(g: G, x: number, w: number, base: number, c: string, seed: number, size = 8) {
+export function pines(g: G, x: number, w: number, base: number, c: string, seed: number, size = 8) {
   for (let i = 0; i < w; i += 3 + Math.floor(hh(i + seed) * 3)) {
     const h = size + Math.floor(hh(i * 2 + seed) * size * 0.6);
     for (let k = 0; k < h; k++) {
@@ -100,7 +110,17 @@ function puff(g: G, cx: number, cy: number, w: number, c: string) {
 }
 
 /** Clouds drifting across a window (`t` null: where they rest). */
-function clouds(g: G, x: number, y: number, w: number, h: number, t: number | null, c: string, n = 3, speed = 1.5) {
+export function clouds(
+  g: G,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  t: number | null,
+  c: string,
+  n = 3,
+  speed = 1.5,
+) {
   clip(g, x, y, w, h, () => {
     for (let i = 0; i < n; i++) {
       const cx = x + ((hh(i * 3 + 1) * (w + 30) + (t ?? 0) * speed * (0.6 + hh(i + 1) * 0.8)) % (w + 30)) - 18;
@@ -110,7 +130,7 @@ function clouds(g: G, x: number, y: number, w: number, h: number, t: number | nu
 }
 
 /** Cars passing on a street at `y` (night: headlights). */
-function traffic(g: G, x: number, w: number, y: number, t: number, night: boolean) {
+export function traffic(g: G, x: number, w: number, y: number, t: number, night: boolean) {
   const cols = ["#d9534f", "#3f7de0", "#f0b43c", "#e8e8e8", "#4fb06d"];
   for (let i = 0; i < 3; i++) {
     const dir = i % 2 ? -1 : 1;
@@ -126,7 +146,7 @@ function traffic(g: G, x: number, w: number, y: number, t: number, night: boolea
   }
 }
 
-function birds(g: G, x: number, y: number, w: number, t: number, c = "#2b2b3a", n = 3) {
+export function birds(g: G, x: number, y: number, w: number, t: number, c = "#2b2b3a", n = 3) {
   for (let i = 0; i < n; i++) {
     const bx = x + ((t * (5 + i * 2) + hh(i + 9) * w) % (w + 10)) - 5;
     const by = y + hh(i + 4) * 10 + Math.sin(t * 2 + i) * 1.5;
@@ -139,7 +159,7 @@ function birds(g: G, x: number, y: number, w: number, t: number, c = "#2b2b3a", 
 
 /* ---------- walls and things ---------- */
 
-function bricks(g: G, base: string, dark: string, light: string, x = -M, y = -M, w = FW, h = FH) {
+export function bricks(g: G, base: string, dark: string, light: string, x = -M, y = -M, w = FW, h = FH) {
   R(g, x, y, w, h, base);
   for (let yy = y; yy < y + h; yy += 4) {
     R(g, x, yy + 3, w, 1, dark);
@@ -150,7 +170,7 @@ function bricks(g: G, base: string, dark: string, light: string, x = -M, y = -M,
   }
 }
 
-function planks(g: G, tones: string[], x = -M, y = -M, w = FW, h = FH, size = 6, vertical = true) {
+export function planks(g: G, tones: string[], x = -M, y = -M, w = FW, h = FH, size = 6, vertical = true) {
   const n = vertical ? w : h;
   for (let i = 0; i < n; i += size) {
     const c = tones[Math.floor(hh(i * 1.7 + 3) * tones.length)] as string;
@@ -166,7 +186,7 @@ function planks(g: G, tones: string[], x = -M, y = -M, w = FW, h = FH, size = 6,
   }
 }
 
-function tiles(g: G, x: number, y: number, w: number, h: number, c: string, line: string, size = 5) {
+export function tiles(g: G, x: number, y: number, w: number, h: number, c: string, line: string, size = 5) {
   R(g, x, y, w, h, c);
   for (let i = 0; i < w; i += size) R(g, x + i, y, 1, h, line);
   for (let j = 0; j < h; j += size) R(g, x, y + j, w, 1, line);
@@ -181,12 +201,12 @@ function clipRound(g: G, cx: number, cy: number, r: number, draw: () => void) {
   g.restore();
 }
 
-function shelf(g: G, x: number, y: number, w: number, c: string) {
+export function shelf(g: G, x: number, y: number, w: number, c: string) {
   R(g, x, y, w, 2, c);
   R(g, x, y + 2, w, 1, mix(c, "#000000", 0.35));
 }
 
-function laptopBack(g: G, x: number, y: number, c = "#c9ced8") {
+export function laptopBack(g: G, x: number, y: number, c = "#c9ced8") {
   R(g, x, y, 18, 11, c);
   R(g, x, y, 18, 1, mix(c, "#ffffff", 0.35));
   R(g, x + 17, y, 1, 11, mix(c, "#000000", 0.2));
@@ -198,8 +218,15 @@ function rug(g: G, y: number, a: string, b: string) {
   for (let x = -M; x < W + M; x += 4) R(g, x, y, 4, 3, (x / 4) % 2 ? a : b);
 }
 
+export function floorLamp(g: G, x: number, top: number, bottom: number, shade: string, pole = "#2a2a33") {
+  R(g, x, top + 6, 1, bottom - top - 6, pole);
+  R(g, x - 5, bottom, 11, 2, pole);
+  R(g, x - 6, top, 13, 7, shade);
+  R(g, x - 6, top + 6, 13, 1, mix(shade, "#000000", 0.25));
+}
+
 /** A cat asleep in a loaf, its tail swishing when `t` is given. */
-function cat(g: G, x: number, y: number, c: string, t: number | null) {
+export function cat(g: G, x: number, y: number, c: string, t: number | null) {
   R(g, x, y - 4, 12, 4, c);
   R(g, x + 1, y - 5, 10, 1, c);
   R(g, x + 8, y - 7, 5, 3, c);

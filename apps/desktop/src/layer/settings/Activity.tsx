@@ -1,5 +1,17 @@
 import type { ActivityEntry } from "@agenteschat/adapters/runner-control";
-import { Avatar, Button, Icon, MenuItem, MoreMenu, PixelSpinner, Refreshing, Segmented } from "@agenteschat/ui";
+import {
+  Avatar,
+  Button,
+  GroupHeading,
+  Icon,
+  MenuItem,
+  MoreMenu,
+  PixelSpinner,
+  Refreshing,
+  Segmented,
+  SettingRow,
+  SkeletonList,
+} from "@agenteschat/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useHost, useSnapshot, useStore } from "../../app";
@@ -36,12 +48,14 @@ export function Activity() {
   const [filter, setFilter] = useState<string>("all");
   const [entries, setEntries] = useState<HomeEntry[]>([]);
   const [cursor, setCursor] = useState<ActivityCursor>({});
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [incomplete, setIncomplete] = useState(false);
   // Another organization's first page: the lines shown stay, dimmed, until it comes.
   const [replacing, setReplacing] = useState(false);
   const generation = useRef(0);
 
-  const scope = filter === "all" ? homes.map((h) => h.homeId) : homes.some((h) => h.homeId === filter) ? [filter] : [];
+  const selected = homes.some((h) => h.homeId === filter) ? filter : "all";
+  const scope = selected === "all" ? homes.map((h) => h.homeId) : [selected];
   const scopeKey = scope.join(",");
 
   const loadPage = useCallback(
@@ -50,17 +64,21 @@ export function Activity() {
       setLoading(true);
       setReplacing(!append);
       const ids = homesToFetch(from);
+      let failed = false;
       const pages: HomePage[] = await Promise.all(
         ids.map(async (homeId) => {
           try {
             const res = await store.request(homeId, { type: "activity", before: from[homeId]?.before, limit: PAGE });
             return { homeId, entries: res.entries, more: res.more };
           } catch {
+            failed = true;
             return { homeId, entries: [], more: false };
           }
         }),
       );
       if (gen !== generation.current) return;
+      // Keep the other workspaces’ entries, but never present a failed read as an empty history.
+      setIncomplete((previous) => failed || (append && previous));
       const merged = mergePages(pages, from, PAGE);
       setEntries((prev) => (append ? [...prev, ...merged.entries] : merged.entries));
       setCursor(merged.cursor);
@@ -142,37 +160,59 @@ export function Activity() {
           <Segmented
             size="sm"
             label={t("desktop.prefs.activity.org")}
-            value={filter}
+            value={selected}
             onValueChange={setFilter}
             options={options}
           />
         </div>
       )}
+      {incomplete && (
+        <SettingRow fit title={t("desktop.prefs.activity.incomplete")}>
+          <Button
+            size="sm"
+            loading={loading && replacing}
+            disabled={loading}
+            onClick={() => void loadPage(startCursor(scope), false)}
+          >
+            {t("desktop.common.retry")}
+          </Button>
+        </SettingRow>
+      )}
       <div>
-        {entries.length === 0 && !loading && <p className="dk-help">{t("desktop.prefs.activity.empty")}</p>}
+        {entries.length === 0 &&
+          !incomplete &&
+          (loading ? (
+            <SkeletonList count={5} label={t("common.loading")} />
+          ) : (
+            <p className="dk-help">{t("desktop.prefs.activity.empty")}</p>
+          ))}
         <Refreshing busy={kept} label={t("common.loading")}>
           <div className="dk-act">
             {groups.map((g) => (
               <div key={g.key}>
-                <div className="dk-act__day">
-                  {g.kind === "today"
-                    ? t("desktop.prefs.activity.today")
-                    : g.kind === "yesterday"
-                      ? t("desktop.prefs.activity.yesterday")
-                      : dayLabel(g.day, i18n.language)}
-                </div>
+                <GroupHeading
+                  className="dk-act__day"
+                  level={3}
+                  title={
+                    g.kind === "today"
+                      ? t("desktop.prefs.activity.today")
+                      : g.kind === "yesterday"
+                        ? t("desktop.prefs.activity.yesterday")
+                        : dayLabel(g.day, i18n.language)
+                  }
+                />
                 {g.entries.map((e) => (
                   <EntryRow
                     key={`${e.homeId}-${e.at}-${e.summary}`}
                     entry={e}
-                    showOrg={filter === "all" && homes.length > 1}
+                    showOrg={selected === "all" && homes.length > 1}
                   />
                 ))}
               </div>
             ))}
           </div>
         </Refreshing>
-        {((loading && !kept) || hasMore(cursor)) && (
+        {entries.length > 0 && ((loading && !kept) || hasMore(cursor)) && (
           <div className="dk-act__more">
             {loading && !kept ? (
               <PixelSpinner size={16} />

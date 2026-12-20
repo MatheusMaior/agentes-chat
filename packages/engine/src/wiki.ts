@@ -15,7 +15,7 @@ import {
   schema,
   sql,
 } from "@agenteschat/db";
-import { plainLine } from "@agenteschat/ui/markdown";
+import { headingOf, plainLine } from "@agenteschat/ui/markdown";
 import { getAgent } from "./agents";
 import { ARTIFACT_TRASH_DAYS } from "./artifacts";
 import { recordAudit } from "./audit";
@@ -1052,7 +1052,7 @@ export async function createWikiPage(
   actor: WikiActor,
   orgId: string,
   input: WikiPageInput,
-  options: { allowDuplicate?: boolean } = {},
+  options: { allowDuplicate?: boolean; requireOpen?: boolean } = {},
 ): Promise<WikiPageView> {
   const { db } = deps;
   await requireWriter(db, actor, orgId);
@@ -1100,6 +1100,10 @@ export async function createWikiPage(
       })
       .returning();
     if (!page) throw new Error("wiki insert returned nothing");
+    // A repository import must respect the folder's inherited audience, even for an administrator.
+    if (options.requireOpen && isLimited(page)) {
+      throw new ForbiddenError("This folder is limited to part of the workspace", "wiki.git_folder_limited");
+    }
     await requireStaysVisible(tx, actor, page);
     await addVersion(tx, page, actor, input.note ?? (await defaultNote(tx, actor, "created the page")));
     await syncWikiLinks(tx, orgId, { type: "page", id: page.id }, body);
@@ -1451,11 +1455,11 @@ function findSection(body: string, section: string) {
   let level = 0;
   let contentStart = 0;
   for (const line of lines) {
-    const h = /^(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line);
+    const h = headingOf(line);
     if (h) {
-      const hl = (h[1] as string).length;
+      const hl = h.level;
       if (start >= 0 && hl <= level) return { start, contentStart, end: offset };
-      if (start < 0 && (h[2] as string).trim().toLowerCase() === want) {
+      if (start < 0 && h.title.toLowerCase() === want) {
         start = offset;
         level = hl;
         contentStart = offset + line.length;
@@ -1851,6 +1855,30 @@ export async function restoreWikiPages(deps: WikiDeps, userId: string, orgId: st
   return { restored, kept, failed };
 }
 
+/** The page FK becomes null on permanent deletion. Keep the Git path reserved to prevent a later reimport,
+ * but purge its common text and any outstanding comparison in the same transaction as the page's history. */
+async function clearPurgedGitBodies(tx: Executor, orgIds: string[]) {
+  if (!orgIds.length) return;
+  const files = schema.wikiGitSyncFiles;
+  await tx
+    .update(files)
+    .set({
+      commonBody: "",
+      blobSha: null,
+      conflictAt: null,
+      conflictKind: null,
+      conflictBase: null,
+      conflictRemote: null,
+    })
+    .where(
+      and(
+        inArray(files.orgId, orgIds),
+        isNull(files.pageId),
+        sql`(${files.commonBody} <> '' or ${files.blobSha} is not null or ${files.conflictKind} is not null)`,
+      ),
+    );
+}
+
 /**
  * "Apagar para sempre" (`ids`) or "Esvaziar lixeira" (none): pages in the trash are removed with their history now,
  * as the purge would after `WIKI_TRASH_DAYS`. Only the pages this person could restore.
@@ -1862,6 +1890,7 @@ export async function purgeWikiPages(deps: WikiDeps, userId: string, orgId: stri
   await db.transaction(async (tx) => {
     await tx.delete(wikiPages).where(
       and(
+        eq(wikiPages.orgId, orgId),
         inArray(
           wikiPages.id,
           mine.map((p) => p.id),
@@ -1869,6 +1898,7 @@ export async function purgeWikiPages(deps: WikiDeps, userId: string, orgId: stri
         sql`${wikiPages.deletedAt} is not null`,
       ),
     );
+    await clearPurgedGitBodies(tx, [orgId]);
     await recordAudit(tx, {
       orgId,
       actor: { type: "person", id: userId },
@@ -1883,20 +1913,17 @@ export async function purgeWikiPages(deps: WikiDeps, userId: string, orgId: stri
 /** Job: pages in the trash longer than `WIKI_TRASH_DAYS` are removed with their history. */
 export async function purgeDeletedWikiPages(db: Database, now = new Date()) {
   const cutoff = new Date(now.getTime() - ARTIFACT_TRASH_DAYS * 86_400_000).toISOString();
-  const gone = await db
-    .delete(wikiPages)
-    .where(
-      inArray(
-        wikiPages.id,
-        db
-          .select({ id: wikiPages.id })
-          .from(wikiPages)
-          .where(sql`${wikiPages.deletedAt} is not null and ${wikiPages.deletedAt} < ${cutoff}::timestamptz`)
-          .limit(500),
-      ),
-    )
-    .returning({ id: wikiPages.id });
-  return gone.length;
+  return db.transaction(async (tx) => {
+    const expired = sql`${wikiPages.deletedAt} is not null and ${wikiPages.deletedAt} < ${cutoff}::timestamptz`;
+    const gone = await tx
+      .delete(wikiPages)
+      .where(
+        and(expired, inArray(wikiPages.id, tx.select({ id: wikiPages.id }).from(wikiPages).where(expired).limit(500))),
+      )
+      .returning({ orgId: wikiPages.orgId });
+    await clearPurgedGitBodies(tx, [...new Set(gone.map((page) => page.orgId))]);
+    return gone.length;
+  });
 }
 
 /**
@@ -2944,30 +2971,31 @@ export async function retrieveWikiForRun(
         .where(and(inArray(wikiPages.id, named), isNull(wikiPages.deletedAt), visibleTo(wide)))
     : [];
   const [hits, index] = await Promise.all([
-    searchPages(deps, wide, input.orgId, input.text, 5, MIN_TEXT_RANK, input.queryEmbedding).catch(
+    searchPages(deps, actor, input.orgId, input.text, 5, MIN_TEXT_RANK, input.queryEmbedding).catch(
       () => [] as PageRow[],
     ),
     input.withIndex ? wikiIndex(db, actor, input.orgId, { prompt: true }) : "",
   ]);
-  const seen = await visibleIds(db, actor, [...new Set([...namedRows, ...hits].map((p) => p.id))]);
-  // What the message names, or the best match, kept from this conversation only: it goes to the person's DM. A page
-  // named only by the topic or always in context that this conversation may not read just stays out.
-  const held = [...namedRows.filter((p) => namedLinks.includes(p.id)), ...hits.slice(0, 1)].some(
-    (p) => !seen.has(p.id),
+  const seen = await visibleIds(
+    db,
+    actor,
+    namedRows.map((p) => p.id),
   );
+  // Only a page the message names, kept from this conversation only, sends the question to the person's DM. One the
+  // topic names, one always in context or a search match this conversation may not read just stays out (ADR 0023).
+  const held = namedRows.some((p) => namedLinks.includes(p.id) && !seen.has(p.id));
   const order = new Map(named.map((id, i) => [id, i]));
   const namedSeen = namedRows
     .filter((p) => seen.has(p.id))
     .sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
-  const found = hits.filter((p) => seen.has(p.id));
   const budget = input.budgetChars ?? 24_000;
   const lines: string[] = [];
   const ids: string[] = [];
   let used = 0;
   // Context on demand (ADR 0043): pages the message names and the best match go in (cut at `WIKI_PAGE_CHARS`);
   // the other matches only as an index line, read with read_wiki_page when the run needs them.
-  const full = new Set([...namedSeen.map((p) => p.id), ...found.slice(0, 1).map((p) => p.id)]);
-  for (const p of [...namedSeen, ...found]) {
+  const full = new Set([...namedSeen.map((p) => p.id), ...hits.slice(0, 1).map((p) => p.id)]);
+  for (const p of [...namedSeen, ...hits]) {
     if (ids.includes(p.id)) continue;
     const room = Math.min(full.has(p.id) ? WIKI_PAGE_CHARS : WIKI_INDEX_CHARS, budget - used);
     if (room < 120) break;
@@ -3026,18 +3054,6 @@ export async function wikiHiddenHere(
     )
     .limit(1);
   return Boolean(hit);
-}
-
-/** `searchWiki` for a run: what it may read, and whether the best match is kept from this conversation only. */
-export async function searchWikiForRun(deps: WikiDeps, actor: WikiActor, orgId: string, text: string, limit = 8) {
-  const hits = await searchWiki(deps, withoutConversation(actor), orgId, text, limit);
-  const seen = await visibleIds(
-    deps.db,
-    actor,
-    hits.map((p) => p.id),
-  );
-  const best = hits[0];
-  return { pages: hits.filter((p) => seen.has(p.id)), held: Boolean(best && !seen.has(best.id)) };
 }
 
 /** What a search over everything hands an agent: wiki hits only for pages this run may read. */

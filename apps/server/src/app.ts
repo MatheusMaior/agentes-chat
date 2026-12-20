@@ -13,7 +13,6 @@ import { helpDocsUrl } from "@agenteschat/i18n/help";
 import { appLocale } from "@agenteschat/i18n/locale";
 import type { AgentesModule, Edition, ModuleContext } from "@agenteschat/modules";
 import { OpenAPIHono } from "@hono/zod-openapi";
-import { Scalar } from "@scalar/hono-api-reference";
 import { serveStatic } from "hono/bun";
 import { requestId } from "hono/request-id";
 import composeFile from "../../../docker-compose.yml" with { type: "text" };
@@ -46,6 +45,7 @@ import { browserRoutes } from "./routes/app/browser";
 import { browserProfileRoutes } from "./routes/app/browser-profiles";
 import { calendarRoutes } from "./routes/app/calendar";
 import { callRoutes } from "./routes/app/calls";
+import { captchaRoutes } from "./routes/app/captcha";
 import { channelRoutes } from "./routes/app/channels";
 import { chatRoutes } from "./routes/app/chat";
 import { codeSessionRoutes } from "./routes/app/code-sessions";
@@ -178,7 +178,7 @@ export interface AppOptions {
  * - `/oauth/connector-client` public: our client ID metadata document as a client of other MCP servers (ADR 0297)
  * - `/api/ws`             WebSocket (real-time)
  * - `/api/live`           WebSocket: one live file, a spreadsheet, presentation or canvas (ADR 0196)
- * - `/api/openapi.json`   OpenAPI 3.1 document; `/api/reference` interactive docs
+ * - `/api/openapi.json`   OpenAPI 3.1 document
  * - `/install`            the self-host installer, `install.sh` (`curl -fsSL <server>/install | sh`)
  * - `/i/<code>`           a new computer's installer with a connect link baked in (`/i/<code>/ps` for Windows)
  * - `/migrate.sh`         runs `agentes-runner migrate` once, without installing (`/migrate.ps1` for Windows; ADR 0055)
@@ -187,7 +187,7 @@ export interface AppOptions {
  * - everything else       web app (single-page app), when built
  */
 const APP_CSP =
-  "frame-ancestors 'none'; base-uri 'self'; frame-src 'self' blob: data: https://challenges.cloudflare.com";
+  "frame-ancestors 'none'; base-uri 'self'; object-src 'none'; frame-src 'self' blob: data: https://challenges.cloudflare.com";
 
 export function createApp(options: AppOptions) {
   const log = options.log ?? createLogger("warn");
@@ -260,6 +260,7 @@ export function createApp(options: AppOptions) {
     api.route("/app", mailRoutes(deps, log));
     api.route("/app", databaseRoutes(deps));
     api.route("/app", managementRoutes(deps));
+    api.route("/app", captchaRoutes(deps));
     api.route("/app", knowledgeRoutes(deps));
     api.route("/app", memoryRoutes(deps));
     api.route("/app", dmRoutes(deps));
@@ -393,11 +394,6 @@ export function createApp(options: AppOptions) {
       description: "Workspace where people and AI agents work together.",
     },
   });
-  // The interactive explorer loads its bundle from a CDN; keep it off the production origin, where a
-  // compromised CDN would run on the session's origin. The OpenAPI document itself stays available everywhere.
-  if (options.services?.config.NODE_ENV !== "production") {
-    api.get("/reference", Scalar({ url: "/api/openapi.json", pageTitle: "agentes.chat API" }));
-  }
 
   const app = new OpenAPIHono();
   app.onError((error, c) => {
@@ -452,7 +448,8 @@ export function createApp(options: AppOptions) {
   // the answer as it leaves. Only the app's API: the operator's has its own listener.
   app.use("/api/app/*", compressJson);
   // Security headers on every response: the app may not be framed (clickjacking of approval, merge and deploy
-  // cards), <base> is pinned to our own origin, and HSTS is sent where the instance is served over TLS. `frame-src`
+  // cards), <base> is pinned to our own origin, plugins (`<object>`, `<embed>`) load nothing, a file is never read as
+  // another type than the one it is served with, and HSTS is sent where the instance is served over TLS. `frame-src`
   // keeps a frame on our pages from navigating itself to another site with what it holds: an agent's page has no
   // other way out (ADR 0019), and no policy inside the page can stop that. Frames are our own blobs (pages, PDFs)
   // and the bot check, and the support chat's page where this server has one.
@@ -465,6 +462,7 @@ export function createApp(options: AppOptions) {
     const h = c.res.headers;
     if (!h.has("x-frame-options")) h.set("x-frame-options", "DENY");
     if (!h.has("content-security-policy")) h.set("content-security-policy", csp);
+    if (!h.has("x-content-type-options")) h.set("x-content-type-options", "nosniff");
     // Never on a loopback address: a native server's own window opens it over http there (ADR 0265 §5).
     if (httpsPublicUrl && !h.has("strict-transport-security") && !isLoopbackHost(c.req.header("host"))) {
       h.set("strict-transport-security", "max-age=63072000");
@@ -526,7 +524,8 @@ export function createApp(options: AppOptions) {
     // Client-side routing: unknown non-API paths render the web app.
     const spa = serveStatic({ root: options.webDir, path: "index.html" });
     const isApi = (path: string) => path.startsWith("/api/");
-    // The link copied on a phone must download this build's ZIP or fail, even when opened outside the app.
+    // This build's ZIP, for a browser that loads it unpacked (Devices links to the Chrome Web Store): the ZIP or a
+    // 404, never the web app.
     app.get(BROWSER_EXTENSION_PATH, async (c) => {
       const res = await assets(c, async () => {});
       if (!res) return c.text("Not found", 404, { "cache-control": "no-store" });

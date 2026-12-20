@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNull, type SQL, schema, sql } from "@agenteschat/db";
 import { NEXT_ACCOUNT_KINDS } from "@agenteschat/providers/plans";
-import { accountServesSql, audienceAllowsSql } from "./serves";
+import { accountServesSql, planAnswersSql } from "./serves";
 
 const { machineAccounts } = schema;
 
@@ -42,7 +42,7 @@ export function chainWhereSql(
   asker: string | null = null,
 ): SQL {
   return and(
-    asker ? audienceAllowsSql("reply", asker) : undefined,
+    asker ? planAnswersSql(asker) : undefined,
     eq(machineAccounts.orgId, orgId),
     eq(machineAccounts.machineId, machineId),
     eq(machineAccounts.kind, kind),

@@ -1,58 +1,48 @@
 /**
- * Running agentes.chat on this computer (ADR 0265 §3), in three steps in one frame: who owns it (name, e-mail and the
- * usage statistics line, until an owner exists), where it will be used (this computer, the phone and the team, chosen
- * when the system's Tailscale is on already; or only this computer), and how the phone and the team get here (ADR 0265
- * §4: the official Tailscale the person installs, waited for with no time limit and gone on from by itself once it is
- * on, or an address of their own; skipped when Tailscale is on already). Then the setup's steps and, shared with the
- * phone and the team, the phone's code. One installed from the terminal already runs here: Use it (its owner page
- * while it waits for one); installed but not running: it starts there. The app runs it already: open it.
+ * Run here (ADR 0311). The owner and the scope of access form one decision. Only the person can start
+ * installation or enable access. A server managed by the terminal stays there, and once setup succeeded
+ * a network retry changes access alone.
  */
 import { connectLink } from "@agenteschat/client/lib/server";
 import { isEmail } from "@agenteschat/client/lib/text";
-import { Button, Checkbox, Field, Input, PixelSpinner, Radio, RadioGroup } from "@agenteschat/ui";
+import { Button, Checkbox, Field, Icon, InfoHint, Input, PixelSpinner, Segmented } from "@agenteschat/ui";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useHost } from "../../app";
 import {
+  CHECK_MS,
   type ConnectProblem,
   connectOutcome,
-  defaultPlace,
-  type HereStep,
-  hereSteps,
-  needsPrivateNetwork,
+  LOOK_MS,
   ownAddresses,
   terminalStartCommand,
 } from "../../control/first-run";
 import {
-  addressForm,
   hereView,
   type LocalChoice,
   type LocalPlace,
   type LocalServerStatus,
   type ReachWay,
-  type SetupStep,
   type StepChange,
   setupSteps,
-  type Tailnet,
 } from "../../control/local-server";
 import type { FirstStart } from "../../dev/first-run-start";
-import { useTailnet } from "../../hooks";
 import { CommandCopy } from "../../ui/bits";
-import { ReachWayPicker } from "../../ui/reach-way";
 import { shortPath } from "../../ui/time";
+import { Access } from "./Access";
 import { ProblemLine } from "./discovery";
 import { Flow } from "./Flow";
 import { Phone } from "./Phone";
+import { Programs } from "./Programs";
 import { HereSetup, type Setup } from "./Setup";
 
-/** The owner's form: the footer's Continue submits it. */
+/** The footer submits the same form as Enter in a field. */
 const OWNER_FORM = "dk-first-owner";
 
-/** Every step before access, done: how the setup's list looks when only access runs again. */
-const BEFORE_REACH: StepChange[] = (["database", "start", "account", "computer"] as SetupStep[]).map((step) => ({
-  step,
-  state: "done",
-}));
+/** A returning owner goes straight to the saved selection. The next keystroke can change it. */
+function focusPlace(form: HTMLFormElement | null) {
+  form?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')?.focus();
+}
 
 export function RunHere({
   onBack,
@@ -75,23 +65,22 @@ export function RunHere({
   const host = useHost();
   const [status, setStatus] = useState<LocalServerStatus | null>(null);
   // A server (a Docker install) answering on this computer when the app doesn't run one: checked once.
-  const [answering, setAnswering] = useState<string | null | undefined>(undefined);
-  const tailnet = useTailnet();
-  // The system's Tailscale as read again by "Continue" and while the last step waits for it (every 2 s).
-  const [system, setSystem] = useState<Tailnet | null>(null);
+  const [answering, setAnswering] = useState<string | null>(null);
+  const [readFailed, setReadFailed] = useState(false);
   const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(
+    start === "net" || start === "address" || start === "programs" ? "ana@example.com" : "",
+  );
   const [usage, setUsage] = useState(true);
-  // Where it will be used, until chosen: everywhere when the system's Tailscale is on, else only here (ADR 0265 §4).
-  const [place, setPlace] = useState<LocalPlace>("here");
-  const placeChosen = useRef(false);
+  const [network, setNetwork] = useState(start === "net" || start === "address");
+  const [place, setPlace] = useState<LocalPlace>(network ? "everywhere" : "here");
   const [way, setWay] = useState<ReachWay>(start === "address" ? { kind: "address", url: "" } : { kind: "tailscale" });
-  // Continue found the address's form wrong: said under its field.
-  const [notHttps, setNotHttps] = useState(false);
-  // Continue was pressed with a field missing: each one says what it needs.
   const [tried, setTried] = useState(false);
-  const [step, setStep] = useState<HereStep>(
-    start === "where" ? "where" : start === "net" || start === "address" ? "net" : "owner",
+  const nameInput = useRef<HTMLInputElement>(null);
+  const emailInput = useRef<HTMLInputElement>(null);
+  // Keep the confirmed choice while the person prepares optional programs, including a local-only fallback.
+  const [programs, setPrograms] = useState<{ where: LocalPlace; through?: ReachWay } | null>(
+    start === "programs" ? { where: "here" } : null,
   );
   const [setup, setSetup] = useState<Setup | null>(null);
   const [phone, setPhone] = useState(start === "done");
@@ -99,44 +88,49 @@ export function RunHere({
   const [checking, setChecking] = useState(false);
   // Access ended with a warning: the setup stays until the person read it (the main window is open already).
   const warned = useRef(false);
-  // "Finish without it" on Tailscale's page: the warning that follows was the person's own choice.
+  // "Continue locally" on Tailscale's page: the warning that follows was the person's own choice.
   const skipped = useRef(false);
   // Set up already, only access left (its address changed after it didn't lead here): access alone runs again.
   const [settled, setSettled] = useState(false);
   const started = useRef(false);
 
-  const read = useCallback(() => {
-    void host
-      .localServer()
-      .then((s) => {
-        setStatus(s);
-        if (s.systemName) setName((n) => n || (s.systemName ?? ""));
-        // One that ran here before starts again as it was.
-        if (s.installed === "app" && s.owner) {
-          placeChosen.current = true;
-          setPlace(s.reach ? "everywhere" : "here");
-          if (s.way) setWay(s.way);
-          setUsage(s.usage);
-        }
-      })
-      .catch(() => {});
-    void host
-      .checkServer("http://127.0.0.1:3000")
-      .then((c) => setAnswering(c.ok ? c.server : null))
-      .catch(() => setAnswering(null));
-  }, [host]);
-  useEffect(read, [read]);
-
-  // Chosen at first by the system's Tailscale, once it is read, unless the person chose already.
-  useEffect(() => {
-    if (!placeChosen.current && tailnet) setPlace(defaultPlace(tailnet));
-  }, [tailnet]);
-  const choosePlace = (next: LocalPlace) => {
-    placeChosen.current = true;
-    setPlace(next);
+  const read = () => {
+    setReadFailed(false);
+    setStatus(null);
   };
+  useEffect(() => {
+    if (status || readFailed) return;
+    let live = true;
+    // A local read and a loopback check get the same time budget as discovery. A late reply cannot replace a retry.
+    const timer = setTimeout(() => {
+      live = false;
+      setReadFailed(true);
+    }, LOOK_MS + CHECK_MS);
+    const inspect = async () => {
+      const local = await host.localServer();
+      if (!live) return;
+      // Only look for a separate Docker install when this computer has no known server.
+      const other = local.installed === "none" ? await host.checkServer("http://127.0.0.1:3000") : null;
+      if (!live) return;
+      setAnswering(other?.ok ? other.server : null);
+      setStatus(local);
+      if (local.systemName) setName(local.systemName);
+      if (local.installed === "app") {
+        setPlace(local.reach ? "everywhere" : "here");
+        if (local.way) setWay(local.way);
+        setUsage(local.usage);
+      }
+    };
+    void inspect().catch(() => {
+      if (live) setReadFailed(true);
+    });
+    return () => {
+      clearTimeout(timer);
+      live = false;
+    };
+  }, [host, status, readFailed]);
 
-  const busy = setup !== null;
+  const busy = setup !== null || programs !== null;
   useEffect(() => {
     onBusy(busy);
     return () => onBusy(false);
@@ -153,7 +147,7 @@ export function RunHere({
     [host],
   );
 
-  const view = status && answering !== undefined ? hereView(status, answering) : null;
+  const view = status && hereView(status, answering);
   const ask = view?.kind === "form" && view.ask;
 
   // The steps come back as they were: the undone setup reads as access off, the choices stay as made.
@@ -175,7 +169,6 @@ export function RunHere({
         ...(reachWay ? { way: reachWay } : {}),
         usage,
       };
-      setPlace(where);
       setSetup({ steps: setupSteps(where), changes: [], activeAt: Date.now(), end: "running", way: reachWay });
       warned.current = false;
       skipped.current = false;
@@ -197,14 +190,18 @@ export function RunHere({
     },
     [host, ask, usage, backToSteps],
   );
-  const startSetup = (where: LocalPlace, through?: ReachWay) => void runSetup(where, { name, email }, through);
+  const startSetup = (where: LocalPlace, through?: ReachWay) => {
+    if (status?.installed === "none") setPrograms({ where, through });
+    else void runSetup(where, { name, email }, through);
+  };
 
   /** Set up already: access alone runs again, through `through` (its address changed, or Try again). */
   const reachAgain = useCallback(
     async (through: ReachWay) => {
+      skipped.current = false;
       setSetup({
-        steps: setupSteps("everywhere"),
-        changes: [...BEFORE_REACH, { step: "reach", state: "active" }],
+        steps: ["reach"],
+        changes: [{ step: "reach", state: "active" }],
         activeAt: Date.now(),
         end: "running",
         way: through,
@@ -216,6 +213,10 @@ export function RunHere({
       if (result.ok) {
         setSetup(null);
         setPhone(true);
+        return;
+      }
+      if (skipped.current && result.problem.reason === "stopped") {
+        await host.hideLayer().catch(() => {});
         return;
       }
       const warn: StepChange = { step: "reach", state: "warn", reason: result.problem };
@@ -244,22 +245,10 @@ export function RunHere({
     void runSetup("everywhere", { name: name || "Ana Souza", email: email || "ana@example.com" });
   }, [view, start, runSetup, name, email]);
 
-  // The last step counts while it may still show, whatever is chosen on Where, so the total never grows on the way
-  // (the system's Tailscale not read yet included).
-  const flow = hereSteps(ask, step === "net" || needsPrivateNetwork("everywhere", system ?? tailnet));
-  const at: HereStep = step === "owner" && !ask ? "where" : step;
-  // "Run on this Mac · 1 of 3"; a single step has no count.
-  const stepLabel = (s: HereStep) =>
-    flow.length > 1
-      ? t("desktop.first.run.step", { n: flow.indexOf(s) + 1, total: flow.length })
-      : t("desktop.first.run.flow");
-
+  const finish = () => void host.hideLayer().catch(() => {});
   const goBack = () => {
-    // Set up already: the last step has nothing to go back to.
-    if (settled) return;
-    const i = flow.indexOf(at);
-    const prev = i > 0 ? flow[i - 1] : undefined;
-    if (prev) setStep(prev);
+    if (settled) finish();
+    else if (network && !readFailed) setNetwork(false);
     else onBack();
   };
   // The newest `goBack` for Esc, which listens once per screen.
@@ -267,7 +256,7 @@ export function RunHere({
   back.current = goBack;
 
   // Esc goes back a step (the setup and the phone's code have their own).
-  const ownKeys = setup !== null || phone;
+  const ownKeys = busy || phone;
   useEffect(() => {
     if (ownKeys) return;
     const onKey = (e: KeyboardEvent) => {
@@ -279,16 +268,17 @@ export function RunHere({
     return () => window.removeEventListener("keydown", onKey);
   }, [ownKeys]);
 
-  if (phone) return <Phone onDone={() => void host.hideLayer().catch(() => {})} />;
+  if (phone) return <Phone onDone={finish} />;
 
   if (setup)
     return (
       <HereSetup
         {...setup}
         port={status?.port ?? null}
+        previouslyShared={!!status?.reach}
         onCancel={cancelSetup}
-        onRetry={() => startSetup(place, way)}
-        onContinue={() => void host.hideLayer().catch(() => {})}
+        onRetry={() => void runSetup(setup.way ? "everywhere" : "here", { name, email }, setup.way ?? undefined)}
+        onContinue={finish}
         onSkipReach={() => {
           skipped.current = true;
           void host.stopLocalReach().catch(() => {});
@@ -298,10 +288,23 @@ export function RunHere({
         }}
         onChangeAddress={() => {
           setSetup(null);
-          setNotHttps(false);
-          setStep("net");
+          setNetwork(true);
         }}
-        onFinish={() => void host.hideLayer().catch(() => {})}
+      />
+    );
+
+  if (readFailed)
+    return (
+      <Flow
+        screen="read-error"
+        step={t("desktop.first.run.flow")}
+        title={t("desktop.first.run.readFailed")}
+        onBack={onBack}
+        action={
+          <Button variant="primary" icon="refresh" autoFocus onClick={read}>
+            {t("desktop.common.retry")}
+          </Button>
+        }
       />
     );
 
@@ -310,6 +313,7 @@ export function RunHere({
       <Flow screen="loading" step={t("desktop.first.run.flow")} title={t("desktop.here.title")} onBack={onBack}>
         <p className="dk-first__looking" aria-live="polite">
           <PixelSpinner size={14} color="sky" />
+          {t("desktop.first.run.checking")}
         </p>
       </Flow>
     );
@@ -324,7 +328,7 @@ export function RunHere({
         onBack={onBack}
         action={
           <Button variant="primary" autoFocus onClick={() => void onUse(view.server)}>
-            {t("desktop.here.openIt")}
+            {t("desktop.first.run.open")}
           </Button>
         }
       />
@@ -340,7 +344,7 @@ export function RunHere({
         onBack={onBack}
         action={
           <Button variant="primary" icon="refresh" autoFocus onClick={read}>
-            {t("desktop.common.retry")}
+            {t("desktop.first.run.checkAgain")}
           </Button>
         }
       >
@@ -353,7 +357,12 @@ export function RunHere({
     const use = async () => {
       if (view.claim) return onLink(connectLink(view.server, { claim: view.claim }));
       setChecking(true);
-      const outcome = connectOutcome(view.server, await host.checkServer(view.server), ownAddresses(status));
+      const check = await host.checkServer(view.server).catch(() => ({
+        ok: false as const,
+        server: view.server,
+        problem: "unreachable" as const,
+      }));
+      const outcome = connectOutcome(view.server, check, ownAddresses(status));
       setChecking(false);
       if (outcome.kind === "problem") setProblem(outcome);
       else if (outcome.kind === "use") await onUse(outcome.server);
@@ -378,32 +387,79 @@ export function RunHere({
     );
   }
 
-  if (at === "owner") {
-    const nameOk = name.trim().length > 0;
-    const emailOk = isEmail(email);
-    const submit = (e: FormEvent) => {
-      e.preventDefault();
-      if (nameOk && emailOk) setStep("where");
-      else setTried(true);
-    };
+  if (programs)
     return (
-      <Flow
-        screen="owner"
-        step={stepLabel("owner")}
-        title={t("desktop.first.run.ownerTitle")}
-        // Erased a moment ago: where its old data went, as the one sentence.
-        lead={status.erased ? t("desktop.server.erased", { path: shortPath(status.erased) }) : undefined}
+      <Programs
+        onBack={() => setPrograms(null)}
+        onContinue={() => {
+          setPrograms(null);
+          void runSetup(programs.where, { name, email }, programs.through);
+        }}
+      />
+    );
+
+  if (network)
+    return (
+      <Access
+        way={way}
+        onChange={setWay}
+        status={status}
+        settled={settled}
         onBack={goBack}
-        action={
-          <Button type="submit" form={OWNER_FORM} variant="primary">
-            {t("desktop.common.continue")}
-          </Button>
-        }
-      >
-        <form id={OWNER_FORM} className="dk-first__owner" onSubmit={submit} noValidate>
+        onLocal={() => (settled ? finish() : startSetup("here"))}
+        onConfirm={goOn}
+      />
+    );
+
+  const nameOk = name.trim().length > 0;
+  const emailOk = isEmail(email);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (ask && (!nameOk || !emailOk)) {
+      setTried(true);
+      (nameOk ? emailInput : nameInput).current?.focus();
+      return;
+    }
+    if (place === "everywhere") setNetwork(true);
+    else startSetup("here");
+  };
+  const existing = status.installed === "app";
+  const title = existing
+    ? ask
+      ? "desktop.first.run.ownerTitle"
+      : "desktop.first.run.resume"
+    : "desktop.first.run.installTitle";
+  const action =
+    place === "everywhere"
+      ? "desktop.first.run.choose"
+      : existing
+        ? ask
+          ? "desktop.first.run.createOwner"
+          : "desktop.first.run.start"
+        : "desktop.first.run.install";
+  return (
+    <Flow
+      screen={ask ? "owner" : "where"}
+      step={t("desktop.first.run.flow")}
+      title={t(title)}
+      lead={
+        status.erased
+          ? t("desktop.server.erased", { path: shortPath(status.erased) })
+          : t(ask ? "desktop.first.run.data" : "desktop.here.again", { path: shortPath(status.dir) })
+      }
+      onBack={goBack}
+      action={
+        <Button type="submit" form={OWNER_FORM} variant="primary">
+          {t(action)}
+        </Button>
+      }
+    >
+      <form id={OWNER_FORM} className="dk-first__owner" ref={ask ? undefined : focusPlace} onSubmit={submit} noValidate>
+        {ask && (
           <div className="dk-first__fields">
             <Field label={t("desktop.here.name")} error={tried && !nameOk ? t("desktop.here.nameNeeded") : undefined}>
               <Input
+                ref={nameInput}
                 autoFocus
                 value={name}
                 maxLength={100}
@@ -416,6 +472,7 @@ export function RunHere({
               error={tried && !emailOk ? t("desktop.here.emailNeeded") : undefined}
             >
               <Input
+                ref={emailInput}
                 type="email"
                 inputMode="email"
                 value={email}
@@ -426,109 +483,54 @@ export function RunHere({
               />
             </Field>
           </div>
-          <label className="dk-first__check" htmlFor="here-usage">
-            <span className="dk-first__glyph">
-              <Checkbox id="here-usage" checked={usage} onCheckedChange={setUsage} />
-            </span>
-            <span className="dk-first__rowtext">{t("desktop.first.run.usage")}</span>
-          </label>
-        </form>
-      </Flow>
-    );
-  }
-
-  if (at === "where") {
-    const next = async () => {
-      if (place !== "everywhere") return startSetup("here");
-      // Read again now: Tailscale on already needs no last step (ADR 0265 §4).
-      const now = await host.tailscale().catch((): Tailnet => ({ state: "missing" }));
-      setSystem(now);
-      if (needsPrivateNetwork(place, now)) setStep("net");
-      else startSetup("everywhere", { kind: "tailscale" });
-    };
-    const pick = (value: LocalPlace, title: string) => (
-      <label className="dk-first__pick" htmlFor={`where-${value}`}>
-        <span className="dk-first__rowtext">
-          <b>{title}</b>
-        </span>
-        <Radio value={value} id={`where-${value}`} />
-      </label>
-    );
-    return (
-      <Flow
-        screen="where"
-        step={stepLabel("where")}
-        title={t("desktop.first.run.whereTitle")}
-        // One that ran here before: where its data still is, as the one sentence.
-        lead={ask ? undefined : t("desktop.here.again", { path: shortPath(status.dir) })}
-        onBack={goBack}
-        action={
-          <Button variant="primary" autoFocus onClick={() => void next()}>
-            {t("desktop.common.continue")}
-          </Button>
-        }
-      >
-        <RadioGroup
-          value={place}
-          onValueChange={choosePlace}
-          aria-label={t("desktop.first.run.whereTitle")}
-          className="dk-first__picks"
-        >
-          {pick("everywhere", t("desktop.first.run.everywhere"))}
-          {pick("here", t("desktop.first.run.hereOnly"))}
-        </RadioGroup>
-      </Flow>
-    );
-  }
-
-  // How the phone and the team get here: Tailscale (on, it goes on by itself) or an address of the person's own.
-  const now = system ?? tailnet;
-  const waitsForTailscale = way.kind === "tailscale" && now?.state !== "on";
-  // Off until there is an address to check, as Sign in is on the company step.
-  const noAddress = way.kind === "address" && !way.url.trim();
-  const netNext = () => {
-    if (way.kind === "tailscale") {
-      if (!waitsForTailscale) goOn({ kind: "tailscale" });
-      return;
-    }
-    // Only its form here: where it leads is checked once the server runs (the setup's access step).
-    const form = addressForm(way.url);
-    if (!form.ok) return setNotHttps(true);
-    setWay({ kind: "address", url: form.url });
-    goOn({ kind: "address", url: form.url });
-  };
-  return (
-    <Flow
-      screen="net"
-      step={settled ? t("desktop.first.run.flow") : stepLabel("net")}
-      title={t("desktop.first.run.netTitle")}
-      onBack={settled ? undefined : goBack}
-      quiet={
-        <Button onClick={() => (settled ? void host.hideLayer().catch(() => {}) : startSetup("here"))}>
-          {t("desktop.first.run.later")}
-        </Button>
-      }
-      action={
-        <Button variant="primary" disabled={waitsForTailscale || noAddress} onClick={netNext}>
-          {t("desktop.common.continue")}
-        </Button>
-      }
-    >
-      <ReachWayPicker
-        value={way}
-        onChange={(next) => {
-          setWay(next);
-          setNotHttps(false);
-        }}
-        platform={host.platform}
-        tailnet={now}
-        port={status.port}
-        onTailnet={setSystem}
-        // Tailscale turned on while this step waited: on to the setup by itself.
-        onReady={() => goOn({ kind: "tailscale" })}
-        problem={notHttps ? { why: "notHttps" } : null}
-        onSubmit={netNext}
-      />
+        )}
+        <Field group label={t("desktop.first.run.whereTitle")}>
+          <Segmented<LocalPlace>
+            block
+            label={t("desktop.first.run.whereTitle")}
+            value={place}
+            onValueChange={setPlace}
+            options={[
+              { value: "here", label: t("desktop.first.run.hereOnly") },
+              { value: "everywhere", label: t("desktop.first.run.everywhere") },
+            ]}
+          />
+        </Field>
+        <div className="dk-first__notices">
+          <p className="dk-first__notice ac-iconline">
+            <Icon name="computer" size={16} />
+            {t("desktop.first.run.keepOpen")}
+          </p>
+          {ask && (
+            <>
+              <p className="dk-first__notice ac-iconline">
+                <Icon name="code" size={16} />
+                {t("desktop.first.run.commands")}
+              </p>
+              <div className="dk-first__check">
+                <label className="ac-iconline" htmlFor="here-usage">
+                  <span className="dk-first__glyph">
+                    <Checkbox
+                      id="here-usage"
+                      aria-describedby="here-usage-description"
+                      checked={usage}
+                      onCheckedChange={setUsage}
+                    />
+                  </span>
+                  {t("desktop.first.run.usage")}
+                </label>
+                <InfoHint
+                  id="here-usage-description"
+                  centred
+                  name={t("common.about", { label: t("desktop.first.run.usage") })}
+                >
+                  {t("desktop.here.usageText")}
+                </InfoHint>
+              </div>
+            </>
+          )}
+        </div>
+      </form>
     </Flow>
   );
 }

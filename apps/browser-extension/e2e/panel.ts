@@ -30,10 +30,6 @@ export function toolbar() {
   display("windowfocus", win);
   display("key", "--clearmodifiers", "ctrl+shift+y");
 }
-/** Move focus through the address bar to dismiss Chromium's download bubble before the site prompt. */
-export function dismissDownload() {
-  display("key", "--clearmodifiers", "ctrl+l", "Escape");
-}
 
 export async function allowHost() {
   // Chrome focuses Deny when a site grant is requested. Only the loopback fixtures ask in this test.

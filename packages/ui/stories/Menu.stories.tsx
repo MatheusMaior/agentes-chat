@@ -1,12 +1,14 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { Avatar } from "../src/components/Avatar";
 import { Button } from "../src/components/Button";
+import { CountChip } from "../src/components/Chip";
 import {
   Menu,
   MenuAt,
   MenuCheckboxItem,
   MenuFace,
+  MenuGroup,
   MenuHeading,
   MenuItem,
   MenuNote,
@@ -49,6 +51,7 @@ const meta = {
     MenuItem,
     MenuCheckboxItem,
     MenuHeading,
+    MenuGroup,
     MenuNote,
     MenuSeparator,
     MenuFace,
@@ -73,7 +76,7 @@ type Story = StoryObj<typeof meta>;
 
 const open: Story["play"] = async ({ canvasElement }) => {
   await userEvent.click(within(canvasElement).getAllByRole("button")[0] as HTMLElement);
-  await expect(await within(document.body).findByRole("menu")).toBeVisible();
+  await waitFor(() => expect(within(document.body).getByRole("menu")).toBeVisible());
 };
 
 export const Closed: Story = {};
@@ -142,6 +145,167 @@ export const WithFaces: Story = {
       </MenuItem>
     </Menu>
   ),
+  play: open,
+};
+/**
+ * A list of places under its heading (MenuGroup): each led by a mark as small as an icon (a logo, one's own face), the
+ * place you're in checked, another's count at its end. A group's own name over its places is a plain heading with its
+ * icon; a long name wraps, a description goes under its name. Such a menu grows out of its trigger (`grow`).
+ */
+export const Places: Story = {
+  name: "Places, the current one checked",
+  render: (args) => (
+    <Menu trigger={args.trigger} label="Workspaces" grow>
+      <MenuItem icon="settings" onSelect={fn()}>
+        Workspace settings
+      </MenuItem>
+      <MenuSeparator />
+      <MenuGroup heading="Your workspaces">
+        <MenuHeading plain icon="cloud">
+          agentes.chat
+        </MenuHeading>
+        <MenuItem mark={<Avatar size="xs" name="Acme" />} current onSelect={fn()}>
+          Acme
+        </MenuItem>
+        <MenuItem mark={<Avatar size="xs" kind="person" name="Walter" />} onSelect={fn()}>
+          Walter
+        </MenuItem>
+        <MenuHeading plain icon="globe">
+          team.example.com
+        </MenuHeading>
+        <MenuItem mark={<Avatar size="xs" name="North Studio" />} hint={<CountChip>{12}</CountChip>} onSelect={fn()}>
+          North Studio and every partner of the southern region
+        </MenuItem>
+        <MenuItem
+          mark={<Avatar size="xs" name="Old Projects" />}
+          description="Being deleted, gone on Oct 19"
+          onSelect={fn()}
+        >
+          Old Projects
+        </MenuItem>
+      </MenuGroup>
+      <MenuSeparator />
+      <MenuItem icon="plus" onSelect={fn()}>
+        Add workspace
+      </MenuItem>
+    </Menu>
+  ),
+  play: open,
+};
+/**
+ * A menu laid on its trigger (`head`): the trigger's own look is its first row, exactly on the trigger, so the trigger
+ * seems to open into the menu instead of a copy of it showing under it (the workspace's header in the sidebar). With
+ * `grow` it opens from the trigger's box.
+ */
+export const OnItsTrigger: Story = {
+  name: "Laid on its trigger",
+  render: () => {
+    const place = (
+      <>
+        <Avatar size="xs" name="Acme" />
+        Acme
+      </>
+    );
+    return (
+      <Menu
+        trigger={<Button variant="ghost">{place}</Button>}
+        head={<span className="ac-btn ac-btn--ghost">{place}</span>}
+        label="Acme"
+        grow
+      >
+        <MenuItem icon="personAdd" onSelect={fn()}>
+          Invite people
+        </MenuItem>
+        <MenuItem icon="members" onSelect={fn()}>
+          Members
+        </MenuItem>
+        <MenuItem icon="settings" onSelect={fn()}>
+          Workspace settings
+        </MenuItem>
+      </Menu>
+    );
+  },
+  play: open,
+};
+
+/** End reaches the last item while the header stays available to close the menu. */
+export const ScrolledToEnd: Story = {
+  name: "Long menu, last item focused",
+  render: () => (
+    <Menu
+      trigger={<Button variant="ghost">Projects</Button>}
+      head={<span className="ac-btn ac-btn--ghost">Projects</span>}
+      grow
+    >
+      <MenuGroup heading="Recent projects">
+        {Array.from({ length: 36 }, (_, index) => `Project ${index + 1}`).map((name) => (
+          <MenuItem key={name} icon="layers" onSelect={fn()}>
+            {name}
+          </MenuItem>
+        ))}
+      </MenuGroup>
+      <MenuSeparator />
+      <MenuItem icon="plus" onSelect={fn()}>
+        New project
+      </MenuItem>
+    </Menu>
+  ),
+  play: async (context) => {
+    await open(context);
+    await userEvent.keyboard("{End}");
+    await waitFor(() => expect(within(document.body).getByRole("menuitem", { name: "New project" })).toHaveFocus());
+  },
+};
+/**
+ * A menu laid on a card its trigger is a row of (`onCard`): as wide as the card, its edge and corner on the card's, the
+ * trigger's look its last row on the trigger and a line over it (the account card at the sidebar's foot). With `grow`
+ * the card opens into it.
+ */
+export const OnItsCard: Story = {
+  name: "Laid on its card",
+  render: () => {
+    const me = (
+      <>
+        <Avatar size="xs" name="Ana" presence="online" />
+        Ana
+      </>
+    );
+    return (
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          width: 280,
+          marginTop: 240,
+          padding: 4,
+          borderRadius: 14,
+          background: "var(--raised)",
+          boxShadow: "var(--e1)",
+        }}
+      >
+        <Menu
+          trigger={<Button variant="ghost">{me}</Button>}
+          head={<span className="ac-btn ac-btn--ghost">{me}</span>}
+          label="Ana"
+          side="top"
+          grow
+          onCard
+        >
+          <MenuItem icon="edit" onSelect={fn()}>
+            Edit profile
+          </MenuItem>
+          <MenuItem icon="settings" onSelect={fn()}>
+            Settings
+          </MenuItem>
+          <MenuSeparator />
+          <MenuItem icon="arrowRight" danger onSelect={fn()}>
+            Sign out
+          </MenuItem>
+        </Menu>
+        <Button variant="ghost" iconOnly icon="cog" aria-label="Preferences" />
+      </div>
+    );
+  },
   play: open,
 };
 export const LongLabels: Story = {

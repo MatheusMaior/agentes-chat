@@ -4,6 +4,7 @@ import type { AgentColorName } from "../agent/engine.js";
 import { cx } from "../cx";
 import { Icon } from "../icons/Icon";
 import { AgentAura } from "./Aura";
+import { HandChip } from "./PixelHand";
 import { PixelSpinner } from "./PixelSpinner";
 
 /**
@@ -33,6 +34,8 @@ export interface CallTileProps extends HTMLAttributes<HTMLDivElement> {
   color?: AgentColorName | string;
   /** Muted: the mark beside the name, with these words as its tip (why, when the voice time is used up). */
   muted?: string;
+  /** The camera is on (a person's own, an agent's drawn one): a camera mark beside the name, these words its tip. */
+  camera?: string;
   /**
    * This device lost the call's connection: the tile dims under a mark with these words, the kit's loader while it
    * reconnects (`trying`), the alert once it gave up.
@@ -40,8 +43,12 @@ export interface CallTileProps extends HTMLAttributes<HTMLDivElement> {
   dropped?: { words: string; trying: boolean };
   /** Turned down on this device only ("Mute for me"): a speaker-off mark beside the name, these words its tip. */
   silenced?: string;
-  /** A raised hand: the hand's mark at the tile's top, these words its name ("Hand raised"). */
+  /** A raised hand: the hand's mark at the tile's top, these words its name ("Hand raised, first"). */
   hand?: string;
+  /** The raised hand's place in line, on its mark. */
+  handPlace?: number;
+  /** The hand's tones: an agent's own color; left out, a person's amber. */
+  handColor?: AgentColorName;
   /** What sits in the tile's top corner: its ⋯ (shown on hover and focus, always on a touch screen). */
   actions?: ReactNode;
 }
@@ -62,9 +69,12 @@ export function CallTile({
   speaking,
   color,
   muted,
+  camera,
   dropped,
   silenced,
   hand,
+  handPlace,
+  handColor,
   actions,
   className,
   style,
@@ -106,13 +116,7 @@ export function CallTile({
       )}
       {(hand || actions) && (
         <div className="ac-call-tile__top">
-          {hand ? (
-            <span className="ac-call-tile__hand" role="img" aria-label={hand} title={hand}>
-              <Icon name="hand" size={16} />
-            </span>
-          ) : (
-            <span />
-          )}
+          {hand ? <HandChip label={hand} place={handPlace} color={handColor} /> : <span />}
           {actions && <span className="ac-call-tile__actions">{actions}</span>}
         </div>
       )}
@@ -128,6 +132,11 @@ export function CallTile({
             // biome-ignore lint/a11y/noNoninteractiveTabindex: a mark whose tip says why it is there
             <span className="ac-call-tile__muted" role="img" aria-label={muted} title={muted} tabIndex={0}>
               <Icon name="micOff" size={16} />
+            </span>
+          )}
+          {camera && (
+            <span className="ac-call-tile__camera" role="img" aria-label={camera} title={camera}>
+              <Icon name="camera" size={16} />
             </span>
           )}
           <span className="ac-call-tile__who">{name}</span>

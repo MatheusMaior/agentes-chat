@@ -64,7 +64,11 @@ export interface ChatPrefs {
 /** Grouped bubbles on every device, unless the person chose a different look. */
 export const DEFAULT_CHANNEL_STYLE: ChatStyle = "bubbles";
 export const DEFAULT_DM_STYLE: ChatStyle = "bubbles";
-export const DEFAULT_CHAT_TONE: ChatTone = "ink";
+/**
+ * Owner's decision (ADR 0259, addendum of 2026-12-17): my bubbles in a light shade of the conversation's color, the
+ * agent's in a DM and the workspace's sky elsewhere. The ink one read as a heavy black block. A saved tone still wins.
+ */
+export const DEFAULT_CHAT_TONE: ChatTone = "light";
 /** Owner's decision: smaller words than before the setting existed, which `lg` comes close to. */
 export const DEFAULT_TEXT_SIZE: ChatTextSize = "md";
 /**

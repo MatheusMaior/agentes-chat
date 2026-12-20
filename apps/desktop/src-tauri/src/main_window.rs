@@ -369,9 +369,10 @@ fn build(app: &AppHandle, page: Option<Url>) -> Result<(), String> {
         // chip the app runs on, and that the app says when its window can be seen (`seen`, Windows: seen.rs), and that
         // it catches a connector's sign-in that comes back to this computer (`connectorRelay`, oauth_relay.rs), and
         // that the window has no title bar of the system's and its page draws the window's buttons (`windowButtons`,
-        // Windows: title_bar.rs); nothing else.
+        // Windows: title_bar.rs), and that it takes the language the site shows, which the app's own windows follow
+        // (`locale`); nothing else.
         .initialization_script(format!(
-            "window.__agentesDesktop = Object.freeze({{ version: {version:?}, platform: {PLATFORM:?}, servers: true, files: true, connectorReturn: true, signedInLink: true, workspaces: true, appIcon: true, settings: 1, connectorRelay: true, cache: true, callFloat: true, renderer: {renderer:?}, system: {system}, osVersion: {os_version}, arch: {arch:?}, seen: {seen}, windowButtons: {window_buttons} }});\n{cache_preload}",
+            "window.__agentesDesktop = Object.freeze({{ version: {version:?}, platform: {PLATFORM:?}, servers: true, files: true, connectorReturn: true, signedInLink: true, workspaces: true, appIcon: true, settings: 1, connectorRelay: true, cache: true, callFloat: true, locale: true, renderer: {renderer:?}, system: {system}, osVersion: {os_version}, arch: {arch:?}, seen: {seen}, windowButtons: {window_buttons} }});\n{cache_preload}",
             renderer = crate::graphics::renderer(),
             system = serde_json::to_string(&crate::graphics::system()).unwrap_or_else(|_| "null".into()),
             os_version = serde_json::to_string(&crate::prepare::system_version()).unwrap_or_else(|_| "null".into()),
@@ -1179,6 +1180,8 @@ const MAX_WAITING: usize = 16;
 /// Organizations in the Go menu (⌘⌥1–9 for the first nine).
 const MAX_ORGS: usize = 20;
 const PREF_TABS: &[&str] = &["folders", "tools", "updates", "servers"];
+/// The languages the site may say it shows (`locale`): the app's own (packages/i18n `LOCALE_CODES`), nothing else.
+const APP_LOCALES: &[&str] = &["en", "pt-BR", "es", "fr", "de", "it", "nl", "ja", "ko", "zh-Hans", "id", "tr", "pl", "ru"];
 /// The System Settings lists a page may open (control/this-mac.ts `PRIVACY_PANES`): a call or a voice message, a
 /// call's camera, Wi-Fi pairing.
 const PRIVACY_PANES: &[&str] = &["microphone", "camera", "network"];
@@ -1326,6 +1329,11 @@ fn checked(request: &Value) -> Result<Value, String> {
             Ok(out)
         }
         Some("thisMacHealth") => Ok(json!({ "kind": "thisMacHealth" })),
+        // The language the person reads the site in: the app's own windows follow it until one is picked there.
+        Some("locale") => match text("locale") {
+            Some(code) if APP_LOCALES.contains(&code) => Ok(json!({ "kind": "locale", "locale": code })),
+            _ => Err("unknown locale".into()),
+        },
         // The call over everything (call_float.rs): on or off, nothing else.
         Some("callFloat") => {
             Ok(json!({ "kind": "callFloat", "on": request.get("on").and_then(Value::as_bool).unwrap_or(false) }))
@@ -2208,6 +2216,12 @@ mod tests {
         assert_eq!(health_answer(Some((2, true)), false), json!({ "needs": 2, "server": true }));
         assert_eq!(health_answer(None, true), json!({ "needs": 0, "server": true }), "before the popover said");
         assert_eq!(checked(&json!({ "kind": "localNetwork", "x": 1 })), Ok(json!({ "kind": "localNetwork" })));
+        assert_eq!(
+            checked(&json!({ "kind": "locale", "locale": "pt-BR", "x": 1 })),
+            Ok(json!({ "kind": "locale", "locale": "pt-BR" }))
+        );
+        assert!(checked(&json!({ "kind": "locale", "locale": "pt-PT" })).is_err());
+        assert!(checked(&json!({ "kind": "locale" })).is_err());
         assert_eq!(
             checked(&json!({ "kind": "privacy", "pane": "microphone" })),
             Ok(json!({ "kind": "privacy", "pane": "microphone" }))

@@ -11,9 +11,24 @@ import {
   type WebPushResult,
   type WebPushSender,
 } from "@agenteschat/adapters";
-import { and, asc, type Database, eq, gt, inArray, isNull, lte, notInArray, or, schema } from "@agenteschat/db";
+import {
+  and,
+  asc,
+  type Database,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNull,
+  lte,
+  notInArray,
+  or,
+  schema,
+  sql,
+} from "@agenteschat/db";
 import { approvalTitleIn, approvalWordingOn } from "./approval-wording";
 import { errorNumber } from "./errors";
+import { machineNameIn } from "./machine-names";
 import { mediaOf } from "./media";
 import { voiceOf } from "./message-preview";
 import { type NoticeCategory, type NoticePrefs, noticeCategoryOf, noticeOn, readNoticePrefs } from "./notice-prefs";
@@ -23,7 +38,17 @@ import { type PushLocale, type PushTextInput, pushLocale, renderPush } from "./p
 import { accountClosed } from "./standing";
 import { isPersonalWorkspace } from "./workspace-mode";
 
-const { pushDevices, notifications, agents, users, approvals, sessions, connectorConnections } = schema;
+const {
+  pushDevices,
+  notifications,
+  agents,
+  users,
+  approvals,
+  sessions,
+  connectorConnections,
+  machines,
+  organizations,
+} = schema;
 
 /**
  * Push to the phone app (ADR 0035, ADR 0152, ADR 0178) and to browsers (Web Push, ADR 0071). A
@@ -46,6 +71,12 @@ export const MAX_PUSH_DEVICES = 10;
 
 /** How long a push that isn't waiting on the person holds while they have the app open (ADR 0071 §7). */
 export const PUSH_ACTIVE_DELAY_MS = 45_000;
+
+/**
+ * A computer that goes away parks every routine run on it within moments: their `routine_stalled` pushes wait this
+ * long, so the first one says how many wait (`deliverPush`) and the others stay quiet.
+ */
+export const ROUTINE_STALLED_GATHER_MS = 60_000;
 
 /** How long a browser's push service keeps a push while the browser is away. */
 export const WEB_PUSH_TTL_SECONDS = 86_400;
@@ -136,6 +167,7 @@ export async function enqueuePush(
     kind: "push.send",
     payload: { notificationId: row.id },
     dedupeKey,
+    ...(row.kind === "routine_stalled" ? { runAt: new Date(now.getTime() + ROUTINE_STALLED_GATHER_MS) } : {}),
     maxAttempts: 4,
   });
   return true;
@@ -544,6 +576,41 @@ export function pushStandIn(latest: Pick<NotificationLatest, "text" | "meta">): 
 }
 
 /**
+ * The person's routines waiting for one computer, open now: one push speaks for them all, the oldest's (`quiet` for
+ * the others), with how many and the computer as `machineNameIn` reads it. Only notices that went up within a gather
+ * window of this one count: a notice stays open until its routine's next good run, so an older one (a run that
+ * failed, a weekly routine) must not silence a later outage.
+ */
+async function stalledRoutines(db: Database, row: NotificationRow) {
+  const machineId = (row.source as NotificationSource).machineId;
+  if (!machineId) return null;
+  const open = await db
+    .select({ id: notifications.id })
+    .from(notifications)
+    .where(
+      and(
+        eq(notifications.orgId, row.orgId),
+        eq(notifications.userId, row.userId),
+        eq(notifications.kind, "routine_stalled"),
+        isNull(notifications.doneAt),
+        gte(notifications.createdAt, new Date(row.createdAt.getTime() - ROUTINE_STALLED_GATHER_MS)),
+        sql`${notifications.source}->>'machineId' = ${machineId}`,
+      ),
+    )
+    .orderBy(asc(notifications.createdAt), asc(notifications.id));
+  const [machine] = await db
+    .select({ kind: machines.kind, name: machines.name, orgName: organizations.name })
+    .from(machines)
+    .innerJoin(organizations, eq(organizations.id, machines.orgId))
+    .where(and(eq(machines.id, machineId), eq(machines.orgId, row.orgId)));
+  return {
+    quiet: open.length > 0 && open[0]?.id !== row.id,
+    count: open.length,
+    machine: machine ?? null,
+  };
+}
+
+/**
  * Sends the push of one notification to every device of its person, unless
  * it was read, done or snoozed meanwhile: phones through `push` (one call),
  * browsers whose session is still on through `webPush` (one per subscription).
@@ -569,6 +636,8 @@ export async function deliverPush(
   const now = deps.now?.() ?? new Date();
   const [row] = await db.select().from(notifications).where(eq(notifications.id, notificationId));
   if (!row || !pushWorthy(row, now, await readNoticePrefs(db, row.orgId, row.userId))) return none;
+  const stalled = row.kind === "routine_stalled" ? await stalledRoutines(db, row) : null;
+  if (stalled?.quiet) return none;
   const targets = await pushTargets(db, row.userId, now);
   // A browser whose session is over hears nothing more (ADR 0071); signing in there again subscribes it anew.
   if (targets.ended.length > 0) {
@@ -625,6 +694,8 @@ export async function deliverPush(
   for (const key of PUSH_PLACE_KEYS) {
     if (source[key] != null && source[key] !== "") data[key] = String(source[key]);
   }
+  const personal = await isPersonalWorkspace(db, row.orgId);
+  const computer = stalled?.machine;
   const text: PushTextInput = {
     kind: row.kind,
     waiting: row.waiting,
@@ -649,7 +720,9 @@ export async function deliverPush(
     percent: latest.percent ?? null,
     reason: typeof latest.reason === "string" ? latest.reason : null,
     // Read once for every device: only the words change (ADR 0159), never who is told or when.
-    personal: await isPersonalWorkspace(db, row.orgId),
+    personal,
+    routines: stalled?.count ?? null,
+    computerIn: computer ? (locale) => machineNameIn(computer, computer.orgName, locale, personal) : null,
   };
 
   let sent = 0;

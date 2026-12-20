@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { boolean, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { agents } from "./agents";
 import { users } from "./auth";
+import { connectorConnections } from "./connectors";
 import { organizations } from "./tenancy";
 
 /**
@@ -188,4 +189,58 @@ export const wikiPageReads = pgTable(
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index().on(t.orgId, t.createdAt), index().on(t.pageId, t.createdAt)],
+);
+
+/** A workspace's bidirectional Markdown sync with a connected Git repository. */
+export const wikiGitSyncs = pgTable(
+  "wiki_git_syncs",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    orgId: uuid()
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    connectionId: uuid()
+      .notNull()
+      .references(() => connectorConnections.id, { onDelete: "cascade" }),
+    host: text().notNull(),
+    repoPath: text().notNull(),
+    branch: text().notNull(),
+    directory: text().notNull().default("wiki"),
+    enabled: boolean().notNull().default(true),
+    intervalMinutes: integer().notNull().default(5),
+    lastSyncedAt: timestamp({ withTimezone: true }),
+    lastCommit: text(),
+    lastError: text(),
+    syncingUntil: timestamp({ withTimezone: true }),
+    createdById: text()
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("wiki_git_syncs_org").on(t.orgId), index().on(t.enabled, t.updatedAt)],
+);
+
+/** Per-file common ancestor and reviewable conflict state for a wiki Git sync. */
+export const wikiGitSyncFiles = pgTable(
+  "wiki_git_sync_files",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    orgId: uuid()
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    syncId: uuid()
+      .notNull()
+      .references(() => wikiGitSyncs.id, { onDelete: "cascade" }),
+    pageId: uuid().references(() => wikiPages.id, { onDelete: "set null" }),
+    filePath: text().notNull(),
+    blobSha: text(),
+    commonBody: text().notNull().default(""),
+    conflictBase: text(),
+    conflictRemote: text(),
+    conflictKind: text(),
+    conflictAt: timestamp({ withTimezone: true }),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("wiki_git_sync_files_path").on(t.syncId, t.filePath), index().on(t.orgId, t.pageId)],
 );

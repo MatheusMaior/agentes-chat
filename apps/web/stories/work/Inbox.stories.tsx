@@ -9,7 +9,12 @@ const meta = {
   parameters: {
     covers: {
       route: "/org/$orgId/notifications",
-      files: ["pages/NotificationsPage.tsx", "pages/ApprovalsPage.tsx", "pages/InboxImprovements.tsx"],
+      files: [
+        "pages/NotificationsPage.tsx",
+        "pages/InboxSummary.tsx",
+        "pages/ApprovalsPage.tsx",
+        "pages/InboxImprovements.tsx",
+      ],
     },
   },
 } satisfies Meta;
@@ -66,6 +71,38 @@ const items = () => [
 ];
 
 export const Everything: StoryObj = screen(path, { state: { notifications: items() } });
+
+export const Today: StoryObj = screen(path, {
+  state: {
+    notifications: [
+      notification({
+        id: "n-question",
+        kind: "agent_question",
+        waiting: true,
+        actors: [{ type: "agent", id: ADA_ID }],
+        source: { channelId: ENG_ID, questionId: "q-1" },
+        latest: { text: "Who should receive the launch invitation?", suggestions: ["Waitlist", "Everyone"] },
+        createdAt: ago(2),
+        updatedAt: ago(2),
+      }),
+      notification({
+        id: "n-join",
+        kind: "join_request",
+        waiting: true,
+        source: { label: "Acme" },
+        latest: { title: "Marina Luz", names: ["Marina Luz"] },
+        createdAt: ago(4),
+        updatedAt: ago(4),
+      }),
+      ...items(),
+    ],
+  },
+  play: async () => {
+    const summary = await page().findByRole("button", { name: /Today.s summary/ }, { timeout: 5000 });
+    if (!summary.hasAttribute("aria-current")) await userEvent.click(summary);
+    await expect(await page().findByRole("button", { name: "Review 3 pending items" })).toBeVisible();
+  },
+});
 
 export const Waiting: StoryObj = screen(`${path}?filter=waiting`, { state: { notifications: items() } });
 

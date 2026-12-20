@@ -162,6 +162,9 @@ The mark under a person's message is gone on web and phone. The agent's reply an
 
 ## Addendum (2026-11-14): a skill when a person asks
 
+The [2026-12-18 amendment to ADR 0020](0020-skills.md#2026-12-18--choosing-who-can-use-a-skill-in-chat)
+updates who can create, share and enable a skill on request. It leaves promotion from how-tos unchanged.
+
 §3 said no skill is created in a turn, so a skill came only from how-tos reused enough (§4). People ask for one outright ("transforma isso numa skill"), and the agent had no way to make it: the only way in was `offer_install_skill`, which takes a GitHub link, so agents went off to make a repository for it.
 
 - **`create_skill`** (`skills:read`, in the "more" group loaded on demand, the prompt naming it while it is there): `{name, description, body}`, the body in Markdown, the steps first and then the pitfalls. The skill is the agent's own, as a promoted one is (`origin agent`, `owner_agent_id`, `source manual`, on for that agent only, archived after 30 days unused), and is made at once with a `skill.created` receipt whose `params.asked` says a person asked (the row reads "Criei a skill …", Desfazer archives it). People give it to other agents in Skills. Text files come later through `update_skill`, which applies at once to the agent's own skill.

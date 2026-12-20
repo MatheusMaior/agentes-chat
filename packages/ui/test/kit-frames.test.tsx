@@ -158,7 +158,13 @@ describe("one dialog frame", () => {
     function Harness() {
       const [page, setPage] = useState<"app" | "folders">("app");
       return (
-        <Dialog open onOpenChange={() => {}} title="Este Mac" size="lg">
+        <Dialog
+          open
+          onOpenChange={() => {}}
+          title="Este Mac"
+          sectionTitle={page === "app" ? "App" : "Pastas"}
+          size="lg"
+        >
           <DialogSections
             label="Configurações"
             sections={[
@@ -178,6 +184,8 @@ describe("one dialog frame", () => {
     expect(within(nav).getByRole("button", { name: "App" }).getAttribute("aria-current")).toBe("page");
     await act(async () => fireEvent.click(within(nav).getByRole("button", { name: "Pastas" })));
     expect(body().getByText("Página das pastas")).toBeTruthy();
+    expect(body().getByRole("dialog", { name: "Este Mac" })).toBeTruthy();
+    expect(body().getByRole("heading", { name: "Pastas" }).getAttribute("aria-live")).toBe("polite");
   });
 
   test("the CSS: one inset token, one scrim token, parts 16 apart, a body that hosts card-bleed parts", async () => {

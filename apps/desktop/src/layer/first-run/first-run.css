@@ -117,6 +117,20 @@
   align-items: center;
   gap: var(--space-2);
 }
+/* A long list of optional programs scrolls inside the card so the person can always skip it. */
+.dk-flow[data-step="programs"] .dk-first__card {
+  max-height: 100%;
+}
+.dk-flow[data-step="programs"] .dk-flow__body {
+  overflow-y: auto;
+}
+.dk-flow[data-step="programs"] :is(.dk-flow__foot, .dk-flow__acts) {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.dk-flow[data-step="programs"] .dk-flow__acts {
+  justify-content: flex-end;
+}
 
 /* ── type ── */
 .dk-first__h1 {
@@ -197,8 +211,7 @@
   width: 20px;
   color: var(--muted);
 }
-.dk-first__rows,
-.dk-first__picks {
+.dk-first__rows {
   display: flex;
   flex-direction: column;
   border-top: 1px solid var(--line);
@@ -360,20 +373,38 @@ label.dk-first__pick {
   grid-template-columns: 1fr 1fr;
   gap: var(--space-4);
 }
-/* The usage line: the checkbox in the icon column, centred on the first line. */
+/* The two consequences of installing stay visible. Details of anonymous usage are behind the hint. */
+.dk-first__notices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.dk-first__notice {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  text-wrap: pretty;
+}
 .dk-first__check {
   display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
+  align-items: center;
+  gap: var(--space-1);
+}
+.dk-first__check label {
   cursor: pointer;
-}
-.dk-first__check > .dk-first__glyph {
-  height: 20px;
-}
-.dk-first__check > .dk-first__rowtext {
-  font-size: 14px;
-  line-height: 20px;
+  font-size: var(--text-md);
+  line-height: 1.4;
   font-weight: 600;
+}
+/* Run here's three actions may wrap with a long translation. The main one stays last on the right. */
+.dk-flow:is([data-step="net"], [data-step="setup"]) .dk-flow__acts {
+  flex-wrap: wrap;
+  min-width: 0;
+  justify-content: flex-end;
+}
+.dk-flow:is([data-step="owner"], [data-step="where"]) .dk-first__lead {
+  overflow-wrap: anywhere;
 }
 
 /* ── the setup's steps: the shared list (`.dk-fr__steps`), its lines in the first run's sizes ── */
@@ -410,12 +441,6 @@ label.dk-first__pick {
   color: var(--ink);
   font-weight: 600;
 }
-.dk-first__askacts {
-  flex-wrap: wrap;
-  row-gap: var(--space-2);
-  margin-top: var(--space-2);
-}
-
 /* ── the phone's code: the code, its steps beside it from its top, the address under ── */
 .dk-first__phone {
   display: grid;
@@ -558,6 +583,30 @@ label.dk-first__pick {
 @media (prefers-reduced-motion: reduce) {
   .dk-first {
     animation: none;
+  }
+}
+
+/* Leave room for all five programs on shorter screens. */
+@media (max-height: 700px) {
+  .dk-flow[data-step="programs"] .dk-first__art {
+    display: none;
+  }
+  .dk-flow[data-step="programs"] :is(.dk-first__pick, .dk-first__row) {
+    padding-block: var(--space-2);
+  }
+}
+
+/* At the desktop minimum leave room for the owner's field errors without moving the buttons off screen. */
+@media (max-height: 640px) {
+  .dk-flow[data-step="owner"] .dk-first__art {
+    height: var(--control-h-lg);
+    margin-bottom: var(--space-2);
+  }
+  .dk-flow[data-step="owner"] .dk-flow__body {
+    margin-top: var(--space-4);
+  }
+  .dk-first__owner {
+    gap: var(--space-3);
   }
 }
 

@@ -18,7 +18,7 @@ import {
   type VaultItemDetail,
   type VaultOverview,
 } from "@agenteschat/client";
-import { MY_SPEECH_IDLE } from "@agenteschat/client/lib/call-room";
+import { type CallMarks, MY_SPEECH_IDLE, NO_MARKS } from "@agenteschat/client/lib/call-room";
 import type { AppLocale } from "@agenteschat/i18n/locale";
 import {
   agentClientId,
@@ -50,7 +50,9 @@ import { groupedMessages } from "../../web/stories/chat/grouped";
 import { lineOf, lodiOffers, OPEN_PAGE_WHY, openPageOffer } from "../../web/stories/chat/open-page";
 import { OVERNIGHT, VISITED_YESTERDAY } from "../../web/stories/chat/overnight";
 import { stoppedReplies } from "../../web/stories/chat/stopped";
+import { nameApprovalThread, threadApproval, threadApprovalsInChannel } from "../../web/stories/chat/thread-approval";
 import { lodiViews, VIEW_TASK_TITLE, viewTask } from "../../web/stories/chat/view-chips";
+import { SCRIPT_RUNS, SCRIPTED, scripted } from "../../web/stories/work/routine-script";
 import { codeSession, codeTerminals } from "../../web/test/code-session-fixture";
 import {
   ADA_ID,
@@ -380,6 +382,7 @@ export const FIXED = {
   skill: "skill-review",
   skillChange: "skill-review-change",
   routine: "routine-weekly",
+  scriptRoutine: "routine-script",
   event: "event-standup",
   mission: "mission-app",
   wikiPage: "wiki-onboarding",
@@ -1233,6 +1236,7 @@ async function workMade(api: ApiClient): Promise<Record<string, string | undefin
     [FIXED.skill]: review?.id,
     [FIXED.skillChange]: review?.changes?.[0]?.id,
     [FIXED.routine]: routines.find((r) => r.trigger.type === "schedule" && r.active)?.id,
+    [FIXED.scriptRoutine]: routines.find((r) => r.name === SCRIPTED)?.id,
     [FIXED.event]: range.events.find((e) => e.recurrence === "none" && e.participants.length > 2)?.id,
     [FIXED.mission]: mission.id,
     [FIXED.wikiPage]: pages.find((p) => p.slug === WIKI_SLUG)?.id,
@@ -1242,7 +1246,16 @@ async function workMade(api: ApiClient): Promise<Record<string, string | undefin
   };
 }
 
-const workWorld: World = { signedIn: true, state: work, prepare: workApi, made: workMade };
+const workWorld: World = {
+  signedIn: true,
+  state: work,
+  prepare: (api) => {
+    workApi(api);
+    // Today's Sentry errors runs as a script (ADR 0317): its screen says so, and its runs what the script did on each.
+    scripted({}, SCRIPT_RUNS)(api);
+  },
+  made: workMade,
+};
 
 /** A live file of each kind in the team's Drive (the fake's live server answers their sockets), as Ada wrote them. */
 async function liveMade(api: ApiClient): Promise<Record<string, string | undefined>> {
@@ -1472,12 +1485,25 @@ const limits = (ownFirst: boolean): World => {
   };
 };
 
+/**
+ * What a call-stage picture changes: each member's marks (hands, cameras), the agents' office groups, faces (walks)
+ * and rooms.
+ */
+interface StageTweaks {
+  marks?: Record<string, Partial<CallMarks>>;
+  offices?: Record<string, string>;
+  faces?: (now: number) => Record<string, unknown>;
+  rooms?: Record<string, string>;
+  speaking?: string;
+}
+
 /** On the stage, connected: the clock reads six minutes from the start, drawn once for the picture. */
-const callStageWorld = (): World => ({
+const callStageWorld = (tweaks: StageTweaks = {}): World => ({
   ...callsWorld,
   state: (state) => {
     const s = callsWorld.state?.(state) ?? state;
     if (!s.agents.some((a) => a.id === LODI_ID)) withRightHand(s);
+    for (const a of s.agents) if (tweaks.rooms?.[a.id]) a.cameraScene = tweaks.rooms[a.id];
     return s;
   },
   prepare: (api) => {
@@ -1497,15 +1523,20 @@ const callStageWorld = (): World => ({
       startedAt: ago(6),
       endedAt: null,
       endReason: null,
-      participants: [...participants],
+      participants: participants.map((p) => ({ ...p, office: tweaks.offices?.[p.id] ?? null })),
     };
     api.calls.get = async () => stage;
+    const marks = (identity: string) => ({ ...NO_MARKS, ...tweaks.marks?.[identity] });
     const agent = (id: string, state: string, speaking = false) => ({
       identity: `a:${id}`,
-      speaking,
+      speaking: tweaks.speaking ? tweaks.speaking === `a:${id}` : speaking,
       mic: true,
       camera: false,
-      attributes: { state, voice: "on" },
+      attributes: {
+        state: tweaks.speaking ? (tweaks.speaking === `a:${id}` ? "speaking" : "listening") : state,
+        voice: "on",
+      },
+      marks: marks(`a:${id}`),
     });
     const now = Date.now();
     // Required here, in the app: the catalog's scripts read these worlds outside React Native.
@@ -1521,22 +1552,31 @@ const callStageWorld = (): World => ({
       droppedAt: null,
       end: null,
       members: [
-        { identity: "u:u-walter", speaking: false, mic: true, camera: false, attributes: {} },
+        {
+          identity: "u:u-walter",
+          speaking: false,
+          mic: true,
+          camera: false,
+          attributes: {},
+          marks: marks("u:u-walter"),
+        },
         agent(ADA_ID, "speaking", true),
         agent(ATLAS_ID, "thinking"),
         agent(LODI_ID, "listening"),
-        { identity: "u:u-joao", speaking: false, mic: false, camera: false, attributes: {} },
+        { identity: "u:u-joao", speaking: false, mic: false, camera: false, attributes: {}, marks: marks("u:u-joao") },
       ],
       mic: true,
       camera: false,
+      facing: "user",
       speaker: true,
       captions: false,
       captionLines: [],
-      faces: {},
+      faces: (tweaks.faces?.(now) ?? {}) as never,
       lastActiveAt: now,
       idle: "awake",
       micBlocked: false,
       silenced: [],
+      deafened: false,
       mySpeech: MY_SPEECH_IDLE,
     });
   },
@@ -1867,7 +1907,18 @@ const dayGreetingWorld: World = {
   },
 };
 
+const approvalThread: World = {
+  signedIn: true,
+  state: threadApproval,
+  made: async (api) => {
+    await nameApprovalThread(api);
+    return {};
+  },
+};
+
 export const WORLDS: Record<string, World> = {
+  "thread-approval": approvalThread,
+  "thread-approvals-in-channel": { ...approvalThread, state: threadApprovalsInChannel },
   "bubble-requests": bubbleRequests,
   "bubble-work": bubbleWork,
   "bubble-files": bubbleFiles,
@@ -1903,6 +1954,29 @@ export const WORLDS: Record<string, World> = {
   "day-greeting": dayGreetingWorld,
   calls: callsWorld,
   "call-stage": callStageWorld(),
+  // Raised hands, the pixel hand: Ada on camera first in line, Atlas with its camera off second, João third.
+  "call-hands": callStageWorld({
+    speaking: "u:u-walter",
+    marks: {
+      [`a:${ADA_ID}`]: { hand: 1 },
+      [`a:${ATLAS_ID}`]: { hand: 2, camera: false },
+      "u:u-joao": { hand: 3 },
+    },
+  }),
+  // The shared office: Ada and Atlas share the channel and work from office rooms; Ada walked over to Atlas's desk.
+  "call-office": callStageWorld({
+    rooms: { [ADA_ID]: "open", [ATLAS_ID]: "tidy" },
+    offices: { [ADA_ID]: ADA_ID, [ATLAS_ID]: ADA_ID },
+    speaking: `a:${ATLAS_ID}`,
+    faces: (now) => ({
+      [`a:${ADA_ID}`]: {
+        gaze: null,
+        nodAt: 0,
+        happyUntil: 0,
+        walk: { to: `a:${ATLAS_ID}`, at: now - 6000, back: null },
+      },
+    }),
+  }),
   // Live work (B10): Ada edits the forecast in the call; it takes the stage, following her, the people in a strip.
   "call-work": {
     ...callStageWorld(),
@@ -2014,6 +2088,60 @@ export const WORLDS: Record<string, World> = {
     prepare: teamApi,
   },
   work: workWorld,
+  "wiki-git-setup": {
+    ...workWorld,
+    locale: "pt-BR",
+    state: (state) => {
+      const s = work(state);
+      s.githubRepos = {
+        connected: true,
+        truncated: false,
+        accounts: [
+          {
+            host: "github",
+            hostLabel: "GitHub",
+            login: "acme",
+            prefix: "acme",
+            type: "Organization",
+            repositories: ["handbook", "engineering", "design-system", "product-notes"].map((name) => ({
+              name,
+              owner: "acme",
+              fullName: `acme/${name}`,
+              private: true,
+              updatedAt: ago(25),
+            })),
+          },
+        ],
+        elsewhere: [],
+      };
+      return s;
+    },
+  },
+  "wiki-git": {
+    ...workWorld,
+    locale: "pt-BR",
+    state: (state) => {
+      const s = work(state);
+      s.gitSync = {
+        id: "f1320e55-d166-4d1e-ae01-7e0ea0bf0862",
+        connectionId: "conn-gh",
+        host: "github",
+        repoPath: "acme/handbook",
+        branch: "main",
+        directory: "docs/wiki",
+        enabled: true,
+        intervalMinutes: 5,
+        lastSyncedAt: ago(2),
+        lastCommit: "c20df235a01f34645",
+        lastError: null,
+        running: false,
+        pendingCount: 0,
+        pending: [],
+        conflicts: [],
+      };
+      return s;
+    },
+  },
   /**
    * #eng with three requests waiting for Walter (Ada's merge, Atlas's deploy, Ada's email): the dock above the composer
    * stacks them, each message keeping a stub that brings its request forward.

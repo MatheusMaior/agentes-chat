@@ -34,8 +34,23 @@ const API = "https://api.github.test";
  */
 function fakeRest(refuse?: string) {
   const minted: { body: Record<string, unknown> }[] = [];
+  const graphql: { auth: string | null; query: string }[] = [];
+  /** `queued-app#7`'s checks: still running, the queue refuses it and auto-merge takes it. */
+  const checks = { pending: false };
   const fake = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
+    if (url === `${API}/graphql`) {
+      const { query } = JSON.parse(String(init?.body)) as { query: string };
+      graphql.push({ auth: new Headers(init?.headers).get("authorization"), query });
+      if (query.includes("enqueuePullRequest")) {
+        if (checks.pending) return Response.json({ errors: [{ message: "Required status checks are pending" }] });
+        return Response.json({ data: { enqueuePullRequest: { mergeQueueEntry: { position: 2 } } } });
+      }
+      if (query.includes("enablePullRequestAutoMerge")) {
+        return Response.json({ data: { enablePullRequestAutoMerge: { pullRequest: { id: "PR_7" } } } });
+      }
+      return Response.json({ data: { repository: { pullRequest: { id: "PR_7", mergeQueueEntry: null } } } });
+    }
     if (/\/repos\/acme\/[^/]+\/installation$/.test(url)) return Response.json({ id: 1 });
     if (url.includes("/repos/")) return new Response("not found", { status: 404 });
     if (url.endsWith("/app/installations/1/access_tokens")) {
@@ -50,7 +65,7 @@ function fakeRest(refuse?: string) {
     if (url === `${API}/user/583231`) return Response.json({ login: "ana-gh" });
     return new Response("unexpected", { status: 500 });
   }) as typeof globalThis.fetch;
-  return { fetch: fake, minted };
+  return { fetch: fake, minted, graphql, checks };
 }
 
 async function world(options: { account?: boolean; refuse?: string } = {}) {
@@ -387,5 +402,30 @@ describe("what agents write on GitHub is signed (ADR 0156)", () => {
     await setAgentCoAuthor(f.db, f.org.id, false);
     const off = await w.call("github_push_files", { owner: "acme", repo: "app", branch: "b", files, message: "Fix" });
     expect(off.args?.message).toBe(`Fix\n\n${ana}`);
+  });
+
+  test("a branch that requires a merge queue: the merge queues the pull request instead; elsewhere unchanged", async () => {
+    const w = await world();
+    const merged = await w.call("github_merge_pull_request", { owner: "acme", repo: "app", pullNumber: 12 });
+    expect(merged.out.content).toBe("Merged PR #12");
+    expect(merged.out.outcome?.kind).toBe("pr_merged");
+    expect(w.rest.graphql).toHaveLength(0);
+
+    const pr = { owner: "acme", repo: "queued-app", pullNumber: 7 };
+    const queued = await w.call("github_merge_pull_request", pr);
+    expect(queued.out.isError).toBe(false);
+    expect(queued.out.content).toContain("merge queue at position 2");
+    expect(queued.out.content).toContain("merges when the queue's checks pass");
+    // Not merged yet: nothing says it was.
+    expect(queued.out.outcome).toBeUndefined();
+    expect(w.rest.graphql.map((g) => g.auth)).toEqual([queued.auth ?? null, queued.auth ?? null]);
+    expect(w.rest.graphql.at(-1)?.query).toContain("enqueuePullRequest");
+
+    // Its checks still running: auto-merge puts it in the queue once they pass.
+    w.rest.checks.pending = true;
+    const later = await w.call("github_merge_pull_request", pr);
+    expect(later.out.isError).toBe(false);
+    expect(later.out.content).toContain("joins the merge queue once its own checks pass");
+    expect(w.rest.graphql.at(-1)?.query).toContain("enablePullRequestAutoMerge");
   });
 });

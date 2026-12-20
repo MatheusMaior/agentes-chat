@@ -296,30 +296,34 @@ describe("the wave's handle", () => {
     return { canvas, bars, dots };
   }
 
-  test("the bars fill the wave's width and the handle travels within their span, never cut at either end", () => {
+  test("the handle rides on the bars: its middle on the first bar's at 0:00, the middle bar's halfway, the last bar's at the end", () => {
     // Every width the bars leave 0 to 4px over on, and the players' own.
     for (const width of [200, 201, 202, 203, 204, 263, 276, 401]) {
       const start = drawn(width, 0);
       const end = drawn(width, 1);
-      const first = start.bars[0] as { x: number };
+      const first = start.bars[0] as { x: number; w: number };
       const last = end.bars.at(-1) as { x: number; w: number };
       const [atStart] = start.dots as [{ x: number; r: number }];
       const [atEnd] = end.dots as [{ x: number; r: number }];
-      // No room left after the last bar but the pixels a whole bar doesn't fit in, the same at both ends.
-      expect(first.x).toBeLessThanOrEqual(3);
-      expect(width - last.x - last.w).toBeLessThanOrEqual(3);
-      expect(Number.isInteger(first.x)).toBe(true);
-      expect(Math.abs(first.x - (width - last.x - last.w))).toBeLessThanOrEqual(1);
-      // The handle inside the wave at both ends.
+      expect(atStart.x).toBe(first.x + first.w / 2);
+      expect(atEnd.x).toBe(last.x + last.w / 2);
+      // Whole at both ends, the bars centred on whole pixels with the same room at both ends.
       expect(atStart.x - atStart.r).toBeGreaterThanOrEqual(0);
       expect(atEnd.x + atEnd.r).toBeLessThanOrEqual(width);
+      expect(Number.isInteger(first.x)).toBe(true);
+      expect(Math.abs(first.x - (width - last.x - last.w))).toBeLessThanOrEqual(1);
       // Nothing is played at 0:00, all of it at the end.
       expect(new Set(start.bars.map((b) => b.fill)).size).toBe(1);
       expect(new Set(end.bars.map((b) => b.fill)).size).toBe(1);
       expect(start.bars[0]?.fill).not.toBe(end.bars[0]?.fill);
-      // A press at the bars' ends goes to 0 and 1.
-      expect(waveAt(start.canvas, 100 + first.x)).toBe(0);
-      expect(waveAt(end.canvas, 100 + last.x + last.w)).toBeCloseTo(1, 9);
+      // Halfway: the middle of the first and last bars' middles.
+      const [half] = drawn(width, 0.5).dots as [{ x: number; r: number }];
+      expect(half.x).toBeCloseTo((atStart.x + atEnd.x) / 2, 9);
+      // A press on the handle's middle keeps it there, and past the ends holds at 0 and 1.
+      expect(waveAt(start.canvas, 100 + atStart.x)).toBe(0);
+      expect(waveAt(start.canvas, 100 + half.x)).toBeCloseTo(0.5, 9);
+      expect(waveAt(end.canvas, 100 + atEnd.x)).toBeCloseTo(1, 9);
+      expect([waveAt(start.canvas, 100), waveAt(end.canvas, 100 + width)]).toEqual([0, 1]);
     }
   });
 

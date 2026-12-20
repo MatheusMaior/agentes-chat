@@ -35,6 +35,15 @@ const click = async (el: Element) => {
   await act(async () => fireEvent.click(el));
   await settle(4);
 };
+/** Radix menus open from the keyboard here (a pointer press, not a click, opens them with a mouse). */
+const openMenu = async (trigger: HTMLElement) => {
+  trigger.focus();
+  await act(async () => {
+    fireEvent.keyDown(trigger, { key: "Enter" });
+    fireEvent.keyUp(trigger, { key: "Enter" });
+  });
+  await settle(4);
+};
 
 describe("the workspace shell paints its accent", () => {
   test("its four agent colors on the page while in it, none in a workspace without one, none once it is left", async () => {
@@ -74,7 +83,7 @@ describe("the workspace shell paints its accent", () => {
     });
     await renderApp(`/org/${ORG_ID}/home`, { api: createFakeApi(state) });
     await settle(6);
-    await click(screen().getByRole("button", { name: "Menu do workspace Acme" }));
+    await openMenu(screen().getByRole("button", { name: "Menu do workspace Acme" }));
     const dither = (name: string) =>
       screen()
         .getByRole("menuitem", { name: new RegExp(name) })

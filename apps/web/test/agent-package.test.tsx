@@ -7,10 +7,12 @@ import type { PackageCard, PluginInstall, PluginInstallInput } from "@agentescha
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { setNavigateAway } from "@/lib/navigate";
 import {
+  bundle,
   heygenOn,
   installedStudio,
   installedVideo,
   largerStudio,
+  longNames,
   packageStory,
   studioApps,
   studioVideo,
@@ -29,7 +31,7 @@ const click = async (el: Element) => {
   await settle(6);
 };
 
-test("the Lodi package shows its avatars, reviews the contents as plain text, and installs with one click", async () => {
+test("the Lodi package shows its avatars, reviews everything with a box and an edit, and installs as chosen", async () => {
   const state = withRightHand(seedState({ agents: [] }));
   const channelId = seedDm(state, { type: "agent", id: LODI_ID }, { ago: 10, body: "Oi" });
   const card: PackageCard = {
@@ -78,10 +80,30 @@ test("the Lodi package shows its avatars, reviews the contents as plain text, an
   const decisions: unknown[] = [];
   api.agentPackages = {
     review: async () => ({
-      agents: card.agents.map((agent) => ({ ...agent, instructions: "Siga o guia." })),
+      agents: card.agents.map((agent, i) => ({
+        ...agent,
+        instructions: i ? "Revise as legendas." : "Siga o guia e peça o corte ao @cadu.",
+      })),
       wiki: [{ title: "Manual", folder: "Produção", body: "<b>conteúdo</b>" }],
-      skills: [],
-      routines: [],
+      skills: [{ name: "ritmo", description: "O tempo de cada corte.", body: "Compare as cenas.", files: [] }],
+      board: {
+        name: "Vídeos",
+        columns: [
+          { name: "Pautas", stage: "todo" },
+          { name: "Montagem", stage: "in_progress" },
+        ],
+        tasks: [{ title: "Reel de verão", description: "", column: "Montagem", agent: "cadu" }],
+      },
+      routines: [
+        {
+          name: "Revisão semanal",
+          agent: "luma",
+          prompt: "Resuma a semana.",
+          time: "09:00",
+          timezone: "America/Sao_Paulo",
+          weekdays: ["MO"],
+        },
+      ],
     }),
     decide: async (...args) => {
       decisions.push(args);
@@ -111,19 +133,41 @@ test("the Lodi package shows its avatars, reviews the contents as plain text, an
   // Its routines' schedules are not on the card: they come with the routines once installed.
   expect(group().queryByText(/09:00/)).toBeNull();
   await click(group().getByRole("button", { name: "Conferir conteúdo" }));
-  const review = within(screen().getByRole("dialog", { name: "Estúdio Maré" }));
-  const lastSection = review.getByText("<b>conteúdo</b>");
-  const terms = review.getAllByRole("term");
-  expect(terms.map((row) => row.textContent)).toEqual(["Skills", "Wiki", "Colunas", "Tarefas", "Rotinas"]);
-  expect(review.getAllByRole("definition").map((row) => row.textContent)).toEqual(["1", "1", "2", "1", "1"]);
-  expect(lastSection.compareDocumentPosition(terms[0] as HTMLElement) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(review.getByRole("link", { name: "Como criar um arquivo .agentes" }).getAttribute("href")).toBe(
-    "https://agentes.chat/pt/docs/agent-packages#skill",
-  );
+  const dialog = screen().getByRole("dialog", { name: "Estúdio Maré" });
+  const review = within(dialog);
+  expect(review.getByText("Desmarque o que não quiser e edite os agentes antes de instalar.")).toBeTruthy();
+  // A part per kind, each with how many, and every item in.
+  expect(review.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual([
+    "Agentes2",
+    "Skills1",
+    "Wiki1",
+    "Quadro",
+    "Tarefas1",
+    "Rotinas1",
+  ]);
+  expect(review.getAllByRole("checkbox").every((box) => box.getAttribute("aria-checked") === "true")).toBe(true);
+  // A page's words open in place as words, never as markup.
+  expect(review.queryByText("<b>conteúdo</b>")).toBeNull();
+  await click(review.getByRole("button", { name: "Ver o texto de Manual" }));
+  expect(review.getByText("<b>conteúdo</b>")).toBeTruthy();
+  // Testing Library reads a no-break space as a space: the day and its time stay together all the same.
+  expect(review.getByText("@luma · seg. 09:00 (America/Sao_Paulo)").textContent).toContain("seg.\u00a009:00");
+  await click(review.getByRole("checkbox", { name: "Incluir Manual" }));
+  // Cadu renamed where he stands: his @ follows his name, in his task's line and in Luma's instructions too.
+  await click(review.getAllByRole("button", { name: "Editar" })[1] as HTMLElement);
+  await act(async () => fireEvent.change(review.getByLabelText("Nome"), { target: { value: "Beto" } }));
+  await settle(2);
+  expect(review.getByText("Montagem · @beto")).toBeTruthy();
+  await click(review.getByRole("button", { name: "Ver o texto de Luma" }));
+  expect(review.getByText("Siga o guia e peça o corte ao @beto.")).toBeTruthy();
   expect(decisions).toHaveLength(0);
   await click(review.getByRole("button", { name: "Fechar" }));
+  // The card shows the package as chosen, and its button installs it so.
+  expect(group().getByRole("button", { name: "Beto" })).toBeTruthy();
   await click(group().getByRole("button", { name: "Instalar pacote" }));
-  expect(decisions).toEqual([[ORG_ID, "m2", "install", card.digest]]);
+  expect(decisions).toEqual([
+    [ORG_ID, "m2", "install", card.digest, { edits: { cadu: { name: "Beto", handle: "beto" } }, pages: [0] }],
+  ]);
   expect(document.body.textContent).toContain("Estúdio Maré instalado");
 });
 
@@ -137,6 +181,16 @@ const show = async (
   if (member) meWithRole(state, ["talk_to_agents", "dm_agents"]);
   const api = createFakeApi(state);
   story.prepare(api);
+  // What the card decides, as it asks the server.
+  const decided: unknown[][] = [];
+  const packages = api.agentPackages;
+  if (packages) {
+    const decide = packages.decide;
+    packages.decide = (...args) => {
+      decided.push(structuredClone(args));
+      return decide(...args);
+    };
+  }
   // What the card asks the server to install, as it asks.
   const installed: PluginInstallInput[] = [];
   const plugins = api.plugins;
@@ -149,8 +203,35 @@ const show = async (
   }
   await renderApp(`/org/${ORG_ID}/dm/agent/${LODI_ID}`, { api });
   await settle(12);
-  return { api, installed, calls: () => state.calls.filter((call) => call.method === "customConnectors.connect") };
+  return {
+    api,
+    installed,
+    decided,
+    calls: () => state.calls.filter((call) => call.method === "customConnectors.connect"),
+  };
 };
+
+test("an agent left out fades on the card, takes its routine, leaves its task to no one, and the last one stays", async () => {
+  const { decided } = await show(bundle);
+  const card = within(screen().getByRole("group", { name: "Pacote de agentes" }));
+  await click(card.getByRole("button", { name: "Conferir conteúdo" }));
+  const review = within(screen().getByRole("dialog", { name: "Video studio" }));
+  await click(review.getByRole("checkbox", { name: "Incluir Luma" }));
+  expect(card.getByRole("button", { name: "Luma" }).closest("[data-off]")).toBeTruthy();
+  expect(card.getByRole("button", { name: "Cadu" }).closest("[data-off]")).toBeNull();
+  // A package installs at least one agent: Cadu's box can't go.
+  expect(review.getByRole("checkbox", { name: "Incluir Cadu" }).hasAttribute("disabled")).toBe(true);
+  expect(review.getByRole("checkbox", { name: "Incluir Weekly review" }).hasAttribute("disabled")).toBe(true);
+  expect(review.getByText("Só vem com Luma")).toBeTruthy();
+  expect(review.getByText("Script · Sem responsável")).toBeTruthy();
+  // Without the board its tasks stay out too.
+  await click(review.getByRole("checkbox", { name: "Incluir Studio projects" }));
+  expect(review.getAllByText("Vem com o quadro")).toHaveLength(2);
+  expect(review.getByRole("checkbox", { name: "Incluir Summer reel" }).getAttribute("aria-checked")).toBe("false");
+  await click(review.getByRole("button", { name: "Instalar pacote" }));
+  expect(decided).toEqual([[ORG_ID, "m-card", "install", bundle.digest, { skip: ["luma"], noBoard: true }]]);
+  expect(screen().queryByRole("dialog", { name: "Video studio" })).toBeNull();
+});
 
 test("a larger package keeps the position with the arrows as the selected agent changes", async () => {
   await show(largerStudio);
@@ -166,6 +247,17 @@ test("a larger package keeps the position with the arrows as the selected agent 
   await click(card.getByRole("button", { name: "Descartar" }));
   expect(screen().getByText(/Pacote descartado/)).toBeTruthy();
   expect(screen().queryByRole("button", { name: "Instalar pacote" })).toBeNull();
+});
+
+test("names as long as a role stay whole on their cards, each a press that picks its agent", async () => {
+  // The screen the geometry check lays out at 1280, 390 and 320: a name broken inside itself there is a `midword`.
+  await show(longNames);
+  const card = within(screen().getByRole("group", { name: "Pacote de agentes" }));
+  for (const name of ["Screenwriter", "Researcher", "Customer Success Lead"])
+    expect(card.getByRole("button", { name }).textContent).toBe(name);
+  await click(card.getByRole("button", { name: "Customer Success Lead" }));
+  expect(card.getByRole("button", { name: "Customer Success Lead" }).getAttribute("aria-pressed")).toBe("true");
+  expect(card.getByText("Onboarding")).toBeTruthy();
 });
 
 test("a broken archive offers the guide without offering installation or sign-in", async () => {

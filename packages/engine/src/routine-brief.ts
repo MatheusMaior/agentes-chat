@@ -68,6 +68,14 @@ export interface RoutineBrief {
    * the work up (`rightHandWorkAi`); null: the workspace's, for nobody. Absent: nothing picked.
    */
   aiUserId?: string | null;
+  /**
+   * Its people allow it a script (`routines.scripts_allowed`, ADR 0317) and it is of a kind that takes one, as it
+   * fired. Absent, nothing of scripts runs in this firing, nor reads the database: the switch is read with the routine
+   * that fires, never again by its run.
+   */
+  scripts?: true;
+  /** Fingerprint of the assignment when scripts were enabled, checked again before committing their work. */
+  scriptWork?: string;
 }
 
 /** The brief of a message's meta (`meta.routineBrief`), when well formed; null for any other message. */
@@ -92,6 +100,7 @@ export function routineBriefOf(meta: Record<string, unknown> | null | undefined)
     dueAt: typeof b.dueAt === "string" ? b.dueAt : "",
     ...widgetOf(b.widget),
     ...(typeof b.aiUserId === "string" || b.aiUserId === null ? { aiUserId: b.aiUserId } : {}),
+    ...(b.scripts === true && typeof b.scriptWork === "string" ? { scripts: true, scriptWork: b.scriptWork } : {}),
   };
 }
 

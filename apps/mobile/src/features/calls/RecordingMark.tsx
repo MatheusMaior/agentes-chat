@@ -135,7 +135,7 @@ export function useCallRecordingSignals() {
       const { t, dir, meId, toast } = now.current;
       const notice = recordingNotice(e, meId);
       if (e.change === "started") announced.add(e.recording.id);
-      const name = e.by ? dir.nameOf({ type: "person", id: e.by }) : "";
+      const name = e.by ? dir.nameOf({ type: e.by.kind, id: e.by.id }) : "";
       toast({
         title: t(`mobile.phoneCall.recording.toast.${notice.key}`, { name }),
         icon: notice.failed ? "x" : "record",

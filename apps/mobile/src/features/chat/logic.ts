@@ -1,6 +1,7 @@
 import type {
   Agent,
   AgentQuestion,
+  Approval,
   LiveConsult,
   LiveRun,
   Message,
@@ -106,9 +107,9 @@ export function bareLineInset(
 }
 
 /** In display order after the words. All visible changes share one card, even when the agent made several. */
-export function replyCards(m: Message, requests: number, summary = false) {
+export function replyCards(m: Message, requests: number, summary = false, viewer?: string | null) {
   const agent = m.author.type === "agent";
-  const receipts = agent && m.actions?.length ? shownReceipts(m) : [];
+  const receipts = agent && m.actions?.length ? shownReceipts(m, viewer) : [];
   const work = agent && m.longWork;
   const routines = agent && !m.local && m.meta?.routineRuns ? routineRunsOf(m.meta) : [];
   const workIndex = Number(receipts.length > 0);
@@ -262,7 +263,7 @@ export const rowFrame = (block: number, gap: number) => ({
 export const eventRowFrame = (gap: number, kind: EventLineView["kind"] = "notice") => ({
   paddingHorizontal: space[4],
   // Two outlined cards need more separation than joined bubbles or unframed text.
-  marginTop: kind === "card" ? Math.max(space[2], gap) : gap,
+  marginTop: kind === "notice" ? gap : Math.max(space[2], gap),
 });
 
 // ── Timeline ─────────────────────────────────────────────────────────────────
@@ -615,8 +616,8 @@ export function sameItems<T>(prev: readonly T[], next: readonly T[]): readonly T
  * what "Show" opens. A talker reply is never one: it shows as the agent's message (`noticeOf` leaves it out).
  */
 export interface EventLineView extends NoticeView {
-  /** GitHub events with a comment to open or a reply to request keep their buttons inside a card. */
-  kind: "notice" | "card";
+  /** A lone GitHub disclosure sits beside its summary. A reply request has a row of buttons. */
+  kind: "notice" | "summary" | "card";
   icon: "clock" | "agent" | "chat" | "check" | "bell" | "info" | "github";
 }
 
@@ -637,8 +638,8 @@ export function eventLineOf(
   const view = noticeView(m, names);
   if (!view) return null;
   const icon = NOTICE_ICON[noticeOf(m.meta)?.kind ?? ""] ?? "bell";
-  const card = icon === "github" && (view.answer || view.detail);
-  return { ...view, kind: card ? "card" : "notice", icon };
+  const kind = icon !== "github" ? "notice" : view.answer ? "card" : view.detail ? "summary" : "notice";
+  return { ...view, kind, icon };
 }
 
 // ── What a message carries ───────────────────────────────────────────────────
@@ -995,6 +996,33 @@ export function bubbleFill(
 export const bubbleInk = (tone: ChatTone, colors: Pick<AppColors, "onAction">) =>
   tone === "ink" ? colors.onAction : tone === "strong" ? "#ffffff" : undefined;
 
+/**
+ * An address's pill in a message's words (a known service's, any other site's: `LinkPillText`). Off a bubble, on the
+ * sunken plate. On a bubble no plate, where its gray made a third gray on the bubble's (ADR 0259): its words take a
+ * link's underline in its place, so it still reads as a link. Over a solid bubble of mine (`ink`, the bubble's words'
+ * color) its words and icons take that color, as a mention's and code's do, and its underline that color at half, as
+ * the web's: the page's ink vanished there.
+ */
+export function pillLook(
+  bubbles: boolean,
+  colors: Pick<AppColors, "ink" | "muted" | "faint" | "sunken">,
+  ink?: string,
+) {
+  const line = ink ? `${ink}80` : colors.faint;
+  return {
+    pill: { backgroundColor: bubbles ? "transparent" : colors.sunken, color: ink ?? colors.ink },
+    words: bubbles ? { textDecorationLine: "underline" as const, textDecorationColor: line } : null,
+    icon: ink ?? colors.muted,
+  };
+}
+
+/**
+ * A message's, a file's or an id's pill in a message's words: the page's ink on the sunken plate, and over a solid
+ * bubble of mine (`ink`) the bubble's words' color on a plate of it, as a mention's (the web's `.channel-ref` there).
+ */
+export const refLook = (colors: Pick<AppColors, "ink" | "sunken">, ink?: string) =>
+  ink ? { backgroundColor: `${ink}26`, color: ink } : { backgroundColor: colors.sunken, color: colors.ink };
+
 /** A DM names the person or agent in the header. A second agent helping there needs its own byline. */
 export const showBubbleAuthor = (names: boolean, helping: boolean) => names || helping;
 
@@ -1078,6 +1106,11 @@ export function askTitleOf(card: {
   if (card.heading) return "heading";
   if (ASKING.has(card.kind) && card.lead) return "lead";
   return card.headless ? null : "kind";
+}
+
+/** A shared card can offer the decision without saying the agent asked me personally. */
+export function approvalAsksMe(approval: Pick<Approval, "canDecide">, neutral = false) {
+  return approval.canDecide && !neutral;
 }
 
 /** Other approvers belong on their own line. A decision or my own actions already say whose turn it is. */

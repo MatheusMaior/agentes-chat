@@ -2,7 +2,7 @@ import type { PubSub } from "@agenteschat/adapters";
 import { and, type Executor, eq, isNull, ne, schema, sql } from "@agenteschat/db";
 import { serverText } from "@agenteschat/i18n";
 import { isFeminineName } from "@agenteschat/i18n/format";
-import type { AppLocale } from "@agenteschat/i18n/locale";
+import { type AppLocale, LOCALE_CODES } from "@agenteschat/i18n/locale";
 import { emailLocale } from "./email";
 import { firstName } from "./format";
 import { cleanMachineName, publishMachineUpdated } from "./machines";
@@ -84,6 +84,37 @@ export function defaultMachineName(
       isFeminineName(name) ? "female" : undefined,
     ),
   );
+}
+
+/**
+ * The workspace's computer's name until someone renames it, in its first owner's language: what the apps call
+ * it (mirrors `computerSetup.title` in packages/i18n). A name like any computer's, so every message that names
+ * it says a computer, never the bare workspace. A personal workspace's (ADR 0159) is its person's agents' computer
+ * (`computerSetup.titlePersonal`), which names no workspace, so a rename never touches it.
+ */
+export const managedMachineName = (orgName: string, locale: AppLocale, personal = false) =>
+  cleanMachineName(
+    personal
+      ? serverText(locale, "computerSetup.titlePersonal")
+      : serverText(locale, "computerSetup.title", { org: orgName }),
+  );
+
+/**
+ * A computer's name as a reader in `locale` calls it: the workspace's own, still under a name `managedMachineName` gave
+ * it in any language, reads in theirs (mirrors `computerName` in packages/client/src/lib/computer.ts); any other
+ * keeps its own.
+ */
+export function machineNameIn(
+  machine: { kind: string; name: string },
+  orgName: string,
+  locale: AppLocale,
+  personal = false,
+) {
+  if (machine.kind !== "managed") return machine.name;
+  const given = LOCALE_CODES.some(
+    (l) => machine.name === managedMachineName(orgName, l) || machine.name === managedMachineName(orgName, l, true),
+  );
+  return given ? managedMachineName(orgName, locale, personal) : machine.name;
 }
 
 /** Who connected a computer, as `defaultMachineName` needs them; null for nobody or a person gone. */

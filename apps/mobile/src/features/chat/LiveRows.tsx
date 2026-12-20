@@ -742,7 +742,7 @@ const trailing = (i: number, lag: number) => i * lag - MARK_ROUND_MS;
  * the dots are for typing. They loop on the UI thread (a CSS animation: no render per frame while someone records),
  * hold while the screen isn't showing (`LivePause`), and stand still with Reduce Motion.
  */
-function RecordingBars({ color }: { color: string }) {
+export function RecordingBars({ color }: { color: string }) {
   const reduced = useReducedMotion();
   const paused = useLivePaused();
   return (

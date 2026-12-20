@@ -234,11 +234,13 @@ export const featureKeysEn = {
     recent: "Recent",
     /**
      * A team's Conversas lists its chats by latest activity or by the person's own sections (as the web's sidebar): the
-     * bar button's menu title, the second choice, and the parts Seções ends with.
+     * bar button's menu title, the second choice, the third (`sectors`: Sections with the agents apart, one part per
+     * sector of the workspace's, the word the Team page uses for them), and the parts Seções ends with.
      */
     view: {
       title: "Show chats",
       sections: "Sections",
+      sectors: "Sectors",
       dms: "Direct messages",
       channels: "Channels",
     },
@@ -1039,6 +1041,8 @@ export const featureKeysEn = {
       admin_ask_connector: "{{names}} asks you to connect {{service}}",
       routine_paused_one: "Routine paused",
       routine_paused_other: "Routine paused",
+      routine_script_one: "Routine became a habit",
+      routine_script_other: "Routines became habits",
       routine_stalled_one: "Routine waiting for the computer",
       routine_stalled_other: "Routine waiting for the computer",
       agent_unreached_one: "A routine couldn't call an agent",
@@ -1210,6 +1214,7 @@ export const featureKeysEn = {
       apps: "AI apps, MCP",
       computers: "devices, machines, computer, phone",
       storage: "files, S3, storage",
+      captcha: "captcha, verification, browser, HTTPS, allowance",
       import: "export, import, migrate",
       audit: "log, history",
     },
@@ -3793,6 +3798,9 @@ export const featureKeysEn = {
       meta_other: "{{count}} minutes · {{people}} in the call",
       minutes_one: "{{count}} minute",
       minutes_other: "{{count}} minutes",
+      /** A recording under a minute long. */
+      seconds_one: "{{count}} second",
+      seconds_other: "{{count}} seconds",
       actionItems: "Action items",
       decisions: "Decisions",
       summary: "Summary",

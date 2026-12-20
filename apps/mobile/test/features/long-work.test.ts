@@ -66,6 +66,12 @@ describe("the line under 'Vou cuidar disso' (phone and web share it)", () => {
     expect(workLine(t, work({ state: "waiting_approval", requestedByUserId: "bia" }), ctx).text).toBe(
       "Aguardando aprovação",
     );
+    // Asked of the agent's owner: the person who asked for the work only waits, as everyone else does.
+    const theirs = { state: "waiting_approval" as const, approval: { askedOf: ["bia"] } };
+    expect(workLine(t, work(theirs), ctx).text).toBe("Aguardando aprovação");
+    expect(workLine(t, work({ ...theirs, requestedByUserId: "bia" }), { ...ctx, meId: "bia" }).text).toBe(
+      "Aguardando sua aprovação",
+    );
     expect(workLine(t, work({ state: "paused", pausedUntil: null }), ctx).text).toBe("Pausado no limite do plano");
     const done = workLine(t, work({ status: "done", state: null, finishedAt: ago(-26), resultMessageId: "r" }), ctx);
     expect(done.text).toBe("Terminou em 38 min");

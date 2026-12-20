@@ -98,6 +98,26 @@ test("protocol 7: hello carries the coding CLIs found; detection is best effort 
   await waitFor(() => calls.filter((c) => c === "claude").length === 9);
 });
 
+test("detection: an install during the startup look is visible on the first check afterwards", async () => {
+  let checks = 0;
+  const pending = Promise.withResolvers<void>();
+  const cached = cachedExecutors({
+    run: async (command) => {
+      if (command !== "codex") return { ...NOT_FOUND };
+      if (++checks > 1) return { status: 0, stdout: "codex-cli 0.80.0" };
+      await pending.promise;
+      return { ...NOT_FOUND };
+    },
+  });
+  const first = cached.ready();
+  await waitFor(() => checks === 1);
+  const after = [cached.fresh(), cached.fresh()];
+  pending.resolve();
+  expect(await first).toEqual({});
+  for (const look of after) expect(await look).toMatchObject({ codex: { version: "codex-cli 0.80.0" } });
+  expect(checks).toBe(2);
+});
+
 test("detection: fresh() looks now, before the TTL, and finds a CLI installed since", async () => {
   let installed = false;
   const run = (command: string) =>

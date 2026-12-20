@@ -401,14 +401,11 @@ describe("checks", () => {
       return keys.includes("L301") ? { choice: "L301", probabilities: { L301: 0.9 } } : "none";
     });
     const found = await findInPage({ judge, ...ids, question: "the total", observation: page });
-    // Windows of 200 lines, each its own request (Jev reads 32k tokens per question), all asked at once.
-    expect(judge.calls.map((c) => Object.keys(c.questions))).toEqual([
-      ["answers", "where"],
-      ["answers", "where"],
-      ["answers", "where"],
-    ]);
+    // Windows of 200 lines, each its own request (Jev reads 32k tokens per question). The one with the question's
+    // words goes first and answers it: the other two are never asked.
+    expect(judge.calls.map((c) => Object.keys(c.questions))).toEqual([["answers", "where"]]);
     expect(found.answered).toBe("yes");
-    expect(found.searched).toBeUndefined();
+    expect(found.searched).toEqual({ lines: 200, of: 450 });
     expect(found.text.split("\n")).toEqual([
       "- paragraph: line 298",
       "- paragraph: line 299",
@@ -419,7 +416,11 @@ describe("checks", () => {
       "- paragraph: line 304",
     ]);
     const no = createFakeJudge((kind, id) => (kind === "screen_find" && id === "answers" ? 0.02 : "none"));
-    expect((await findInPage({ judge: no, ...ids, question: "the total", observation: page })).answered).toBe("no");
+    const none = await findInPage({ judge: no, ...ids, question: "the total", observation: page });
+    // It doesn't answer there: the other windows go too, and the whole page was searched.
+    expect(no.calls).toHaveLength(3);
+    expect(none.answered).toBe("no");
+    expect(none.searched).toBeUndefined();
   });
 
   test("find on a long page: every request small enough for Jev; past 6 windows, those with the question's words", async () => {
@@ -436,14 +437,17 @@ describe("checks", () => {
       return keys.includes("L2901") ? { choice: "L2901", probabilities: { L2901: 0.9 } } : "none";
     });
     const found = await findInPage({ judge, ...ids, question: "the total", observation: page });
-    expect(judge.calls).toHaveLength(6);
-    // Jev reads at most 32k tokens per question: no request comes near it (a token is ~3 characters or more).
-    for (const c of judge.calls) {
-      expect(JSON.stringify(c.state).length + JSON.stringify(c.questions).length).toBeLessThan(45_000);
-    }
+    expect(judge.calls).toHaveLength(1);
     expect(found).toMatchObject({ answered: "yes", searched: { of: 3000 } });
     expect(found.searched?.lines).toBeLessThan(3000);
     expect(found.text).toContain('- row "Total R$ 42,00"');
+    const no = createFakeJudge((kind, id) => (kind === "screen_find" && id === "answers" ? 0.02 : "none"));
+    await findInPage({ judge: no, ...ids, question: "the total", observation: page });
+    expect(no.calls).toHaveLength(6);
+    // Jev reads at most 32k tokens per question: no request comes near it (a token is ~3 characters or more).
+    for (const c of no.calls) {
+      expect(JSON.stringify(c.state).length + JSON.stringify(c.questions).length).toBeLessThan(45_000);
+    }
   });
 
   test("a dismiss is taken only when the judge is sure", async () => {
@@ -886,7 +890,7 @@ describe("the judge with images", () => {
       })
       .catch(() => null);
     expect(sent[1]?.headers["TypeSafe-Danger-Zone-Images"]).toBeUndefined();
-    expect(sent[1]?.body.model).toBe("jev-latest");
+    expect(sent[1]?.body.model).toBe("jev-1.16.0");
     expect(sent[1]?.body.assets).toBeUndefined();
   });
 

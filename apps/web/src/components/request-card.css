@@ -1088,6 +1088,94 @@ html:not([data-pointer]) .rq__choice:focus-visible {
   flex: none;
   color: var(--faint);
 }
+/* A request from elsewhere uses the same dock. Its title and details open the review, the thread
+   link beside them goes back to the message that asked. */
+.wait-review__open {
+  color: inherit;
+  text-decoration: none;
+}
+.wait-review__links {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: var(--space-1) 0 0 calc(-1 * var(--space-2));
+  min-height: var(--control-h-sm);
+}
+.wait-review__links > .rq__more {
+  text-decoration: none;
+}
+.wait-review__thread {
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: var(--text-sm);
+  line-height: var(--space-6);
+  color: var(--muted);
+  text-decoration: underline;
+  text-decoration-color: var(--line);
+  text-underline-offset: 0.2em;
+}
+.wait-review__open:hover,
+.wait-review__thread:hover {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+/* The request and its origin form one link. Keep the action beside both lines at narrow widths. */
+.wait-line,
+.wait-line__words {
+  flex: 1;
+  min-width: 0;
+}
+.wait-line {
+  container: wait-line / inline-size;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--touch-target);
+  color: inherit;
+  text-decoration: none;
+  border-radius: var(--radius-sm);
+}
+.wait-line__place,
+.wait-line__action {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.wait-line__origin {
+  color: var(--ink2);
+}
+.wait-line:hover .wait-line__origin {
+  color: var(--ink);
+}
+/* In a narrow column the thread's own name is the link. Keep its action in the accessible name. */
+@container wait-line (max-width: 479px) {
+  .wait-line__status {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    overflow: hidden;
+  }
+  .wait-line__summary {
+    display: none;
+  }
+  .wait-line__words:has(.wait-line__place) + .wait-line__action {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  .wait-line__origin {
+    text-decoration: underline;
+    text-decoration-color: var(--line2);
+  }
+}
 
 /*
  * Several requests on one card: each item one row edge to edge under a hairline, an action line (`.ac-actline`): its

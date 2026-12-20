@@ -1,6 +1,7 @@
 import type { AgentProposalCard, Message, TeamProposalCard } from "@agenteschat/client";
 import type { TeamWeekCard } from "@agenteschat/client/lib/team-week";
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { userEvent, within } from "storybook/test";
 import { type FakeState, LODI_ID, seedDm, withRightHand } from "../../test/fake-api";
 import { ADA_ID, ENG_ID, GENERAL_ID, NOW, ORG_ID, screen, storyI18n } from "../app";
 import { dialogOpen, press } from "../plays";
@@ -10,6 +11,7 @@ import {
   installedStudio,
   installedVideo,
   largerStudio,
+  longNames,
   packageStory,
   studioApps,
   studioVideo,
@@ -26,6 +28,7 @@ const meta = {
         "components/TeamWeekCard.tsx",
         "components/ActionCard.tsx",
         "components/AgentPackageCard.tsx",
+        "components/PackageReview.tsx",
         "components/plugins/PluginFlow.tsx",
       ],
     },
@@ -254,11 +257,44 @@ export const PackagePluginReady: StoryObj = screen(
 );
 export const SoloPackage: StoryObj = screen(DM, packageStory({ ...bundle, agents: bundle.agents.slice(0, 1) }));
 export const LargerPackage: StoryObj = screen(DM, packageStory(largerStudio));
+export const PackageLongNames: StoryObj = {
+  ...screen(DM, packageStory(longNames)),
+  tags: ["narrow"],
+};
 export const PackageReview: StoryObj = screen(DM, {
   ...packageStory(bundle),
   play: async (context) => {
     await press(storyI18n(context).t("agentPackage.review"));
     await dialogOpen(bundle.name);
+  },
+});
+/** Cadu renamed where he stands: his @ follows him into his task's line and Luma's instructions. */
+export const PackageReviewEdit: StoryObj = screen(DM, {
+  ...packageStory(bundle),
+  play: async (context) => {
+    const { t } = storyI18n(context);
+    await press(t("agentPackage.review"));
+    const dialog = within(await dialogOpen(bundle.name));
+    const [, cadu] = await dialog.findAllByRole("button", { name: t("agentPackage.edit") }, { timeout: 5000 });
+    await userEvent.click(cadu as HTMLElement);
+    const name = dialog.getByLabelText(t("agentPackage.name"));
+    await userEvent.clear(name);
+    await userEvent.type(name, "Beto");
+    await userEvent.click(dialog.getByRole("button", { name: t("agentPackage.showText", { name: "Luma" }) }));
+    await dialog.findByText(/to @beto\.$/, {}, { timeout: 5000 });
+  },
+});
+/** Luma and the board left out: her routine goes with her, the tasks with the board, and Cadu's box can't go. */
+export const PackageReviewLeftOut: StoryObj = screen(DM, {
+  ...packageStory(bundle),
+  play: async (context) => {
+    const { t } = storyI18n(context);
+    await press(t("agentPackage.review"));
+    const dialog = within(await dialogOpen(bundle.name));
+    const bring = (name: string) => dialog.getByRole("checkbox", { name: t("agentPackage.bring", { name }) });
+    await userEvent.click(bring("Luma"));
+    await userEvent.click(bring("Studio projects"));
+    await dialog.findByText(t("agentPackage.onlyWith", { name: "Luma" }), {}, { timeout: 5000 });
   },
 });
 export const PackageInstalled: StoryObj = screen(DM, packageStory({ ...bundle, state: "installed" }));

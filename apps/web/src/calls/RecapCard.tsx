@@ -3,6 +3,7 @@ import {
   parseCallIdentity,
   recapCanMakeTasks,
   recapStateOf,
+  recordingLength,
   transcriptCsv,
   transcriptFileName,
   transcriptText,
@@ -34,15 +35,20 @@ const minutesOf = (card: CallRecapCard) => Math.max(1, Math.round(card.durationM
 /** Faces the recap's head shows before "+N". */
 const RECAP_FACES = 6;
 
-/** The action items: the task each became and what, by when, and whose at the end of its first line. */
+/** The action items, one row each: the task each became and what, by when, and whose in the column at the rows' end. */
 function ActionItems({ card }: { card: CallRecapCard }) {
   const { t } = useTranslation();
   const nameOf = (kind: string, id: string) =>
     card.participants.find((p) => p.kind === kind && p.id === id)?.name ?? "";
   return (
-    <ul className="call-recap__items">
+    <ul className="ac-itemlist">
       {card.actionItems.map((item) => (
-        <li key={item.id} className="call-recap__item ac-itemrow">
+        <li key={item.id} className="ac-itemrow">
+          <span className="ac-itemrow__text">
+            {item.taskNumber !== null && <span className="call-recap__num">{`#${item.taskNumber}`}</span>}
+            {item.text}
+            {item.due && <span className="call-recap__due">{t("callRecap.due", { date: item.due })}</span>}
+          </span>
           {item.owner && (
             <span className="ac-itemrow__by" title={nameOf(item.owner.kind, item.owner.id)}>
               <ActorWho
@@ -51,11 +57,6 @@ function ActionItems({ card }: { card: CallRecapCard }) {
               />
             </span>
           )}
-          <span className="ac-itemrow__text">
-            {item.taskNumber !== null && <span className="call-recap__num">{`#${item.taskNumber}`}</span>}
-            {item.text}
-            {item.due && <span className="call-recap__due">{t("callRecap.due", { date: item.due })}</span>}
-          </span>
         </li>
       ))}
     </ul>
@@ -76,7 +77,7 @@ function RecapFaces({ card }: { card: CallRecapCard }) {
   );
 }
 
-/** The call's recordings, one line each ("Recorded · 32 minutes"), Watch opening the video in the viewer. */
+/** The call's recordings, one line each ("Recorded · 32 minutes", "Recorded · 22 seconds"), Watch opening the video in the viewer. */
 function RecapRecordings({ card }: { card: CallRecapCard }) {
   const { t } = useTranslation();
   const viewer = useMaybeArtifactViewer();
@@ -84,21 +85,19 @@ function RecapRecordings({ card }: { card: CallRecapCard }) {
   if (saved.length === 0) return null;
   return (
     <ul className="call-recap__recordings">
-      {saved.map((r) => (
-        <li key={r.recordingId} className="call-recap__recording">
-          <span>
-            {[
-              t("callRecap.recorded"),
-              t("callRecap.minutes", { count: Math.max(1, Math.round((r.durationMs ?? 0) / 60_000)) }),
-            ].join(" · ")}
-          </span>
-          {viewer && r.artifactId && (
-            <Button size="sm" variant="ghost" icon="play" onClick={() => r.artifactId && viewer.open(r.artifactId)}>
-              {t("callRecap.watch")}
-            </Button>
-          )}
-        </li>
-      ))}
+      {saved.map((r) => {
+        const length = recordingLength(r.durationMs ?? 0);
+        return (
+          <li key={r.recordingId} className="call-recap__recording">
+            <span>{[t("callRecap.recorded"), t(`callRecap.${length.unit}`, { count: length.count })].join(" · ")}</span>
+            {viewer && r.artifactId && (
+              <Button size="sm" variant="ghost" icon="play" onClick={() => r.artifactId && viewer.open(r.artifactId)}>
+                {t("callRecap.watch")}
+              </Button>
+            )}
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -109,16 +108,18 @@ function RecapBody({ card }: { card: CallRecapCard }) {
     <>
       {card.actionItems.length > 0 && (
         <section className="call-recap__sec">
-          <h3>{t("callRecap.actionItems")}</h3>
+          <h3 className="ac-grouphead">{t("callRecap.actionItems")}</h3>
           <ActionItems card={card} />
         </section>
       )}
       {card.decisions.length > 0 && (
         <section className="call-recap__sec">
-          <h3>{t("callRecap.decisions")}</h3>
-          <ul className="call-recap__list">
+          <h3 className="ac-grouphead">{t("callRecap.decisions")}</h3>
+          <ul className="ac-itemlist">
             {card.decisions.map((d) => (
-              <li key={d}>{d}</li>
+              <li key={d} className="ac-itemrow">
+                <span className="ac-itemrow__text">{d}</span>
+              </li>
             ))}
           </ul>
         </section>
@@ -178,15 +179,19 @@ function RecapDialog({
           <RecapBody card={card} />
           {card.sections.length > 0 && (
             <section className="call-recap__sec">
-              <h3>{t("callRecap.summary")}</h3>
-              {card.sections.map((s) => (
-                <div key={`${s.title}:${s.atMs ?? ""}`} className="call-recap__part">
-                  <h4>
-                    {s.atMs !== null && <time>{taskClock(s.atMs)}</time>} {s.title}
-                  </h4>
-                  <p>{s.text}</p>
-                </div>
-              ))}
+              <h3 className="ac-grouphead">{t("callRecap.summary")}</h3>
+              <ul className="ac-itemlist">
+                {card.sections.map((s) => (
+                  <li key={`${s.title}:${s.atMs ?? ""}`} className="ac-itemrow">
+                    <div className="ac-itemrow__text call-recap__part">
+                      <h4>
+                        {s.atMs !== null && <time>{taskClock(s.atMs)}</time>} {s.title}
+                      </h4>
+                      <p>{s.text}</p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
             </section>
           )}
         </TabPanel>

@@ -68,45 +68,41 @@ export function columnsIn(width: number): number {
 }
 
 /**
- * A played wave's columns on `width`: how many, and where the first starts. They leave the handle's width and 2 at
- * both ends, centred on whole points, so at 0:00 the handle stands before the first column and at the end after the
- * last, flush with the wave's ends: the handle never covers a column at either end.
+ * A played wave's columns on `width`: how many, and where the first starts, centred on whole points. They leave half
+ * of what the handle is wider than a column at both ends, so the handle stays whole on an end column: it rides on the
+ * columns, the way a voice note's dot does in other chat apps.
  */
 export function playedColumns(width: number): { count: number; start: number } {
-  const count = columnsIn(width - 2 * (WAVE_HANDLE + 2));
+  "worklet";
+  const count = columnsIn(width - (WAVE_HANDLE - WAVE_CELL));
   return { count, start: Math.round((width - (count * WAVE_PITCH - (WAVE_PITCH - WAVE_CELL))) / 2) };
 }
 
-/**
- * Where a played wave's handle (`handle` wide, the square's by default) starts at `progress`: flush with its left end
- * at 0:00, with its right end at the end. A worklet takes no default naming a constant: on the UI thread a default is
- * read before the worklet's captured values, where the constant doesn't exist (a voice message crashed its
- * conversation), so the default is set in the body.
- */
-export function handleAt(progress: number, width: number, handle?: number): number {
+/** Where a played wave's handle has its middle at `progress`: on the first column's middle at 0, the last's at 1. */
+export function handleMiddle(progress: number, width: number): number {
   "worklet";
-  return progress * (width - (handle ?? WAVE_HANDLE));
+  const { count, start } = playedColumns(width);
+  return start + WAVE_CELL / 2 + progress * (count - 1) * WAVE_PITCH;
 }
 
 /**
- * The whole columns a played wave leaves out around its handle (`x`, its left edge), `room` clear on each side of it:
- * where they start and how wide, 0 wide when none. The handle never sits on the wave, and no column is cut in two.
+ * The whole columns under a played wave's handle (`x`, its left edge): where they start and how wide, 0 wide when none.
+ * They are left out, so the handle stands in their place and no column is cut in two.
  */
-export function handleRoom(x: number, start: number, room: number): { left: number; width: number } {
+export function handleRoom(x: number, start: number): { left: number; width: number } {
   "worklet";
-  const from = Math.floor((x - room - WAVE_CELL - start) / WAVE_PITCH) + 1;
-  const to = Math.ceil((x + WAVE_HANDLE + room - start) / WAVE_PITCH) - 1;
+  const from = Math.floor((x - WAVE_CELL - start) / WAVE_PITCH) + 1;
+  const to = Math.ceil((x + WAVE_HANDLE - start) / WAVE_PITCH) - 1;
   if (to < from) return { left: 0, width: 0 };
   const left = start + from * WAVE_PITCH;
   return { left, width: start + to * WAVE_PITCH + WAVE_CELL - left };
 }
 
 /** Where `x` falls on a played wave `width` wide: the handle's middle there, up to 0.999 at the end. */
-export function waveAt(x: number, width: number, handle?: number): number {
+export function waveAt(x: number, width: number): number {
   "worklet";
-  // The default in the body (see `handleAt`).
-  const h = handle ?? WAVE_HANDLE;
-  return Math.max(0, Math.min(0.999, (x - h / 2) / (width - h)));
+  const travel = (playedColumns(width).count - 1) * WAVE_PITCH;
+  return travel > 0 ? Math.max(0, Math.min(0.999, (x - handleMiddle(0, width)) / travel)) : 0;
 }
 
 /** A finger's position during a hold: what it asks for now. */

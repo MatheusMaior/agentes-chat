@@ -102,8 +102,10 @@ describe("one rhythm, the web's numbers (chat-rhythm-css.test.ts holds them to t
       for (const gap of [turn, part]) {
         expect(eventRowFrame(gap)).toEqual({ paddingHorizontal: 16, marginTop: gap });
       }
-      expect(eventRowFrame(turn, "card").marginTop).toBe(turn);
-      expect(eventRowFrame(part, "card")).toEqual({ paddingHorizontal: 16, marginTop: 8 });
+      for (const kind of ["summary", "card"] as const) {
+        expect(eventRowFrame(turn, kind).marginTop).toBe(turn);
+        expect(eventRowFrame(part, kind)).toEqual({ paddingHorizontal: 16, marginTop: 8 });
+      }
     }
   });
 

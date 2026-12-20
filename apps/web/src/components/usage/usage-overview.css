@@ -585,10 +585,29 @@
 .uso-parts li[data-dim] {
   opacity: 0.4;
 }
+/*
+ * The lead and the name are one line of words: a name too long for the bar (a model's raw id) goes on under the lead,
+ * across the bar's whole width, never leaving the lead alone on a line or in a column of its own. The lead is one
+ * line tall at the first line's top, its middle on that line's capitals (as an `.ac-iconline` lead's).
+ */
+.uso-parts__line {
+  min-width: 0;
+}
 .uso-parts__lead {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
+  /* Browsers without the lh unit: the bar's 20px line. */
+  height: 20px;
+  margin-inline-end: var(--space-2);
+  vertical-align: top;
+  translate: 0 calc(var(--cap-mid) * -1);
+}
+/* Behind @supports, as `.ac-iconline`'s lead: where lh is unknown, the px line above stays. */
+@supports (top: 1lh) {
+  .uso-parts__lead {
+    height: 1lh;
+  }
 }
 .uso-parts__lead i {
   width: 10px;
@@ -596,7 +615,6 @@
   border-radius: var(--radius-cut);
 }
 .uso-parts__name {
-  min-width: 0;
   overflow-wrap: anywhere;
 }
 /* A name with no space (a model's raw id) is not words: it fills each line, never leaving its first part alone. */

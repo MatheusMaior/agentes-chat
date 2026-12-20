@@ -30,10 +30,15 @@ export interface RecordingEvent {
   callId: string;
   channelId: string;
   change: "started" | "stopped" | "failed";
-  /** Who started or stopped it; null when the call ended, the limit came or the recorder failed. */
-  by: string | null;
+  /** Who started or stopped it (the agent a person asked aloud); null when the call ended, the limit came or the recorder failed. */
+  by: RecordingActor | null;
   reason: RecordingReason | null;
   recording: CallRecordingView;
+}
+
+export interface RecordingActor {
+  kind: "person" | "agent";
+  id: string;
 }
 
 export type RecordingCardReason = "recorder" | "upload" | "disk" | "storage";
@@ -43,7 +48,7 @@ export interface CallRecordingCard {
   recordingId: string;
   callId: string;
   title: string;
-  by: { id: string; name: string } | null;
+  by: (RecordingActor & { name: string }) | null;
   startedAt: string;
   endedAt: string;
   durationMs: number | null;
@@ -91,6 +96,12 @@ export const liveOfView = (v: CallRecordingView): LiveRecording | null =>
 export const isCapturing = (r: LiveRecording | null): r is LiveRecording & { startedAt: string } =>
   r?.state === "recording" && r.startedAt !== null;
 
+const actorOf = (v: unknown): RecordingActor | null => {
+  const kind = isObj(v) ? oneOf(["person", "agent"] as const, v.kind) : null;
+  const id = kind && isObj(v) ? str(v.id) : null;
+  return kind && id ? { kind, id } : null;
+};
+
 export function recordingEventOf(event: unknown): RecordingEvent | null {
   if (!isObj(event) || event.type !== "call.recording") return null;
   const callId = str(event.callId);
@@ -98,8 +109,7 @@ export function recordingEventOf(event: unknown): RecordingEvent | null {
   const change = oneOf(["started", "stopped", "failed"] as const, event.change);
   const recording = viewOf(event.recording);
   if (!callId || !channelId || !change || !recording) return null;
-  const by = isObj(event.by) && event.by.kind === "person" ? str(event.by.id) : null;
-  return { callId, channelId, change, by, reason: oneOf(REASONS, event.reason), recording };
+  return { callId, channelId, change, by: actorOf(event.by), reason: oneOf(REASONS, event.reason), recording };
 }
 
 export function callRecordingOf(meta: unknown): CallRecordingCard | null {
@@ -110,7 +120,7 @@ export function callRecordingOf(meta: unknown): CallRecordingCard | null {
   const startedAt = str(c.startedAt);
   const endedAt = str(c.endedAt);
   if (!recordingId || !callId || !startedAt || !endedAt) return null;
-  const byId = isObj(c.by) && c.by.kind === "person" ? str(c.by.id) : null;
+  const by = actorOf(c.by);
   const artifactId = str(c.artifactId);
   // Ready means there's a file to play: a card that says ready with none waits as if still saving.
   const state = oneOf(CARD_STATES, c.state) ?? "processing";
@@ -118,7 +128,7 @@ export function callRecordingOf(meta: unknown): CallRecordingCard | null {
     recordingId,
     callId,
     title: str(c.title) ?? "",
-    by: byId && isObj(c.by) ? { id: byId, name: str(c.by.name) ?? "" } : null,
+    by: by && isObj(c.by) ? { ...by, name: str(c.by.name) ?? "" } : null,
     startedAt,
     endedAt,
     durationMs: num(c.durationMs),
@@ -157,7 +167,7 @@ export function recordingNotice(
   e: RecordingEvent,
   meId: string,
 ): { key: string; named: boolean; sound: RecordingSound | null; failed: boolean } {
-  const mine = e.by === meId;
+  const mine = e.by?.kind === "person" && e.by.id === meId;
   const began = e.recording.startedAt !== null;
   if (e.change === "started")
     return { key: mine ? "youStarted" : "started", named: !mine, sound: "recordingStart", failed: false };

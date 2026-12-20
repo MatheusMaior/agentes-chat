@@ -18,7 +18,7 @@
     "social": {
       "failed": "Connexion impossible pour le moment. Réessayez.",
       "unfinished": "La connexion n'a pas abouti. Réessayez ou utilisez votre e-mail.",
-      "scanLead": "Sur un ordinateur où vous êtes connecté, ouvrez Votre compte › Ouvrir sur un autre appareil › Téléphone."
+      "scanLead": "Sur un ordinateur où vous êtes connecté, cliquez sur votre nom et choisissez Ouvrir sur un autre appareil › Téléphone."
     },
     "errors": {
       "network": "Pas de connexion. Vérifiez votre accès à Internet et réessayez.",
@@ -27,8 +27,8 @@
     },
     "flow": {
       "email": "Quel est votre e-mail ?",
-      "ownerElsewhere": "Vous avez installé ce serveur sur votre ordinateur ? Ouvrez-y agentes.chat, allez dans Votre compte › Ouvrir sur un autre appareil › Téléphone, puis scannez le code.",
-      "noPasswordScan": "Sur un appareil où vous êtes connecté, ouvrez Votre compte › Ouvrir sur un autre appareil › Téléphone, puis scannez le code.",
+      "ownerElsewhere": "Vous avez installé ce serveur sur votre ordinateur ? Là-bas, cliquez sur votre nom, choisissez Ouvrir sur un autre appareil › Téléphone, puis scannez le code.",
+      "noPasswordScan": "Sur un ordinateur où vous êtes connecté, cliquez sur votre nom, choisissez Ouvrir sur un autre appareil › Téléphone, puis scannez le code.",
       "emailUp": "Créez votre compte",
       "emailUpLead": "Commencez par votre e-mail.",
       "signUp": "Comment l'équipe vous appelle-t-elle ?"

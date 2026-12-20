@@ -31,7 +31,7 @@ import {
 } from "@agenteschat/providers/cli-pins";
 import { GIT_BASH_PICK, gitBashPath } from "./cli-install";
 import { RunnerError } from "./errors";
-import { envValue, isExecutable, ownCommand, setCliPick } from "./executors";
+import { envValue, isExecutable, ownCommand, setCliPick, windowsShellLine } from "./executors";
 
 /**
  * The one way this runner gets its coding CLIs (ADR 0228 §6). For each CLI the pin list names one version and each
@@ -130,6 +130,8 @@ const FAILURE_WORDS: Record<CliFetchFailure, string> = {
 export interface CliCopiesOptions {
   /** The runner's home: copies go in `clis/<cli>-<version>/`, the server's pins in `cli-pins.json`. */
   home: string;
+  /** Desktop app: read its copies here and only trust the app's built-in download list. */
+  preparedHome?: string;
   log: (line: string) => void;
   /** Whether a CLI is wanted here though no turn asks yet: an account of it on this computer. */
   inUse: (cli: PinCli) => boolean;
@@ -166,7 +168,7 @@ export class CliCopies {
   constructor(private readonly opts: CliCopiesOptions) {
     this.forAgents = Boolean(opts.shared);
     this.platform = opts.platform === undefined ? thisPlatform() : opts.platform;
-    this.pins = opts.pins ?? withKept(CLI_PINS, path.join(opts.home, "cli-pins.json"));
+    this.pins = opts.pins ?? (opts.preparedHome ? CLI_PINS : withKept(CLI_PINS, path.join(opts.home, "cli-pins.json")));
   }
 
   /** The CLIs fetched here on this system, and where each fetch stands (`hello.clis`). */
@@ -177,6 +179,8 @@ export class CliCopies {
 
   /** The server's pin list (`clis.pins`): each CLI it names replaces the built-in one, kept for the next start. */
   async setPins(raw: unknown) {
+    // A workspace the person connects to their desktop must not choose what it downloads and runs.
+    if (this.opts.preparedHome) return;
     const given = parseCliPins(raw);
     if (!given) return;
     const next = { ...CLI_PINS, ...given };
@@ -188,10 +192,37 @@ export class CliCopies {
     void this.check();
   }
 
-  /** Where `cli`'s pinned build goes. */
+  /** A copy the app installed for the whole computer is usable only for that exact build. Other servers'
+   * downloads and pin lists never write into the app's folder. */
+  private preparedFolder(cli: PinCli) {
+    const build = this.buildOf(cli);
+    if (!this.opts.preparedHome || !build) return null;
+    const dir = this.folder(cli, this.opts.preparedHome);
+    return isExecutable(path.join(dir, build.executable)) ? dir : null;
+  }
+
+  /** Where `cli`'s pinned build is, or will go. */
   file(cli: PinCli): string | null {
     const build = this.buildOf(cli);
-    return build ? path.join(this.folder(cli), build.executable) : null;
+    return build ? path.join(this.preparedFolder(cli) ?? this.folder(cli), build.executable) : null;
+  }
+
+  /** The desktop app checks without downloading, both before asking and after an install. */
+  async ready(cli: PinCli): Promise<boolean> {
+    const own = await this.ownOf(cli);
+    const file = this.file(cli);
+    if (own && (!file || ownCopyServes(this.pins[cli], own.version))) return true;
+    if (!file || !isExecutable(file)) return false;
+    const folder = this.preparedFolder(cli) ?? this.folder(cli);
+    const args = (this.buildOf(cli)?.launch ?? []).map((arg) => path.join(folder, arg));
+    return !!(await versionOf(file, args));
+  }
+
+  /** "Check again" finds a newly installed copy now without starting or waiting for unrelated downloads. */
+  async pickPrepared(): Promise<void> {
+    for (const cli of PIN_CLIS) {
+      if (this.preparedFolder(cli)) await this.look(cli);
+    }
   }
 
   /** Every CLI looked at (cheap until a fetch is due); one look at a time, never throws. */
@@ -215,7 +246,7 @@ export class CliCopies {
     const file = this.file(cli);
     if (!file) return this.use(cli, undefined);
     if (isExecutable(file)) return this.use(cli, file);
-    if (!own && !this.opts.inUse(cli)) return;
+    if ((!own || this.opts.preparedHome) && !this.opts.inUse(cli)) return;
     const failed = this.failedAt.get(cli);
     if (failed && this.now() - failed < RETRY_MS) return;
     await this.use(cli, await this.fetchOnce(cli));
@@ -225,7 +256,7 @@ export class CliCopies {
    * `cli` ready to run now, for a turn or a sign-in: the person's own when it serves, else the runner's copy, fetched
    * at once if it isn't here (no waiting out an earlier failure). Throws, in words for the person, when it can't be.
    */
-  async ensure(cli: PinCli): Promise<void> {
+  async ensure(cli: PinCli, repair = false): Promise<void> {
     const own = await this.ownOf(cli);
     if (own && ownCopyServes(this.pins[cli], own.version)) return this.use(cli, undefined);
     const file = this.file(cli);
@@ -234,7 +265,8 @@ export class CliCopies {
       throw new RunnerError("not_found", `${cliName(cli)} isn't on this computer, and ${FAILURE_WORDS.no_build}.`);
     }
     try {
-      await this.use(cli, isExecutable(file) ? file : await this.fetchOnce(cli));
+      // Only an explicit install in the app can replace its own copy after a failed --version.
+      await this.use(cli, !repair && isExecutable(file) ? file : await this.fetchOnce(cli));
     } catch (err) {
       if (own) return;
       const why = FAILURE_WORDS[failureOf(err)];
@@ -254,8 +286,8 @@ export class CliCopies {
     return this.platform ? this.pins[cli].builds[this.platform] : undefined;
   }
 
-  private folder(cli: PinCli) {
-    return path.join(this.opts.home, "clis", `${cli}-${safeVersion(this.pins[cli].version)}`);
+  private folder(cli: PinCli, home = this.opts.home) {
+    return path.join(home, "clis", `${cli}-${safeVersion(this.pins[cli].version)}`);
   }
 
   private now() {
@@ -315,14 +347,15 @@ export class CliCopies {
     if (this.picked.has(cli) && this.picked.get(cli) === file) return;
     this.picked.set(cli, file);
     // Its own files to start with, relative to the copy's folder (Cursor's Windows `index.js`).
-    const launch = file ? (this.buildOf(cli)?.launch ?? []).map((f) => path.join(this.folder(cli), f)) : [];
+    const prepared = file && this.preparedFolder(cli);
+    const launch = file ? (this.buildOf(cli)?.launch ?? []).map((f) => path.join(prepared || this.folder(cli), f)) : [];
     setCliPick(CLI_COMMAND[cli], file, launch);
     if (file && this.opts.shared) await this.link(cli, file);
     this.opts.log(
       file ? `${cli}: running the runner's own ${this.pins[cli].version}` : `${cli}: running the computer's own`,
     );
     this.opts.onChange();
-    if (file) await this.prune(cli, this.folder(cli));
+    if (file && !prepared) await this.prune(cli, this.folder(cli));
   }
 
   /**
@@ -502,12 +535,20 @@ function withKept(builtIn: CliPins, file: string): CliPins {
 }
 
 /** `file --version`'s first line, or null when it doesn't answer. */
-function versionOf(file: string): Promise<string | null> {
+function versionOf(file: string, launch: string[] = []): Promise<string | null> {
   return new Promise((resolve) => {
+    const args = [...launch, "--version"];
+    const cmd = process.platform === "win32" && /\.(cmd|bat)$/i.test(file) ? windowsShellLine(file, args) : null;
     execFile(
-      file,
-      ["--version"],
-      { timeout: 8000, encoding: "utf8", windowsHide: true, env: { ...process.env, ...CLI_NO_SELF_UPDATE } },
+      cmd?.file ?? file,
+      cmd?.args ?? args,
+      {
+        timeout: 8000,
+        encoding: "utf8",
+        windowsHide: true,
+        windowsVerbatimArguments: !!cmd,
+        env: { ...process.env, ...CLI_NO_SELF_UPDATE, ...cmd?.env },
+      },
       (err, stdout) => resolve(err ? null : (stdout.trim().split("\n")[0] ?? null)),
     );
   });

@@ -91,6 +91,8 @@ export function auditPhrase(t: TFunction, row: AuditRow, locale?: string): strin
   if (row.action === OPERATOR_REPLIED) return t("audit.operatorReply.sentence", { who: operatorWho(t, row) });
   if (row.action === OPERATOR_DISCLOSED) return t("audit.operatorReview.sentence", { who: operatorWho(t, row) });
   if (row.action === "organization.accent_changed") return t("audit.change.accentChanged");
+  // A person sent a routine back to its agent, retiring its script (ADR 0317).
+  if (row.action === "routine.script_undone") return t("audit.change.routineScriptUndone");
   if (row.action === "agent.merged_without_asking") {
     return t("audit.change.mergedWithoutAsking", { repo: row.target.id ?? "" });
   }

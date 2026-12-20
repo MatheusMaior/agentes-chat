@@ -392,6 +392,12 @@
                       "required": ["identity", "name", "gen", "muted", "layers"]
                     },
                     "maxItems": 300
+                  },
+                  "marks": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "$ref": "#/components/schemas/CallMarks"
+                    }
                   }
                 },
                 "required": ["version", "members", "tracks"]
@@ -465,6 +471,32 @@
             "description": "A recording the service films: `recording` once filming began, `stopped` when filming ended by itself (the view saw the call end, the length limit, or the recorder broke; the file still uploads), `uploaded` once the video is in the bucket (`POST /recordings/{id}/upload`), `failed` with why. A state never goes back."
           }
         ]
+      },
+      "CallMarks": {
+        "type": "object",
+        "properties": {
+          "hand": {
+            "type": ["number", "null"],
+            "description": "When the hand went up (ms), null while down."
+          },
+          "quiet": {
+            "type": "boolean",
+            "description": "An agent stopped from speaking."
+          },
+          "screen": {
+            "type": "boolean",
+            "description": "An agent showing its computer's screen."
+          },
+          "camera": {
+            "type": "boolean",
+            "description": "An agent's camera: on unless turned off."
+          },
+          "scene": {
+            "type": ["string", "null"],
+            "maxLength": 64,
+            "description": "The room an agent's camera moved to."
+          }
+        }
       },
       "VoiceRoom": {
         "type": "object",
@@ -551,6 +583,39 @@
                             }
                           },
                           "required": ["k", "e", "ms"]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "k": {
+                              "type": "string",
+                              "enum": ["react"]
+                            },
+                            "r": {
+                              "type": "string",
+                              "pattern": "^[a-z0-9_-]{1,32}$"
+                            }
+                          },
+                          "required": ["k", "r"]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "k": {
+                              "type": "string",
+                              "enum": ["walk"]
+                            },
+                            "to": {
+                              "type": ["string", "null"],
+                              "pattern": "^a:[A-Za-z0-9_-]{1,64}$"
+                            },
+                            "at": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0
+                            }
+                          },
+                          "required": ["k", "to", "at"],
+                          "description": "It walks over to another agent's desk in their shared office from `at` (ms since the epoch), or, `to` null, starts back to its own."
                         }
                       ]
                     }
@@ -611,7 +676,7 @@
                     },
                     "activity": {
                       "type": "string",
-                      "enum": ["listening", "addressed", "thinking", "speaking"]
+                      "enum": ["listening", "addressed", "thinking", "working", "speaking"]
                     }
                   },
                   "required": ["from", "kind", "activity"]
@@ -690,6 +755,15 @@
                 },
                 "required": ["scene", "name", "line"],
                 "description": "The room its camera shows in the call: its id, name and one line of what it shows."
+              },
+              "officeWith": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 80
+                },
+                "maxItems": 2,
+                "description": "What links it to other agents in a shared office on camera: another agent of the call with one in common sits there with it, when both rooms are offices."
               }
             },
             "required": ["name", "role", "persona", "computer"]
@@ -724,6 +798,10 @@
                 "line": {
                   "type": "string",
                   "maxLength": 500
+                },
+                "office": {
+                  "type": "boolean",
+                  "description": "An office, which agents may share on camera."
                 }
               },
               "required": ["id", "name", "line"]
@@ -834,6 +912,11 @@
           },
           "screen": {
             "$ref": "#/components/schemas/VoiceScreen"
+          },
+          "speaker": {
+            "type": "string",
+            "pattern": "^u:[A-Za-z0-9_-]{1,64}$",
+            "description": "The person whose turn this answers: the turn's date and time are in their zone."
           }
         },
         "required": ["callId", "agentId", "system", "messages", "maxTokens"]
@@ -945,6 +1028,11 @@
               "maxLength": 200
             },
             "maxItems": 50
+          },
+          "possiblySaid": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The agent whose name was heard in the turn, misheard or not: a hint for the judge."
           }
         },
         "required": ["callId", "agentId", "speaker", "turn", "recent", "agents", "people"]
@@ -1009,6 +1097,35 @@
           }
         },
         "required": ["callId", "agentId", "text"]
+      },
+      "VoiceControl": {
+        "type": "object",
+        "properties": {
+          "callId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "agentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "speaker": {
+            "type": "string",
+            "pattern": "^u:[A-Za-z0-9_-]{1,64}$",
+            "description": "The person who asked: the control moves as them, with their permissions."
+          },
+          "action": {
+            "type": "string",
+            "enum": ["record", "stop_recording", "invite"]
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "`invite`: whom, as said aloud."
+          }
+        },
+        "required": ["callId", "agentId", "speaker", "action"]
       },
       "VoiceRecordingUploadUrl": {
         "type": "object",
@@ -1557,6 +1674,85 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/VoicePosted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong bridge token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed (`call.agent_not_in`, `call.speaker`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such call (`call.not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The call ended (`call.ended`); no answer on who answers (`call.who_failed`, `call.who_off`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/control": {
+      "post": {
+        "tags": ["Voice"],
+        "summary": "A call control an agent moves when someone asks it out loud: start or stop the recording, invite someone",
+        "description": "Moves as the person who asked, with their permissions: a refusal (`recording.forbidden`, `call.invitee_not_found`, …) comes back with a message the agent can say. Starting a recording already on, or stopping one that is off, is done.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoiceControl"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceOk"
                 }
               }
             }

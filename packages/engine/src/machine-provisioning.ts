@@ -1,14 +1,14 @@
 import { randomBytes } from "node:crypto";
 import type { PubSub } from "@agenteschat/adapters";
 import { and, asc, type Database, desc, type Executor, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
-import { serverText } from "@agenteschat/i18n";
 import { type AiStatusDeps, orgHasAi } from "./ai-status";
 import { caches } from "./cache";
 import { decodeCursor, encodeCursor } from "./cursor";
-import { type EmailLocale, emailCrew, emailLocale, emailsByLocale, modeStamp, queueEmail } from "./email";
+import { emailCrew, emailLocale, emailsByLocale, modeStamp, queueEmail } from "./email";
 import { ConflictError } from "./errors";
 import { publishOrgEvent } from "./events";
 import { DEVICE_CODE_TTL_MS, generateUserCode } from "./machine-device";
+import { managedMachineName } from "./machine-names";
 import { cleanMachineName, type MachineRow, removeMachine, sha256Hex } from "./machines";
 import { notifyComputerReady } from "./notification-producers";
 import { OrgCursor, orgCreatedAtMs } from "./operator";
@@ -309,19 +309,6 @@ export async function setProvisioning(
   }
   return true;
 }
-
-/**
- * The workspace's computer's name until someone renames it, in its first owner's language: what the apps call
- * it (mirrors `computerSetup.title` in packages/i18n). A name like any computer's, so every message that names
- * it says a computer, never the bare workspace. A personal workspace's (ADR 0159) is its person's agents' computer
- * (`computerSetup.titlePersonal`), which names no workspace, so a rename never touches it.
- */
-export const managedMachineName = (orgName: string, locale: EmailLocale, personal = false) =>
-  cleanMachineName(
-    personal
-      ? serverText(locale, "computerSetup.titlePersonal")
-      : serverText(locale, "computerSetup.title", { org: orgName }),
-  );
 
 /** The workspace was renamed: its computer, still under the name it got for the old one, takes the new one. */
 export async function followWorkspaceName(db: Executor, orgId: string, from: string, to: string) {

@@ -32,6 +32,20 @@ import type {
 /** Bumped on breaking changes; the app refuses a runner whose `hello.control` it doesn't know. */
 export const CONTROL_PROTOCOL_VERSION = 1;
 
+/** `app-programs`: local to the app layer, even before the first workspace. No command line comes from a window. */
+export type AppProgram = CliName | "tools" | "browser" | "desktop";
+export interface AppProgramInfo {
+  id: AppProgram;
+  /** The computer's package manager or an app-managed download. Manual when there isn't an installer here. */
+  state: "ready" | "download" | "apt" | "brew" | "winget" | "manual";
+  /** For the tools group: just the ones still missing. */
+  missing?: ("git" | "rg" | "python3" | "node")[];
+  /** On Windows the app can supply Claude Code's shell even if Claude is already installed. */
+  needsGitBash?: true;
+  /** A fixed package list to copy to a terminal when Linux can't ask for permission graphically. */
+  aptCommand?: string;
+}
+
 /** Largest line either side accepts (characters). */
 export const CONTROL_MAX_LINE = 1024 * 1024;
 

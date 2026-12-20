@@ -1,6 +1,6 @@
 # 0153. Agent browsers on Linux ARM run Chromium; the self-host setup's simple mode and requirements
 
-- Status: Accepted
+- Status: Accepted. Amended 2026-12-18 in §7 for Linux setup and repair.
 - Date: 2026-11-07
 - Amends: 0133 §1 ("One browser: Google Chrome stable, no fallback"), on Linux on ARM only; the self-host setup's
   agents' computer, which needed systemd's BPF_FRAMEWORK on Linux
@@ -12,7 +12,7 @@
   `install_requirements`, `install_claude`, `install_codex`, `get_cli`, `desktop_packages`); setup `lib.ts`
   (`computerOffer`, `SIMPLE_*`, `computerInstall`, `computerFiles`, `REQUIREMENTS`, `parseRequirements`,
   `checkRequirements`, `askableRequirements`, `planSteps`), `cli.ts` (`chooseRequirements`, `prepareSimpleUser`,
-  `setUpComputer`)
+  `setUpComputer`), `programs.ts` (shared command and package lists)
 
 ## Context
 
@@ -108,6 +108,26 @@ with the browser: the setup offered each agent its own screen, and before this t
 A snap's Chromium on an agent's screen can't read the screen's Xauthority either (it lives under the runner's
 hidden home), so it gets a copy beside the agent's profile (`readableDisplay`, `.agentes/Xauthority`, owner only),
 made at each start.
+
+### 7. Install and verify the Linux programs together (2026-12-18)
+
+An apt failure or a failed CLI download could leave a computer connected with no usable screen or coding
+tools. The installer printed a warning followed by `Done`. The setup trusted that exit status and checked only
+two of the ten commands needed to start the desktop.
+
+The setup now offers one choice for all missing programs, with individual choices still available. When
+agents can run commands, `tools` supplies Git, ripgrep, Python 3 and Node.js from apt. The runner's own Bun
+doesn't provide the `node` command. With a separate user per agent, `desktop-use` supplies the packages from
+ADR 0062. It leaves the desktop and command permissions alone. The runner, setup and installer share their
+lists in `packages/setup/src/programs.ts`.
+
+The computers' installer tries the requested groups and exits 3 with the names that failed. The setup can
+still connect the computer. It checks the programs again, including the browser and screen installed by
+`--system --desktop`, and reports any missing groups alongside the working chat address. A subsequent setup
+can repair those programs without restarting a healthy runner. A simple-mode service that fell back to Node
+needs a restart on Bun to provide screens and terminals, so choosing `desktop` retries its installer too.
+When the server predates the two new groups,
+the setup installs their missing apt packages directly and sends only names the server understands.
 
 ## Consequences
 

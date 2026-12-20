@@ -111,6 +111,29 @@ agent, on the web and the phone. It installs whole, files and scripts with it, s
 was sent with `create_skill`, which keeps only text and goes through a review a sent skill shouldn't need. A .zip
 already installed is said so, never offered again. A .zip past the install's size is `skill.zip_too_big`.
 
+### 2026-12-18 — Choosing who can use a skill in chat
+
+A person who teaches an agent a process may be doing it for everyone at work. Requiring an administrator to
+install a second copy leaves the two versions out of sync. Any member can now choose a personal or team skill
+in `create_skill`. In a workspace with more than one member the agent asks the requester if they have not
+already said which. The answer to the card takes precedence over the agent's arguments. Dismissing it saves
+nothing. A workspace of one keeps its existing library by default. Automatic learning keeps its existing rules.
+
+Publishing and enabling a skill are separate decisions. Any member can put a skill in the team library. It
+starts enabled on the creating agent only when that member can edit the agent. When outside content needs
+review, the request to publish the text must be verified before even an inactive team skill is written.
+
+The owner of a personal skill or the creator of a team skill can ask for `change_skill_scope` in either
+direction. Older chat skills can identify the requester through their original creation receipt. Managing
+agents or the workspace does not establish authorship. Existing skills keep their audience until the author
+asks. A move keeps the same link and current files, refuses a name collision even in the trash, and never
+enables additional agents. The author can change the audience again through the same tool.
+
+Each move starts a new version and a fresh history for its audience. Older files, uses, drafts, proposed
+changes and undo records must stay out of that history. The move also clears automatic updates, authenticated
+source connections and the default for new agents. A stale answer cannot publish edits made while the
+question was open. A receipt links to the result in web and phone chat.
+
 ## Consequences
 
 - Skills can't do anything a prompt can't: no new permission path, and no code runs until the sandbox phase decides how scripts may execute.

@@ -37,7 +37,7 @@ describe("desktop strings", () => {
     for (const { code } of LOCALES) {
       const all = await loadStrings[code]();
       const window = desktopShared(all);
-      for (const name of ["common", "devices", "errors", "work", "agentPage", "machines", "format"]) {
+      for (const name of ["common", "devices", "errors", "resetOrg", "work", "agentPage", "machines", "format"]) {
         expect(window[name]).toBe(all[name]);
       }
       expect(window.onboarding).toBeUndefined();

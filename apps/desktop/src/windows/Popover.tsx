@@ -69,6 +69,7 @@ import {
   writePref,
 } from "../hooks";
 import type { BadgeCounts } from "../host/types";
+import { keepSiteLocale } from "../i18n/runtime";
 import { settingsRouteOf } from "../layer/routes";
 import { AgentFace, Banner, MenuRow, OrgTile } from "../ui/bits";
 import { useEssentials, useEssentialsWatch } from "../ui/essentials";
@@ -375,6 +376,7 @@ export function Popover() {
           revealFolder,
           onPaired,
           openPrivacy: (pane) => host.openPrivacy(pane),
+          siteLocale: (locale) => keepSiteLocale(i18n, locale, host.platform),
           localNetwork: async () => {
             // The system's prompt the first time in this version (macOS says nothing of the answer), then the
             // Local Network list in System Settings: asked just in time, never at Prepare (ADR 0265 §7). Before
@@ -399,7 +401,7 @@ export function Popover() {
     // Requests the site sent while this window was starting were waiting for this (main_window.rs).
     void host.thisMacListening().catch(() => {});
     return off;
-  }, [host, store]);
+  }, [host, store, i18n]);
 
   // The site's notifications, unless the person turned them off (Preferences › General).
   useEffect(() => {

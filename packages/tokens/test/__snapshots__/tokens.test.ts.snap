@@ -61,6 +61,7 @@ exports[`@agenteschat/tokens from tokens.css every exported value 1`] = `
     "fast": 140,
     "morph": 260,
     "panel": 240,
+    "unfold": 280,
   },
   "fonts": {
     "display": "Funnel Display",
@@ -139,6 +140,12 @@ exports[`@agenteschat/tokens from tokens.css every exported value 1`] = `
       0.34,
       1.4,
       0.5,
+      1,
+    ],
+    "unfold": [
+      0.3,
+      0.1,
+      0.1,
       1,
     ],
   },

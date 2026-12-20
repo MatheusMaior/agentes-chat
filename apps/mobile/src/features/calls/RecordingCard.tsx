@@ -1,3 +1,4 @@
+import { recordingLength } from "@agenteschat/client/lib/call-card";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
@@ -8,7 +9,6 @@ import { videoHeight } from "../files/logic";
 import { MessageFiles } from "../files/MessageFiles";
 import { useArtifacts } from "../files/source";
 import { useDirectory, useOrgId } from "../shared/hooks";
-import { callMinutes } from "./logic";
 import type { CallRecordingCard } from "./recording";
 
 /** As wide as a message's video gets: the box saving reserves is the one the video then takes. */
@@ -29,8 +29,11 @@ export function RecordingCard({ card, time }: { card: CallRecordingCard; time?: 
   const detail = useArtifacts(orgId, ready ? [{ id: ready }] : [])[0]?.data;
   const actions = useFileActions(detail);
   const ms = card.durationMs ?? Math.max(0, Date.parse(card.endedAt) - Date.parse(card.startedAt));
-  const by = card.by ? card.by.name || dir.nameOf({ type: "person", id: card.by.id }) : "";
-  const facts = [time, by, t("mobile.phoneCall.recap.minutes", { count: callMinutes(ms) })].filter(Boolean).join(" · ");
+  const by = card.by ? card.by.name || dir.nameOf({ type: card.by.kind, id: card.by.id }) : "";
+  const length = recordingLength(ms);
+  const facts = [time, by, t(`mobile.phoneCall.recap.${length.unit}`, { count: length.count })]
+    .filter(Boolean)
+    .join(" · ");
   const box = { width: Math.min(width, VIDEO_MAX), height: videoHeight(Math.min(width, VIDEO_MAX)) };
   return (
     <View style={[styles.card, { backgroundColor: colors.raised, borderColor: colors.line }]}>

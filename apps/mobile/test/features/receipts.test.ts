@@ -65,6 +65,21 @@ describe("receipts under an agent's reply", () => {
     expect(bubbleAt("solo", 0, 1 + cards.cardCount)).toBe("solo");
   });
 
+  test("an audience choice links to the skill only for the people it is for", () => {
+    const target = { type: "skill", id: "weekly" } as const;
+    const mine = action({ kind: "skill.created", params: { scope: "personal", name: target.id }, target });
+    const shared = action({
+      id: "a2",
+      kind: "skill.scope_changed",
+      params: { scope: "team", name: target.id },
+      target,
+    });
+    const m = message({ id: "m1", author: { type: "agent", id: "ag" }, actions: [mine, shared] });
+    expect(replyCards(m, 0, false, "u1").receipts).toEqual([mine, shared]);
+    expect(replyCards(m, 0, false, "u2").receipts).toEqual([shared]);
+    expect(targetHref(shared.target, "c1")).toBe("/settings/skills/weekly");
+  });
+
   test("a receipt precedes routine runs and the final request keeps the last position", () => {
     const reply = message({
       id: "m1",

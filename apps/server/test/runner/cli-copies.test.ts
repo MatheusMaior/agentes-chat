@@ -104,6 +104,50 @@ function copies(over: Partial<CliCopiesOptions> & { bytes?: Buffer; sha256?: str
   return { cli, home, fetched, changes, logs, told };
 }
 
+test.skipIf(process.platform === "win32")(
+  "a desktop workspace uses the prepared CLI immediately, ignoring a server's download list",
+  async () => {
+    const app = copies({ wanted: [] });
+    const space = copies({ wanted: [], preparedHome: app.home });
+    expect(await app.cli.ready("codex")).toBe(false);
+    expect(app.fetched).toEqual([]);
+    await app.cli.ensure("codex");
+    expect(await app.cli.ready("codex")).toBe(true);
+    setCliPick("codex", undefined);
+    await space.cli.setPins(pinsFor(tarball("antigravity", "10.0.0"), "10.0.0"));
+    await space.cli.pickPrepared();
+    expect(pickedCli("codex")).toBe(app.cli.file("codex") ?? undefined);
+    expect(await space.cli.ready("codex")).toBe(true);
+    expect(space.fetched).toEqual([]);
+    expect(existsSync(path.join(space.home, "cli-pins.json"))).toBe(false);
+    expect(existsSync(path.join(space.home, "clis"))).toBe(false);
+  },
+);
+
+test.skipIf(process.platform === "win32")(
+  "a damaged app copy fails its probe and can be replaced without touching the person's install",
+  async () => {
+    const app = copies({ wanted: [] });
+    await app.cli.ensure("claude");
+    writeFileSync(app.cli.file("claude") as string, "#!/bin/sh\nexit 1\n");
+    expect(await app.cli.ready("claude")).toBe(false);
+    await app.cli.ensure("claude", true);
+    expect(await app.cli.ready("claude")).toBe(true);
+    expect(app.fetched).toHaveLength(2);
+  },
+);
+
+test("a desktop program declined in setup is not downloaded just because an older one is on PATH", async () => {
+  const app = copies({ wanted: [] });
+  const space = copies({
+    wanted: [],
+    preparedHome: app.home,
+    own: async (name) => (name === "codex" ? { file: "/usr/bin/codex", version: "0.0.1" } : null),
+  });
+  await space.cli.check();
+  expect(space.fetched).toHaveLength(0);
+});
+
 test("a CLI wanted here with no copy of the person's: the pinned build, checked, runs every call of its command", async () => {
   const { cli, fetched, changes, told } = copies();
   await cli.check();

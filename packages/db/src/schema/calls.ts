@@ -153,6 +153,8 @@ export const callRecordings = pgTable(
       .references(() => calls.id, { onDelete: "cascade" }),
     state: text().$type<"starting" | "recording" | "processing" | "ready" | "failed">().notNull(),
     startedByUserId: text().references(() => users.id, { onDelete: "set null" }),
+    /** The agent that started it when a person asked it to aloud; `startedByUserId` is still who asked. */
+    startedByAgentId: uuid().references(() => agents.id, { onDelete: "set null" }),
     stoppedByUserId: text().references(() => users.id, { onDelete: "set null" }),
     stopReason: text().$type<"person" | "call_ended" | "max_length">(),
     failReason: text().$type<"no_start" | "recorder" | "upload" | "disk" | "storage">(),

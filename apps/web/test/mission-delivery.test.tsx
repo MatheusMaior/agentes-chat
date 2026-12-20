@@ -88,6 +88,8 @@ const card = () => screen().getByRole("region", { name: "Entrega da missão" });
 describe("the delivery card", () => {
   test("summary, O que conferir checked per person, Concluir missão with Salvar na wiki", async () => {
     const { calls } = await withDelivery();
+    // In the message cards' one frame: their width, corners and face, never the conversation's whole column.
+    expect(card().classList.contains("ac-msgcard")).toBe(true);
     expect(card().textContent).toContain("Fotos: pronto para você conferir");
     expect(card().textContent).toContain("Redimensionei as 40 fotos");
     expect(card().textContent).toContain("Esperando você concluir");

@@ -120,6 +120,10 @@ export function agentThinks(
   return { ...thinks, mark: thinks.mark ?? maker ?? apiProviderOf(agent.model, models) ?? null };
 }
 
+/**
+ * `short`: the model alone where the line says more ("Opus 5.5" of "Opus 5.5 pelo plano do Claude"), what a header
+ * short of room shows (DmPage); null where the line is the model already, or names no model ("Plano do Claude").
+ */
 export function brainLine(
   t: TFunction,
   brain: AgentBrainLine | null | undefined,
@@ -128,20 +132,18 @@ export function brainLine(
     owner,
     agents = [],
   }: { owner?: string | null; agents?: readonly { brain?: Pick<AgentBrainLine, "computer"> | null }[] } = {},
-): { text: string; kind: EngineKind; mark: string | null } {
-  if (!brain || brain.kind === "model") return { text: apiModelLabel, kind: "agent", mark: brain?.maker ?? null };
+): { text: string; short: string | null; kind: EngineKind; mark: string | null } {
+  if (!brain || brain.kind === "model")
+    return { text: apiModelLabel, short: null, kind: "agent", mark: brain?.maker ?? null };
   const plan = planOfAccount({ kind: brain.kind, provider: brain.provider ?? null });
-  const named = thinksWith(
-    t,
-    plan,
-    brain.model && !isAuto(brain.model) ? brain.model : null,
-    brain.computer ? null : owner,
-  );
+  const model = brain.model && !isAuto(brain.model) ? brain.model : null;
+  const named = thinksWith(t, plan, model, brain.computer ? null : owner);
   const computers = new Set(agents.flatMap((a) => (a.brain?.computer ? [a.brain.computer] : [])));
   const text =
     brain.computer && computers.size > 1 ? t("brain.line.on", { line: named, computer: brain.computer }) : named;
   return {
     text,
+    short: model && model !== text ? model : null,
     kind: engineOfBrain(brain.kind),
     mark: brain.provider ?? brain.kind,
   };

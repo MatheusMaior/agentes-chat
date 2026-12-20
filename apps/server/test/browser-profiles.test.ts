@@ -214,3 +214,33 @@ test("a system-mode computer refuses every profile call: create, list, change, F
   await refused(await api(`/agents/${org.agentId}/browser-profile`, { method: "PUT", json: { profileId: p.id } }));
   expect((await json<{ profiles: Profile[] }>(await api("/browser-profiles"))).profiles).toEqual([]);
 });
+
+test("someone from another workspace gets nothing from any profile route, and the hold stays", async () => {
+  const { org, api, machine } = await seeded();
+  const p = await json<Profile>(
+    await api("/browser-profiles", { json: { machineId: machine.machineId, name: "Shop chat" } }),
+  );
+  expect((await api(`/browser-profiles/${p.id}/takeover`, { json: {} })).status).toBe(200);
+  const other = browser(t);
+  await signUp(other, "outsider@example.com");
+  await seedOrg(other);
+  const base = `/api/app/organizations/${org.orgId}`;
+  const calls: [string, Parameters<typeof other>[1]][] = [
+    ["/browser-profiles", undefined],
+    ["/browser-profiles", { json: { machineId: machine.machineId, name: "Other" } }],
+    [`/browser-profiles/${p.id}`, { method: "PATCH", json: { name: "Renamed", agentIds: [] } }],
+    [`/browser-profiles/${p.id}`, { method: "DELETE" }],
+    [`/browser-profiles/${p.id}/takeover`, { json: {} }],
+    [`/browser-profiles/${p.id}/handback`, { json: {} }],
+    [`/browser-profiles/${p.id}/open`, { json: { url: "chat.example" } }],
+    [`/agents/${org.agentId}/browser-profile`, { method: "PUT", json: { profileId: p.id } }],
+    [`/agents/${org.agentId}/browser-profile/request`, { json: {} }],
+  ];
+  for (const [path, init] of calls) {
+    const res = await other(`${base}${path}`, init);
+    expect([403, 404], `${init?.method ?? (init ? "POST" : "GET")} ${path}`).toContain(res.status);
+    expect(await res.text()).not.toContain(machine.machineId);
+  }
+  const [listed] = (await json<{ profiles: Profile[] }>(await api("/browser-profiles"))).profiles;
+  expect(listed).toMatchObject({ id: p.id, name: "Shop chat", holder: { type: "person" } });
+});

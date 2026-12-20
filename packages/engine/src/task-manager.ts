@@ -309,7 +309,7 @@ type Row = {
   outage: boolean | string;
   wait_since: string | Date | null;
   card_id: string | null;
-  /** Still on only: when another agent handed it this work (`HANDED_AT`). */
+  /** Still on only: when another agent handed it this work (`handedAt`). */
   handed_at: string | Date | null;
 };
 
@@ -373,7 +373,7 @@ const CARD_OF_RUN = sql`(case when r.status in ('waiting_approval', 'waiting_inp
  * When another agent handed a run its work: the latest ask it answers, for a run of two agents' DM (not a routine's
  * room, not a background run), as `anchorsSql`'s `handed_at`. An agent's line counts that work from there.
  */
-const HANDED_AT = sql`(case when not r.background and ${agentsOnlyIn("c")} and c.dm_key not like 'routine|%' then (
+const handedAt = () => sql`(case when not r.background and ${agentsOnlyIn("c")} and c.dm_key not like 'routine|%' then (
     select max(ac.created_at) from ${agentConsultations} ac where ac.org_id = r.org_id and ac.target_run_id = r.id) end)`;
 
 /** The runs the caller sees, by status (`active`: still on; else ended since `since`). */
@@ -419,7 +419,7 @@ async function visibleRuns(
         ${which.active ? outageIn("r") : sql`false`} as outage,
         ${which.active ? waitSinceIn("r") : sql`null`} as wait_since,
         ${which.active ? CARD_OF_RUN : sql`null`} as card_id,
-        ${which.active ? HANDED_AT : sql`null`} as handed_at
+        ${which.active ? handedAt() : sql`null`} as handed_at
       from ${agentRuns} r
       join ${channels} c on c.id = r.channel_id and c.org_id = ${orgId}::uuid
         and c.archived_at is null and c.kind in ('channel', 'dm')

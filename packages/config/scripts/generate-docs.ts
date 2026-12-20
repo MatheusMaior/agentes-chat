@@ -33,8 +33,19 @@ function renderEnvExample(): string {
       const required = isRequired(def);
       lines.push(`# ${def.description.replaceAll("**", "").replaceAll("`", "")}`);
       if (def.example) lines.push(`# Example: ${def.example}`);
-      lines.push(required ? "# Required." : fallback === undefined ? "# Optional." : `# Default: ${fallback}`);
-      lines.push(`${required ? "" : "# "}${name}=${required ? "" : (fallback ?? "")}`, "");
+      lines.push(
+        required
+          ? "# Required."
+          : name === "CAPTCHA_BLOCKED_DOMAINS"
+            ? "# Default: []"
+            : fallback === undefined
+              ? "# Optional."
+              : `# Default: ${fallback}`,
+      );
+      lines.push(
+        `${required ? "" : "# "}${name}=${required ? "" : name === "CAPTCHA_BLOCKED_DOMAINS" ? "[]" : (fallback ?? "")}`,
+        "",
+      );
     }
   }
   return lines.join("\n");

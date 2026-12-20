@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { ApiError } from "../src/api/http";
 import {
   CALL_DOWN_GRACE_MS,
+  dropShown,
   RECONNECT_LIMIT_MS,
   RECONNECTING_EVERY_MS,
   RECONNECTING_FIRST_MS,
@@ -229,5 +230,27 @@ describe("callSoundsBetween around a drop", () => {
 
   test("leaving after giving up still plays the end", () => {
     expect(callSoundsBetween(room("lost", ME), room("idle"), ME)).toEqual(["callEnd"]);
+  });
+});
+
+describe("a drop shown from the network and the media", () => {
+  const up = { offline: false, mediaDown: false };
+  test("offline, or the media down, shows Reconnecting on a connected call", () => {
+    expect(dropShown("connected", { ...up, offline: true })).toBe("reconnecting");
+    expect(dropShown("connected", { ...up, mediaDown: true })).toBe("reconnecting");
+    expect(dropShown("connected", up)).toBeNull();
+  });
+
+  test("back only once neither holds", () => {
+    expect(dropShown("reconnecting", { offline: false, mediaDown: true })).toBeNull();
+    expect(dropShown("reconnecting", { offline: true, mediaDown: false })).toBeNull();
+    expect(dropShown("reconnecting", up)).toBe("connected");
+  });
+
+  test("a call still connecting, given up or over is not this to move", () => {
+    for (const status of ["connecting", "lost", "ended", "idle"]) {
+      expect(dropShown(status, up)).toBeNull();
+      expect(dropShown(status, { offline: true, mediaDown: true })).toBeNull();
+    }
   });
 });

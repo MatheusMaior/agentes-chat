@@ -216,6 +216,7 @@
     "view": {
       "title": "Afficher les conversations",
       "sections": "Sections",
+      "sectors": "Services",
       "dms": "Messages directs",
       "channels": "Canaux"
     },
@@ -985,6 +986,9 @@
       "routine_paused_one": "Routine en pause",
       "routine_paused_many": "Routines en pause",
       "routine_paused_other": "Routines en pause",
+      "routine_script_one": "Routine devenue une habitude",
+      "routine_script_many": "Routines devenues des habitudes",
+      "routine_script_other": "Routines devenues des habitudes",
       "routine_stalled_one": "Routine en attente de l'ordinateur",
       "routine_stalled_many": "Routines en attente de l'ordinateur",
       "routine_stalled_other": "Routines en attente de l'ordinateur",
@@ -1183,7 +1187,8 @@
       "computers": "appareils, machines, ordinateur, téléphone",
       "storage": "fichiers, S3, stockage",
       "import": "exporter, importer, migrer",
-      "audit": "journal, historique"
+      "audit": "journal, historique",
+      "captcha": "captcha, vérification, navigateur, HTTPS, quota"
     }
   },
   "homeLayout": {
@@ -3538,6 +3543,9 @@
       "minutes_one": "{{count}} min",
       "minutes_many": "{{count}} min",
       "minutes_other": "{{count}} min",
+      "seconds_one": "{{count}} seconde",
+      "seconds_many": "{{count}} secondes",
+      "seconds_other": "{{count}} secondes",
       "actionItems": "Prochaines étapes",
       "decisions": "Décisions",
       "summary": "Résumé",

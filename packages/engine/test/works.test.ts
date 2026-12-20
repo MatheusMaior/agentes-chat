@@ -658,6 +658,35 @@ test("waiting: no timer while it waits, the line says on what, and it starts ove
   expect(Date.parse(view?.nextUpdateAt ?? "")).toBe(now.getTime() + 10 * 60_000);
 });
 
+test("waiting on an approval, the view says whom it was asked of: the agent's owner, not every admin", async () => {
+  f = await setup();
+  const run = await working("@dev roda a migração");
+  const { work } = await moved(run);
+  const ana = await addMember(f.db, f.org.id, "admin", "ana");
+  await f.db.update(schema.agentRuns).set({ status: "waiting_approval" }).where(eq(schema.agentRuns.id, run.id));
+  expect((await workView(f.db, f.org.id, work.id))?.approval).toEqual({ askedOf: [] });
+  await f.db.insert(schema.approvals).values({
+    orgId: f.org.id,
+    runId: run.id,
+    agentId: run.agentId,
+    channelId: f.general.id,
+    threadRootId: work.anchorMessageId,
+    toolUseId: "tu-1",
+    tool: "deploy",
+    scope: "deploy",
+    params: {},
+    actionHash: "h-1",
+    title: "Deploy",
+    ownerUserId: f.owner.id,
+    expiresAt: new Date(Date.now() + 3600_000),
+  });
+  const view = await workView(f.db, f.org.id, work.id);
+  expect(view?.approval).toEqual({ askedOf: [f.owner.id] });
+  expect(view?.approval?.askedOf).not.toContain(ana.id);
+  await f.db.update(schema.agentRuns).set({ status: "running" }).where(eq(schema.agentRuns.id, run.id));
+  expect((await workView(f.db, f.org.id, work.id))?.approval).toBeNull();
+});
+
 test("waiting on an answer, the view says what it asked, in one line and only while the question is open", async () => {
   f = await setup();
   const run = await working("@dev roda a migração");
@@ -1274,12 +1303,13 @@ async function twoPassedOn(anchorId: string, workId: string) {
 const jobIds = async () => [...(((await followUpJobs())[0]?.payload.messageIds ?? []) as string[])].sort();
 const jobInput = async () => (await followUpJobs())[0]?.payload as FollowUpInput;
 
-test("a work that read what its asker passed on to it gets one run where it reports, that may pass", async () => {
+test("a work that read what its asker passed on to it gets one run where it reports, that answers it before it may pass", async () => {
   f = await setup({
     workTools: true,
     toolSources: [createPassToolSource()],
     reply: (req) => {
       const said = lastText(req);
+      if (said.includes("Not passed")) return { chunks: ["As notas e o resumo já estão no relatório acima."] };
       if (said.includes(FOLLOW_UP_HEAD))
         return { chunks: [], toolUses: [{ name: "pass", input: { reason: "a work já fez" } }] };
       if (said.includes(PASSED_ON_NOTE))
@@ -1320,23 +1350,37 @@ test("a work that read what its asker passed on to it gets one run where it repo
     { workId: work.id, runId: run.id, messageIds: [asked.id] },
   ]);
 
-  // Where the work reported, for its asker: it read their words and the report, and passed.
+  // Where the work reported, for its asker: it read their words, by id, and the report; its pass was refused until it
+  // answered them.
   const [notice] = await followUpNotices();
   expect(notice).toMatchObject({ channelId: f.general.id, threadId: null, authorAgentId: f.agent.id });
   expect(notice?.body.length).toBeLessThan(100);
   expect(notice?.meta.notice).toMatchObject({
-    refs: { workId: work.id, endRunId: run.id, personId: f.owner.id, title: "Migração da cobrança" },
+    refs: {
+      workId: work.id,
+      endRunId: run.id,
+      personId: f.owner.id,
+      title: "Migração da cobrança",
+      asks: asked.id,
+    },
   });
   const followUp = (await runs()).find((r) => r.triggerMessageId === notice?.id);
   if (!followUp) throw new Error("no follow-up run");
   expect(await runAuthority(f.db, followUp)).toEqual({ kind: "person", personId: f.owner.id });
-  const read = requests.find((r) => r.includes(FOLLOW_UP_HEAD)) ?? "";
+  const calls = f.provider.calls.map((c) => c.request);
+  const read = calls.map(lastText).find((r) => r.includes(FOLLOW_UP_HEAD)) ?? "";
   expect(read).toContain("Migração da cobrança");
-  expect(read).toContain("[ana]: depois escreve as notas da versão");
-  expect(read).toContain("didn't say why not");
-  expect(read).toContain("says it waits on them, pass");
-  expect(followUp).toMatchObject({ status: "done", replyMessageId: null });
-  expect((await messages()).filter((m) => m.agentRunId === followUp.id)).toEqual([]);
+  expect(read).toContain(`(message ${asked.id}) [ana]: depois escreve as notas da versão`);
+  expect(read).toContain("Each of these messages needs your answer now");
+  expect(read).toContain("pass is refused until each has your answer");
+  const woken = calls.find((r) => lastText(r).includes(FOLLOW_UP_HEAD));
+  expect(JSON.stringify(woken)).toContain("None of them is answered yet");
+  expect(JSON.stringify(woken)).not.toContain("Nobody called you by name");
+  const refused = calls.map(lastText).find((r) => r.includes("Not passed")) ?? "";
+  expect(refused).toContain(asked.id);
+  const [answer] = (await messages()).filter((m) => m.agentRunId === followUp.id);
+  expect(answer?.body).toBe("As notas e o resumo já estão no relatório acima.");
+  expect(await runById(followUp.id)).toMatchObject({ status: "done", replyMessageId: answer?.id });
   // Its job again, as after a lease that ran out: nothing more.
   expect(await followUpWork(deps(), f.org.id, await jobInput())).toEqual([]);
   expect(await followUpNotices()).toHaveLength(1);
@@ -1424,8 +1468,28 @@ test("a follow-up does what the work left undone, as the person who asked, where
   expect(followUp?.replyMessageId).toBe(answer?.id as string);
   expect(await runAuthority(f.db, followUp as AgentRun)).toEqual({ kind: "person", personId: bia.id });
   const read = f.provider.calls.map((c) => lastText(c.request)).find((r) => r.includes(FOLLOW_UP_HEAD)) ?? "";
-  expect(read).toContain("Do now what they asked that the work didn't do and didn't say why not");
+  expect(read).toContain("Each of these messages needs your answer now");
   expect(work.requestedByUserId).toBe(f.owner.id);
+});
+
+test("a follow-up can't end quiet with the silence word while what was passed on to the work waits on it", async () => {
+  f = await setup({
+    workTools: true,
+    toolSources: [createPassToolSource()],
+    reply: (req) => {
+      const said = lastText(req);
+      if (said.includes("You were addressed directly")) return { chunks: ["O resumo está postado no #time."] };
+      return said.includes(FOLLOW_UP_HEAD) ? { chunks: ["NO_REPLY"] } : { chunks: ["?"] };
+    },
+  });
+  const { run } = await passedOn();
+  await endWork(deps(), await finishRun(run.id), "done");
+  await f.db.delete(schema.outbox).where(eq(schema.outbox.kind, "agent_run.execute"));
+  await drainOutbox(f.db, f.handlers);
+  const [notice] = await followUpNotices();
+  const followUp = (await runs()).find((r) => r.triggerMessageId === notice?.id);
+  const [answer] = (await messages()).filter((m) => m.agentRunId === followUp?.id);
+  expect(answer?.body).toBe("O resumo está postado no #time.");
 });
 
 test("a follow-up of an ask bridged in from an outside chat answers for them, never as their own words (ADR 0250)", async () => {
@@ -1673,8 +1737,43 @@ test("a long message passed on is quoted cut, and the notice carries a short bod
   if (!notice) throw new Error("no follow-up");
   expect(notice.body.length).toBeLessThan(100);
   const text = (notice.meta.notice as { text: string }).text;
-  expect(text).toStartWith("[ana]: depois posta isto no #time: xxx");
+  expect(text).toStartWith(`(message ${asked}) [ana]: depois posta isto no #time: xxx`);
   expect(text.length).toBeLessThan(4100);
+});
+
+test("a follow-up's pass is refused while one of the asks passed on to the work has no answer of its own", async () => {
+  f = await setup({ workTools: true });
+  const run = await working("@dev roda a migração da cobrança");
+  const { work, anchor } = await moved(run, { title: "Migração da cobrança" });
+  const asks = await twoPassedOn(anchor.id, work.id);
+  await endWork(deps(), await finishRun(run.id), "done");
+  await f.db.delete(schema.outbox).where(eq(schema.outbox.kind, "agent_run.execute"));
+  const [notice] = await followUpWork(deps(), f.org.id, await jobInput());
+  if (!notice) throw new Error("no follow-up");
+  const followUp = (await runs()).find((r) => r.triggerMessageId === notice.id) as AgentRun;
+  expect((notice.meta.notice as { refs: { asks: string } }).refs.asks.split(",").sort()).toEqual(asks);
+  const ctx = { db: f.db, orgId: f.org.id, runId: followUp.id, agentId: f.agent.id } as never;
+  const [pass] = await createPassToolSource().tools(ctx);
+  if (!pass) throw new Error("no pass");
+  const tryPass = (answered: string[]) => pass.execute({ reason: "o relatório cobre", answered }, ctx);
+
+  // The incident: a pass with nothing said, as if the work's report had covered all of them.
+  const blind = await tryPass([]);
+  expect(blind.isError).toBe(true);
+  for (const id of asks) expect(blind.content).toContain(id);
+  // Naming them all without having answered any here: still refused.
+  expect((await tryPass(asks)).isError).toBe(true);
+  await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId: f.general.id,
+    author: { type: "agent", agentId: f.agent.id, runId: followUp.id, hop: followUp.hop },
+    body: "Notas da versão escritas. O link eu não mando: falta o endereço do cliente.",
+  });
+  const partial = await tryPass([asks[0] as string]);
+  expect(partial.isError).toBe(true);
+  expect(partial.content).toContain(asks[1] as string);
+  expect(partial.content).not.toContain(asks[0] as string);
+  expect(await tryPass(asks)).toMatchObject({ data: { passed: { reason: "o relatório cobre" } } });
 });
 
 test("a work nobody passed anything on to gets no follow-up, at its end or at a stop", async () => {
@@ -1980,7 +2079,7 @@ test("a person stops the work while it waits on an approval: what didn't reach i
   for (const n of notices) {
     expect(n.meta.notice).toMatchObject({ refs: { stopped: "1" } });
     expect(noticeText(n.meta, true)).toContain("was stopped by a person");
-    expect(noticeText(n.meta, true)).toContain("Do now what still makes sense of what they asked");
+    expect(noticeText(n.meta, true)).toContain("do what still makes sense of what they asked, now that it was stopped");
   }
   expect((await followUpJobs())[0]?.payload.stopped).toBe(true);
   expect((await messages()).find((m) => m.id === anchor.id)?.meta.heldAsks).toBeUndefined();

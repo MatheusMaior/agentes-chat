@@ -23,14 +23,17 @@ import { systemLocale } from "./strings";
 
 export {
   type AppLocale,
+  autoLocale,
   DEFAULT_LOCALE,
   detectedLocale,
+  keepSiteLocale,
   LOCALE_PREF,
   loadDesktopI18n,
   loadDesktopLocale,
   loadDesktopStrings,
   locales,
   pickLocale,
+  SITE_LOCALE_PREF,
   switchDesktopLocale,
   systemLocale,
 } from "./runtime";

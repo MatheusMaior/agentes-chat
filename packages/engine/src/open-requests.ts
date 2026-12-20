@@ -1,9 +1,11 @@
-import { and, type Executor, eq, gt, rowsOf, schema, sql } from "@agenteschat/db";
+import { and, desc, type Executor, eq, gt, rowsOf, schema, sql } from "@agenteschat/db";
 import { UUID } from "./authority";
 import { CONFIDENTIAL_STUB, confidentialThreadSql } from "./confidential";
-import { cutText } from "./format";
+import { ago, cutText, fromNow } from "./format";
+import { messageLink } from "./message-links";
+import { channelReaderSql, everyReaderSql } from "./task-access";
 
-const { agentQuestions, browserHandoffs, channels, messages, secretRequests } = schema;
+const { agentQuestions, approvals, browserHandoffs, channels, messages, secretRequests } = schema;
 
 /** A request for a person an agent made and nobody answered yet: help on one of its screens, a secret, a question. */
 export interface OpenRequest {
@@ -131,14 +133,100 @@ export const WITHDRAW_REQUEST_TOOL = "withdraw_request";
 export const WITHDRAW_RULE =
   "When the person picks another way, the need goes away, or you got what you needed another way, withdraw the request at once with `withdraw_request`: people stop waiting on it.";
 
+/** An approval card the agent asked for and nobody decided yet, anywhere in the workspace. */
+export interface OpenApproval {
+  id: string;
+  title: string;
+  tool: string;
+  channelName: string;
+  channelKind: string;
+  /** The card's permalink; null for a card with no message. */
+  link: string | null;
+  createdAt: Date;
+  expiresAt: Date;
+  /**
+   * False when its thread is confidential (ADR 0190), or when someone who reads this run's conversation may not read
+   * the one it was asked in (ADR 0017), or when no person reads this one (what is said there may reach whoever joins
+   * later): then only that a card waits is said, not what or where.
+   */
+  shown: boolean;
+}
+
+/** The most approval cards the block lists; it reads one more to say older ones wait too. */
+export const MAX_OPEN_APPROVALS = 8;
+
+/**
+ * The agent's own pending approval cards across the workspace, newest first: one statement on the approvals'
+ * `(org_id, status, created_at)` index. Whether each may be described here is decided in it too, for the few rows read.
+ */
+export async function openApprovalsOf(
+  db: Executor,
+  orgId: string,
+  agentId: string,
+  channelId: string,
+): Promise<OpenApproval[]> {
+  const rows = await db
+    .select({
+      id: approvals.id,
+      title: approvals.title,
+      tool: approvals.tool,
+      channelId: approvals.channelId,
+      messageId: approvals.messageId,
+      threadId: messages.threadId,
+      channelName: channels.name,
+      channelKind: channels.kind,
+      createdAt: approvals.createdAt,
+      expiresAt: approvals.expiresAt,
+      shown: sql<boolean>`(not ${confidentialThreadSql(sql`${approvals.orgId}`, sql`${approvals.threadRootId}`)}
+        and (${approvals.channelId} = ${channelId}::uuid
+          or (${channels.kind} = 'channel' and ${channels.visibility} = 'public')
+          or (exists (select 1 from ${everyReaderSql(sql`${orgId}::uuid`, sql`${channelId}::uuid`)} h)
+            and not exists (select 1 from ${everyReaderSql(sql`${orgId}::uuid`, sql`${channelId}::uuid`)} h
+              where not ${channelReaderSql(sql`${approvals.channelId}`, sql`h.user_id`)}))))`,
+    })
+    .from(approvals)
+    .innerJoin(channels, eq(channels.id, approvals.channelId))
+    .leftJoin(messages, and(eq(messages.orgId, approvals.orgId), eq(messages.id, approvals.messageId)))
+    .where(
+      and(
+        eq(approvals.orgId, orgId),
+        eq(approvals.status, "pending"),
+        eq(approvals.agentId, agentId),
+        gt(approvals.expiresAt, new Date()),
+      ),
+    )
+    .orderBy(desc(approvals.createdAt))
+    .limit(MAX_OPEN_APPROVALS + 1);
+  return rows.map(({ channelId: cid, messageId, threadId, ...r }) => ({
+    ...r,
+    shown: r.shown === true,
+    link: messageId ? messageLink(orgId, { id: messageId, channelId: cid, threadId }) : null,
+  }));
+}
+
+/** One card as the agent reads it: what, where, when; a hidden one only that it waits. */
+export function openApprovalLine(a: OpenApproval, now = Date.now()) {
+  const when = `asked ${ago(a.createdAt, now)}, expires ${fromNow(a.expiresAt, now)}`;
+  if (!a.shown) return `- a card in a private conversation, ${when}`;
+  const where = a.channelKind === "dm" ? "in a DM" : `in #${a.channelName}`;
+  return `- "${cutText(a.title, 200)}" (\`${a.tool}\`), ${where}${a.link ? ` (${a.link})` : ""}, ${when}`;
+}
+
 /** "# Your open requests", read every turn; null with none. */
-export function openRequestsBlock(rows: OpenRequest[]): string | null {
-  if (rows.length === 0) return null;
+export function openRequestsBlock(rows: OpenRequest[], cards: OpenApproval[] = [], now = Date.now()): string | null {
+  if (rows.length === 0 && cards.length === 0) return null;
   return [
     "# Your open requests",
-    "What you asked people for and nobody answered yet:",
-    ...rows.map(openRequestLine),
-    WITHDRAW_RULE,
+    ...(rows.length > 0
+      ? ["What you asked people for and nobody answered yet:", ...rows.map(openRequestLine), WITHDRAW_RULE]
+      : []),
+    ...(cards.length > 0
+      ? [
+          "Your approval cards nobody decided yet, in the whole workspace, newest first. A person decides each on its card and it expires by itself: when someone asks about one, point to it instead of asking for the same action again.",
+          ...cards.slice(0, MAX_OPEN_APPROVALS).map((a) => openApprovalLine(a, now)),
+          ...(cards.length > MAX_OPEN_APPROVALS ? ["- and older ones"] : []),
+        ]
+      : []),
   ].join("\n");
 }
 

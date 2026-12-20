@@ -7,6 +7,7 @@ import {
   Button,
   CloseButton,
   GroupHeading,
+  HandChip,
   Icon,
   type IconName,
   MoreMenu,
@@ -21,13 +22,16 @@ import { MenuEntries } from "@/components/DesktopMenus";
 import { NavToggle } from "@/components/NavDrawer";
 import { useOrg } from "@/components/org-context";
 import { ProfileTrigger } from "@/components/ProfileCard";
+import { useDirectory } from "@/hooks/useDirectory";
+import { lookOf } from "@/lib/look";
 import { usePageTitle } from "@/lib/page-title";
 import { ChannelPage } from "@/pages/ChannelPage";
 import { useCallState, useCalls } from "./CallProvider";
 import { CallClock, CallStage, useStageMembers } from "./CallStage";
 import { useCallName, useTileMenu } from "./CallTile";
 import { ConversationCall } from "./ConversationCall";
-import { useConversationName, useIsDm } from "./conversation";
+import { useConversationName, useIsDm, useOpenConversation } from "./conversation";
+import { RecordingBadge } from "./recording";
 
 type Side = "chat" | "people";
 
@@ -51,6 +55,8 @@ function CallPerson({
   const mine = member.kind === "person" && member.id === meId;
   const profile = useRef<HTMLSpanElement>(null);
   const menu = useTileMenu(member, name, profile);
+  const place = useCallState((s) => raisedHands(s.members).findIndex((m) => m.identity === member.identity) + 1);
+  const agent = useDirectory(useOrg().org.id).anyAgent(member.id);
   return (
     <li className="call-person ac-mediarow" data-joining={joining || undefined}>
       <span ref={profile} className="ac-mediarow__face">
@@ -81,7 +87,11 @@ function CallPerson({
               onClick={calls?.toggleHand}
             />
           ) : (
-            <Icon name="hand" size={16} label={t("call.tile.handRaised", { name })} />
+            <HandChip
+              place={place || undefined}
+              color={member.kind === "agent" ? lookOf(agent)?.color : undefined}
+              label={place ? t("call.tile.handPlace", { name, place }) : t("call.tile.handRaised", { name })}
+            />
           ))}
         {(joining || isAtWork(member.activity)) && (
           <PixelSpinner size={14} label={joining ? t("call.joiningSoon", { name }) : t("call.chip.thinking")} />
@@ -158,6 +168,18 @@ export function CallPage({ channelId }: { channelId: string }) {
   const status = useCallState((s) => s.status);
   const startedAt = useCallState((s) => s.startedAt);
   const { members, joining } = useStageMembers(channelId);
+  // Left, ended or failed to start here: its conversation says so at its top, never a page with nothing on it.
+  const left = useCallState(
+    (s) =>
+      s.channelId === channelId &&
+      s.callId === null &&
+      s.status !== "connecting" &&
+      (s.ended !== null || s.problem !== null),
+  );
+  const openConversation = useOpenConversation();
+  useEffect(() => {
+    if (left) openConversation(channelId, undefined, { replace: true });
+  }, [left, channelId, openConversation]);
   const channel = useChannels(org.id).data?.find((c) => c.id === channelId);
   const place = useConversationName()(channelId);
   const dm = useIsDm()(channelId);
@@ -202,6 +224,7 @@ export function CallPage({ channelId }: { channelId: string }) {
                   </span>
                 )}
                 {count > 0 && <span>{t("call.people", { count })}</span>}
+                <RecordingBadge channelId={channelId} size="sm" />
               </span>
             )}
           </div>
@@ -249,7 +272,7 @@ export function CallPage({ channelId }: { channelId: string }) {
       <div className="call-page__body">
         {inCall ? (
           <CallStage channelId={channelId} onMore={() => setSide("people")} />
-        ) : (
+        ) : left ? null : (
           <div className="call-page__join">
             <ConversationCall channelId={channelId} voice />
           </div>

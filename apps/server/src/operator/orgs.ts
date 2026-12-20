@@ -305,9 +305,19 @@ const LookState = z
   })
   .openapi("OperatorLookState");
 
+const JevCheck = z
+  .object({
+    state: z.enum(["off", "ok", "invalid", "no_credit"]).openapi({
+      description:
+        "`off`: no key. `invalid`: TypeSafe or OpenRouter refused the key. `no_credit`: its account is out of credit. A limit, an outage or no answer within 5 s leaves the state as it was, `ok` until a call said otherwise.",
+    }),
+    via: z.enum(["typesafe", "openrouter"]).nullable().openapi({ description: "Where Jev is called and paid." }),
+  })
+  .openapi("OperatorJevCheck");
+
 export function registerOperatorOrgs(
   api: OpenAPIHono,
-  { db, version, humanCheck, eventLoopLag, pubsub, blobs }: OperatorDeps,
+  { db, version, humanCheck, eventLoopLag, pubsub, blobs, jev }: OperatorDeps,
 ) {
   const started = new Date();
   api.openapi(
@@ -377,6 +387,22 @@ export function registerOperatorOrgs(
         },
         200,
       );
+    },
+  );
+
+  api.openapi(
+    createRoute({
+      method: "post",
+      path: "/jev/check",
+      tags,
+      summary: "Asks Jev with the installation's key now, and says whether the key works",
+      description:
+        "One tiny real call (about 50 tokens), so out of credit shows whichever process met it: Jev's state is each process's own, in memory. A key found working again is used again at once by this process.",
+      responses: { 200: json(JevCheck), 401: errors[401] },
+    }),
+    async (c) => {
+      const view = jev ? await jev.check() : { state: "off" as const, via: null };
+      return c.json({ state: view.state, via: view.via }, 200);
     },
   );
 

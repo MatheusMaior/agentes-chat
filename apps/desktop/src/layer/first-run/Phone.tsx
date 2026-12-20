@@ -1,5 +1,5 @@
 /**
- * "Done, take it to your phone" (ADR 0265 §3): once agentes.chat runs here and people reach it, the phone's code beside
+ * "Sign in on your phone" (ADR 0311): once agentes.chat runs here and people reach it, the phone's code beside
  * its steps (Tailscale on the phone too when it is the way here; an address of the person's own needs nothing more,
  * ADR 0265 §4), and the address people use with Copy. The code is a one-time sign-in made with this window's own
  * session (`phoneLink`), asked again before it runs out while it shows. One button: Open agentes.chat, which is also
@@ -95,50 +95,61 @@ export function Phone({ onDone }: { onDone: () => void }) {
       screen="done"
       step={t("desktop.first.run.flow")}
       title={t("desktop.first.run.doneTitle")}
-      // One way on: opening agentes.chat is also how the phone is left for later.
+      lead={failed ? undefined : t("desktop.first.run.qrPrivate")}
+      quiet={
+        failed && (
+          <Button
+            icon="refresh"
+            onClick={() => {
+              setFailed(false);
+              setRound((n) => n + 1);
+            }}
+          >
+            {t("desktop.common.retry")}
+          </Button>
+        )
+      }
+      // The desktop is ready even while the phone cannot sign in.
       action={
         <Button variant="primary" autoFocus onClick={onDone}>
           {t("desktop.first.run.open")}
         </Button>
       }
     >
-      <div className="dk-first__phone">
-        <span className="dk-first__qr" data-state={link ? "ready" : failed ? "failed" : "loading"}>
-          {link ? (
-            <QrCode text={link.link} label={t("desktop.first.run.qrLabel")} />
-          ) : failed ? (
-            <Icon name="alert" size={20} />
-          ) : (
-            <PixelSpinner size={16} color="sky" />
-          )}
-        </span>
-        {/* Titles only: why Tailscale too waits behind its ⓘ. */}
-        <ol className="dk-first__numbered">
-          <li>
-            <b>{t("desktop.first.run.phone1")}</b>
-          </li>
-          {way === "tailscale" && (
-            <li>
-              <span className="ac-hintline">
-                <b>{t("desktop.first.run.phone2")}</b>
-                <InfoHint name={t("common.about", { label: t("desktop.first.run.phone2") })}>
-                  {t("desktop.first.run.phone2Text")}
-                </InfoHint>
-              </span>
-            </li>
-          )}
-          <li>
-            <b>{t("desktop.first.run.phone3")}</b>
-          </li>
-        </ol>
-      </div>
-      {failed && (
-        <p className="dk-honest dk-first__problem" role="alert">
-          {t("desktop.first.run.qrFailed")}{" "}
-          <button type="button" className="ac-link dk-link" onClick={() => setRound((n) => n + 1)}>
-            {t("desktop.common.retry")}
-          </button>
+      {failed ? (
+        <p className="dk-honest dk-first__problem ac-iconline" role="alert">
+          <Icon name="alert" size={16} />
+          <span>{t("desktop.first.run.qrFailed")}</span>
         </p>
+      ) : (
+        <div className="dk-first__phone">
+          <span className="dk-first__qr" data-state={link ? "ready" : "loading"}>
+            {link ? (
+              <QrCode text={link.link} label={t("desktop.first.run.qrLabel")} />
+            ) : (
+              <PixelSpinner size={16} color="sky" />
+            )}
+          </span>
+          {/* Titles only: why Tailscale too waits behind its ⓘ. */}
+          <ol className="dk-first__numbered">
+            <li>
+              <b>{t("desktop.first.run.phone1")}</b>
+            </li>
+            {way === "tailscale" && (
+              <li>
+                <span className="ac-hintline">
+                  <b>{t("desktop.first.run.phone2")}</b>
+                  <InfoHint name={t("common.about", { label: t("desktop.first.run.phone2") })}>
+                    {t("desktop.first.run.phone2Text")}
+                  </InfoHint>
+                </span>
+              </li>
+            )}
+            <li>
+              <b>{t("desktop.first.run.phone3")}</b>
+            </li>
+          </ol>
+        </div>
       )}
       {link && (
         <p className="dk-first__addr">
@@ -162,7 +173,7 @@ export function Phone({ onDone }: { onDone: () => void }) {
           <span className="dk-first__glyph" aria-hidden="true">
             <Icon name="key" size={16} />
           </span>
-          <span>{t("desktop.server.noPassword")}</span>
+          <span>{t("desktop.first.run.password")}</span>
           <button
             type="button"
             className="ac-link dk-link"

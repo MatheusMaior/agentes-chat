@@ -89,11 +89,10 @@ const openMenu = async () => {
   await settle(4);
   return screen().getAllByRole("menu")[0] as HTMLElement;
 };
-/** The menu's rows, under my face on top (an item too: it changes my photo). */
+/** The menu's rows. */
 const names = (menu: HTMLElement) =>
   within(menu)
     .getAllByRole("menuitem")
-    .filter((i) => !i.matches(".ac-face-edit"))
     .map((i) => i.textContent);
 
 /** Sua conta's card of your plans, by its words (null: none). */
@@ -210,7 +209,13 @@ describe("the account menu", () => {
   test("holds no AI account, near its limit or at it: one line each, that plan's state is in Configurações › Uso", async () => {
     for (const usage of [used(12, 79), used(86, 40), used(100, 40)]) {
       await go("settings", onPlans(), [{ ...TEAM, usage }]);
-      expect(names(await openMenu())).toEqual(["Definir status", "Editar perfil", "Configurações", "Sair"]);
+      expect(names(await openMenu())).toEqual([
+        "Definir status",
+        "Editar perfil",
+        "Configurações",
+        "Abrir em outro dispositivo",
+        "Sair",
+      ]);
       cleanup();
     }
   });
@@ -267,7 +272,7 @@ describe("the account card", () => {
     );
     const lines =
       name.line / 2 + capTop * adjust * name.size + line.line / 2 + (capTop - 2 * capMid) * adjust * line.size;
-    const face = px(of(layout, ".sidebar__me > .sidebar__user > .ac-avatar", "height"));
+    const face = px(of(layout, ".sidebar__me-face", "height"));
     expect(Math.abs(lines - face)).toBeLessThan(0.5);
     // A name alone is no taller than the face: the card keeps its height while your line loads.
     expect(name.line).toBeLessThanOrEqual(face);
@@ -279,9 +284,9 @@ describe("the account card", () => {
     const layout = topLevel(await read("apps/web/src/layout.css"));
     const height = (selector: string) => px(of(layout, selector, "height"));
     const padding = (selector: string) => px(of(layout, selector, "padding"));
-    expect(
-      height(".sidebar__me > .sidebar__user > .ac-avatar") + 2 * padding('.sidebar[data-rail="true"] .sidebar__user'),
-    ).toBe(height(".sidebar__org-mark") + 2 * padding('.sidebar[data-rail="true"] .sidebar__org .sidebar__org-button'));
+    expect(height(".sidebar__me-face") + 2 * padding('.sidebar[data-rail="true"] .sidebar__user')).toBe(
+      height(".sidebar__org-mark") + 2 * padding('.sidebar[data-rail="true"] .sidebar__org .sidebar__org-button'),
+    );
   });
 });
 

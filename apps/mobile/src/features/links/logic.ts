@@ -20,6 +20,7 @@ export type AppHref =
   | `/chat/${string}?end=1`
   | `/chat/${string}?thread=${string}&end=1`
   | `/approval/${string}`
+  | `/question/${string}`
   | `/mission/${string}`
   | `/chat/${string}?handoff=${string}`
   | `/chat/${string}?thread=${string}&handoff=${string}`
@@ -299,7 +300,12 @@ export function notificationHref(
 ): AppHref | null {
   const s = n.source;
   if (n.kind === "computer_ready") return computerReadyHref(ai);
-  if (ROUTINE_TROUBLE.has(n.kind) || (n.kind === "routine_finished" && !s.messageId && !s.threadId))
+  // A routine that now runs as a script (ADR 0317) opens too, where its screen says it with "Voltar ao agente".
+  if (
+    ROUTINE_TROUBLE.has(n.kind) ||
+    n.kind === "routine_script" ||
+    (n.kind === "routine_finished" && !s.messageId && !s.threadId)
+  )
     return routineHref(s.routineId);
   // Asking for one more browser profile: the agent's page, where its browsers are.
   if (n.kind === "agent_unreached" || n.kind === "browser_profile_request" || n.kind === "desktop_taken")
@@ -394,6 +400,13 @@ export function notificationHref(
   }
   if (isSafeId(s.missionId)) return `/mission/${s.missionId}`;
   return null;
+}
+
+/** From the inbox list or summary, a pending question opens its answer screen by notification id.
+ * A push and the question's own conversation link still use notificationHref. */
+export function waitingHref(n: AppNotification, ai?: Pick<AiStatus, "any" | "agents">): AppHref | null {
+  if (n.kind === "agent_question" && n.source.questionId && isSafeId(n.id)) return `/question/${n.id}`;
+  return notificationHref(n, ai);
 }
 
 /**

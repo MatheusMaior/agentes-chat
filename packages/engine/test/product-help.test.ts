@@ -49,6 +49,15 @@ describe("product_help: the help pages for agents", () => {
     );
   });
 
+  test("how to share a personal skill and how to ask for a team skill in chat", () => {
+    const pt = productHelp("como compartilhar minha skill pessoal com o time pelo chat?", "pt-BR", "cloud");
+    expect(links(pt)[0]).toBe("https://agentes.chat/pt/docs/overview#skills");
+    expect(pt).toContain("Todo o time");
+    const en = productHelp("create a team skill in chat", "en", "selfhost");
+    expect(links(en)[0]).toBe("https://agentes.chat/docs/overview#skills");
+    expect(en).toContain("Just me");
+  });
+
   test("where departments are managed and how duplicates are merged, in Portuguese and English", () => {
     expect(links(productHelp("onde ficam os setores? tem setor duplicado", "pt-BR", "cloud"))[0]).toBe(
       "https://agentes.chat/pt/docs/overview#sectors",

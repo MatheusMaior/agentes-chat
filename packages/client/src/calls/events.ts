@@ -110,7 +110,10 @@ export function callRecordingEventOf(event: { type: string }): CallRecordingEven
     callId: e.callId,
     channelId: e.channelId,
     change: e.change as CallRecordingEvent["change"],
-    by: by?.kind === "person" && typeof by.id === "string" ? { kind: "person", id: by.id } : null,
+    by:
+      (by?.kind === "person" || by?.kind === "agent") && typeof by.id === "string"
+        ? { kind: by.kind, id: by.id }
+        : null,
     reason:
       typeof e.reason === "string" && RECORDING_REASONS.has(e.reason)
         ? (e.reason as CallRecordingEvent["reason"])
@@ -158,9 +161,9 @@ export function callRecordingUpdateOf(event: {
 export function callMediaOf(event: { type: string }, callId: string): CallMediaList | null {
   const e = event as { type: string; callId?: unknown; list?: Partial<CallMediaList> };
   if (e.type !== CALL_MEDIA || e.callId !== callId || !e.list) return null;
-  const { version, members, tracks } = e.list;
+  const { version, members, tracks, marks } = e.list;
   if (typeof version !== "number" || !Array.isArray(members) || !Array.isArray(tracks)) return null;
-  return { version, members, tracks };
+  return { version, members, tracks, ...(marks && typeof marks === "object" ? { marks } : {}) };
 }
 
 /** `call.room` for this call: agents' faces, captions and activity, still to be read one by one. */

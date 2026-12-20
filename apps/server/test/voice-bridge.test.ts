@@ -63,12 +63,15 @@ beforeAll(async () => {
 });
 afterAll(() => t.close());
 
+/** What the bridge logged at info, by message. */
+const logged: { msg: string; fields: Record<string, unknown> }[] = [];
+
 const listener = () => {
   const fetch = operatorFetch({
     db: t.db,
     config: t.config,
     version: "test",
-    log: createLogger("error"),
+    log: { ...createLogger("error"), info: (msg, fields) => void logged.push({ msg, fields: fields ?? {} }) },
     calls: t.engine.calls,
     surface: t.services,
   });
@@ -156,6 +159,34 @@ test("the agents' live events and media lists go to the people in the call; a st
     tracks: [{ identity: `u:${userId}`, name: "mic", gen: 1, muted: false, layers: [] }],
   };
   await call(`${VOICE_PREFIX}/events`, VOICE, { json: { events: [{ id: "m1", type: "media", callId, list }] } });
+  expect(got.find((e) => e.type === "call.media")).toEqual({ type: "call.media", callId, list });
+});
+
+test("an sfu call carries the same marks and moments as a room: hands, quieted agents, reactions, walks, longer work", async () => {
+  const me = (await (await owner("/api/app/me")).json()) as { id?: string; user?: { id: string } };
+  const userId = me.user?.id ?? me.id ?? "";
+  const got: Record<string, unknown>[] = [];
+  t.adapters.pubsub.subscribe(userTopic(org.orgId, userId), (e) => got.push(e as (typeof got)[number]));
+  const agent = `a:${org.agentId}`;
+  const moments = [
+    { from: agent, kind: "face", face: { k: "react", r: "other-screen" } },
+    { from: agent, kind: "face", face: { k: "walk", to: "a:another-agent", at: 1_765_000_000_000 } },
+    { from: agent, kind: "face", face: { k: "walk", to: null, at: 1_765_000_008_000 } },
+    { from: agent, kind: "activity", activity: "working" },
+  ];
+  const res = await call(`${VOICE_PREFIX}/room`, VOICE, { json: { callId, events: moments } });
+  expect(await res.json()).toEqual({ ok: true });
+  expect(got.find((e) => e.type === "call.room")?.events).toEqual(moments);
+  const list = {
+    version: 2,
+    members: [`u:${userId}`, agent],
+    tracks: [],
+    marks: {
+      [`u:${userId}`]: { hand: 1_765_000_000_000 },
+      [agent]: { hand: null, quiet: true, screen: true, camera: false, scene: "cabin" },
+    },
+  };
+  await call(`${VOICE_PREFIX}/events`, VOICE, { json: { events: [{ id: "m2", type: "media", callId, list }] } });
   expect(got.find((e) => e.type === "call.media")).toEqual({ type: "call.media", callId, list });
 });
 
@@ -288,7 +319,10 @@ test("a spoken answer sees the screen a person shares, as a look's result after 
   const [first, answer, words, look, seen] = request?.messages ?? [];
   expect(first?.content).toBe("Owner: hi Dev");
   expect(answer?.content).toBe("Hi!");
-  expect(words?.content).toEqual([{ type: "text", text: "Owner: can you see my screen?", cache: true }]);
+  expect(words?.content).toEqual([
+    { type: "text", text: "Owner: can you see my screen?", cache: true },
+    { type: "text", text: expect.stringMatching(/^# Now\n/) },
+  ]);
   expect(look).toEqual({
     role: "assistant",
     content: [{ type: "tool_use", id: "call_screen", name: "look_at_shared_screen", input: {} }],
@@ -407,11 +441,12 @@ test("work handed over keeps the speaker's own shared screen as their file on th
 
 test("who answers a turn: the router's judge, when chosen, picks among the agents in the call, everyone or nobody", async () => {
   const other = crypto.randomUUID();
-  const who = (turn: string, agentId = org.agentId) =>
+  const who = (turn: string, agentId = org.agentId, possiblySaid?: string) =>
     call(`${VOICE_PREFIX}/who`, VOICE, {
       json: {
         callId,
         agentId,
+        ...(possiblySaid ? { possiblySaid } : {}),
         speaker: "Walter Demo",
         turn,
         recent: [{ from: "Dev", text: "Pronto." }],
@@ -426,6 +461,12 @@ test("who answers a turn: the router's judge, when chosen, picks among the agent
   const answer = async (turn: string) => ((await (await who(turn)).json()) as { answer: string[] }).answer;
   expect(await answer("Tá, Dev, você consegue compartilhar a tela aí?")).toEqual([org.agentId]);
   expect(await answer("o Dev me mandou mensagem no privado")).toEqual([]);
+  // Each pick is logged with its reason and time, never the turn's words: a turn nobody answered can be traced here.
+  const picks = logged.filter((l) => l.msg === "voice who").map((l) => l.fields);
+  expect(picks.at(-2)).toMatchObject({ callId, answer: [org.agentId], reason: expect.stringMatching(/^agent /) });
+  expect(picks.at(-1)).toMatchObject({ callId, answer: [], reason: expect.stringMatching(/^nobody /) });
+  expect(typeof picks.at(-1)?.ms).toBe("number");
+  expect(JSON.stringify(picks)).not.toContain("privado");
   expect(await answer("Bom dia, pessoal!")).toEqual([org.agentId, other]);
   expect(t.engine.calls?.whoModel).toBe("router");
   // The router's calibrated judge decides, for the workspace and the agent expected to answer, and waits up to 1.4 s.
@@ -437,6 +478,10 @@ test("who answers a turn: the router's judge, when chosen, picks among the agent
     timeoutMs: 1400,
   });
   expect(whoAsked[0]?.state).toMatchObject({ turn: "Tá, Dev, você consegue compartilhar a tela aí?" });
+  expect(whoAsked[0]?.state).not.toHaveProperty("possiblySaid");
+  // The name the service heard in the turn, misheard or not, reaches the judge.
+  await who("Deve, qual é o prazo?", org.agentId, "Dev");
+  expect(whoAsked.at(-1)?.state).toMatchObject({ turn: "Deve, qual é o prazo?", possiblySaid: "Dev" });
   // No answer in time: a conflict, and nobody answers the turn.
   const slow = await who("slow");
   expect(slow.status).toBe(409);

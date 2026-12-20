@@ -2447,12 +2447,26 @@ const AUDIO_MAX_BYTES = 25 * 1024 * 1024;
 async function audioForModel(deps: ArtifactDeps, a: ArtifactRow, v: VersionRow, audio: Uint8Array): Promise<ModelFile> {
   const store = await deps.blobs.forConfig(a.orgId, v.storageConfigId);
   const kept = await store.get(transcriptKey(v.blobKey)).catch(() => null);
-  const heard = (text: string): ModelFile => ({
-    text,
-    note: "It is an audio file: what is said in it, transcribed, follows.",
-  });
-  if (kept) return heard(new TextDecoder().decode(kept.body));
-  const engines = deps.speech?.() ?? [];
+  if (kept) return { text: new TextDecoder().decode(kept.body), note: HEARD };
+  const heard = await hearForModel(deps.speech, audio, v.contentType, a.orgId);
+  if (heard.text !== undefined) {
+    await store
+      .put(transcriptKey(v.blobKey), new TextEncoder().encode(heard.text), { contentType: "text/plain; charset=utf-8" })
+      .catch(() => undefined);
+  }
+  return heard;
+}
+
+const HEARD = "It is an audio file: what is said in it, transcribed, follows.";
+
+/** An audio file's words from the speech service, as the AI that opens it reads them (`text` only when heard). */
+export async function hearForModel(
+  speech: ArtifactDeps["speech"],
+  audio: Uint8Array,
+  type: string,
+  orgId: string,
+): Promise<ModelFile> {
+  const engines = speech?.() ?? [];
   if (engines.length === 0) {
     return {
       note: "It is an audio file, and this server has no speech-to-text set up, so it can't be heard here. Tell the person exactly that: what it says written in a message would go through.",
@@ -2464,17 +2478,13 @@ async function audioForModel(deps: ArtifactDeps, a: ArtifactRow, v: VersionRow, 
     };
   }
   // A recording's type as stored: `.webm` and `.mp4` arrive typed as video though they hold sound here.
-  const contentType = v.contentType.replace(/^video\//, "audio/");
+  const contentType = type.replace(/^video\//, "audio/");
   try {
-    const words = await firstWords(engines, { audio, contentType, language: null, terms: [], orgId: a.orgId }, 30_000);
+    const words = await firstWords(engines, { audio, contentType, language: null, terms: [], orgId }, 30_000);
     if (!words) {
       return { note: "It is an audio file the speech service refused to transcribe. Tell the person exactly that." };
     }
-    const text = words.text || "(no words could be made out)";
-    await store
-      .put(transcriptKey(v.blobKey), new TextEncoder().encode(text), { contentType: "text/plain; charset=utf-8" })
-      .catch(() => undefined);
-    return heard(text);
+    return { text: words.text || "(no words could be made out)", note: HEARD };
   } catch (error) {
     return {
       note: `It is an audio file that couldn't be transcribed just now (${error instanceof Error ? error.message : String(error)}). Tell the person exactly that, and try again in a few minutes.`,

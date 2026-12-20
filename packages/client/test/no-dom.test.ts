@@ -32,7 +32,7 @@ const FORBIDDEN: [RegExp, string][] = [
   [/from\s+["']react-dom(\/[^"']*)?["']/, "react-dom"],
   // Only the plain TypeScript entry points checked below can be shared with the client.
   [
-    /from\s+["']@agenteschat\/ui(?!\/(?:markdown|agent-talk|bounded-map|camera\/catalog|chart-block|plan-state|presence\/status-icons|recurrence|timezones|widgets\/spec)["'])(\/[^"']*)?["']/,
+    /from\s+["']@agenteschat\/ui(?!\/(?:markdown|agent-talk|bounded-map|camera\/catalog|chart-block|plan-state|presence\/status-icons|recurrence|search|timezones|widgets\/spec)["'])(\/[^"']*)?["']/,
     "@agenteschat/ui",
   ],
   [/from\s+["']@tanstack\/react-router["']/, "@tanstack/react-router (web routing)"],
@@ -68,7 +68,8 @@ describe("@agenteschat/client stays platform-neutral", () => {
     ["presence/status-icons.ts", []],
     ["recurrence.ts", []],
     ["timezones.ts", ["./search"]],
-    ["search.ts", []], // Transitive dependency of timezones, not a client entry point.
+    // Folds case and accents for every search: the store's ranking (`lib/store-search.ts`) and timezones read it.
+    ["search.ts", []],
   ])("@agenteschat/ui's %s, shared with it, holds to the same rules", (file, imports) => {
     const source = code(readFileSync(join(SRC, "..", "..", "ui", "src", file), "utf8"));
     expect(FORBIDDEN.filter(([re]) => re.test(source)).map(([, what]) => what)).toEqual([]);

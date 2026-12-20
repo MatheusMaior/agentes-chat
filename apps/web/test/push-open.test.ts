@@ -400,7 +400,7 @@ const fakeWindow = (url: string): FakeWindow => ({
 async function loadWorker(windows: FakeWindow[]) {
   const source = await Bun.file(new URL("../public/sw.js", import.meta.url).pathname).text();
   const listeners = new Map<string, (event: unknown) => void>();
-  const shown: { title: string; options: { data: unknown; tag?: string } }[] = [];
+  const shown: { title: string; options: { data: unknown; tag?: string; requireInteraction?: boolean } }[] = [];
   const opened: string[] = [];
   const worker = {
     location: { origin: ORIGIN },
@@ -415,7 +415,10 @@ async function loadWorker(windows: FakeWindow[]) {
       },
     },
     registration: {
-      showNotification: async (title: string, options: { data: unknown; tag?: string }) => {
+      showNotification: async (
+        title: string,
+        options: { data: unknown; tag?: string; requireInteraction?: boolean },
+      ) => {
         shown.push({ title, options });
       },
       getNotifications: async () => [],
@@ -473,6 +476,13 @@ describe("the service worker", () => {
     await sw.push({ title: "z", url: "/api/app/me" });
     for (const { options } of sw.shown) await sw.click(options.data);
     expect(sw.opened).toEqual([`/org/${ORG}/routines`, "/", "/"]);
+  });
+
+  test("a call ringing stays on screen until it is answered or stops; other notices go away by themselves", async () => {
+    const sw = await loadWorker([]);
+    await sw.push({ ...PAYLOAD, data: { ...PAYLOAD.data, kind: "call_incoming" } });
+    await sw.push(PAYLOAD);
+    expect(sw.shown.map((n) => n.options.requireInteraction)).toEqual([true, undefined]);
   });
 
   test("ids that would leave the inbox's path are not trusted", async () => {

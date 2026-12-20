@@ -4,6 +4,7 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 setupDom();
 
 import type { Actor, Agent, Message } from "@agenteschat/client";
+import { ptBR } from "@agenteschat/i18n";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { setNavigateAway } from "@/lib/navigate";
 import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, meWithRole, NOW, ORG_ID, seedState, withChatPrefs } from "./fake-api";
@@ -917,7 +918,10 @@ describe("an agent's card to install or update a skill", () => {
     await open(state);
     await click(within(cardRow("Instalar uma skill")).getByRole("button", { name: "Instalar" }), 8);
     const install = dialog("Instalar skill") as HTMLElement;
-    expect(install.textContent).toContain("Só quem gerencia agentes adiciona skills da equipe.");
+    const audience = within(within(install).getByRole("radiogroup", { name: "Para quem" }));
+    expect(audience.getByRole("radio", { name: "Pessoal", checked: true })).toBeTruthy();
+    expect(audience.getByRole("radio", { name: "Equipe" }).hasAttribute("disabled")).toBe(true);
+    expect(install.textContent).toContain(ptBR.skills.personal.teamLocked);
     expect(state.calls.filter((c) => c.method === "skills.import").map((c) => c.args[1])).toEqual([
       { url: link, list: true, personal: true },
     ]);

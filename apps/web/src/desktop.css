@@ -33,10 +33,6 @@ html[data-desktop-renderer="cpu"] *::after {
   /* biome-ignore lint/complexity/noImportantStyles: painting on the CPU must beat every component's own loop */
   animation-iteration-count: 1 !important;
 }
-html[data-desktop-renderer="cpu"] .shell {
-  /* biome-ignore lint/complexity/noImportantStyles: avoid full-viewport Gaussian blur on software WebKitGTK */
-  filter: none !important;
-}
 /* Nobody can see the app (`data-sight`, packages/ui/src/sight.ts, ADR 0228): an endless loop (typing dots, pulses,
    shimmers) ends its round and waits, here and in a browser tab. The desktop window keeps running its page out of
    sight, where each loop kept the GPU drawing for nobody. Only loops: what plays once (a message fading in) still
@@ -66,11 +62,6 @@ html[data-desktop="mac"]:not([data-fullscreen], :fullscreen),
 html[data-window-buttons]:not([data-system-bar], [data-fullscreen], :fullscreen) {
   --window-top: var(--titlebar-h);
 }
-/* The kit's `--window-corner`: what floats in the top right corner over the whole window starts under Windows'
-   buttons, which the site draws there. */
-html[data-window-buttons]:not([data-system-bar], [data-fullscreen], :fullscreen) {
-  --window-corner: var(--titlebar-h);
-}
 /* The workspace's shell starts under the app's bar on every system, full screen included: a floating panel's top line
    (threads.css `.thread-panel`) is measured from the window's top. */
 html[data-desktop] {
@@ -78,7 +69,6 @@ html[data-desktop] {
 }
 :fullscreen {
   --window-top: 0px;
-  --window-corner: 0px;
 }
 
 .titlebar {

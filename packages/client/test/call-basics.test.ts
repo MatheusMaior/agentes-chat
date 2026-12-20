@@ -13,15 +13,12 @@ import {
   activityOf,
   HAND_SPEECH_MS,
   handComesDown,
-  handOf,
-  handValue,
   isAtWork,
   MY_CAPTION_WAIT_MS,
   MY_SPEECH_IDLE,
   myCaptionPending,
   mySpeechAfter,
   mySpeechCaptioned,
-  quietOf,
   speakerOrder,
   stageAgentPeer,
   stampSpeakers,
@@ -71,15 +68,11 @@ describe("the call's small window", () => {
   });
 });
 
-describe("the room's attributes", () => {
-  test("an agent's state, hand and quiet; working counts as at work", () => {
+describe("an agent's activity", () => {
+  test("an agent's state; working counts as at work", () => {
     expect(activityOf("working")).toBe("working");
     expect(activityOf("dancing")).toBe("listening");
     expect(isAtWork("working") && isAtWork("thinking") && !isAtWork("speaking")).toBe(true);
-    expect(handOf(handValue(true, 1234))).toBe(1234);
-    expect(handOf(handValue(false, 1234))).toBeNull();
-    expect(handOf("nope")).toBeNull();
-    expect(quietOf("1") && !quietOf("") && !quietOf(undefined)).toBe(true);
   });
 
   test("a hand comes down once its person has spoken a moment after raising it, never on a cough", () => {
@@ -90,13 +83,22 @@ describe("the room's attributes", () => {
     expect(handComesDown(null, 200, 5000)).toBe(false);
   });
 
-  test("the small window shows who speaks, then who spoke last, agents before people, me last", () => {
+  test("the small window shows who speaks, then who spoke last, agents before people, me always last", () => {
     const m = (identity: string, kind: "person" | "agent", speaking = false) => ({ identity, kind, speaking });
     const members = [m("u:me", "person"), m("a:rex", "agent"), m("a:ada", "agent"), m("u:bo", "person")];
     expect(speakerOrder(members, {}, "u:me").map((x) => x.identity)).toEqual(["a:rex", "a:ada", "u:bo", "u:me"]);
     expect(speakerOrder(members, { "u:bo": 5, "a:ada": 9 }, "u:me")[0]?.identity).toBe("a:ada");
     const talking = members.map((x) => (x.identity === "u:bo" ? { ...x, speaking: true } : x));
     expect(speakerOrder(talking, { "a:ada": 9 }, "u:me")[0]?.identity).toBe("u:bo");
+    // Me speaking: a window one face wide keeps the last other speaker, never my own face.
+    const meTalking = members.map((x) => (x.identity === "u:me" ? { ...x, speaking: true } : x));
+    expect(speakerOrder(meTalking, { "a:ada": 9, "u:me": 10 }, "u:me").map((x) => x.identity)).toEqual([
+      "a:ada",
+      "a:rex",
+      "u:bo",
+      "u:me",
+    ]);
+    expect(speakerOrder(members, { "u:me": 99 }, "u:me").at(-1)?.identity).toBe("u:me");
     const stamped = stampSpeakers({}, talking, 42);
     expect(stamped).toEqual({ "u:bo": 42 });
     expect(stampSpeakers(stamped, members, 50)).toBe(stamped);

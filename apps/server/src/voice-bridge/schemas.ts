@@ -1,4 +1,5 @@
 import { z } from "@hono/zod-openapi";
+import { CallMarks } from "../routes/app/call-schemas";
 
 const Id = z.string().min(1).max(64);
 const Iso = z.string().max(40);
@@ -119,6 +120,7 @@ const MediaList = z.object({
         }),
       )
       .max(300),
+    marks: z.record(Identity, CallMarks).optional(),
   }),
 });
 
@@ -174,6 +176,11 @@ const Face = z.discriminatedUnion("k", [
   z.object({ k: z.literal("nod"), amp: z.number().min(-1).max(1) }),
   z.object({ k: z.literal("speak"), p: z.enum(["pre", "start", "end"]) }),
   z.object({ k: z.literal("expr"), e: z.literal("happy"), ms: z.number().min(0).max(60_000) }),
+  z.object({ k: z.literal("react"), r: z.string().regex(/^[a-z0-9_-]{1,32}$/) }),
+  z.object({ k: z.literal("walk"), to: AgentIdentity.nullable(), at: z.number().int().positive() }).openapi({
+    description:
+      "It walks over to another agent's desk in their shared office from `at` (ms since the epoch), or, `to` null, starts back to its own.",
+  }),
 ]);
 const Caption = z.object({
   id: z.string().min(1).max(128),
@@ -188,7 +195,7 @@ const RoomEvent = z.discriminatedUnion("kind", [
   z.object({
     from: AgentIdentity,
     kind: z.literal("activity"),
-    activity: z.enum(["listening", "addressed", "thinking", "speaking"]),
+    activity: z.enum(["listening", "addressed", "thinking", "working", "speaking"]),
   }),
 ]);
 
@@ -216,10 +223,21 @@ export const VoiceContext = z
         .object({ scene: z.string().max(64), name: z.string().max(200), line: z.string().max(500) })
         .optional()
         .openapi({ description: "The room its camera shows in the call: its id, name and one line of what it shows." }),
+      officeWith: z.array(z.string().max(80)).max(2).optional().openapi({
+        description:
+          "What links it to other agents in a shared office on camera: another agent of the call with one in common sits there with it, when both rooms are offices.",
+      }),
     }),
     org: z.object({ name: z.string().max(200), context: z.string().max(20_000) }),
     cameraRooms: z
-      .array(z.object({ id: z.string().max(64), name: z.string().max(200), line: z.string().max(500) }))
+      .array(
+        z.object({
+          id: z.string().max(64),
+          name: z.string().max(200),
+          line: z.string().max(500),
+          office: z.boolean().optional().openapi({ description: "An office, which agents may share on camera." }),
+        }),
+      )
       .max(200)
       .optional()
       .openapi({ description: "Every room an agent's camera can show, for it to move to one when asked in the call." }),
@@ -258,6 +276,11 @@ export const VoiceReply = z
     notes: z.string().max(8000).optional(),
     maxTokens: z.number().int().min(1).max(300),
     screen: Screen.optional(),
+    speaker: z
+      .string()
+      .regex(/^u:[A-Za-z0-9_-]{1,64}$/)
+      .optional()
+      .openapi({ description: "The person whose turn this answers: the turn's date and time are in their zone." }),
   })
   .openapi("VoiceReply");
 
@@ -275,6 +298,19 @@ export const VoiceHandoff = z
 export const VoiceChat = z
   .object({ callId: z.uuid(), agentId: z.uuid(), text: z.string().min(1).max(4000) })
   .openapi("VoiceChat");
+
+export const VoiceControl = z
+  .object({
+    callId: z.uuid(),
+    agentId: z.uuid(),
+    speaker: z
+      .string()
+      .regex(/^u:[A-Za-z0-9_-]{1,64}$/)
+      .openapi({ description: "The person who asked: the control moves as them, with their permissions." }),
+    action: z.enum(["record", "stop_recording", "invite"]),
+    name: z.string().min(1).max(200).optional().openapi({ description: "`invite`: whom, as said aloud." }),
+  })
+  .openapi("VoiceControl");
 
 export const VoicePosted = z.object({ messageId: z.uuid() }).openapi("VoicePosted");
 
@@ -302,6 +338,9 @@ export const VoiceWho = z
       .max(12)
       .openapi({ description: "The agents in the call, in the order they joined." }),
     people: z.array(Name).max(50),
+    possiblySaid: Name.optional().openapi({
+      description: "The agent whose name was heard in the turn, misheard or not: a hint for the judge.",
+    }),
   })
   .openapi("VoiceWho");
 

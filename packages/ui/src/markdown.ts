@@ -31,9 +31,11 @@ const splitRow = (line: string) =>
     .replace(/^\||\|$/g, "")
     .split("|")
     .map((c) => c.trim());
-const TABLE_RULE = /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/;
-// "429", "-17,2%", "~6,7%", "R$ 1.200", "$3.5k": numbers as people write them in a table.
-const NUMERIC = /^[~≈<>+-]?\s*(R\$|US\$|\$|€)?\s*[+-]?\d[\d.,\s]*(%|k|mil|mi|x)?$/i;
+/** Tested on the trimmed line: a `\s*` at each end beside another reads a long blank run quadratically. */
+const TABLE_RULE = /^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?$/;
+// "429", "-17,2%", "~6,7%", "R$ 1.200", "$3.5k": numbers as people write them in a table. The spaces before the
+// currency belong to it, so a long blank run isn't read once per way to split it.
+const NUMERIC = /^[~≈<>+-]?(?:\s*(R\$|US\$|\$|€))?\s*[+-]?\d[\d.,\s]*(%|k|mil|mi|x)?$/i;
 
 /**
  * A GFM table starting at `lines[i]` (a row with pipes, then the `|---|` rule), or null. Shared by the
@@ -45,7 +47,7 @@ export function tableAt(
 ): { table: Extract<MdBlock, { type: "table" }>; next: number } | null {
   const line = lines[i] ?? "";
   const rule = lines[i + 1] ?? "";
-  if (!line.includes("|") || !TABLE_RULE.test(rule)) return null;
+  if (!line.includes("|") || !TABLE_RULE.test(rule.trim())) return null;
   const header = splitRow(line);
   const marks = splitRow(rule);
   const rows: string[][] = [];
@@ -65,10 +67,24 @@ export function tableAt(
 
 /** `<details>`, an optional `<summary>…</summary>`, then the start of the body, all on the line that opens it. */
 export const DETAILS_OPEN = /^\s*<details>\s*(?:<summary>(.*?)<\/summary>)?(.*)$/i;
-const SUMMARY = /^\s*<summary>(.*?)<\/summary>(.*)$/i;
+const SUMMARY = /^\s*<summary>(.*?)<\/summary>(.*)/i;
 /** `</details>` ends the line that closes the block, after the body's last words or on its own. */
 export const DETAILS_CLOSE = /<\/details>\s*$/i;
 const FENCE = /^\s*```/;
+
+/**
+ * A `#` heading line's level and title, without the `#`s and spaces that may close it (`## Title ##` → "Title"), or
+ * null. Read by index past the opening `#`s: a lazy title followed by `\s*#*\s*$` takes time cubic in a long line.
+ */
+export function headingOf(line: string): { level: number; title: string } | null {
+  const level = /^#{1,6}(?=\s)/.exec(line)?.[0].length;
+  if (!level) return null;
+  const title = line.slice(level).trim();
+  if (/[\n\r\u2028\u2029]/.test(title)) return null;
+  let end = title.length;
+  while (end > 0 && title[end - 1] === "#") end--;
+  return { level, title: title.slice(0, end).trimEnd() };
+}
 
 /**
  * A collapsed block starting at `lines[i]`, written as HTML's `<details>` (ADR 0147: agents put what only some want
@@ -155,10 +171,10 @@ export function parseMarkdown(source: string, options: ParseOptions & { ranges?:
       i++;
       continue;
     }
-    const heading = line.match(/^(#{1,6})\s+(.*?)\s*#*\s*$/);
+    const heading = headingOf(line);
     if (heading) {
       i++;
-      push({ type: "heading", level: (heading[1] as string).length, text: heading[2] ?? "" });
+      push({ type: "heading", level: heading.level, text: heading.title });
       continue;
     }
     if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) {
@@ -345,9 +361,13 @@ export function wikiLinksIn(text: string): string[] {
   return out;
 }
 
-/** An internal id in a text, after the word naming its kind when one does ("artifact 0193…", "id=0193…"). */
+/**
+ * An internal id in a text, after the word naming its kind when one does ("artifact 0193…", "id=0193…"). The spaces
+ * around the `:` are one alternation, not `\s*[:=]?\s*`: two optional runs side by side read a long blank run
+ * quadratically.
+ */
 const INTERNAL_ID =
-  /(\b(?:artifact|artefato|id)[ _]?(?:id)?\s*[:=]?\s*)?\b([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b/gi;
+  /(\b(?:artifact|artefato|id)[ _]?(?:id)?(?:\s*[:=]\s*|\s*))?\b([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b/gi;
 
 export interface InternalId {
   at: number;

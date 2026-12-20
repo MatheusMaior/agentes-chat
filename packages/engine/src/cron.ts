@@ -154,14 +154,35 @@ const daysInMonth = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTC
 
 /** The next instant strictly after `after` that matches, in `timeZone` (searches up to ~4 years). */
 export function nextCronTime(expression: string | CronSpec, timeZone: string, after: Date): Date | null {
+  return cronOccurrences(expression, timeZone, new Date(after.getTime() + 1), null, 1)[0] ?? null;
+}
+
+/** One ordered pass over the local calendar, in [from, to), with the same DST rules as the scheduler. */
+export function cronOccurrences(
+  expression: string | CronSpec,
+  timeZone: string,
+  from: Date,
+  to: Date | null,
+  limit: number,
+): Date[] {
+  if (limit <= 0 || (to && to <= from)) return [];
   const spec = typeof expression === "string" ? parseCron(expression) : expression;
-  const start = zonedParts(after, timeZone);
+  // Start just before the interval. At the exact first minute after a DST jump, skipped slots still
+  // belong to this interval. Earlier local slots never need converting again, even on a repeated hour.
+  const start = zonedParts(new Date(from.getTime() - 1), timeZone);
+  const end = to ? zonedParts(to, timeZone) : null;
+  const lastDay = end ? Date.UTC(end.year, end.month - 1, end.day) : Infinity;
+  const result: Date[] = [];
+  let previous = from.getTime() - 1;
   let y = start.year;
   let mo = start.month;
   let d = start.day;
   const minutes = [...spec.minutes].sort((a, b) => a - b);
   const hours = [...spec.hours].sort((a, b) => a - b);
-  for (let i = 0; i < 1500; i++) {
+  // Match the scheduler's search horizon between slots, even for a calendar spanning several years.
+  let lastMatch = 0;
+  for (let i = 0; i - lastMatch < 1500; i++) {
+    if (Date.UTC(y, mo - 1, d) > lastDay) break;
     if (spec.months.has(mo) && d <= daysInMonth(y, mo)) {
       const weekday = new Date(Date.UTC(y, mo - 1, d)).getUTCDay();
       const dayOk =
@@ -171,9 +192,15 @@ export function nextCronTime(expression: string | CronSpec, timeZone: string, af
       if (dayOk) {
         for (const h of hours) {
           for (const mi of minutes) {
+            if (i === 0 && (h < start.hour || (h === start.hour && mi <= start.minute))) continue;
             // Several slots inside a DST gap move to the same instant: "strictly after" runs it once.
             const at = zonedTimeForward(y, mo, d, h, mi, timeZone);
-            if (at && at.getTime() > after.getTime()) return at;
+            if (!at || at.getTime() <= previous) continue;
+            if (to && at >= to) return result;
+            result.push(at);
+            if (result.length === limit) return result;
+            previous = at.getTime();
+            lastMatch = i;
           }
         }
       }
@@ -188,5 +215,5 @@ export function nextCronTime(expression: string | CronSpec, timeZone: string, af
       }
     }
   }
-  return null;
+  return result;
 }

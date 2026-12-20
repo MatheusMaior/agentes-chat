@@ -32,6 +32,11 @@ export function fakeGithubMcp(options: { issueWrite?: boolean; writes?: boolean;
       },
       async (args) => {
         calls.push({ tool: "merge_pull_request", args });
+        // A branch whose rules require a merge queue: GitHub refuses a direct merge.
+        if (args.repo.startsWith("queued")) {
+          const refused = `failed to merge pull request: 405 Changes must be made through the merge queue`;
+          return { content: [{ type: "text", text: refused }], isError: true };
+        }
         return { content: [{ type: "text", text: `Merged PR #${args.pullNumber}` }] };
       },
     );

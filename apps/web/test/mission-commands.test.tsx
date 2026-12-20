@@ -67,6 +67,8 @@ describe("command approvals", () => {
     );
     await settle(6);
     const card = screen().getByRole("region", { name: "Claude Code pede para rodar um comando" });
+    // A card in the message cards' one frame (their width, corners and face), not words loose under the message.
+    expect(card.classList.contains("ac-msgcard")).toBe(true);
     expect(card.textContent).toContain("swift build -c release");
     // What it covers is the button's tip: no line of its own under the buttons.
     expect(card.textContent).not.toContain("Aprovar sempre libera");

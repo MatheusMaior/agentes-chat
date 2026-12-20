@@ -75,13 +75,29 @@
   display: grid;
   aspect-ratio: 1;
 }
-.agent-package__print strong {
-  padding: var(--space-1) var(--space-2) var(--space-2);
+/*
+ * The name: one line as wide as the picture over it, a size smaller while it runs past (`CardName`, `data-form`), its
+ * words wrapping in the smallest only when even that can't hold it. Every size keeps the line's height, so the cards of
+ * one hand stay level.
+ */
+.agent-package__name {
+  min-width: 0;
+  padding: var(--space-1) 0 var(--space-2);
   text-align: center;
   font-size: var(--text-md);
-  line-height: 1.25;
+  line-height: calc(var(--text-md) * 1.25);
+  white-space: nowrap;
+}
+.agent-package__name[data-form="1"] {
+  font-size: var(--text-sm);
+}
+.agent-package__name[data-form="2"],
+.agent-package__name[data-form="3"] {
+  font-size: var(--text-xs);
+}
+.agent-package__name[data-form="3"] {
   white-space: normal;
-  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 .agent-package__caption {
   display: flex;
@@ -213,4 +229,99 @@
   white-space: pre-wrap;
   padding-top: var(--space-1);
   color: var(--muted);
+}
+/*
+ * The package's review (`PackageReview`): a section per kind under its heading, an item a line with its box, its name
+ * and a quiet line after it, and what ends the line (Editar, the arrow that opens its text). Under them, at the line's
+ * width, its text or an agent's fields. An item left out goes quiet, its box still there to bring it back.
+ */
+.agent-package__review {
+  display: grid;
+  gap: var(--space-6);
+  min-width: 0;
+}
+/* The heading keeps its own 8 above the list (`GroupHeading`). */
+.agent-package__part {
+  display: grid;
+  min-width: 0;
+}
+.agent-package__items {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.agent-package__item {
+  --pkg-line: 24px;
+  --pkg-text: 20px;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding-block: var(--space-1);
+  min-width: 0;
+}
+.agent-package__box,
+.agent-package__lead {
+  flex: none;
+  display: flex;
+  height: var(--pkg-line);
+}
+.agent-package__lead {
+  align-items: center;
+}
+.agent-package__body {
+  flex: 1;
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.agent-package__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+}
+/*
+ * The name and its quiet line on one line while they fit, the line wrapping under the name after it: its first line in
+ * the middle of the face's, the next ones a line of text apart, never a last word alone. Narrower than 10em beside what
+ * ends the line (a phone, a large text), that goes to a line of its own, at the end, and the words keep the width.
+ */
+.agent-package__text {
+  flex: 1 1 10em;
+  min-width: 0;
+  padding-block: calc((var(--pkg-line) - var(--pkg-text)) / 2);
+  line-height: var(--pkg-text);
+  text-wrap: pretty;
+  cursor: pointer;
+}
+.agent-package__row-title {
+  font-weight: 600;
+}
+.agent-package__row-line {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.agent-package__item[data-off] :is(.agent-package__lead, .agent-package__text, .agent-package__full) {
+  opacity: 0.5;
+}
+/* What ends the line, on the name's line however tall its plate. */
+.agent-package__open {
+  flex: none;
+  margin-inline-start: auto;
+  margin-block: calc((var(--pkg-line) - var(--control-h-sm)) / 2);
+}
+.agent-package__sections p.agent-package__full {
+  padding: 0;
+  font-size: var(--text-sm);
+}
+.agent-package__form {
+  display: grid;
+  gap: var(--form-gap);
+  padding-block-end: var(--space-2);
+}
+/* A portrait the sender left out in the review: still in the hand, quiet. */
+.agent-package__card[data-off] .agent-package__print {
+  opacity: 0.45;
+  filter: grayscale(1);
 }

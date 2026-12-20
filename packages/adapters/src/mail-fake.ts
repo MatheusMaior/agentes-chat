@@ -75,6 +75,7 @@ export function createFakeMailConnector(
       id: m.id,
       threadId: m.threadId,
       folder: m.folder ?? "INBOX",
+      ...(m.folders ? { folders: m.folders } : {}),
       from: m.from === undefined ? { address: "someone@example.com" } : m.from,
       to: m.to ?? [{ address: "me@example.com" }],
       cc: m.cc ?? [],
@@ -126,7 +127,7 @@ export function createFakeMailConnector(
       guard();
       const folder = q.folder ?? "INBOX";
       const matches = [...messages.values()].filter((m) => {
-        if (m.folder !== folder) return false;
+        if (!(m.folders ?? [m.folder]).includes(folder)) return false;
         const from = lower(m.from?.address);
         if (q.from && !(q.from.startsWith("@") ? from.endsWith(lower(q.from)) : from === lower(q.from))) return false;
         if (q.to && !m.to.some((a) => a.address === lower(q.to))) return false;
@@ -294,7 +295,7 @@ export function createFakeComposioClient(
     profileReads: [] as string[],
     triggers: new Map<
       string,
-      { toolkit: ComposioMailToolkit; connectedAccountId: string; userId: string; query: string | null }
+      { toolkit: ComposioMailToolkit; connectedAccountId: string; userId: string; query: string | null; folder: string }
     >(),
     deletedTriggers: [] as string[],
     /** Tools by `toolkit@version`. */

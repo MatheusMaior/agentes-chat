@@ -159,8 +159,10 @@ export function actionTextValues(
       return { name: str(p.name) || title };
     case "thread.closed":
       return { title };
+    case "skill.scope_changed":
     case "skill.created":
-      // Made when a person asked (`create_skill`), not from its how-tos.
+      if (p.scope === "team" || p.scope === "personal") return { name: str(p.name) || title, context: p.scope };
+      // Older receipts and skills promoted from how-tos carry no audience.
       return p.asked === true ? { name: str(p.name) || title, context: "asked" } : { name: str(p.name) || title };
     case "skill.updated":
       return { name: str(p.name) || title };
@@ -294,7 +296,8 @@ const BLENDS: Partial<Record<AgentActionKind, Blend>> = {
   "wiki.page_created": { ref: named("title") },
   "wiki.page_edited": { ref: named("title") },
   "thread.closed": { ref: named("title") },
-  "skill.created": { ref: named("name"), contexts: ["asked"] },
+  "skill.created": { ref: named("name"), contexts: ["asked", "team", "personal"] },
+  "skill.scope_changed": { ref: named("name"), contexts: ["team", "personal"] },
   "skill.updated": { ref: named("name") },
   "pr.merged": { ref: hashed("number"), same: (_a, v) => v.repo },
   "workspace.changed": {

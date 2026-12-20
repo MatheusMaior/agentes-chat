@@ -89,6 +89,19 @@ test.skipIf(process.platform === "win32")(
     expect(cft.file()).toBe(exe);
     expect(await cft.ensure()).toBe(exe);
     expect(asked).toHaveLength(1);
+    const workspace = new ChromeForTesting({
+      home: path.join(home, "orgs", "example"),
+      preparedHome: home,
+      target: "linux64",
+      log: () => {},
+      fetch: (async () => {
+        throw new Error("should reuse the app's browser");
+      }) as unknown as typeof fetch,
+    });
+    expect(await workspace.ensure()).toBe(exe);
+    writeFileSync(exe, "broken");
+    expect(await cft.ensure(true)).toBe(exe);
+    expect(asked).toHaveLength(2);
   },
 );
 

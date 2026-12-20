@@ -250,3 +250,36 @@ test("an OpenRouter key, pasted or the workspace's own, calls Jev through OpenRo
   );
   expect(await (await owner("/api/app/jev")).json()).toMatchObject({ via: "openrouter", hint: "3c4d" });
 });
+
+test("each Jev purpose asks for its own release, from its env var", async () => {
+  const models: unknown[] = [];
+  const fetch = (async (_url: string, init: RequestInit) => {
+    models.push((JSON.parse(String(init.body)) as { model: string }).model);
+    return Response.json({ answers: {} });
+  }) as unknown as typeof globalThis.fetch;
+  t = await createTestServer({
+    env: {
+      ALLOW_SIGNUP: "true",
+      TYPESAFE_API_KEY: "ts_env_key_abcd",
+      JEV_MODEL: "jev-9.1.0",
+      JEV_ROUTER_MODEL: "jev-9.2.0",
+      JEV_MEMORY_MODEL: "jev-9.3.0",
+    },
+    jevFetch: fetch,
+    judge: null,
+  });
+  const owner = browser(t);
+  await signUp(owner, "owner@example.com");
+  const orgId = await org(owner, "Acme");
+  const question = { q: { type: "noul" as const, instructions: "?", criteria: { true: "y", false: "n" } } };
+  await t.engine.context.judge?.ask({ orgId, kind: "stop_request", state: {}, questions: question });
+  await t.engine.context.judge?.ask({ orgId, kind: "memory_relation", state: {}, questions: question });
+  await t.engine.router?.strategy.decide({
+    orgId,
+    channel: { id: crypto.randomUUID(), name: "general", topic: "" },
+    message: { id: crypto.randomUUID(), author: "Owner", body: "is the deploy green?" },
+    thread: [],
+    candidates: [{ agentId: crypto.randomUUID(), handle: "dev", name: "Dev", role: "", about: "" }],
+  });
+  expect(models).toEqual(["jev-9.1.0", "jev-9.3.0", "jev-9.2.0"]);
+});

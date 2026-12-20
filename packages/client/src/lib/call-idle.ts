@@ -1,7 +1,11 @@
+import { type CallAgentActivity, isAtWork } from "./call-room";
+
 /**
  * Idle auto-end on this device (ADR 0297): alone in a call (one person, any number of agents) with no speech or tap of
  * mine for 4 minutes, "Still here?" shows with a soft sound; at 5 minutes the device leaves. Two or more people never
- * see it. The server ends a call left idle anyway: this is the polite part.
+ * see it. An agent speaking, thinking or at work on what was asked in the call counts as activity too (the device tells
+ * the server, so the call isn't ended under it either). The server ends a call left idle anyway: this is the polite
+ * part.
  */
 
 export const CALL_IDLE_PROMPT_MS = 4 * 60_000;
@@ -23,6 +27,10 @@ export const callIdleActivity = (state: CallIdleState, now: number): CallIdleSta
   ...state,
   lastActivityAt: now,
 });
+
+/** An agent in the call still busy for it: speaking, thinking, or at work on a job handed over in the call. */
+export const agentKeepsCallAwake = (agent: { activity: CallAgentActivity | null | undefined; speaking: boolean }) =>
+  agent.speaking || isAtWork(agent.activity);
 
 /** How many people (not agents) are in the call now, me included. */
 export function callIdlePeople(state: CallIdleState, people: number, now: number): CallIdleState {

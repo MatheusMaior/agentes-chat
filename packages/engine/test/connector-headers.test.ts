@@ -3,12 +3,11 @@ import { createMemoryBlobStore } from "@agenteschat/adapters";
 import { eq, schema } from "@agenteschat/db";
 import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import {
-  allowPrivateOutbound,
   type CustomDeps,
   checkRequestHeaders,
   connectCustomServer,
   connectionHeaders,
-  connectOverHttp,
+  connectOverHttpWith,
   connectorGrantValidator,
   createConnectorToolSource,
   createRoutine,
@@ -29,11 +28,14 @@ import { routineDeps } from "./routine-fixtures";
 
 /** ADR 0186: request headers a person types for a server by address. */
 
+/** The real transport over whatever `globalThis.fetch` is when it sends: what is asserted is what would leave the process. */
+const connectOverHttp: McpConnect = (connection, headers) =>
+  connectOverHttpWith(connection, headers, (input, init) => globalThis.fetch(input, init));
+
 let f: Fixture | undefined;
 const realFetch = globalThis.fetch;
 afterEach(async () => {
   globalThis.fetch = realFetch;
-  allowPrivateOutbound(false);
   const current = f;
   f = undefined;
   await current?.close();
@@ -224,10 +226,8 @@ test("they go with every request to the server (the first question, tool sync, a
   const serverUrl = mcpPreset("millionsend")?.serverUrl ?? "";
   const icon = `${new URL(serverUrl).origin}/icon.png`;
   const mcp = mcpOverFetch(icon);
-  // The real transport, with the network swapped for the fake: what is asserted is what would leave the process.
-  allowPrivateOutbound();
   globalThis.fetch = mcp.serve;
-  const deps = depsOf(fx, { connect: connectOverHttp, blobs: createMemoryBlobStore() });
+  const deps = depsOf(fx, { connect: connectOverHttp, http: mcp.serve, blobs: createMemoryBlobStore() });
   const { server } = await connected(fx, deps, {
     serverUrl,
     headers: [h("X-API-Key", VALUE), h("X-Team", TEAM)],
@@ -302,9 +302,8 @@ test("they go with every request to the server (the first question, tool sync, a
 }, 30_000);
 
 test("a redirect on the server's own origin keeps them; one to another origin gets no request at all", async () => {
-  // Where the address isn't pinned (`allowPrivateOutbound`), the transport itself stays on the origin. Pinned, it is
-  // `outboundFetch`'s "ownRedirects follows a 307 or 308 on the same origin only" (net-guard.test.ts).
-  allowPrivateOutbound();
+  // The transport itself stays on the origin; the pinned fetch under it does too: `outboundFetch`'s "ownRedirects
+  // follows a 307 or 308 on the same origin only" (net-guard.test.ts).
   const sent: [string, string | null][] = [];
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
@@ -328,7 +327,6 @@ test("a server that repeats what it was sent in its refusal: no error, answer, r
   const fx = await setup();
   f = fx;
   // The real transport: its errors are the server's own words.
-  allowPrivateOutbound();
   globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
     const got = new Headers(init?.headers);
     const said = `gateway: X-API-Key "${got.get("x-api-key")}" with key ${got.get("authorization")?.slice(7)} is not allowed here`;
@@ -370,7 +368,6 @@ test("a server that repeats what it was sent in its refusal: no error, answer, r
 });
 
 test("what is masked: a value of 8 characters or more, as a JSON body spells it too, in what is thrown and in an answer flagged as an error", async () => {
-  allowPrivateOutbound();
   // A tab, quotes and a backslash: a JSON body writes each its own way.
   const odd = 'fake\t"gate"\\pass';
   const headers = { "x-version": "1", "x-mode": "1234567", "x-team": "12345678", "x-api-key": odd };

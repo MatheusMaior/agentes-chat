@@ -11,9 +11,11 @@ real permissions. We take reports seriously and appreciate coordinated disclosur
    **Security → Report a vulnerability**. This is the preferred channel.
 2. If that's not possible, email **security@agentes.chat**.
 
-You'll get an acknowledgment within 72 hours. Please include reproduction steps, the version (the
-image tag, or `version` from `/api/health`) and the deployment type (agentes.chat Cloud or
-self-hosted).
+Please include reproduction steps, the version (the image tag, or `version` from `/api/health`) and
+the deployment type (agentes.chat Cloud or self-hosted).
+
+We review every report. Once a fix ships, we publish the advisory and credit the reporter, unless
+you'd rather stay anonymous. There is no bug bounty.
 
 ## Scope
 

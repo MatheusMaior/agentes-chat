@@ -223,8 +223,15 @@ export async function impliedAddressee(
 }
 
 /** What the model hears back once the question is closed. */
-export function questionResult(q: AgentQuestionRow | undefined): { content: string; isError?: boolean } {
+export function questionResult(q: AgentQuestionRow | undefined, tool?: string): { content: string; isError?: boolean } {
   if (q?.kind === "location") return locationResult(q);
+  if (tool === "create_skill" || tool === "change_skill_scope") {
+    if (q?.status !== "answered" || !q.answer)
+      return { content: "No audience chosen. Nothing changed. Do not retry or choose for the person." };
+    return {
+      content: `The requester answered: ${q.answer}. Nothing has changed yet. Call ${tool} again with the same name and content and the scope they chose. If unclear, do not guess.`,
+    };
+  }
   if (q?.status === "answered" && q.answer !== null) return { content: `The person answered: ${q.answer}` };
   if (q?.status === "canceled") return { content: "You withdrew this question: nobody will answer it." };
   if (q?.status === "dismissed")

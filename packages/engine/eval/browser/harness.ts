@@ -230,7 +230,8 @@ export function jevJudge(log: JudgeLog): Judge {
       },
     },
     timeoutMs: Number(process.env.JEV_TIMEOUT_MS ?? 2000),
-    visionModel: process.env.JEV_VISION_MODEL ?? "jev-preview",
+    model: process.env.JEV_MODEL,
+    visionModel: process.env.JEV_VISION_MODEL,
   });
   return {
     name: "jev",

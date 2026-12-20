@@ -10,7 +10,7 @@ import { renderApp, screen, settle } from "./render";
 type DesktopWindow = { __agentesDesktop?: unknown; __TAURI_INTERNALS__?: unknown };
 const win = () => window as unknown as DesktopWindow;
 const nav = () => document.getElementById("app-nav") as HTMLElement;
-const gear = () => nav().querySelector<HTMLElement>(".sidebar__col .sidebar__settings");
+const gear = () => nav().querySelector<HTMLElement>(".sidebar__foot .sidebar__voice-row > .sidebar__gear");
 
 afterEach(() => {
   cleanup();
@@ -18,16 +18,17 @@ afterEach(() => {
   delete win().__TAURI_INTERNALS__;
 });
 
-describe("Settings at the tool column's foot (ADR 0260, ADR 0265 §6)", () => {
-  test("in a browser: a tile under Agora that opens the workspace's settings", async () => {
+describe("Settings at the sidebar's foot, beside the person (ADR 0260, ADR 0265 §6)", () => {
+  test("in a browser: a gear after the person's name that opens the workspace's settings, none in the column", async () => {
     await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(seedState()) });
     await settle(8);
     const tile = gear();
     expect(tile?.tagName).toBe("A");
     expect(tile?.getAttribute("aria-label")).toBe("Configurações");
     expect(tile?.getAttribute("href")).toBe(`/org/${ORG_ID}/settings`);
-    // Right under Agora.
-    expect(tile?.previousElementSibling?.getAttribute("aria-label")).toBe("Agora");
+    // The voice panel's gear, as the person's card ends; the column keeps one only on the rail.
+    expect(tile?.closest(".sidebar__me")).not.toBeNull();
+    expect(nav().querySelector(".sidebar__col .sidebar__settings")).toBeNull();
   });
 
   const inTheApp = (local: boolean) => {
@@ -104,29 +105,21 @@ describe("A personal workspace's search and settings (ADR 0159)", () => {
     expect(opened).toBe(1);
   });
 
-  test("Settings is a gear at the start of Send feedback's line, named in its tip; in a browser it opens the settings", async () => {
+  test("Settings is a gear on a line of its own at the bottom, named in its tip; in a browser it opens the settings", async () => {
     await open();
-    const line = nav().querySelector<HTMLElement>(".sidebar__feedback");
-    const gear = line?.firstElementChild as HTMLElement | null;
+    const line = nav().querySelector<HTMLElement>(".sidebar__gearline");
+    // With no calls here, the gear alone on its line (calls put the microphone and the sound before it).
+    expect(line?.querySelectorAll("a, button")).toHaveLength(1);
+    const gear = line?.querySelector<HTMLElement>(".sidebar__gear") ?? null;
     expect(gear?.tagName).toBe("A");
     expect(gear?.getAttribute("aria-label")).toBe("Configurações");
     expect(gear?.getAttribute("title")).toBe("Configurações");
     expect(gear?.textContent).toBe("");
     expect(gear?.getAttribute("href")).toBe(`/org/${ORG_ID}/settings`);
-    // Send feedback fills the rest of the line, under More: no row of its own for Settings.
-    expect(gear?.nextElementSibling?.getAttribute("aria-label")).toBe("Enviar feedback");
+    // Under More; Send feedback is in the person's menu, not on this line.
     expect(line?.previousElementSibling?.classList.contains("sidebar__end")).toBe(true);
     expect(within(nav()).queryByText("Configurações")).toBeNull();
-  });
-
-  test("where this server takes no feedback, the gear keeps the line at the bottom alone", async () => {
-    const state = personal();
-    state.authConfig = { ...state.authConfig, feedback: false };
-    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
-    await settle(8);
-    const line = nav().querySelector<HTMLElement>(".sidebar__feedback");
-    expect(line?.children).toHaveLength(1);
-    expect(line?.firstElementChild?.getAttribute("aria-label")).toBe("Configurações");
+    expect(within(nav()).queryByText("Enviar feedback")).toBeNull();
   });
 
   test("in the desktop app the gear's menu has the settings, with the person's words, and this Mac's", async () => {
@@ -141,7 +134,7 @@ describe("A personal workspace's search and settings (ADR 0159)", () => {
       },
     };
     await open();
-    const gear = nav().querySelector<HTMLElement>(".sidebar__feedback > .sidebar__gear");
+    const gear = nav().querySelector<HTMLElement>(".sidebar__gearline .sidebar__gear");
     expect(gear?.tagName).toBe("BUTTON");
     await act(async () => fireEvent.click(gear as HTMLElement));
     await settle(4);

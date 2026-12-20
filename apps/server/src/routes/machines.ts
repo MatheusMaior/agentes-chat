@@ -267,6 +267,19 @@ export const Machine = z
         description:
           "Whether the agent browser can run there (protocol 12, ADR 0040); null when its runner doesn't report it. Turned on by the person at the computer (`access.tools.browser`).",
       }),
+    desktop: z
+      .object({
+        available: z.boolean(),
+        reason: z.string().nullable().openapi({ description: "Why it can't, from the runner (what to install)." }),
+        code: z.string().nullable().openapi({
+          description: "That reason as a code the apps word (`desktop_install`…); null from older runners.",
+        }),
+      })
+      .nullable()
+      .openapi({
+        description:
+          "Whether the agents' desktops can run there (protocol 18, ADR 0058). Null when its runner doesn't report it.",
+      }),
     desktopUse: z
       .object({
         available: z.boolean(),

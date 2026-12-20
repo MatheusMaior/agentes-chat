@@ -34,6 +34,13 @@ test("the guide holds every help page with its edition, then the labels of the l
   // Links a reader can open: the pages' own `/help/…` and site paths become the public docs site's.
   expect(body).not.toMatch(/\]\(\//);
   expect(body).toContain("\nshell.");
+  expect(body).toContain('#### wiki.gitSync\n\nopen: "Git sync"');
+  expect(body).toContain('\nconnect: "Connect and sync"');
+  expect(body).toContain("#### wiki.import\n");
+  const presets = body.split("#### routines.presets\n")[1]?.split("\n###")[0];
+  expect(presets).toMatch(/\ndayPlan\.name: "/);
+  expect(presets).toMatch(/\ndayPlan\.text: "/);
+  expect(presets).not.toMatch(/\n\w+\.prompt: "/);
   expect(body).toMatch(/\nerrors\.[\w.]+: "/);
 });
 

@@ -301,6 +301,23 @@
       "ru": "регулярная задача"
     },
     {
+      "en": "habit",
+      "note": "A routine its agent turned into code it proved, which does the runs without AI (ADR 0317): the product's name for it, never \"script\" or \"automation\". pt-BR says \"virou hábito\" (became a habit) and \"feita por hábito\" (done by habit).",
+      "pt-BR": "hábito",
+      "es": "hábito",
+      "fr": "habitude",
+      "de": "Gewohnheit",
+      "it": "abitudine",
+      "nl": "gewoonte",
+      "ja": "習慣",
+      "ko": "습관",
+      "zh-Hans": "习惯",
+      "id": "kebiasaan",
+      "tr": "alışkanlık",
+      "pl": "nawyk",
+      "ru": "привычка"
+    },
+    {
       "en": "approval",
       "pt-BR": "aprovação",
       "es": "aprobación",

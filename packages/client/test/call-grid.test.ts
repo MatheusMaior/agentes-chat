@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { capTiles, fitTiles, raisedHands } from "../src/lib/call-grid";
+import { capTiles, fitSquares, fitTiles, raisedHands } from "../src/lib/call-grid";
 
 const wide = { ratio: 16 / 9, gap: 12 };
 
@@ -28,6 +28,21 @@ describe("fitTiles", () => {
   test("square tiles on a phone, at least two columns", () => {
     const fit = fitTiles({ width: 358, height: 560 }, 2, { ratio: 1, gap: 8, minColumns: 2 });
     expect(fit).toEqual({ columns: 2, width: 175, height: 175 });
+  });
+});
+
+describe("fitSquares", () => {
+  test("a stage taller than wide stacks two tiles and fills it", () => {
+    expect(fitSquares({ width: 358, height: 560 }, 2, 8)).toEqual({ columns: 1, width: 276, height: 276 });
+  });
+
+  test("a stage wider than tall keeps them side by side, even one alone at half", () => {
+    expect(fitSquares({ width: 480, height: 300 }, 2, 8).columns).toBe(2);
+    expect(fitSquares({ width: 480, height: 300 }, 1, 8).columns).toBe(2);
+  });
+
+  test("many tiles on a tall stage still take two columns when that makes them bigger", () => {
+    expect(fitSquares({ width: 358, height: 700 }, 6, 8).columns).toBe(2);
   });
 });
 

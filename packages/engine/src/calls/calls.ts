@@ -13,6 +13,7 @@ import { enqueue } from "../outbox";
 import { personLocale } from "../requester";
 import { isRightHand } from "../right-hand";
 import { closedRefusal, standingRefusal } from "../standing";
+import { officeGroups } from "./camera";
 import { openCallRecap } from "./recap";
 import { liveRecordingOf, type RecordingDeps, stopCallRecording } from "./recordings";
 import type {
@@ -123,6 +124,8 @@ export async function callView(db: Executor, call: CallRow, channelKind?: string
     .from(callParticipants)
     .where(eq(callParticipants.callId, call.id))
     .orderBy(callParticipants.updatedAt);
+  const agentIds = rows.flatMap((p) => (p.agentId && (p.state === "in" || p.state === "joining") ? [p.agentId] : []));
+  const offices = call.state === "live" ? await officeGroups(db, call.orgId, call.channelId, agentIds) : new Map();
   return {
     id: call.id,
     channelId: call.channelId,
@@ -137,6 +140,7 @@ export async function callView(db: Executor, call: CallRow, channelKind?: string
         id: (p.kind === "person" ? p.userId : p.agentId) ?? "",
         state: p.state,
         voice: p.kind === "agent" ? (p.voice ?? "on") : null,
+        ...(p.kind === "agent" ? { office: offices.get(p.agentId ?? "") ?? null } : {}),
         micOn: p.micOn,
         cameraOn: p.cameraOn,
         screenOn: p.screenOn,

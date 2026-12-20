@@ -60,6 +60,8 @@ async function prove(
         eq(steps.runId, runId),
         inArray(steps.kind, ["tool_call", "tool_result"]),
         sql`${steps.data}->>'widgetRepeat' is null`,
+        // A routine's script read beside the agent (ADR 0317): its calls are its own, never the agent's proof.
+        sql`${steps.data}->>'byScript' is null`,
         sql`${steps.data}->>'name' = ${request.tool}`,
       ),
     )

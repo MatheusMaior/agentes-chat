@@ -41,8 +41,6 @@ import { PixelWave, wavePaths } from "./VoiceBars";
 const WAVE = 24;
 /** A column's top and bottom cells in a half tone of the column's, so it reads round, as the agents' sky. */
 const ENDS = 0.55;
-/** Clear around the handle: the columns there step aside instead of running under it. */
-const HANDLE_ROOM = 2;
 /** The speed chip, as the web's: one width for 1×, 1,5× and 2×, so nothing beside it moves as the speed goes round. */
 const SPEED_H = 22;
 const SPEED_W = 36;
@@ -386,7 +384,6 @@ export function VoiceClip({
                 tones={[played, withOpacity(played, ENDS)]}
                 off={off}
                 offEdge={withOpacity(off, ENDS)}
-                room={HANDLE_ROOM}
                 onWidth={setWidth}
                 height={WAVE}
                 handle={!gone}

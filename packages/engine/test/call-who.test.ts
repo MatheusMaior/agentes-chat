@@ -39,6 +39,23 @@ test("the reply model's prompt: the call's agents and people in the cached part,
     ["a2", "id-bruno"],
   ]);
   expect(whoPrompt({ ...input, recent: [] }).turn).toContain("(nothing yet: this is the first line)");
+  expect(turn).not.toContain("Possibly said");
+});
+
+test("a name the service heard in the turn, misheard or not, is a hint in the turn and in the judge's state", () => {
+  const misheard = { ...input, turn: "Hada onde você anotou?", possiblySaid: "Ada" };
+  expect(whoPrompt(misheard).turn).toContain(
+    'New line from Walter Demo: "Hada onde você anotou?"\nPossibly said: Ada\n',
+  );
+  expect(whoPrompt(misheard).call).not.toContain("Possibly");
+  expect(whoQuestion(misheard).state).toMatchObject({ turn: "Hada onde você anotou?", possiblySaid: "Ada" });
+  expect(whoQuestion(input).state).not.toHaveProperty("possiblySaid");
+  for (const text of [WHO_SYSTEM, WHO_INSTRUCTIONS]) {
+    expect(text).toContain("the name split in two");
+    expect(text).toContain('"Possibly said" (possiblySaid) names the agent whose name was heard');
+  }
+  expect(WHO_SYSTEM).toContain('"hada quanto falta pra fechar o caixa do mês" → {"answer":["a1"]}');
+  expect(WHO_SYSTEM).toContain('"a da did the refund go out" → {"answer":["a1"]}');
 });
 
 test("the reply is read from its first {...}: known agents only, in order, once each; anything else is nobody", () => {

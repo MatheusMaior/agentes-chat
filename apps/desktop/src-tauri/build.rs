@@ -47,6 +47,7 @@ const COMMANDS: &[&str] = &[
     "window_button",
     "this_mac_listening",
     "local_server_status",
+    "app_programs",
     "local_server_install",
     "local_server_cancel",
     "local_server_start",

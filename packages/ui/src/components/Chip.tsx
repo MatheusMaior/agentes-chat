@@ -5,6 +5,8 @@ import { Icon, type IconName } from "../icons/Icon";
 export type ChipTone = "neutral" | "waiting" | "done" | "info" | "saving";
 
 export interface ChipProps extends HTMLAttributes<HTMLSpanElement> {
+  /** A short category beside the subject of a dense list row. */
+  size?: "sm";
   /** A state is said with an icon and a word, never a colored dot; a value ("Issue: ACME-177") goes without. */
   icon?: IconName;
   /** In place of the icon: e.g. a `PixelSpinner` in the working agent's color. */
@@ -17,9 +19,12 @@ export interface ChipProps extends HTMLAttributes<HTMLSpanElement> {
   children: ReactNode;
 }
 
-export function Chip({ icon, lead, tone = "neutral", className, children, ...rest }: ChipProps) {
+export function Chip({ icon, lead, size, tone = "neutral", className, children, ...rest }: ChipProps) {
   return (
-    <span className={cx("ac-chip", tone !== "neutral" && `ac-chip--${tone}`, className)} {...rest}>
+    <span
+      className={cx("ac-chip", size === "sm" && "ac-chip--sm", tone !== "neutral" && `ac-chip--${tone}`, className)}
+      {...rest}
+    >
       {lead ?? (icon && <Icon name={icon} size={14} />)}
       <span className="ac-chip__text">{children}</span>
     </span>

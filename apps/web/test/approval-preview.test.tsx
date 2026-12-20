@@ -211,6 +211,7 @@ describe("what led to a request: the message its run answers, and the way to it"
     if (first.trigger) first.trigger.threadId = "m-0";
     const { router } = await renderApp(`/org/${ORG_ID}/notifications`, { api: createFakeApi(state) });
     await settle(4);
+    await click(document.querySelector('.ib-row[data-n="n-merge"]') as HTMLElement);
     const read = document.querySelector(".ib-read .rqp") as HTMLElement;
     expect(quoted(read).link).toBe(`/org/${ORG_ID}/threads/m-0?m=m-1`);
     await click(within(read).getByRole("link", { name: "Abrir na conversa" }));

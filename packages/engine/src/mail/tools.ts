@@ -102,7 +102,8 @@ const utcDayStart = (now: Date) => new Date(Date.UTC(now.getUTCFullYear(), now.g
 
 /** Why a message is outside what the agent may read; null = inside. */
 function messageRefusal(policy: MailPolicy, m: MailSummary, now: Date): string | null {
-  if (policy.folders.length > 0 && (!m.folder || !policy.folders.includes(m.folder))) {
+  const inside = m.folders ?? (m.folder ? [m.folder] : []);
+  if (policy.folders.length > 0 && !policy.folders.some((folder) => inside.includes(folder))) {
     return `Not allowed: this agent may only read mail in the folders ${shown(policy.folders)}.`;
   }
   if (policy.senders.length > 0 && (!m.from || !matchesAddressRules(policy.senders, m.from.address))) {

@@ -79,6 +79,8 @@ export function stepLine(kind: string, data: Record<string, unknown>): string | 
         return data.resumed === true
           ? "a step stopped responding on its computer and was started again from where it was"
           : "a step stopped responding on its computer twice, so that work stopped";
+      if (data.reason === "brain_refused")
+        return `its AI on its computer refused to run ${typeof data.tool === "string" ? data.tool : "a step"}`;
       return typeof data.reason === "string" ? `hit a problem: ${data.reason}` : "hit a problem";
     case "context": {
       // A call of the brain's own in a code session (ADR 0215): which and on what, never what it gave back.

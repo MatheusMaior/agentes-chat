@@ -73,7 +73,7 @@ async function tell(
     await publishUserEvent(deps.pubsub, orgId, userId, { type: TALK_ASK_EVENT, channelId: ask.channelId });
 }
 
-/** Widening its audience wouldn't let them in here: their roles, this channel's exceptions or its plan say no. */
+/** Widening its audience wouldn't let them in here: their roles or this channel's exceptions say no. */
 async function refuseBesidesAudience(
   db: NotificationDeps["db"],
   agent: { id: string; orgId: string; name: string },
@@ -81,17 +81,8 @@ async function refuseBesidesAudience(
   channelId: string,
   talkCode: "talk_ask.not_audience" | "talk_ask.kept_out",
 ) {
-  const besides = await refusalBesidesAudience(db, agent, { userId, channelId });
-  if (besides === "plan")
-    throw new ConflictError(
-      `${agent.name} thinks with a plan that answers only its owner`,
-      "audience.plan_owner_only",
-      {
-        agentId: agent.id,
-        agentName: agent.name,
-      },
-    );
-  if (besides) throw new ConflictError("Their roles or this channel keep them from calling agents", talkCode);
+  if (await refusalBesidesAudience(db, agent, { userId, channelId }))
+    throw new ConflictError("Their roles or this channel keep them from calling agents", talkCode);
 }
 
 type Row = typeof agentTalkAsks.$inferSelect;
@@ -112,8 +103,8 @@ const viewOf = (r: Row, extra: { sentTo?: string[]; canDecide?: boolean } = {}):
 /**
  * The person asks to talk to `agentId`, which their message `messageId` named. Refused: not their message
  * (`talk_ask.not_yours`), it named no such agent, the agent answers them already (`talk_ask.talks`), something other
- * than its audience keeps them out (their roles or this channel's exceptions: `talk_ask.not_audience`; its plan:
- * `audience.plan_owner_only`), it isn't in the conversation (`talk_ask.not_here`), or nobody looks after it
+ * than its audience keeps them out (their roles or this channel's exceptions: `talk_ask.not_audience`; never its
+ * plan, whose owner the run asks), it isn't in the conversation (`talk_ask.not_here`), or nobody looks after it
  * (`talk_ask.nobody`). Asking again returns the same ask.
  */
 export async function askToTalk(
@@ -134,7 +125,7 @@ export async function askToTalk(
   // Only an agent of this conversation would answer here at all: one outside it isn't a matter of who it talks to.
   if ((await eligibleChannelAgents(deps.db, orgId, message.channelId, [agent.id])).length === 0)
     throw new ConflictError(`${agent.name} isn't in this conversation`, "talk_ask.not_here");
-  if (await reachesAgent(deps.db, orgId, agent.id, userId))
+  if (await reachesAgent(deps.db, orgId, agent.id, userId, { plan: false }))
     throw new ConflictError(`${agent.name} already answers you`, "talk_ask.talks");
   await refuseBesidesAudience(deps.db, agent, userId, message.channelId, "talk_ask.not_audience");
   const sentTo = await sentToOf(deps, orgId, agent);
@@ -192,7 +183,7 @@ export async function askToTalk(
 /**
  * Who owns or manages the agent decides an ask (`ownsOrManagesAgent`): `once` and `always` start the agent's run on the
  * person's message, `always` only once its "Quem pode falar" takes them (`talk_ask.not_added`), and neither while their
- * roles, this channel's exceptions or its plan keep them out (`talk_ask.kept_out`, `audience.plan_owner_only`).
+ * roles or this channel's exceptions keep them out (`talk_ask.kept_out`); its plan's owner is asked by the run.
  * Decided once (`talk_ask.decided`); the inbox rows of everyone it was sent to close.
  */
 export async function decideTalkAsk(
@@ -213,13 +204,13 @@ export async function decideTalkAsk(
   if (!ownsOrManagesAgent(agent, userId, membership))
     throw new ForbiddenError(`Only who looks after ${agent.name} decides`, "talk_ask.not_decider");
   if (ask.status !== "pending") throw new ConflictError("Someone already decided this", "talk_ask.decided");
-  if (decision === "always" && !(await reachesAgent(deps.db, orgId, agent.id, ask.requesterUserId)))
+  if (decision === "always" && !(await reachesAgent(deps.db, orgId, agent.id, ask.requesterUserId, { plan: false })))
     throw new ConflictError("Add them to who talks to the agent first", "talk_ask.not_added");
   const message = decision === "denied" ? null : await getMessage(deps.db, orgId, ask.messageId);
   if (decision !== "denied" && (!message || message.deletedAt)) throw new NotFoundError("Message not found");
   if (message && (await eligibleChannelAgents(deps.db, orgId, message.channelId, [agent.id])).length === 0)
     throw new ConflictError(`${agent.name} isn't in this conversation`, "talk_ask.not_here");
-  // The channel's exceptions, roles or plan may have changed since the ask: they still win over the decider, who is
+  // The channel's exceptions or roles may have changed since the ask: they still win over the decider, who is
   // told about the requester (`talk_ask.kept_out`), not about themselves.
   if (message) await refuseBesidesAudience(deps.db, agent, ask.requesterUserId, message.channelId, "talk_ask.kept_out");
   const result = await deps.db.transaction(async (tx) => {

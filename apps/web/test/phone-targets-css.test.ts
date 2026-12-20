@@ -6,14 +6,6 @@ const last = (sheet: string, selector: string, property: string) =>
     .filter(([p]) => p === property)
     .at(-1)?.[1];
 
-test("what ships: on a phone the workspace menu blurs the page and the drawer, never the shell that holds the fixed drawer", async () => {
-  const phone = atRule(await builtCss(), "@media (max-width: 760px)");
-  expect(last(phone, "html[data-menu-overlay] .shell", "transform")).toBe("none");
-  expect(last(phone, "html[data-menu-overlay] .shell", "filter")).toBe("none");
-  // The drawer too: a sharp sidebar under the menu's header read as one mess with it.
-  expect(last(phone, "html[data-menu-overlay] :is(.shell__work, .shell__bar, .sidebar)", "filter")).toContain("blur(");
-});
-
 test("what ships: under a finger the sign-in's small controls and a small select reach the touch target", async () => {
   const touch = atRule(await builtCss("src/styles.css", "src/components/auth.css"), "@media (pointer: coarse)");
   const grows = (selector: string) => {

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Routine, RoutineRun } from "@agenteschat/client";
+import type { Routine, RoutineRun, RoutineScript } from "@agenteschat/client";
 import {
   byAgent,
   cleanFilter,
@@ -31,6 +31,9 @@ import {
   routineTitle,
   ruleOf,
   runCaption,
+  runScriptIcon,
+  SCRIPT_ICON,
+  scriptChoices,
   targetChoice,
   targetIcon,
   tickHours,
@@ -146,6 +149,70 @@ describe("what a routine is", () => {
     expect(whenIcon(routine({ id: "a", trigger: once(later(HOUR)), target: reminder }))).toBe("bell");
     expect(whenIcon(routine({ id: "a", trigger: once(later(HOUR)) }))).toBe("clock");
     expect(whenIcon(routine({ id: "a" }))).toBe("clock");
+  });
+});
+
+describe("its script (ADR 0317)", () => {
+  const script = (over: Partial<RoutineScript> = {}): RoutineScript => ({
+    id: "s1",
+    status: "active",
+    summary: "Lista os erros do Sentry das últimas 24 horas",
+    agreements: 3,
+    needed: 3,
+    finished: 12,
+    escalated: 1,
+    createdAt: "2026-10-01T12:00:00.000Z",
+    promotedAt: "2026-10-04T12:00:00.000Z",
+    lastRunAt: null,
+    retired: null,
+    ...over,
+  });
+
+  test("its code for who reads the routine; the way back for who changes it, by what the script is doing", () => {
+    /** A routine whose people turned habits on (off by default). */
+    const choices = (over: Partial<Routine> = {}) => scriptChoices(routine({ id: "a", scriptsAllowed: true, ...over }));
+    expect(choices()).toBeNull();
+    expect(choices({ script: script() })).toMatchObject({ read: true, back: "undo" });
+    // While it is tested beside the agent, the way back stops the test.
+    expect(choices({ script: script({ status: "shadow", promotedAt: null }) })).toMatchObject({
+      read: true,
+      back: "stopTest",
+    });
+    // Back with the agent already: nothing to send back.
+    const retired = script({
+      status: "retired",
+      retired: { reason: "failing", at: NOW.toISOString(), byUserId: null },
+    });
+    expect(choices({ script: retired })).toMatchObject({ read: true, back: null });
+    // Who only reads the routine never sends it back; who may not read its instructions never sees the code.
+    expect(choices({ canManage: false, script: script() })).toMatchObject({ read: true, back: null });
+    expect(choices({ canSeeDetails: false, script: script({ summary: null }) })).toMatchObject({
+      read: false,
+      back: "undo",
+    });
+  });
+
+  test("Pode virar hábito, off by default: the switch where a habit fits; off, no habit and nothing to send back", () => {
+    const fits = { id: "a", scriptsAllowed: false, scriptable: true } as const;
+    const none = { script: null, read: false, back: null };
+    expect(scriptChoices(routine(fits))).toEqual({ ...none, toggle: true, allowed: false });
+    expect(scriptChoices(routine({ ...fits, scriptsAllowed: true }))).toEqual({ ...none, toggle: true, allowed: true });
+    // Turned off with a habit: none shown, nothing to send back.
+    expect(scriptChoices(routine({ ...fits, script: script() }))).toEqual({ ...none, toggle: true, allowed: false });
+    // Who only reads it sees nothing of habits off; where none fits, neither does anyone.
+    expect(scriptChoices(routine({ ...fits, canManage: false }))).toBeNull();
+    expect(scriptChoices(routine({ ...fits, scriptable: false }))).toBeNull();
+  });
+
+  test("icons: tested, doing the runs, back with the agent; a run done without AI apart from the rest", () => {
+    expect(SCRIPT_ICON).toEqual({ shadow: "code", active: "bolt", retired: "undo" });
+    expect(runScriptIcon({ mode: "active", outcome: "report" })).toBe("bolt");
+    expect(runScriptIcon({ mode: "active", outcome: "silent" })).toBe("bolt");
+    expect(runScriptIcon({ mode: "active", outcome: "silent", choices: 1 })).toBe("code");
+    expect(runScriptIcon({ mode: "active", outcome: "report", choices: 2 })).toBe("code");
+    expect(runScriptIcon({ mode: "active", outcome: "escalate" })).toBe("code");
+    expect(runScriptIcon({ mode: "shadow", outcome: "report", verdict: "agreed" })).toBe("code");
+    expect(runScriptIcon({ mode: "recheck", outcome: "error" })).toBe("code");
   });
 });
 

@@ -64,6 +64,8 @@ export interface EventPillProps {
   actions?: ReactNode;
   /** Under the line: the opened text (`EventPillText`), a reason's field. */
   below?: ReactNode;
+  /** A single disclosure beside the sentence, together in a compact card. */
+  trailing?: ReactNode;
   /** Instead of inline actions, group the event and a row of buttons on one surface. */
   footer?: ReactNode;
   /** A request still waiting for someone: its sentence in ink (the breathing mark and a `primary` action say the rest). */
@@ -79,7 +81,7 @@ export interface EventPillProps {
 /**
  * The one automatic line of a conversation (an agent stopped, a follow-up set, a routine's report, a decided request),
  * as the web's: centred, no frame and no hairlines, the sentence, its time and what can be done about it as words.
- * An event with a button footer keeps the sentence, opened text and buttons together in one card.
+ * An event with a trailing button or footer keeps the sentence, opened text and buttons together in one card.
  */
 export function EventPill({
   mark,
@@ -88,6 +90,7 @@ export function EventPill({
   time,
   actions,
   below,
+  trailing,
   footer,
   waiting = false,
   start: startProp,
@@ -126,6 +129,11 @@ export function EventPill({
         {mark}
       </LineIcon>
     );
+  const clock = time ? (
+    <Text variant="caption" tone="faint" maxFontSizeMultiplier={CHROME_MAX_SCALE} style={styles.time}>
+      {time}
+    </Text>
+  ) : null;
   return (
     <View
       ref={pill}
@@ -133,12 +141,20 @@ export function EventPill({
         styles.pill,
         start ? styles.start : null,
         over === null ? null : { marginTop: -(over + MAIN_Y) },
-        footer ? [styles.card, { backgroundColor: c.raised, borderColor: c.line2 }] : null,
+        footer || trailing ? [styles.card, { backgroundColor: c.raised, borderColor: c.line2 }] : null,
+        trailing ? styles.summary : footer ? styles.withFooter : null,
         style,
       ]}
       onLayout={stacked ? undefined : (e: LayoutChangeEvent) => setRoom(Math.round(e.nativeEvent.layout.width))}
     >
-      <View style={[styles.frame, stacked ? styles.frameStacked : null, stacked && start ? styles.start : null]}>
+      <View
+        style={[
+          styles.frame,
+          trailing ? styles.summaryRow : null,
+          stacked ? styles.frameStacked : null,
+          stacked && start ? styles.start : null,
+        ]}
+      >
         <View
           ref={main}
           style={[
@@ -146,20 +162,22 @@ export function EventPill({
             stacked ? null : styles.mainBeside,
             start ? styles.mainStart : null,
             footer ? styles.fill : null,
+            trailing ? styles.summaryMain : null,
           ]}
         >
           {markNode}
           <Text variant="small" tone={waiting ? "ink" : "ink2"} style={[styles.words, footer ? styles.fill : null]}>
             {children}
+            {trailing && clock ? (
+              <>
+                {"\u2002"}
+                {clock}
+              </>
+            ) : null}
           </Text>
-          {time ? (
-            <View style={[styles.clock, { height: line }]}>
-              <Text variant="caption" tone="faint" maxFontSizeMultiplier={CHROME_MAX_SCALE} style={styles.time}>
-                {time}
-              </Text>
-            </View>
-          ) : null}
+          {!trailing && clock ? <View style={[styles.clock, { height: line }]}>{clock}</View> : null}
         </View>
+        {trailing ? <View style={styles.trailing}>{trailing}</View> : null}
         {list.length > 0 ? (
           <View style={stacked ? [styles.under, start ? styles.underStart : null] : styles.beside}>
             <View
@@ -308,8 +326,13 @@ const styles = StyleSheet.create({
     maxWidth: 480,
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: RADIUS.xl,
-    paddingTop: SPACE[1],
   },
+  withFooter: { paddingTop: SPACE[1] },
+  summary: { padding: SPACE[2], gap: SPACE[2] },
+  summaryRow: { alignItems: "center", flexWrap: "wrap", gap: SPACE[2] },
+  // The clock flows with the words. If the button would squeeze them, it wraps beneath them.
+  summaryMain: { flexBasis: ACT_TEXT_MIN, flexGrow: 1, flexShrink: 0, paddingHorizontal: SPACE[1], paddingVertical: 0 },
+  trailing: { marginLeft: "auto", maxWidth: "100%" },
   fill: { flexGrow: 1 },
   footer: { gap: SPACE[2], paddingHorizontal: SPACE[2], paddingBottom: SPACE[2] },
   start: { alignItems: "flex-start" },

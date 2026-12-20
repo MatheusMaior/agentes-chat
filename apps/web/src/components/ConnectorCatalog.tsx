@@ -9,6 +9,14 @@ import { PLUGIN_OTHER, pluginCapabilities } from "@agenteschat/client/lib/plugin
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { connectorDescription, connectorName, scopeText } from "@agenteschat/client/lib/scopes";
 import {
+  connectorSearchDoc,
+  pluginSearchDoc,
+  rankStore,
+  type StoreHit,
+  type StoreSearchDoc,
+  storeAliases,
+} from "@agenteschat/client/lib/store-search";
+import {
   AgentSearching,
   Button,
   codeAndBold,
@@ -62,10 +70,13 @@ export type StoreCategory = ConnectorCategory | "email" | PluginRecipe["category
 
 const PLUGIN_CATEGORIES = ["messaging", "appStores"] as const;
 
-/** Connector search over label, id and description, plus the text shown (`shown`: the name and description in the app's language). */
-export function searchCatalog(list: ConnectorDef[], query: string, shown: (d: ConnectorDef) => string = () => "") {
-  const q = query.trim().toLowerCase();
-  return q ? list.filter((d) => `${d.label} ${d.id} ${d.description} ${shown(d)}`.toLowerCase().includes(q)) : list;
+/**
+ * The catalog's search, the store's (`rankStore`): the services that match `query`, the closest first; every one of
+ * them, in order, with nothing typed.
+ */
+export function searchCatalog(t: TFunction, list: ConnectorDef[], query: string) {
+  if (!query.trim()) return list;
+  return rankStore(list, query, (d) => connectorSearchDoc(t, d)).map((hit) => hit.item);
 }
 
 /**
@@ -100,7 +111,7 @@ export interface CatalogEntry {
   available: boolean;
   /** Not connected, and the vendor hasn't approved agentes.chat yet: greyed out with a lock, its row opens nothing. */
   soon: boolean;
-  icon: (size: "md" | "lg") => ReactNode;
+  icon: (size: "sm" | "md" | "lg") => ReactNode;
   brandColor: string | null;
   /** Its mark and its brand's colors, for its art in the store. */
   look: BrandLook;
@@ -122,6 +133,8 @@ export interface CatalogEntry {
   /** Its connect form, for what connecting assumes (for whom, how to sign in); none when there is nothing to choose. */
   advanced?: () => void;
   plugin?: PluginEntry;
+  /** What the store's search reads of it (`findEntries`): its words in the person's language and the brand's own. */
+  search: StoreSearchDoc;
 }
 
 /** A category tab of the store, or its fixed one. */
@@ -216,6 +229,15 @@ export function useCatalogEntries({
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
   const exists = (key: string) => i18n.exists(key);
+  const categoryName = (c: StoreCategory) => t(`connectors.category.${c}`);
+  // The search's words of a service the catalog doesn't list (a mailbox, the database, a plugin).
+  const doc = (key: string, name: string, description: string, c: StoreCategory, can: { text: string }[]) => ({
+    name,
+    aliases: [key, ...storeAliases(key)],
+    category: categoryName(c),
+    description,
+    words: can.map((line) => line.text),
+  });
   const entries: CatalogEntry[] = [
     ...(mail?.choices ?? []).map(
       (c): CatalogEntry => ({
@@ -235,6 +257,13 @@ export function useCatalogEntries({
         everyone: false,
         again: "add",
         pick: () => mail?.onPick?.(c),
+        search: doc(
+          `mail-${c}`,
+          mailChoiceName(t, c),
+          t(`mail.choice.${c}.text`),
+          "email",
+          capabilities(t, exists, `mail-${c}`),
+        ),
       }),
     ),
     ...(database
@@ -247,7 +276,7 @@ export function useCatalogEntries({
             connected: database.connected,
             available: true,
             soon: false,
-            icon: (size: "md" | "lg") => <DatabaseIcon size={size} />,
+            icon: (size: "sm" | "md" | "lg") => <DatabaseIcon size={size} />,
             brandColor: null,
             look: brandLook(POSTGRES_MARK, null),
             how: "addressPassword",
@@ -256,6 +285,13 @@ export function useCatalogEntries({
             everyone: false,
             again: "add",
             pick: () => database.onPick?.(),
+            search: doc(
+              "database",
+              t("database.name"),
+              t("database.cardText"),
+              "dev",
+              capabilities(t, exists, "database"),
+            ),
           } satisfies CatalogEntry,
         ]
       : []),
@@ -288,6 +324,7 @@ export function useCatalogEntries({
           again: d.kind === "remote_mcp" ? "add" : "reconnect",
           pick: () => onPick?.(d),
           ...(onAdvanced && !connected.has(d.id) && hasChoices?.(d) ? { advanced: () => onAdvanced(d) } : {}),
+          search: { ...connectorSearchDoc(t, d), soon: d.soon === true && !connected.has(d.id) },
         }),
       ),
     ...(plugins?.recipes ?? []).map((recipe): CatalogEntry => {
@@ -316,6 +353,7 @@ export function useCatalogEntries({
           other: other && connectors.some((d) => d.id === other && d.available) ? other : null,
           install: (agentId) => plugins?.onInstall?.(recipe, agentId),
         },
+        search: pluginSearchDoc(t, exists, recipe),
       };
     }),
   ];
@@ -329,16 +367,12 @@ export function useCatalogEntries({
   return { entries, categories: present, composioOff };
 }
 
-/** The store's search: a service's name, what it does, its category and a few words people type for it. */
-export function matchEntries(t: TFunction, entries: CatalogEntry[], query: string) {
-  const needle = query.trim().toLowerCase();
-  if (!needle) return entries;
-  return entries.filter((e) =>
-    `${e.key} ${e.name} ${e.description} ${t(`connectors.category.${e.category}`)} ${e.key === "database" ? "postgres postgresql sql" : ""} ${e.category === "email" ? "email" : ""}`
-      .toLowerCase()
-      .includes(needle),
-  );
-}
+/**
+ * The store's search (`rankStore`, shared with the phone): the services that match `query`, the closest first, each
+ * with where its name holds what was typed. Nothing typed finds nothing: the store shows its shelves then.
+ */
+export const findEntries = (entries: CatalogEntry[], query: string): StoreHit<CatalogEntry>[] =>
+  rankStore(entries, query, (e) => e.search);
 
 /**
  * A suggestion beside or under the large one: its mark on its brand's pixel sky, its name and what it does, and an

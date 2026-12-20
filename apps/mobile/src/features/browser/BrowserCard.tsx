@@ -16,6 +16,7 @@ import {
   useBrowserProfileMutations,
   useBrowserScreen,
   useBrowserStuck,
+  useCancelCaptcha,
   useMachines,
 } from "@agenteschat/client";
 import { browserCardLine, hostAndPath, titleKind } from "@agenteschat/client/lib/browser-card";
@@ -243,6 +244,8 @@ export const BrowserCard = memo(function BrowserCard({
   const waiting = handoff?.status === "pending";
   const steps = browserSteps(run?.work);
   const lastStep = steps.at(-1);
+  const captchaStep = steps.findLast((step) => step.tool === "browser_solve" && step.running && step.captchaAttemptId);
+  const cancelCaptcha = useCancelCaptcha(orgId);
   const helper = other && controller ? dir.nameOf({ type: "person", id: controller }) : "";
   // Take control needs a live page to drive; full screen, it also opens a browser that is stopped or won't come.
   const ready = onScreen ? pageState === "live" : watching && Boolean(page) && !missing;
@@ -283,6 +286,39 @@ export const BrowserCard = memo(function BrowserCard({
   }, [claim, handoff, actions]);
 
   const failedToast = () => toast({ title: t("mobile.app.failed"), icon: "x" });
+  const cancelAttempt = async () => {
+    if (!captchaStep?.captchaAttemptId) return;
+    try {
+      const result = await cancelCaptcha.mutateAsync(captchaStep.captchaAttemptId);
+      if (!result.cancellationRequested) toast({ title: t("browser.watch.captchaCancelRefused"), icon: "x" });
+    } catch {
+      toast({ title: t("browser.watch.captchaCancelFailed"), icon: "x" });
+    }
+  };
+  const captchaStatus = captchaStep?.captchaAttemptId ? (
+    <View accessibilityLiveRegion="polite">
+      <Text variant="footnote" tone="muted">
+        {t("browser.watch.captchaPending")}
+      </Text>
+      <Button
+        variant="text"
+        size="sm"
+        label={t("common.cancel")}
+        loading={cancelCaptcha.isPending}
+        disabled={cancelCaptcha.isPending}
+        onPress={() => void cancelAttempt()}
+      />
+      {!mine && mayDrive ? (
+        <Button
+          variant="text"
+          size="sm"
+          label={t("browser.inCard.takeover")}
+          disabled={taking}
+          onPress={() => void manualTakeover()}
+        />
+      ) : null}
+    </View>
+  ) : null;
   // Its buttons give the press's own haptic (`Button`, `IconButton`): none more here, or a press taps twice.
   const answer = async () => {
     if (handoff?.status !== "pending") return;
@@ -292,7 +328,7 @@ export const BrowserCard = memo(function BrowserCard({
       failedToast();
     }
   };
-  const takeover = async () => {
+  const manualTakeover = async () => {
     setTaking(true);
     try {
       if (profile) {
@@ -673,7 +709,7 @@ export const BrowserCard = memo(function BrowserCard({
                       size="sm"
                       label={shut ? t("browser.inCard.openBrowser") : t("browser.inCard.takeover")}
                       loading={taking}
-                      onPress={takeover}
+                      onPress={() => void manualTakeover()}
                     />
                   ) : null}
                   {stopShown ? (
@@ -808,7 +844,13 @@ export const BrowserCard = memo(function BrowserCard({
           ) : waiting ? (
             <Button variant="primary" size="sm" label={t("mobile.browser.card.open")} onPress={answer} />
           ) : takes && !onPicture ? (
-            <Button variant="secondary" size="sm" label={t("desktop.takeover")} loading={taking} onPress={takeover} />
+            <Button
+              variant="secondary"
+              size="sm"
+              label={t("desktop.takeover")}
+              loading={taking}
+              onPress={() => void manualTakeover()}
+            />
           ) : null}
         </View>
       )}
@@ -820,6 +862,7 @@ export const BrowserCard = memo(function BrowserCard({
           behind ? null : { backgroundColor: c.sunken },
         ]}
       >
+        {captchaStatus}
         {behind && last ? (
           <LastPicture data={last} dim={note.say === "offline"} />
         ) : behind ? (
@@ -837,11 +880,18 @@ export const BrowserCard = memo(function BrowserCard({
         {emulated(page)}
         {(!page || missing) && !shut ? cover(Boolean(page), behind) : null}
         {onPicture ? (
-          <Pressable accessible={false} style={styles.take} onPress={takeover} disabled={taking}>
-            <Button variant="primary" icon="person" label={t("desktop.takeover")} loading={taking} onPress={takeover} />
+          <Pressable accessible={false} style={styles.take} onPress={() => void manualTakeover()} disabled={taking}>
+            <Button
+              variant="primary"
+              icon="person"
+              label={t("desktop.takeover")}
+              loading={taking}
+              onPress={() => void manualTakeover()}
+            />
           </Pressable>
         ) : null}
       </View>
+      {captchaStatus}
       {mine ? (
         <View style={styles.control}>
           {goShown ? address : null}

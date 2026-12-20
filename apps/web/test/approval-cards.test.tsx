@@ -104,6 +104,7 @@ describe("The inbox: requests sharing a card", () => {
     state.approvals.splice(0, 1, sql("ap-s1", "select 1", 4), sql("ap-s2", "select 2", 3), sql("ap-s3", "select 3", 2));
     await renderApp(`/org/${ORG_ID}/notifications`, { api: createFakeApi(state) });
     await settle(4);
+    await click(row("ap-s1"));
     const group = card();
     expect(title()).toBe("Ada pede 3 aprovações");
     // One line each, the decision for all of them at the foot: no request a button of its own on the face.
@@ -139,7 +140,7 @@ describe("The inbox: the request beside the list", () => {
     const state = withComment();
     await renderApp(`/org/${ORG_ID}/notifications`, { api: createFakeApi(state) });
     await settle(6);
-    const list = screen().getByRole("region", { name: "Esperando você" });
+    const list = screen().getByRole("region", { name: "Precisa da sua atenção" });
     expect(list.contains(row("ap-merge"))).toBe(true);
     expect(list.contains(row("ap-deploy"))).toBe(true);
     await click(row("ap-merge"));
@@ -238,7 +239,9 @@ describe("The inbox: the request beside the list", () => {
     const rows = [...document.querySelectorAll<HTMLElement>(".ib-list .ib-row")];
     const [first, second] = rows.map((r) => (r.dataset.n ?? "").replace(/^n-/, ""));
     if (!first || !second) throw new Error("two requests");
-    // Nothing chosen: the first row is open.
+    // From the summary, J opens the first request.
+    expect(readId()).toBeNull();
+    await key(document.body, "j");
     expect(readId()).toBe(first);
     await key(document.body, "j");
     expect(readId()).toBe(second);

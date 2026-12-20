@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { glowOptions, PixelSky } from "../src/components/PixelSky";
+import { CalmHorizon, glowOptions, PixelSky } from "../src/components/PixelSky";
 
 // The sky fills its parent, which must be positioned and clip it.
 const box = { position: "relative", width: 320, height: 200, overflow: "hidden" } as const;
@@ -7,6 +7,7 @@ const box = { position: "relative", width: 320, height: 200, overflow: "hidden" 
 const meta = {
   title: "Kit/Art/PixelSky",
   component: PixelSky,
+  subcomponents: { CalmHorizon },
   parameters: { layout: "centered" },
   args: { options: glowOptions("sky") },
   render: (args) => (
@@ -27,6 +28,15 @@ export const Narrow: Story = {
   render: (args) => (
     <div style={{ ...box, width: 96 }}>
       <PixelSky {...args} />
+    </div>
+  ),
+};
+
+/** The quiet horizon low behind a menu or a dialog on a ground of its own (`Dialog`'s `backdrop`). */
+export const Calm: Story = {
+  render: () => (
+    <div style={box}>
+      <CalmHorizon />
     </div>
   ),
 };

@@ -203,17 +203,17 @@ export function useLocalServer(): LocalServerStatus {
   return useSyncExternalStore(store.subscribe, store.get, store.get);
 }
 
-/** Every server's workspaces as the app last read them, again whenever they change. */
-export function useWorkspaces(): ServerWorkspaces[] {
+/** Every server's workspaces, read again whenever they change. Null until the first answer. */
+export function useWorkspaces(): ServerWorkspaces[] | null {
   const host = useHost();
-  const [list, setList] = useState<ServerWorkspaces[]>([]);
+  const [list, setList] = useState<ServerWorkspaces[] | null>(null);
   useEffect(() => {
     let live = true;
     const read = () =>
       void host
         .workspaces()
         .then((l) => live && setList(l))
-        .catch(() => {});
+        .catch(() => live && setList((last) => last ?? []));
     read();
     const off = host.onWorkspaces(read);
     return () => {

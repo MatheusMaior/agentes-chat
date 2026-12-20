@@ -20,6 +20,7 @@ export function Section({
   info,
   action,
   divider = false,
+  alignRows = false,
   className,
   children,
 }: {
@@ -29,13 +30,15 @@ export function Section({
   /** One action at the end of the title's line ("Add", "Edit"). */
   action?: ReactNode;
   divider?: boolean;
+  /** Direct SettingRows share columns for one action group, a value and an optional Switch. */
+  alignRows?: boolean;
   className?: string;
   children: ReactNode;
 }) {
   const id = useId();
   return (
     <section
-      className={cx("ac-section", divider && "ac-section--divider", className)}
+      className={cx("ac-section", divider && "ac-section--divider", alignRows && "ac-section--aligned", className)}
       aria-labelledby={title ? id : undefined}
     >
       {title && (

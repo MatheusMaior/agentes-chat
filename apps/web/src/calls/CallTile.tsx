@@ -6,6 +6,7 @@ import {
   useRemovePersonFromCall,
 } from "@agenteschat/client";
 import { gazeToward } from "@agenteschat/client/lib/call-faces";
+import { raisedHands } from "@agenteschat/client/lib/call-grid";
 import { isAtWork } from "@agenteschat/client/lib/call-room";
 import type { CallMember } from "@agenteschat/client/lib/call-store";
 import { cameraSceneName } from "@agenteschat/client/lib/camera";
@@ -16,6 +17,7 @@ import {
   type AgentState,
   CallTileSky,
   cameraSceneMeta,
+  HandFace,
   CallTile as KitCallTile,
   MoreMenu,
   playAgentReaction,
@@ -32,10 +34,14 @@ import { useDirectory } from "@/hooks/useDirectory";
 import { contextMenuHandler, type MenuEntry, tidy } from "@/lib/context-menu";
 import { lookOf } from "@/lib/look";
 import { useToast } from "@/lib/toast";
+import { recorderHandle } from "@/recorder/handle";
 import { useCallState, useCalls } from "./CallProvider";
+import { useOfficeView } from "./office";
 
 /** An agent's computer on its tile: the screen viewer loads only when an agent shares. */
 const AgentScreen = lazy(() => import("./AgentScreen"));
+/** Where a camera-off face looks while its hand is up: at the hand, up and to its right. */
+const HAND_GAZE = [0.35, -0.35] as const;
 /** A reaction older than this doesn't play on a camera that shows only now (turned on, scrolled to). */
 const REACTION_FRESH_MS = 3000;
 
@@ -242,7 +248,8 @@ export function CallTile({
   }, [calls, member.identity, showVideo, source]);
   // An agent's screen shows while it opens and once live; one this person may not watch leaves the face.
   const [screenView, setScreenView] = useState<DesktopViewState>("connecting");
-  const agentScreen = member.kind === "agent" && member.screenOn && !joining;
+  // The recording view has no session to open an agent's computer with: it films the agent's face, with its chip.
+  const agentScreen = member.kind === "agent" && member.screenOn && !joining && !recorderHandle();
   const showScreen = agentScreen && (screenView === "connecting" || screenView === "live");
   const reactionKey = `call:${member.identity}`;
   const nod = face?.nodKey ?? 0;
@@ -294,12 +301,25 @@ export function CallTile({
   // Its shared screen takes the tile over it.
   const camera = member.kind === "agent" && member.cameraOn && !joining && !agentScreen;
   const scene = cameraSceneMeta(member.scene) ?? cameraSceneMeta(agent?.cameraScene);
+  const office = useOfficeView(member.identity);
+  // Its raised hand's place in the line of hands, for its mark; its face looks at the hand while it waits.
+  const handUp = member.hand !== null;
+  const handPlace = useCallState((s) => raisedHands(s.members).findIndex((m) => m.identity === member.identity) + 1);
+  const shown = me ? t("call.you") : name;
+  const hand = handUp
+    ? handPlace
+      ? t("call.tile.handPlace", { name: shown, place: handPlace })
+      : t("call.tile.handRaised", { name: shown })
+    : undefined;
+  const faceGaze: readonly [number, number] | null =
+    handUp && member.activity !== "speaking" && member.activity !== "thinking" ? HAND_GAZE : gaze;
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the right click's menu; the tile's ⋯ is the keyboard way
     <div
       ref={setBox}
       className="call-tile-slot"
       data-call-identity={member.identity}
+      data-own-menu={joining || plain ? undefined : ""}
       onContextMenu={joining || plain ? undefined : contextMenuHandler(menu)}
     >
       {member.kind === "person" && !plain && (
@@ -317,6 +337,7 @@ export function CallTile({
         speaking={speaking}
         color={member.kind === "agent" ? color : undefined}
         muted={muted}
+        camera={member.cameraOn && !joining ? t("call.roster.camera") : undefined}
         dropped={
           status === "reconnecting"
             ? { words: t("call.reconnecting"), trying: true }
@@ -325,7 +346,9 @@ export function CallTile({
               : undefined
         }
         silenced={silenced ? t("call.tile.mutedForYou") : undefined}
-        hand={member.hand !== null ? t("call.tile.handRaised", { name: me ? t("call.you") : name }) : undefined}
+        hand={hand}
+        handPlace={handPlace || undefined}
+        handColor={member.kind === "agent" ? color : undefined}
         actions={
           joining || plain ? undefined : (
             <MoreMenu label={t("call.tile.actions", { name })} align="end">
@@ -355,6 +378,8 @@ export function CallTile({
               }
               level={level}
               gaze={gaze}
+              handUp={handUp}
+              office={office}
               nodKey={face?.nodKey}
               nodAmp={face?.nodAmp}
               reaction={face?.reaction && Date.now() - face.reaction.at < REACTION_FRESH_MS ? face.reaction : null}
@@ -366,17 +391,19 @@ export function CallTile({
         videoHidden={agentScreen && !showScreen}
         face={
           member.kind === "agent" ? (
-            <AgentAvatar
-              agentId={member.id}
-              name={name}
-              size="fill"
-              framed={false}
-              state={joining ? "waiting" : member.activity ? FACE_STATE[member.activity] : "idle"}
-              reactionKey={reactionKey}
-              level={level}
-              gaze={gaze}
-              expression={face && face.happyUntil > Date.now() ? "happy" : undefined}
-            />
+            <HandFace up={handUp} color={color}>
+              <AgentAvatar
+                agentId={member.id}
+                name={name}
+                size="fill"
+                framed={false}
+                state={joining ? "waiting" : member.activity ? FACE_STATE[member.activity] : "idle"}
+                reactionKey={reactionKey}
+                level={level}
+                gaze={faceGaze}
+                expression={face && face.happyUntil > Date.now() ? "happy" : undefined}
+              />
+            </HandFace>
           ) : (
             <PersonAvatar id={member.id} name={name} size="fill" />
           )

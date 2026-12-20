@@ -489,6 +489,11 @@ export const thisMac = {
   /** The Mac's Go menu: the person's organizations (⌘⌥1–9). */
   orgs: (orgs: { id: string; name: string }[]) => invoke<unknown>({ kind: "orgs", orgs }),
   /**
+   * The language the site shows: the app's own windows (This {{device}}, the menu bar's) follow it while no language
+   * is picked in the app's settings. Only apps that say `locale`.
+   */
+  locale: (locale: string) => invoke<unknown>({ kind: "locale", locale }),
+  /**
    * A notification while the app is in the background (the app limits how many); `path` opens on a click. With
    * `phoneId` (a phone of the person's that someone's agent uses), it has a Stop button, the same stop as the web's.
    * `ring`: a call ringing the person, whose icon keeps calling until they come (an app from before shows it once).
@@ -554,6 +559,10 @@ export function openThisDeviceSettings(section?: ThisDeviceSection, focus?: This
   if (desktopHasSettingsLayer()) return thisMac.openSettings(section, focus);
   return thisMac.openPrefs(prefsTabFor(section, focus) ?? "folders");
 }
+
+/** The app's own windows follow the site's language (`locale` in `window.__agentesDesktop`); older apps refuse it. */
+export const desktopFollowsLocale = () =>
+  inDesktopApp() && (window as { __agentesDesktop?: { locale?: unknown } }).__agentesDesktop?.locale === true;
 
 /** The app lists every server's workspaces (`workspaces` in `window.__agentesDesktop`, ADR 0154); older apps don't. */
 export const desktopListsWorkspaces = () =>

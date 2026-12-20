@@ -6,13 +6,13 @@ import { type WorkspaceGroup, workspaceGroups } from "@/lib/workspaces";
 /**
  * The workspace menu's "Your workspaces" in groups. In the desktop app (ADR 0154): this server's workspaces with their
  * unread counts, and every other server's the app reads, by server. Anywhere (ADR 0183): the workspaces of every
- * account signed in on this browser, by account. Null with one account outside the app (and in older apps): the menu
- * stays a plain list there.
+ * account signed in on this browser, by account, each with its unread count once the browser's accounts answered. One
+ * account outside the app is one group: this server's workspaces.
  */
 export function useWorkspaceGroups(input: {
   orgs: { id: string; name: string; logo?: string | null; accent?: string | null }[];
   currentOrgId: string;
-}): WorkspaceGroup[] | null {
+}): WorkspaceGroup[] {
   const on = desktopListsWorkspaces();
   const api = useApi();
   const unread = useQuery({
@@ -43,7 +43,6 @@ export function useWorkspaceGroups(input: {
     enabled: on,
     staleTime: 60_000,
   });
-  if (!on && (accounts.data?.length ?? 0) < 2) return null;
   return workspaceGroups({
     here: window.location.origin,
     thisComputer: place.data?.local === true,

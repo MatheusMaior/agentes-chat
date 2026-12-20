@@ -95,7 +95,7 @@ describe("a personal workspace's sidebar", () => {
     expect(nav().querySelector(".sidebar__bell")).toBeNull();
   });
 
-  test("my menu opens down with my account, the settings and my workspaces in it", async () => {
+  test("my menu opens down over my row with my account, settings and Add workspace, my name just once", async () => {
     await go(personal());
     const me = within(top()).getByRole("button", { name: /^Conta: / });
     me.focus();
@@ -105,25 +105,41 @@ describe("a personal workspace's sidebar", () => {
     });
     await settle(3);
     const menu = screen().getAllByRole("menu")[0] as HTMLElement;
+    // My row's look first, laid on it as a team's workspace menu is on its header: my face and my name, for the eyes.
+    const head = menu.firstElementChild as HTMLElement;
+    expect(head.matches("[data-menu-head]")).toBe(true);
+    expect(head.getAttribute("aria-hidden")).toBe("true");
+    expect(head.querySelector(".sidebar__org-name")?.textContent).toBe("Walter");
+    expect(head.querySelector(".ac-avatar .ac-presence")).toBeTruthy();
     expect(
       within(menu)
         .getAllByRole("menuitem")
         .map((el) => el.getAttribute("aria-label") ?? el.textContent),
     ).toEqual([
-      // My face on top changes my photo.
-      "Trocar foto",
       "Definir status",
       "Editar perfil",
       "Sua conta",
       "Configurações",
-      // A personal workspace of mine is me: my face (its initial here) and my name, never the workspace's.
-      "WWalterVocê está aqui",
-      "Novo workspace",
-      // Another account beside this one (ADR 0183): one line, as every row of the menu.
-      "Adicionar outra conta",
+      "Abrir em outro dispositivo",
+      // Its ways in a menu beside it: create one, another account (ADR 0183).
+      "Adicionar workspace",
       "Sair",
     ]);
-    expect(menu.textContent).toContain("Seus workspaces");
+    expect(within(menu).queryByRole("group", { name: "Seus workspaces" })).toBeNull();
+  });
+
+  test("a personal workspace someone shares with me keeps its own name under my account", async () => {
+    const state = personal();
+    const org = state.me?.organizations[0];
+    if (!org) throw new Error("signed in");
+    org.role = "member";
+    await go(state);
+    const me = within(top()).getByRole("button", { name: /^Conta: Walter/ });
+    me.focus();
+    await act(async () => fireEvent.keyDown(me, { key: "Enter" }));
+    await settle(3);
+    const group = screen().getByRole("group", { name: "Seus workspaces" });
+    expect(within(group).getByRole("menuitem", { name: "Acme" }).getAttribute("aria-current")).toBe("true");
   });
 
   test("the inbox and the app store in sight; one More at the end with Início, Go to and every other tool", async () => {

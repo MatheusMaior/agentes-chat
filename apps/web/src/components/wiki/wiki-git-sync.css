@@ -1,0 +1,134 @@
+.wiki-git__intro {
+  margin: 0;
+}
+.wiki-git__pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.wiki-git__repo,
+.wiki-git__path {
+  min-width: 0;
+  font-size: var(--text-lg);
+  overflow-wrap: anywhere;
+}
+
+.wiki-git__mark {
+  display: grid;
+  place-items: center;
+  width: var(--control-h-lg);
+  height: var(--control-h-lg);
+  background: var(--sunken);
+  border-radius: var(--radius-lg);
+}
+
+.wiki-git__identity {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.wiki-git__state,
+.wiki-git__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+.wiki-git__meta {
+  gap: var(--space-1) var(--space-3);
+  color: var(--ink-muted);
+  font-size: var(--text-sm);
+}
+
+.wiki-git__meta span {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.wiki-git__activity,
+.wiki-git__conflicts {
+  display: grid;
+  gap: var(--space-2);
+  border-radius: var(--radius-lg);
+  padding: var(--space-4);
+  background: var(--sunken);
+}
+
+.wiki-git__state,
+.wiki-git__activity .wiki-git__meta {
+  justify-content: space-between;
+}
+.wiki-git__conflicts {
+  background: var(--warn-soft);
+}
+
+.wiki-git__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-block: var(--space-2);
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.wiki-git__item:hover span {
+  text-decoration: underline;
+}
+.wiki-git__pending {
+  margin: 0;
+  padding-inline-start: var(--space-4);
+  overflow-wrap: anywhere;
+}
+.wiki-git__version {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.wiki-git__meta code,
+.wiki-git__text,
+.wiki-git__edit {
+  font-family: var(--font-mono);
+  font-variant-ligatures: none;
+  font-size: var(--text-sm);
+}
+
+.wiki-git__text {
+  flex: 1;
+  margin: 0;
+  padding: var(--space-3);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 32vh;
+  overflow: auto;
+  background: var(--sunken);
+  border-radius: var(--radius-md);
+}
+
+.wiki-git__text [data-changed] {
+  background: color-mix(in srgb, var(--agent) 13%, transparent);
+  box-decoration-break: clone;
+}
+
+@media (max-width: 640px) {
+  .wiki-git__pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .wiki-git__activity .wiki-git__meta {
+    justify-content: start;
+  }
+}
+
+.wiki-git__hint {
+  margin: var(--space-1) 0 0;
+}

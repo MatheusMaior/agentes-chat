@@ -10,7 +10,15 @@ import {
   soundGroupOf,
   soundsOffOf,
 } from "@agenteschat/client/lib/sounds";
-import { DEFAULT_SOUND_STYLE, isSoundStyle, renderSound, SOUNDS, type SoundStyle, wavBytes } from "@agenteschat/ui/sfx";
+import {
+  DEFAULT_SOUND_STYLE,
+  isSoundStyle,
+  renderSound,
+  SOUNDS,
+  type SoundStyle,
+  wavBytes,
+  withLeadIn,
+} from "@agenteschat/ui/sfx";
 import { type AudioPlayer, createAudioPlayer } from "expo-audio";
 import { File, Paths } from "expo-file-system";
 import { useEffect, useSyncExternalStore } from "react";
@@ -27,7 +35,12 @@ import { playSystemSound, systemSounds } from "./voice-session";
 export type SoundChoice = SoundStyle | "off";
 
 /** Bump when the synth changes: new files instead of the old sounds. */
-const VERSION = 1;
+const VERSION = 2;
+/**
+ * Silence before each sound in its file. Playing after a quiet spell, the phone turns its audio session and output
+ * back on as the sound starts (longer on Bluetooth) and drops what plays meanwhile: that is silence, not the attack.
+ */
+const LEAD_IN_S = 0.04;
 const VOLUME = 0.45;
 const REPEAT_MS = 150;
 
@@ -100,7 +113,7 @@ const AS_SYSTEM: ReadonlySet<SoundName> = new Set(["record"]);
 function fileFor(style: SoundStyle, name: SoundName, system = false) {
   const file = new File(Paths.cache, `sound-${VERSION}-${style}-${name}${system ? "-system" : ""}.wav`);
   if (!file.exists) {
-    const samples = renderSound(style, name);
+    const samples = withLeadIn(renderSound(style, name), LEAD_IN_S);
     file.write(wavBytes(system ? samples.map((v) => v * VOLUME) : samples));
   }
   return file;

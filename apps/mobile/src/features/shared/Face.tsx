@@ -167,6 +167,8 @@ export function AgentFace({
   aura = mode === "run" || mode === "think",
   auraSize,
   ground,
+  nodKey,
+  nodAmp,
 }: {
   agentId: string | null | undefined;
   size: number;
@@ -195,6 +197,9 @@ export function AgentFace({
   auraSize?: number | undefined;
   /** Unframed, what it stands on when that is not the screen (see `AgentAvatar`). */
   ground?: "light" | "dark" | undefined;
+  /** A call's nods (see `AgentAvatar`). */
+  nodKey?: number | undefined;
+  nodAmp?: number | undefined;
 }) {
   const dir = useRowDirectory();
   const look = agentLook(agentId ? dir.anyAgent(agentId) : undefined);
@@ -225,6 +230,7 @@ export function AgentFace({
       {...(expression ? { expression } : {})}
       {...(bodyless ? { bodyless } : {})}
       {...(ground ? { ground } : {})}
+      {...(nodKey ? { nodKey, ...(nodAmp ? { nodAmp } : {}) } : {})}
       radius={radius}
     />
   );

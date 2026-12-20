@@ -5,7 +5,23 @@
  */
 
 /** How the rooms are grouped in pickers, in order. */
-export const CAMERA_KINDS = ["home", "offices", "studios", "cafes", "moving", "outside", "far", "weather"] as const;
+export const CAMERA_KINDS = [
+  "home",
+  "home-gear",
+  "home-bright",
+  "home-cosy",
+  "home-small",
+  "home-family",
+  "home-craft",
+  "home-world",
+  "offices",
+  "studios",
+  "cafes",
+  "moving",
+  "outside",
+  "far",
+  "weather",
+] as const;
 export type CameraKind = (typeof CAMERA_KINDS)[number];
 
 export interface CameraSceneMeta {
@@ -116,6 +132,251 @@ export const CAMERA_SCENES: readonly CameraSceneMeta[] = [
     tags: ["writing", "engineering"],
     name: "Home office, rainy morning",
     line: "A cosy home office on a grey morning, rain running down the big window, a desk lamp on and tea steaming.",
+  },
+  {
+    id: "h-rgb",
+    kind: "home-gear",
+    tags: ["engineering", "community"],
+    name: "Triple-monitor RGB rig",
+    line: "Three screens wrapped round the desk, an RGB strip cycling colours on the wall, figurines on a shelf, late at night.",
+  },
+  {
+    id: "h-dark",
+    kind: "home-gear",
+    tags: ["engineering", "security"],
+    name: "Coder's dark room",
+    line: "Lights off, blinds down, two terminals glowing green, a hoodie on the chair and a can of something fizzy.",
+  },
+  {
+    id: "h-trader",
+    kind: "home-gear",
+    tags: ["finance", "data"],
+    name: "Trading desk at dawn",
+    line: "Charts on four screens, the city turning pink through the window behind, a cold coffee and a stress ball.",
+  },
+  {
+    id: "h-lab",
+    kind: "home-gear",
+    tags: ["infra", "security"],
+    name: "Homelab in the spare room",
+    line: "A small rack of servers blinking in the corner, cables tied neatly, a router shelf and a fan humming.",
+  },
+  {
+    id: "h-stream",
+    kind: "home-gear",
+    tags: ["marketing", "community"],
+    name: "Streamer corner",
+    line: "Foam panels on the wall, a ring light, a mic on its arm and a neon sign that says LIVE.",
+  },
+  {
+    id: "h-ultra",
+    kind: "home-gear",
+    tags: ["engineering", "data"],
+    name: "Ultrawide and split keyboard",
+    line: "A curved ultrawide beside the desk, a split keyboard, a tidy cable tray and a desk mat with a map on it.",
+  },
+  {
+    id: "h-scandi",
+    kind: "home-bright",
+    tags: ["design", "product"],
+    name: "Scandinavian birch desk",
+    line: "White walls, a birch desk, a paper pendant lamp and a tall window with snow falling past it.",
+  },
+  {
+    id: "h-stand",
+    kind: "home-bright",
+    tags: ["product", "ops"],
+    name: "Standing desk by the window",
+    line: "A standing desk raised high in a sunny room, a balance board, a big monstera and the sky outside.",
+  },
+  {
+    id: "h-loft",
+    kind: "home-bright",
+    tags: ["design", "marketing"],
+    name: "Concrete loft",
+    line: "Raw concrete walls, a steel-framed window over the rooftops, an Edison bulb and a leather chair.",
+  },
+  {
+    id: "h-white",
+    kind: "home-bright",
+    tags: ["writing", "people"],
+    name: "Laptop on a white table",
+    line: "Almost nothing: a white table, a white wall, one branch in a vase and the light moving across it.",
+  },
+  {
+    id: "h-sunlit",
+    kind: "home-bright",
+    tags: ["research", "writing"],
+    name: "Sunlit loft with skylight",
+    line: "A skylight in the sloped ceiling, clouds drifting across it, bookshelves under the slope and a sheepskin rug.",
+  },
+  {
+    id: "h-nook",
+    kind: "home-cosy",
+    tags: ["writing", "research"],
+    name: "Armchair reading nook",
+    line: "Deep in an armchair under a floor lamp, a wall of books behind, a blanket and a cup of cocoa.",
+  },
+  {
+    id: "h-fire",
+    kind: "home-cosy",
+    tags: ["people", "assistant"],
+    name: "Living room with a fireplace",
+    line: "A fire crackling behind, a mantel with photos and candles, a clock ticking and the dog's stocking hung up.",
+  },
+  {
+    id: "h-window",
+    kind: "home-cosy",
+    tags: ["writing", "support"],
+    name: "Window seat in the rain",
+    line: "Cushions piled on a window seat, rain on the glass, fairy lights round the frame and a candle burning.",
+  },
+  {
+    id: "h-vintage",
+    kind: "home-cosy",
+    tags: ["legal", "finance"],
+    name: "Vintage study",
+    line: "Dark wood panels, a green banker's lamp, a globe, an old typewriter and a framed map of the sea.",
+  },
+  {
+    id: "h-cabin",
+    kind: "home-cosy",
+    tags: ["research", "data"],
+    name: "Cottage desk, aurora outside",
+    line: "Pine walls in a cottage far north, the aurora rolling green over the hills, a wool throw and a lantern.",
+  },
+  {
+    id: "h-student",
+    kind: "home-small",
+    tags: ["research", "support"],
+    name: "Cluttered student desk",
+    line: "Posters, sticky notes everywhere, a tower of textbooks, instant noodles and a lamp clamped to the shelf.",
+  },
+  {
+    id: "h-studio",
+    kind: "home-small",
+    tags: ["assistant", "sales"],
+    name: "Small-apartment corner",
+    line: "A desk squeezed between the bed and the clothes rail, a mirror, a framed print and the radiator under the window ticking.",
+  },
+  {
+    id: "h-cloffice",
+    kind: "home-small",
+    tags: ["ops", "legal"],
+    name: "Desk in a closet",
+    line: "A cloffice: a desk built into a closet, coats on both sides, a shelf of boxes overhead and a tiny lamp.",
+  },
+  {
+    id: "h-stairs",
+    kind: "home-small",
+    tags: ["support", "ops"],
+    name: "Desk under the stairs",
+    line: "Tucked under the stairs, the steps slanting overhead, a coat hook, a shoe rack and the hall light on.",
+  },
+  {
+    id: "h-dorm",
+    kind: "home-small",
+    tags: ["community", "content"],
+    name: "Dorm room with a bunk bed",
+    line: "A bunk bed with string lights, a flag on the wall, a mini fridge and a pizza box nobody has thrown out.",
+  },
+  {
+    id: "h-sofa",
+    kind: "home-small",
+    tags: ["sales", "marketing"],
+    name: "Laptop on the sofa",
+    line: "On the sofa with the laptop on a cushion, the TV on mute behind, a throw blanket and a plant on the side table.",
+  },
+  {
+    id: "h-parent",
+    kind: "home-family",
+    tags: ["people", "assistant"],
+    name: "Parent's desk with toys",
+    line: "Crayon drawings taped to the wall, a block tower and a teddy on the desk, a toy box behind and a calendar full of pick-ups.",
+  },
+  {
+    id: "h-dog",
+    kind: "home-family",
+    tags: ["support", "people"],
+    name: "Desk with the dog's bed",
+    line: "A dog asleep in its bed by the desk, a lead on the hook, a ball on the floor and a window onto the garden.",
+  },
+  {
+    id: "h-cat",
+    kind: "home-family",
+    tags: ["writing", "design"],
+    name: "Cat on the desk",
+    line: "A cat asleep right next to the keyboard, a scratching post behind, cat drawings on the wall and the morning sun.",
+  },
+  {
+    id: "h-shed",
+    kind: "home-family",
+    tags: ["ops", "data"],
+    name: "Shed at the bottom of the garden",
+    line: "A garden shed turned office, tools on a pegboard, the lawn and the house through the window, a heater ticking.",
+  },
+  {
+    id: "h-music",
+    kind: "home-craft",
+    tags: ["content", "marketing"],
+    name: "Musician's home studio",
+    line: "Guitars on the wall, a keyboard on its stand, monitor speakers either side and foam panels behind.",
+  },
+  {
+    id: "h-artist",
+    kind: "home-craft",
+    tags: ["design", "content"],
+    name: "Artist's desk",
+    line: "Sketches pinned all over, an easel with a landscape half done, jars of brushes and a drawing tablet on the desk.",
+  },
+  {
+    id: "h-maker",
+    kind: "home-craft",
+    tags: ["engineering", "research"],
+    name: "Maker's bench",
+    line: "A 3D printer building something orange, a pegboard of tools, a soldering iron and drawers of tiny parts.",
+  },
+  {
+    id: "h-tatami",
+    kind: "home-world",
+    tags: ["research", "writing"],
+    name: "Tatami room, low desk",
+    line: "A low desk on tatami, shoji screens glowing with daylight, a bonsai and a scroll hanging in the alcove.",
+  },
+  {
+    id: "h-riad",
+    kind: "home-world",
+    tags: ["sales", "assistant"],
+    name: "Tiled room off a courtyard",
+    line: "Blue and white tiles, an arched window onto a sunny courtyard with palms, a brass lantern and mint tea steaming.",
+  },
+  {
+    id: "h-greek",
+    kind: "home-world",
+    tags: ["marketing", "people"],
+    name: "Whitewashed room by the sea",
+    line: "Whitewashed walls, blue shutters open on the sea, a bougainvillea in the corner and the sound of boats.",
+  },
+  {
+    id: "h-veranda",
+    kind: "home-world",
+    tags: ["sales", "community"],
+    name: "Veranda with a hammock",
+    line: "A shaded veranda in the tropics, a hammock strung between posts, palms and a strip of sea beyond, a ceiling fan turning.",
+  },
+  {
+    id: "h-highrise",
+    kind: "home-world",
+    tags: ["finance", "strategy"],
+    name: "High-rise flat at night",
+    line: "Thirty floors up, the whole city glittering below a wall of glass, a pendant light and a whisky-coloured lamp.",
+  },
+  {
+    id: "h-van",
+    kind: "home-world",
+    tags: ["marketing", "content"],
+    name: "Camper van desk",
+    line: "A fold-down table in a camper van, mountains through the round-cornered window, fairy lights along the roof.",
   },
   {
     id: "open",
@@ -418,6 +679,20 @@ let byId: Map<string, CameraSceneMeta> | undefined;
 const scenesById = () => (byId ??= new Map(CAMERA_SCENES.map((s) => [s.id, s])));
 export const cameraSceneMeta = (id: string | null | undefined) => (id ? scenesById().get(id) : undefined);
 export const isCameraScene = (id: unknown): id is string => typeof id === "string" && scenesById().has(id);
+/** Every room in the pickers' order: by kind, in `CAMERA_KINDS`'s order. Built on first use, as `scenesById`. */
+let inOrder: readonly CameraSceneMeta[] | undefined;
+export const cameraRooms = () =>
+  (inOrder ??= CAMERA_KINDS.flatMap((kind) => CAMERA_SCENES.filter((s) => s.kind === kind)));
+/** Where a room is in `cameraRooms()`, for a picker to start at; an unknown or absent one starts at the first. */
+export const cameraRoomIndex = (id: string | null | undefined) =>
+  Math.max(
+    0,
+    cameraRooms().findIndex((s) => s.id === id),
+  );
+/** A room at home: the first homes and every home setup. */
+export const isHomeKind = (kind: CameraKind) => kind === "home" || kind.startsWith("home-");
+/** An office room: agents in one call whose rooms are offices may share one (`../camera/office.ts`). */
+export const isOfficeScene = (id: string | null | undefined) => cameraSceneMeta(id)?.kind === "offices";
 
 /** The reactions a camera plays, as the voice service names them in its face events. */
 export const CAMERA_REACTIONS = [
@@ -515,18 +790,21 @@ const placeOf = (id: string) => id.replace(/-(night|rain|dawn)$/, "");
  * The default room of each agent of a workspace, given in the order they were made (deleted ones too, so a deletion
  * never moves anyone): a place nobody before it has, one that suits its role when there is one, picked by a hash of
  * its id so it never changes on its own. Past the places, a time-of-day or weather variant; only past every room does
- * one repeat (the least used).
+ * one repeat (the least used). `rooms`: the rooms to pick from (all of them, or only the homes).
  */
-export function defaultCameraScenes(agents: readonly { id: string; role: string }[]): string[] {
+export function defaultCameraScenes(
+  agents: readonly { id: string; role: string }[],
+  rooms: readonly CameraSceneMeta[] = CAMERA_SCENES,
+): string[] {
   const used = new Map<string, number>();
   const places = new Set<string>();
   return agents.map((a) => {
     const tags = roleTags(a.role);
-    const free = CAMERA_SCENES.filter((s) => !places.has(placeOf(s.id)));
+    const free = rooms.filter((s) => !places.has(placeOf(s.id)));
     const fits = free.filter((s) => s.tags.some((t) => tags.has(t)));
-    const unused = CAMERA_SCENES.filter((s) => !used.has(s.id));
-    const fewest = Math.min(...CAMERA_SCENES.map((s) => used.get(s.id) ?? 0));
-    const least = CAMERA_SCENES.filter((s) => (used.get(s.id) ?? 0) === fewest);
+    const unused = rooms.filter((s) => !used.has(s.id));
+    const fewest = Math.min(...rooms.map((s) => used.get(s.id) ?? 0));
+    const least = rooms.filter((s) => (used.get(s.id) ?? 0) === fewest);
     const pool = fits.length ? fits : free.length ? free : unused.length ? unused : least;
     const pick = pool[hashOf(a.id) % pool.length] as CameraSceneMeta;
     used.set(pick.id, (used.get(pick.id) ?? 0) + 1);

@@ -293,7 +293,7 @@ export async function launch(bin: string, profile: string, touch = false) {
   /** A DevTools event, from any tab, with the tab's session (`shifts.ts` counts each tab's requests in flight). */
   const on = (method: string, fn: (params: Record<string, unknown>, sessionId?: string) => void) =>
     listeners.set(method, [...(listeners.get(method) ?? []), fn]);
-  return { send, on, close: (signal?: number) => chrome.kill(signal) };
+  return { send, on, close: (signal?: number) => chrome.kill(signal), exited: chrome.exited };
 }
 
 type Send = Awaited<ReturnType<typeof launch>>["send"];
@@ -350,6 +350,7 @@ export const SELF_TESTED = [
   "squarecol",
   "rim",
   "inlinebase",
+  "actbase",
   "iconmid",
   "fieldwidth",
   "corner",
@@ -360,6 +361,7 @@ export const SELF_TESTED = [
   "groupedge",
   "menuitem",
   "rowpad",
+  "settingcols",
   "emptyselect",
   "toolorder",
   "toolrow",
@@ -382,6 +384,7 @@ export const SELF_TESTED = [
   "bleed",
   "stampout",
   "msgcard",
+  "tailface",
   "stampover",
   "msgaside",
   "plateover",
@@ -403,11 +406,15 @@ export const SELF_TESTED = [
   "textclip",
   "stripcut",
   "collapse",
+  "headbase",
+  "ratio",
+  "tileface",
   "ghostedge",
   "focusring",
   "covered",
   "band",
   "optheight",
+  "tilefill",
 ];
 
 /** Rules about a desktop layout only (panes floating beside the conversation, a toolbar's one row): a phone has none. */

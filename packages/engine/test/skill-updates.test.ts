@@ -4,6 +4,7 @@ import {
   actionsFor,
   addRunStep,
   approveSkillUpdate,
+  ConflictError,
   createFileArtifact,
   createSkillToolSource,
   createToolGateway,
@@ -102,6 +103,27 @@ describe("updating a skill from its link", () => {
     await expect(undoSkillUpdate(deps, f.owner.id, f.org.id, skill.id)).rejects.toMatchObject({
       code: "skill.nothing_to_undo",
     });
+  });
+
+  test("an in-flight fetch cannot recreate a team skill after its author made it personal", async () => {
+    f = await setup();
+    const { gh, deps, skill } = await install(f, { "deploy/SKILL.md": skillMd("# v1") });
+    gh.state.files = { "deploy/SKILL.md": skillMd("# v2") };
+    const fetch = async (url: string) => {
+      if (url.startsWith("https://codeload.github.com/")) {
+        await f.db
+          .update(schema.skills)
+          .set({ ownerUserId: f.owner.id, version: 2, scopeVersion: 2, scopeChangedAt: new Date() })
+          .where(and(eq(schema.skills.orgId, f.org.id), eq(schema.skills.id, skill.id)));
+      }
+      return deps.fetch(url);
+    };
+    await expect(updateSkillFromSource({ ...deps, fetch }, f.owner.id, f.org.id, skill.id)).rejects.toBeInstanceOf(
+      ConflictError,
+    );
+    const rows = await f.db.select().from(schema.skills);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ ownerUserId: f.owner.id, body: "# v1", version: 2 });
   });
 
   test("a new or changed script waits for who manages skills; applied as shown, refused once", async () => {

@@ -5,6 +5,7 @@ import { desc, eq, inArray, schema, sql } from "@agenteschat/db";
 import {
   countComposio,
   countToolCall,
+  createJevKey,
   enableOperatorEvents,
   purgeWorkspace,
   setRestrictionNotices,
@@ -303,6 +304,31 @@ test("health, with the bot check: off without its keys, else its state, since wh
     botCheck: { state: "unreachable", since: "2026-10-27T12:00:00.000Z", blocked: 21, passed: 3, testing: false },
     eventLoopLag,
   });
+});
+
+test("Jev check: off without a key; else a real call says out of credit or working again, and the key is used again", async () => {
+  const check = (app: ReturnType<typeof createOperatorApp>, authorization = BEARER) =>
+    app.request("/api/operator/v1/jev/check", { method: "POST", headers: { authorization } });
+  expect(await body(await check(createOperatorApp(deps, TOKEN)))).toEqual({ state: "off", via: null });
+
+  let status = 402;
+  const jev = createJevKey({
+    db: t.db,
+    keyWrapper: t.adapters.keyWrapper,
+    keyWrappers: [t.adapters.keyWrapper],
+    envKey: "test-typesafe-key",
+    fetch: (async () => Response.json(status === 200 ? { answers: {} } : {}, { status })) as unknown as typeof fetch,
+  });
+  const app = createOperatorApp({ ...deps, jev }, TOKEN);
+  expect(await body(await check(app))).toEqual({ state: "no_credit", via: "typesafe" });
+  expect(jev.usable()).toBe(false);
+  status = 200;
+  expect(await body(await check(app))).toEqual({ state: "ok", via: "typesafe" });
+  expect(jev.usable()).toBe(true);
+  // A limit says nothing about the key.
+  status = 429;
+  expect(await body(await check(app))).toEqual({ state: "ok", via: "typesafe" });
+  expect((await check(app, "Bearer nope")).status).toBe(401);
 });
 
 test("org search: by id, part of the name or of a member's email, any case; no wildcards", async () => {

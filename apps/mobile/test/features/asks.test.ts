@@ -174,6 +174,39 @@ describe("the request dock over the composer", () => {
     expect(store.getDock().entries).toEqual([]);
   });
 
+  test("an approval from elsewhere docks even with inline local cards, and cannot reappear after deciding", () => {
+    const store = new AskStore();
+    const elsewhere = [{ messageId: "elsewhere", id: "other" }];
+    store.put(ask("local", 1));
+    store.setElsewhere(elsewhere);
+    expect(ids(store)).toEqual(["elsewhere"]);
+    expect(store.waiting().map((a) => a.id)).toEqual(["local"]);
+    store.fold(true);
+    expect(store.getDock().folded).toBe(true);
+    store.settle("other");
+    store.setElsewhere(elsewhere);
+    expect(ids(store)).toEqual([]);
+    store.setElsewhere([{ messageId: "elsewhere", id: "next" }]);
+    expect(store.getDock()).toMatchObject({ front: "elsewhere", folded: false });
+    store.setElsewhere([]);
+    expect(store.getDock().front).toBeNull();
+  });
+
+  test("a single dock steps from local cards to other conversations and back", () => {
+    const store = new AskStore(true);
+    store.setElsewhere([{ messageId: "other", id: "b" }]);
+    store.put(ask("a", 1));
+    expect(ids(store)).toEqual(["m-a", "other"]);
+    expect(store.getDock().front).toBe("m-a");
+    store.step(1);
+    expect(store.getDock().front).toBe("other");
+    store.fold(true);
+    store.setElsewhere([{ messageId: "other", id: "c" }]);
+    expect(store.getDock()).toMatchObject({ front: "other", folded: false });
+    store.setElsewhere([]);
+    expect(store.getDock().front).toBe("m-a");
+  });
+
   test("its steps go round the stack, and a stub brings its card forward, open", () => {
     const store = new AskStore(true);
     for (const [id, order] of [

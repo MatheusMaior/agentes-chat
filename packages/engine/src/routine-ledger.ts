@@ -6,12 +6,19 @@ import { widgetRoutineEnded } from "./dashboards/refresh-ledger";
 import { publishDelivery } from "./delivery";
 import { publishRoutineRuns } from "./events";
 import { deliverRoutineReport, routineDeliveryBlock } from "./hand-off";
+import type { Judge } from "./judge";
 import { releaseRoutineEmails } from "./mail/inbound";
-import { notifyRoutineFailed, notifyRoutineFinished, resolveRoutineTrouble } from "./notification-producers";
+import {
+  notifyRoutineFailed,
+  notifyRoutineFinished,
+  notifyRoutineScriptActive,
+  resolveRoutineTrouble,
+} from "./notification-producers";
 import { enqueue } from "./outbox";
 import { lodiFor, lodiSwitches, saidKey, saidOnce } from "./right-hand-proactive";
 import { startGatheredRun } from "./routine-events";
 import { releaseHookCalls, WEBHOOK_EVENT } from "./routine-hooks";
+import { type ScriptLineOfRun, settleFiring } from "./routine-scripts/store";
 import { pauseRoutine, ROUTINE_FATIGUE_LIMIT, routineJobAlive } from "./routine-state";
 import { type AgentRun, canceledBy, runErrorDetail } from "./runs";
 
@@ -35,7 +42,8 @@ export type RoutineRunEndStatus = "reported" | "silent" | "failed" | "canceled" 
 /** Statuses a routine run can still end from. */
 const OPEN = ["queued", "starting", "started", "reported"];
 
-type LedgerDeps = { db: Database; pubsub?: PubSub };
+/** `judge`: what tells a routine script's report from its agent's when code can't (`settleFiring`, ADR 0317 §3). */
+type LedgerDeps = { db: Database; pubsub?: PubSub; judge?: Judge | null };
 
 /** A routine run's ids. */
 interface RoutineRunRef {
@@ -326,9 +334,17 @@ async function finishRoutineRow(deps: LedgerDeps, ref: RoutineRunRef, end: Routi
         isNull(routineRuns.finishedAt),
       ),
     )
-    .returning({ status: routineRuns.status, code: routineRuns.code, event: routineRuns.event });
+    .returning({
+      status: routineRuns.status,
+      code: routineRuns.code,
+      event: routineRuns.event,
+      // What a script did beside it (ADR 0317 §3), for its settling to read nothing again.
+      script: routineRuns.script,
+      agentRunId: routineRuns.agentRunId,
+    });
   if (!row) return null;
-  await afterRoutineRunEnded(deps, { ...ref, status: row.status, code: row.code, event: row.event });
+  const line = { script: row.script, agentRunId: row.agentRunId };
+  await afterRoutineRunEnded(deps, { ...ref, status: row.status, code: row.code, event: row.event, line });
   return row;
 }
 
@@ -355,7 +371,13 @@ export async function endRoutineRun(
  */
 export async function afterRoutineRunEnded(
   deps: LedgerDeps,
-  ended: RoutineRunRef & { status: string; code: string | null; event: Record<string, unknown> | null },
+  ended: RoutineRunRef & {
+    status: string;
+    code: string | null;
+    event: Record<string, unknown> | null;
+    /** Its script line as the statement that ended it returned it (`settleFiring`); without it, read again. */
+    line?: ScriptLineOfRun;
+  },
 ) {
   const { db } = deps;
   try {
@@ -365,6 +387,17 @@ export async function afterRoutineRunEnded(
       status: ended.status as RoutineRunEndStatus,
     });
     const status: string = widget ?? ended.status;
+    // A firing its script did in shadow or at a recheck, compared with what the agent did (ADR 0317 §3).
+    const settled = await settleFiring(deps, { ...ended, status }).catch(() => null);
+    if (settled?.promoted) {
+      const { id: scriptId, summary } = settled.promoted;
+      await notifyRoutineScriptActive(deps, {
+        orgId: ended.orgId,
+        routineId: ended.routineId,
+        scriptId,
+        summary,
+      }).catch(() => {});
+    }
     if (status === "reported" || status === "silent") {
       await db.update(routines).set({ failuresInRow: 0 }).where(eq(routines.id, ended.routineId));
       await resolveRoutineTrouble(deps, ended.orgId, ended.routineId).catch(() => {});

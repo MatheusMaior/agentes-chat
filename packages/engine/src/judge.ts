@@ -4,7 +4,7 @@ import { isConfidentialRun } from "./confidential";
 import { sha256 } from "./crypto";
 import { cutText } from "./format";
 import type { ModelGateway } from "./gateway";
-import { callJev, type JevKeySource } from "./jev-key";
+import { callJev, DEFAULT_JEV_MEMORY_MODEL, DEFAULT_JEV_MODEL, type JevKeySource } from "./jev-key";
 import { firstWord, fold, namesIn } from "./names-in";
 import { jevCostOf } from "./router-jev";
 
@@ -145,15 +145,23 @@ export function createJevJudge(options: {
   gateway: Pick<ModelGateway, "recordExternalUsage">;
   baseURL?: string;
   model?: string;
+  /** For memory relations (`memory_relation`), pinned apart from `model` (`DEFAULT_JEV_MEMORY_MODEL`). */
+  memoryModel?: string;
   timeoutMs?: number;
-  /** For images and `box` (`jev-preview` by default: images are a preview feature there). */
+  /** For images and `box`; the header below turns them on for each request. */
   visionModel?: string;
   /** Images make a request bigger and slower: its own timeout (default 6 s). */
   visionTimeoutMs?: number;
   fetch?: typeof fetch;
 }): Judge {
+  const modelFor = (request: JudgeRequest, vision: boolean) =>
+    vision
+      ? (options.visionModel ?? DEFAULT_JEV_MODEL)
+      : request.kind === "memory_relation"
+        ? (options.memoryModel ?? DEFAULT_JEV_MEMORY_MODEL)
+        : (options.model ?? DEFAULT_JEV_MODEL);
   const call = async (request: JudgeRequest, vision: boolean): Promise<Record<string, JudgeAnswer>> => {
-    const model = vision ? (options.visionModel ?? "jev-preview") : (options.model ?? "jev-latest");
+    const model = modelFor(request, vision);
     const assets = Object.fromEntries(
       Object.entries(request.images ?? {}).map(([key, image]) => [
         key,
@@ -221,7 +229,7 @@ export function createJevJudge(options: {
   };
   const textCall = (request: JudgeRequest) =>
     caches.jevAnswers.getOrLoad(
-      `${request.orgId}:${sha256(JSON.stringify([options.model ?? "", request.state, request.questions]))}`,
+      `${request.orgId}:${sha256(JSON.stringify([modelFor(request, false), request.state, request.questions]))}`,
       () => call(request, false),
     ) as Promise<Record<string, JudgeAnswer>>;
   return {

@@ -111,10 +111,17 @@ export function acmeSeed(): FakeOrgSeed {
         agent: who(bento),
         kind: "file",
         summary: "write roteiro-curitiba.md",
+        said: { key: "wrote", path: "roteiro-curitiba.md" },
         where: "Roteiros",
         result: "running",
       },
-      { at: minutesAgo(43), kind: "access", summary: "Roteiros allowed for Bento", result: "ok" },
+      {
+        at: minutesAgo(43),
+        kind: "access",
+        summary: "Roteiros allowed for Bento",
+        said: { key: "folderAllowed", path: "Roteiros", agents: "Bento" },
+        result: "ok",
+      },
       {
         at: minutesAgo(82),
         agent: who(ada),
@@ -129,6 +136,7 @@ export function acmeSeed(): FakeOrgSeed {
         agent: who(bento),
         kind: "access",
         summary: "asked for Notas: refused",
+        said: { key: "accessNotNow", path: "Notas" },
         result: "refused",
       },
       ...Array.from({ length: 40 }, (_, i) => ({
@@ -136,6 +144,7 @@ export function acmeSeed(): FakeOrgSeed {
         agent: who(i % 2 ? dev : ada),
         kind: "file" as const,
         summary: `read src/file-${i}.ts`,
+        said: { key: "read", path: `src/file-${i}.ts` },
         where: "loja-v5",
         result: "ok" as const,
       })),
@@ -199,7 +208,13 @@ export function horizonteSeed(): FakeOrgSeed {
         where: "site",
         result: "failed",
       },
-      { at: minutesAgo(60 * 23), kind: "pair", summary: "connected to Horizonte", result: "ok" },
+      {
+        at: minutesAgo(60 * 23),
+        kind: "pair",
+        summary: "connected to Horizonte",
+        said: { key: "connected", org: "Horizonte" },
+        result: "ok",
+      },
     ],
     requests: [],
   };
@@ -231,6 +246,8 @@ const DEFAULT_CONFIG = { maxConcurrentTasks: 3, taskMaxSeconds: 4 * 3600, brainI
 
 export class FakeRunner {
   private seed: FakeOrgSeed | null;
+  // Replies travel more slowly than events. Number snapshots when taken, as the real runner does.
+  private statusSeq = 0;
   private paused: RunnerPause = { paused: false };
   private connection: ControlStatus["connection"];
   private config: ControlConfig;
@@ -652,6 +669,7 @@ export class FakeRunner {
   private status(): ControlStatus {
     const s = this.seed;
     return {
+      seq: ++this.statusSeq,
       paired: !!s,
       server: this.server,
       org: s ? { ...s.org, ...(s.logo ? { logoEtag: `"${s.org.id}.png"` } : {}) } : undefined,

@@ -2,7 +2,6 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { OutboundAddressError } from "@agenteschat/adapters";
 import { schema } from "@agenteschat/db";
 import {
-  allowPrivateOutbound,
   type ConnectorDeps,
   connectionHeaders,
   connectOverHttp,
@@ -24,8 +23,6 @@ let plainFetches: string[];
 const realFetch = globalThis.fetch;
 
 beforeEach(() => {
-  // A server started earlier in this process may have left the switch on.
-  allowPrivateOutbound(false);
   plainFetches = [];
   // Nothing here may fall back to the unpinned fetch.
   globalThis.fetch = (async (input: string | URL | Request) => {

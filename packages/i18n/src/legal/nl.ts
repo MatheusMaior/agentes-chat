@@ -175,7 +175,7 @@ export const legalNl: Partial<Record<LegalKind, LegalDocument>> = {
     summary: "Wat wij verzamelen, wat agents waarheen sturen, wie uw werkruimte kan zien en welke rechten u hebt.",
     courtesy:
       "Dit is een vertaling die uitsluitend ter informatie wordt verstrekt. Indien deze afwijkt van de Engelse versie, prevaleert de Engelse versie.",
-    updated: "2026-12-09",
+    updated: "2026-12-17",
     sections: [
       {
         id: "overview",
@@ -310,7 +310,7 @@ export const legalNl: Partial<Record<LegalKind, LegalDocument>> = {
         id: "transfers",
         heading: "9. Internationale doorgiften",
         blocks: [
-          "Onze applicatie en de bijbehorende database draaien in de Verenigde Staten, en de in dit beleid genoemde aanbieders verwerken gegevens in de Verenigde Staten, behalve de modelaanbieders en gekoppelde diensten die een werkruimte kiest, en de bedrijven waarnaar zij aanroepen doorsturen, die gegevens in andere landen kunnen verwerken onder hun eigen voorwaarden, en behalve DuckDuckGo, GIPHY, DeepInfra, Inc., Meta, Team Cymru, het register van het domein van een e-mailadres, onze proxyaanbieder, de pushdienst van de maker van uw browser en onze opslagaanbieders, waarvan wij de locatie niet vermelden. De modelaanbieder van onze AI-assistenten (artikel 5) verwerkt gegevens in de Verenigde Staten, en in andere landen wanneer deze een verzoek daarheen routeert. De computers van de werkruimten draaien in de Verenigde Staten en de Europese Unie. Onze netwerkaanbieder verwerkt verkeer in zijn datacenter dat het dichtst bij elk apparaat ligt, in de Verenigde Staten of elders. Himetrica is een Braziliaanse dienst die gegevens voornamelijk in de Verenigde Staten verwerkt.",
+          "Onze applicatie en de bijbehorende database draaien in de Verenigde Staten, en de in dit beleid genoemde aanbieders verwerken gegevens in de Verenigde Staten, behalve de modelaanbieders en gekoppelde diensten die een werkruimte kiest, en de bedrijven waarnaar zij aanroepen doorsturen, die gegevens in andere landen kunnen verwerken onder hun eigen voorwaarden, en behalve DuckDuckGo, GIPHY, DeepInfra, Inc., Meta, Team Cymru, het register van het domein van een e-mailadres, onze proxyaanbieder, de pushdienst van de maker van uw browser en onze opslagaanbieders, waarvan wij de locatie niet vermelden. De modelaanbieder van onze AI-assistenten (artikel 5) verwerkt gegevens in de Verenigde Staten, en in andere landen wanneer deze een verzoek daarheen routeert. De computers van de werkruimten draaien in de Verenigde Staten en de Europese Unie. Onze netwerkaanbieder verwerkt verkeer in zijn datacenter dat het dichtst bij elk apparaat ligt, in de Verenigde Staten of elders. Himetrica is een Braziliaanse dienst die gegevens voornamelijk in de Verenigde Staten verwerkt. TypeSafe verwerkt gegevens in de Verenigde Staten en in andere regio's waar het actief is. Wanneer een aanbieder gegevens buiten de Verenigde Staten verwerkt, gelden de hieronder beschreven waarborgen.",
           "**Subverwerkers.** Deze bedrijven verwerken Werkruimte-inhoud voor ons:",
           {
             list: [
@@ -318,7 +318,7 @@ export const legalNl: Partial<Record<LegalKind, LegalDocument>> = {
               "**Onze hostingaanbieders:** hosting van de applicatie en de bijbehorende database, en van de computers van werkruimten. Locatie: Verenigde Staten voor de applicatie en de bijbehorende database, de Verenigde Staten en de Europese Unie voor de computers van werkruimten.",
               "**Onze aanbieders van bestandsopslag en back-upopslag:** opslag van geüploade bestanden en van back-ups van de database, en versleutelde back-ups van de computers van werkruimten.",
               "**MillionSend, een dienst van CODARI GLOBAL, LLC:** het bezorgen en ontvangen van e-mail, en de mailboxen van ons team, waar ondersteuningsverzoeken binnenkomen. Locatie: Verenigde Staten.",
-              "**TypeSafe:** AI-diensten die wij leveren: het kiezen welke agent antwoordt, het beoordelen van geheugen en handelingen, het lezen van een scherm, misbruikcontroles. Locatie: Verenigde Staten.",
+              "**TypeSafe:** AI-diensten die wij leveren: het kiezen welke agent antwoordt, het beoordelen van geheugen en handelingen, het lezen van een scherm, misbruikcontroles. Locatie: Verenigde Staten en andere regio's waar het actief is.",
               "**DeepInfra, Inc.:** zoeken (tekst-embeddings).",
               "**Composio:** koppelingen met de in artikel 5 vermelde diensten. Locatie: Verenigde Staten.",
               "**Apple Inc., Google LLC en de pushdienst van de maker van uw browser:** het bezorgen van meldingen. Locatie: Verenigde Staten voor Apple en Google.",

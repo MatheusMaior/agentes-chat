@@ -22,7 +22,7 @@ export function callInvitees<P extends { userId: string }, A extends { id: strin
   /** I may add people to it: its creator or an admin (never a DM). */
   mayAdd: boolean;
   participants: readonly Participant[];
-  /** Agents the media room has already (before the call's row says so). */
+  /** Agents already in the call's media (before the call's row says so). */
   present?: ReadonlySet<string>;
 }): { people: (P & { joins: boolean })[]; agents: A[] } {
   const busy = new Set(input.participants.filter((p) => BUSY.has(p.state)).map((p) => `${p.kind}:${p.id}`));

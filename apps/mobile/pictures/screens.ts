@@ -62,6 +62,8 @@ export type Shot = {
   sheet?: true;
   /** The walk starts the app again for it: a screen that reads its link only as it opens, after one of its route. */
   cold?: true;
+  /** Reached only from the shot before it (a first run's step over its first page): pictured in that shot's part. */
+  after?: true;
 };
 
 /** A route file pushed under the tabs (and, on the iPhone, in a section's sheet). */
@@ -212,6 +214,7 @@ const WORK: Shot[] = [
   W("Work", "Who sees", "Wiki page", main("who-sees.tsx"), `/who-sees?slug=${WIKI_SLUG}`),
   W("Work", "Routines", "Loaded", main("routines/index.tsx"), "/routines"),
   W("Work", "Routine", "Weekly", main("routines/[id].tsx"), `/routines/${FIXED.routine}`),
+  W("Work", "Routine", "Runs as a script", main("routines/[id].tsx"), `/routines/${FIXED.scriptRoutine}`),
   W("Work", "New routine", "Blank", main("routines/new.tsx"), "/routines/new"),
   W("Work", "New routine", "Editing", main("routines/new.tsx"), `/routines/new?edit=${FIXED.routine}`),
   W("Work", "Routine time zone", "Loaded", main("routines/zone.tsx"), "/routines/zone"),
@@ -796,19 +799,23 @@ const SU = inWorld("setting-up");
  * Signed in with no workspace yet: the first run's first page, which the app opens by itself, and its name's step; then
  * a workspace still being set up, where the first run resumes at its first agent's work, the agent's step with no agent
  * made yet (its name and work to type, as "Other"), and an app's key on the first run's own screen.
+ * A cold launch resumes at /onboarding/area, so the next two links need that same running app.
  */
 const FIRST_RUN: Shot[] = [
   N("Onboarding", "First run", "No workspace yet", "onboarding/index.tsx", "/onboarding"),
-  N("Onboarding", "First run", "Workspace name", "onboarding/[step].tsx", "/onboarding/name"),
+  { ...N("Onboarding", "First run", "Workspace name", "onboarding/[step].tsx", "/onboarding/name"), after: true },
   SU("Onboarding", "First run", "First agent's work", "onboarding/[step].tsx", "/onboarding/area"),
-  SU("Onboarding", "First run", "Agent to make", "onboarding/[step].tsx", "/onboarding/agent"),
-  SU(
-    "Onboarding",
-    "First run",
-    "Sentry's key",
-    "onboarding/connect.tsx",
-    `/onboarding/connect?org=${ORG_ID}&def=sentry`,
-  ),
+  { ...SU("Onboarding", "First run", "Agent to make", "onboarding/[step].tsx", "/onboarding/agent"), after: true },
+  {
+    ...SU(
+      "Onboarding",
+      "First run",
+      "Sentry's key",
+      "onboarding/connect.tsx",
+      `/onboarding/connect?org=${ORG_ID}&def=sentry`,
+    ),
+    after: true,
+  },
 ];
 
 /** Signed out: the ways in that open with no step before them. */
@@ -873,6 +880,20 @@ const CALLS: Shot[] = [
   inWorld("grouped")("Chat", "Conversation", "Grouped messages", main("chat/[channelId].tsx"), `/chat/${ENG_ID}`),
   inWorld("events")("Chat", "Conversation", "Channel events", main("chat/[channelId].tsx"), `/chat/${ENG_ID}`),
   inWorld("stopped")("Chat", "Conversation", "Stopped replies", main("chat/[channelId].tsx"), `/chat/${ENG_ID}`),
+  inWorld("thread-approval")(
+    "Chat",
+    "Conversation",
+    "An approval in another thread with Ada",
+    main("chat/[channelId].tsx"),
+    `/chat/${DM_ADA_ID}`,
+  ),
+  inWorld("thread-approvals-in-channel")(
+    "Chat",
+    "Conversation",
+    "Two approvals in separate threads",
+    main("chat/[channelId].tsx"),
+    `/chat/${ENG_ID}`,
+  ),
   inWorld("bubble-requests")(
     "Chat",
     "Conversation",
@@ -955,6 +976,22 @@ const CALLS: Shot[] = [
     "Chat",
     "Call",
     "In it: agents speaking, thinking and listening",
+    "(app)/call/[callId].tsx",
+    `/call/${CALL_STAGE_ID}`,
+    "sheet",
+  ),
+  inWorld("call-hands")(
+    "Chat",
+    "Call",
+    "Raised hands: the pixel hand on camera, camera off and a person, each with its place in line",
+    "(app)/call/[callId].tsx",
+    `/call/${CALL_STAGE_ID}`,
+    "sheet",
+  ),
+  inWorld("call-office")(
+    "Chat",
+    "Call",
+    "A shared office: Ada at Atlas's desk, her own chair empty",
     "(app)/call/[callId].tsx",
     `/call/${CALL_STAGE_ID}`,
     "sheet",
@@ -1543,6 +1580,8 @@ export const SHOTS: Shot[] = [
   ...CALLS,
   ...STATUS,
   ...DAY_GREETING,
+  inWorld("wiki-git-setup")("Files", "Wiki Git sync", "Setup", main("wiki-git-sync.tsx"), "/wiki-git-sync"),
+  inWorld("wiki-git")("Files", "Wiki Git sync", "Connected", main("wiki-git-sync.tsx"), "/wiki-git-sync"),
   inWorld("gallery")("Chat", "Conversation", "Image mosaic", main("chat/[channelId].tsx"), `/chat/${DM_ADA_ID}`),
   inWorld("gallery")(
     "Files",

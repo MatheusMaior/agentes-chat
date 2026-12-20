@@ -2,7 +2,7 @@ import { parseChart } from "@agenteschat/client/lib/chart";
 import type { AgentColorName } from "@agenteschat/ui/agent/engine";
 import { memo, useMemo, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import { Icon, Text } from "@/ui";
+import { type ChipLine, Icon, Text, useTextScale } from "@/ui";
 import { RADIUS } from "@/ui/radius";
 import { useColors } from "../shared/hooks";
 import { tapHaptic } from "../shared/parts";
@@ -10,7 +10,7 @@ import { ChartCard } from "./ChartCard";
 import { CodeCard } from "./CodeCard";
 import { keepOpen, keptOpen } from "./kept-sizes";
 import { blockGap, blocksOf, CHAT_TEXT_MAX_SCALE, type ChatText, type Inline } from "./logic";
-import { useRowLook, WordsSurfaceContext } from "./look";
+import { chipLineOf, useRowLook, WordsSurfaceContext } from "./look";
 import { Spans } from "./MessageSpans";
 import { TableCard } from "./TableCard";
 
@@ -62,7 +62,19 @@ export const MessageText = memo(function MessageText({
   const sized = small || card ? null : look.text;
   const line = card ? styles.lineCard : small ? undefined : (sized ?? styles.line);
   const fit = sized ? { maxFontSizeMultiplier: CHAT_TEXT_MAX_SCALE } : {};
-  const spans = (inline: Inline[]) => <Spans inline={inline} channelRefs={channelRefs} everyone={everyone} ink={ink} />;
+  const textScale = useTextScale();
+  // The line a block's words stand in, for a chip in them (a message's link): a heading's own.
+  const chipLine = chipLineOf(sized, variant, line?.lineHeight, textScale);
+  const chipHead = sized
+    ? chipLineOf(headingOf(sized), variant, undefined, textScale)
+    : card
+      ? chipLine
+      : small
+        ? styles.headingSmall
+        : styles.headingBody;
+  const spans = (inline: Inline[], at: ChipLine = chipLine) => (
+    <Spans inline={inline} channelRefs={channelRefs} everyone={everyone} ink={ink} line={at} />
+  );
   // A conversation's words in the near-black ink: the pure one read harsh on a bubble's gray, and left the name no
   // darker than what it heads.
   const tone = muted ? "muted" : sized ? "ink2" : "ink";
@@ -105,7 +117,7 @@ export const MessageText = memo(function MessageText({
             return (
               // biome-ignore lint/suspicious/noArrayIndexKey: the blocks of one text, in order
               <Text key={i} variant={variant} tone="ink" style={[line, headed, inked, above]} {...fit}>
-                {spans(b.inline)}
+                {spans(b.inline, chipHead)}
               </Text>
             );
           case "bullet":

@@ -147,7 +147,7 @@ describe("Tem um código? (a sign-in another device of the person's shows)", () 
     await press("Tem um código?");
     expect(heading()).toBe("Digite o código");
     expect(lead()).toBe(
-      "Num dispositivo em que você já entrou, abra Sua conta\u00a0›\u00a0Abrir em outro dispositivo\u00a0›\u00a0Computador.",
+      "Num dispositivo em que você já entrou, clique no seu nome e escolha Abrir em outro dispositivo\u00a0›\u00a0Computador.",
     );
     const send = () => screen().getByRole("button", { name: /^Entrar/ });
     await type("Código de entrada", "abcd-efg");
@@ -165,7 +165,7 @@ describe("Tem um código? (a sign-in another device of the person's shows)", () 
     api.account.authConfig = async () => ({ ...(await config()), ownerOnItsComputer: true });
     await renderApp("/login", { api });
     expect(lead()).toBe(
-      "Instalou este servidor no seu computador? Abra o agentes.chat lá, vá em Sua conta\u00a0›\u00a0Abrir em outro dispositivo\u00a0›\u00a0Computador e digite o código aqui.",
+      "Instalou este servidor no seu computador? Lá, clique no seu nome e escolha Abrir em outro dispositivo\u00a0›\u00a0Computador, e digite o código aqui.",
     );
     // A button now, under the name the code's dialog tells the person to choose (`openOnPhone.stepCode`).
     const ask = screen().getByRole("button", { name: "Tem um código?" });

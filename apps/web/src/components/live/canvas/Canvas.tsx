@@ -1,6 +1,7 @@
 import { useApi, useFileFonts, useLivePeers, useLiveSelector, useRetryImages } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
+import { CLICK_SLOP } from "@agenteschat/client/lib/zoom";
 import { type FontWeight, groupMembersOf, LOCAL, outermostGroup } from "@agenteschat/live";
 import type { Peer, PeerUser } from "@agenteschat/live/awareness";
 import {
@@ -168,8 +169,6 @@ export function CanvasSkeleton() {
   );
 }
 
-/** A press that moves less than this (screen pixels) is a click. */
-const CLICK_SLOP = 4;
 /** Snapping reaches this far (screen pixels). */
 const SNAP_PX = 6;
 /** The arrows nudge this far (world units); with Shift, ten times as far. */

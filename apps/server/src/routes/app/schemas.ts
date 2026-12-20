@@ -732,6 +732,10 @@ export const Agent = z
     cameraScene: z.string().nullable().optional().openapi({
       description: "The room its camera shows in calls: the one in use (its default when nobody chose one).",
     }),
+    shareOffice: z.boolean().optional().openapi({
+      description:
+        "In a call, it sits in one office with the other agents of the call's channel or its team whose rooms are offices too, and they see each other on camera.",
+    }),
     brakes: AgentBrakes,
     setup: AgentSetupChecklist.nullable().openapi({
       description:
@@ -961,6 +965,13 @@ export const WorkView = z
       .nullable()
       .openapi({
         description: "Waiting on an answer: what its run asked, the message that holds the card, and who it is for.",
+      }),
+    approval: z
+      .object({ askedOf: z.array(z.string()) })
+      .nullable()
+      .openapi({
+        description:
+          "Waiting on an approval: who it was asked of, as its inbox item went. Only they read it as their approval.",
       }),
     plan: z.array(z.object({ id: z.string(), text: z.string(), state: z.enum(["todo", "doing", "done"]) })),
     issue: z.object({ id: z.uuid(), number: z.number() }).nullable(),

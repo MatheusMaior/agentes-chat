@@ -11,6 +11,7 @@ import {
   hostLogFile,
   hostState,
   hostTokenConflict,
+  hostUsesNode,
   installedCommands,
   parseOptions,
   SYSTEM_RUNNER_HOME,
@@ -27,6 +28,7 @@ import {
   SERVICE_NAME,
   SYSTEM_UNIT_PATH,
   systemdSystemUnit,
+  systemdUnit,
 } from "../runner/service";
 import { createApp } from "../src/app";
 
@@ -63,6 +65,7 @@ interface Machine {
   compose?: string;
   /** A bun on the PATH, and its version. */
   bun?: string;
+  unpack?: "unzip" | "python3" | "none";
   sudo?: boolean;
   musl?: boolean;
   /** Other commands this machine has (colima, brew): stubs that only note their call. */
@@ -108,8 +111,7 @@ async function plan(machine: Machine, args: string[] = [], o: RunOptions = {}) {
   for (const name of machine.has ?? []) stub(name);
   for (const name of [
     "curl",
-    "unzip",
-    "python3",
+    ...(machine.unpack === "none" ? [] : [machine.unpack ?? "unzip"]),
     "mkdir",
     "mv",
     "chmod",
@@ -244,6 +246,9 @@ describe("the setup reads the agents' computer the way the runner writes it", ()
       home: "/x",
     };
     const host = ["host", "--server", "http://127.0.0.1:3000", "--token-file", "/opt/agentes/host-computer-token"];
+    expect(hostUsesNode(systemdUnit(launch, host))).toBe(false);
+    expect(hostUsesNode(systemdUnit({ ...launch, runtime: "/usr/bin/node" }, host))).toBe(true);
+    expect(hostUsesNode("ExecStart=/usr/local/bin/node /home/agentes/runner.mjs host")).toBe(true);
     for (const write of [systemdSystemUnit, launchdPlist]) {
       expect(installedCommands(write(launch, host))).toBe(true);
       expect(installedCommands(write(launch, [...host, "--no-exec"]))).toBe(false);
@@ -430,6 +435,23 @@ describe("install.sh", () => {
     expect(run.out).toContain("$ cd /opt/agentes");
     expect(run.out).toContain(`$ /opt/agentes/.runtime/bun x --bun ${SETUP} --network local </dev/null`);
     expect(run.changes).toEqual([]);
+  });
+
+  test("a minimal Linux server can unpack Bun before the setup offers Python 3", async () => {
+    const minimal: Machine = { ...linuxRoot, docker: "26.1.5", compose: "2.26.1", unpack: "none", has: ["apt-get"] };
+    const install = await plan(minimal, ["--yes"]);
+    expect(install.code).toBe(0);
+    expect(install.out).toContain(
+      "apt-get -qq -o DPkg::Lock::Timeout=600 install -y --no-remove --no-install-recommends unzip",
+    );
+    expect(install.out).toContain("$ unzip -q -o <tmp>/bun.zip -d <tmp>");
+    expect(install.changes).toEqual([]);
+    const noConsent = await plan(minimal);
+    expect(noConsent.code).toBe(1);
+    expect(noConsent.err).toContain("Pass --yes to install unzip");
+    const python = await plan({ ...minimal, unpack: "python3" });
+    expect(python.out).toContain("$ python3 -m zipfile -e <tmp>/bun.zip <tmp>");
+    expect(python.out).not.toContain("apt-get");
   });
 
   test("docker.io without Compose, or with an old one: the pinned plugin for every user", async () => {

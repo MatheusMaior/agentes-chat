@@ -36,6 +36,7 @@ import {
   setLevel,
   setUse,
   shownToolGroups,
+  storeSearch,
   toastAction,
   toasts,
   toolMenu,
@@ -88,6 +89,13 @@ const toSettings = async () => {
 /** Whether a category is the one shown. */
 const shown = (el: HTMLElement) => el.getAttribute("aria-current") === "page";
 const pressEsc = (el: Element) => act(async () => fireEvent.keyDown(el, { key: "Escape" }));
+const key = (el: Element, name: string) => act(async () => fireEvent.keyDown(el, { key: name }));
+/** The store's suggestions while something is typed: each row's name and the words at its end. */
+const suggested = () =>
+  [...(screen().queryByRole("listbox", { name: "Sugestões" })?.querySelectorAll('[role="option"]') ?? [])].map((o) => [
+    o.querySelector(".ac-searchsuggest__name")?.textContent,
+    o.querySelector(".ac-searchsuggest__side")?.textContent ?? null,
+  ]);
 /** Whether an icon is drawn as `name` (its shape's first path). */
 const drawnAs = (svg: Element | null | undefined, name: keyof typeof icons) =>
   svg?.querySelector("path")?.getAttribute("d") === icons[name].find(([tag]) => tag === "path")?.[1].d;
@@ -371,6 +379,103 @@ describe("the app store: a dialog", () => {
     expect(names(store).length).toBeGreaterThan(0);
   });
 
+  test("the search suggests as it is typed, the typed part heavier; Down and Enter open a service", async () => {
+    const { store } = await open();
+    const box = storeSearch(store);
+    // On top of the categories, nothing suggested before a word.
+    expect(box.closest(".ac-dialog__navsearch")).not.toBeNull();
+    expect(screen().queryByRole("listbox")).toBeNull();
+    await type(box, "noti");
+    await settle(2);
+    expect(box.getAttribute("aria-expanded")).toBe("true");
+    expect(suggested()).toEqual([
+      ["Notion", "Docs"],
+      ["Ver 1 resultado", null],
+    ]);
+    const notion = screen().getAllByRole("option")[0] as HTMLElement;
+    expect(notion.querySelector(".ac-searchsuggest__name b")?.textContent).toBe("Noti");
+    // Typing alone leaves the page as it was.
+    expect(shown(tab(store, "Destaques"))).toBe(true);
+    await key(box, "ArrowDown");
+    expect([box.getAttribute("aria-activedescendant"), notion.getAttribute("aria-selected")]).toEqual([
+      notion.id,
+      "true",
+    ]);
+    await key(box, "Enter");
+    await settle(4);
+    expect(service("Notion")).toBeTruthy();
+    expect(screen().queryByRole("listbox")).toBeNull();
+  });
+
+  test("Enter shows every result as the page, best first; a category suggested opens it and leaves the search", async () => {
+    const { store } = await open();
+    const box = storeSearch(store);
+    await type(box, "docs");
+    await settle(2);
+    await key(box, "Enter");
+    await settle(2);
+    expect(screen().queryByRole("listbox")).toBeNull();
+    expect(store.querySelector(".store-sec__head h3")?.textContent).toBe("2 resultados para “docs”");
+    expect(names(store)).toEqual(["Google Drive", "Notion"]);
+    // No category is the page while results are.
+    expect(tabNames(store).some((name) => shown(tab(store, name ?? "")))).toBe(false);
+    // Services and categories both: each under its heading.
+    await type(box, "pag");
+    await settle(2);
+    const list = screen().getByRole("listbox", { name: "Sugestões" });
+    const groups = within(list).getAllByRole("group");
+    expect(groups.map((g) => g.getAttribute("aria-label"))).toEqual(["Apps", "Categorias"]);
+    expect(suggested().map(([name]) => name)).toContain("Pagamentos");
+    await click(within(groups[1] as HTMLElement).getAllByRole("option")[0] as HTMLElement);
+    await settle(2);
+    expect([shown(tab(store, "Pagamentos")), storeSearch(store).value, names(store)]).toEqual([true, "", ["Stripe"]]);
+  });
+
+  test("Esc closes the suggestions, then leaves the search, then the store", async () => {
+    const { store } = await open();
+    const box = storeSearch(store);
+    await type(box, "noti");
+    await settle(2);
+    await pressEsc(box);
+    await settle(2);
+    expect([screen().queryByRole("listbox"), box.value, openDialogs()]).toEqual([null, "noti", ["store"]]);
+    await key(box, "Enter");
+    await settle(2);
+    expect(names(store)).toEqual(["Notion"]);
+    await pressEsc(box);
+    await settle(2);
+    expect([box.value, shown(tab(store, "Destaques")), openDialogs()]).toEqual(["", true, ["store"]]);
+    await pressEsc(box);
+    await settle(4);
+    expect(openDialogs()).toEqual([]);
+  });
+
+  test("an address typed connects by it, nothing found offers that too, and a service coming soon is shown, never taken", async () => {
+    const state = seedState({ connections: [] });
+    const { store } = await open(state, withSoonAsana(state));
+    const box = storeSearch(store);
+    await type(box, "asana");
+    await settle(2);
+    const asana = screen().getAllByRole("option")[0] as HTMLElement;
+    expect([asana.textContent, asana.getAttribute("aria-disabled")]).toEqual(["AsanaEm breve", "true"]);
+    await click(asana);
+    await settle(2);
+    expect(openDialogs()).toEqual(["store"]);
+    await type(box, "zzz");
+    await settle(2);
+    expect(screen().getByRole("listbox", { name: "Sugestões" }).textContent).toContain("Nenhum app com “zzz”");
+    expect(suggested()).toEqual([["Conectar pelo endereço", null]]);
+    const address = "https://mcp.example.com/mcp";
+    await type(box, address);
+    await settle(2);
+    expect(screen().getAllByRole("option")[0]?.textContent).toBe(`Conectar pelo endereço${address}`);
+    await key(box, "ArrowDown");
+    await key(box, "Enter");
+    await settle(4);
+    const dialog = screen().getByRole("dialog", { name: /^Conectar pelo endereço/ });
+    expect((within(dialog).getByLabelText("Endereço do servidor MCP") as HTMLInputElement).value).toBe(address);
+  });
+
   test("a vendor that hasn't approved agentes.chat yet: greyed, a lock and 'Coming soon', last, and its line opens nothing", async () => {
     const state = seedState({ connections: [] });
     const { store } = await open(state, withSoonAsana(state));
@@ -475,8 +580,7 @@ describe("the app store: a dialog", () => {
     await click(tab(store, "Docs"));
     await openService(store, "Notion");
     await backToList();
-    const box = within(storeRoot()).getByRole("searchbox", { name: "Buscar apps" }) as HTMLInputElement;
-    expect(box.value).toBe("Notion");
+    expect(storeSearch(storeRoot()).value).toBe("Notion");
     expect(names(storeRoot())).toEqual(["Notion"]);
     await searchStore(storeRoot(), "");
     expect(shown(tab(storeRoot(), "Docs"))).toBe(true);
@@ -624,7 +728,8 @@ describe("the app store: a dialog", () => {
       return d ? authKind(d) : null;
     };
     expect([kind("linear"), kind("github"), kind("sentry")]).toEqual(["oneClick", "oauthOrKey", "key"]);
-    expect(searchCatalog(CATALOG.connectors, "ciclos").map((d) => d.id)).toEqual(["linear"]);
+    const t = createI18n("pt-BR").t as TFunction;
+    expect(searchCatalog(t, CATALOG.connectors, "ciclos").map((d) => d.id)).toEqual(["linear"]);
   });
 });
 

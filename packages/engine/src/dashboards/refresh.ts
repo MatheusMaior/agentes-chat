@@ -15,6 +15,8 @@ import { notifyWidgetAlert, resolveRoutinePaused, resolveWidgetFailed } from "..
 import { can, getMembership, type Membership } from "../organizations";
 import { type EventMerge, queueEventRun, routineInFlight } from "../routine-events";
 import { haltRoutineRuns } from "../routine-firing";
+import { commitScriptReport, lockScriptDelivery } from "../routine-scripts/guards";
+import { widgetChanged } from "../routine-scripts/store";
 import { queueRoutineRun } from "../routines";
 import type { ToolContext } from "../tools/types";
 import { assertMayContinuePause, overrideUsagePause } from "../usage-pause";
@@ -85,8 +87,8 @@ export { rightHandWidgetsReady, WIDGET_CHANGE_EVENT };
 /** Most sources a widget names (what its agent read), and how long each. */
 const SOURCES_MAX = 12;
 const SOURCE_MAX = 80;
-/** A history line and an alert, at most. */
-const SUMMARY_MAX = 280;
+/** A history line and an alert, at most (`update_widget`'s own limits; a routine's script cuts its summary to it). */
+export const WIDGET_SUMMARY_MAX = 280;
 const ALERT_MAX = 280;
 
 /** English words of each schedule, for the routine's description (the apps say it in the person's words). */
@@ -220,6 +222,8 @@ export async function syncWidgetRoutine(
       .set({ ...fields, nextRunAt, updatedAt: now })
       .where(eq(routines.id, existing.id));
     routineId = existing.id;
+    // A script proved on what the widget was goes now (ADR 0317 §6); each firing checks the same before one runs.
+    await widgetChanged(db, existing, { prompt: fields.prompt, widget }, now);
   } else {
     const [made] = await db
       .insert(routines)
@@ -581,6 +585,7 @@ export async function applyWidgetUpdate(
     agentRunId: string;
     update: WidgetUpdateInput;
     replay?: ToolContext["widgetReplay"];
+    script?: ToolContext["scriptDelivery"];
   },
 ): Promise<WidgetView> {
   const { db } = deps;
@@ -601,13 +606,13 @@ export async function applyWidgetUpdate(
   if (done || rr.finishedAt || !OPEN_RUN.includes(rr.status)) {
     throw new ConflictError("This run already updated its widget", "widget.already_updated");
   }
-  const { replay } = input;
+  const { replay, script } = input;
   if (
-    replay &&
+    (script || replay) &&
     (rr.trigger !== "schedule" ||
       rr.event ||
       rr.agentRunId !== input.agentRunId ||
-      widget.updatedAt.getTime() !== replay.updatedAt.getTime())
+      widget.updatedAt.getTime() !== (script?.widgetUpdatedAt ?? replay?.updatedAt)?.getTime())
   ) {
     throw new ConflictError("The widget changed while reading", "widget.read_changed");
   }
@@ -678,12 +683,14 @@ export async function applyWidgetUpdate(
   // A draft raises no alert: nobody is watching it yet (ADR 0135 §16).
   const alert =
     widget.alertEnabled && !widget.draft && update.alert?.trim() ? update.alert.trim().slice(0, ALERT_MAX) : null;
-  const summary = (update.summary ?? "").replace(/\s+/g, " ").trim().slice(0, SUMMARY_MAX);
+  const summary = (update.summary ?? "").replace(/\s+/g, " ").trim().slice(0, WIDGET_SUMMARY_MAX);
   const request = rr.agentRunId === input.agentRunId ? update.recipe : undefined;
   const now = nowOf(deps);
 
   const row = await db.transaction(async (tx) => {
-    if (replay) {
+    if (script && !(await lockScriptDelivery(tx, orgId, rr.routineId, script)))
+      throw new ConflictError("The widget's script changed while reading", "widget.read_changed");
+    if (script || replay) {
       // A cancellation or replacement during a slow read wins. Do not apply an obsolete value or send an alert.
       const [live] = await tx
         .select({ id: routineRuns.id })
@@ -721,7 +728,7 @@ export async function applyWidgetUpdate(
         and(
           eq(dashboardWidgets.orgId, orgId),
           eq(dashboardWidgets.id, widget.id),
-          replay || request ? eq(dashboardWidgets.updatedAt, widget.updatedAt) : undefined,
+          script || replay || request ? eq(dashboardWidgets.updatedAt, widget.updatedAt) : undefined,
         ),
       )
       .returning();
@@ -745,6 +752,7 @@ export async function applyWidgetUpdate(
       .update(routineRuns)
       .set({ status: "reported", code: null, summary })
       .where(and(eq(routineRuns.id, rr.id), inArray(routineRuns.status, OPEN_RUN)));
+    if (script) await commitScriptReport(tx, orgId, script);
     return updated ?? widget;
   });
 

@@ -38,7 +38,8 @@
  * state, `?awake=0` lets this Mac sleep while it serves.
  */
 
-import type { OsPermission } from "@agenteschat/adapters/machine-protocol";
+import { CLI_NAMES, type OsPermission } from "@agenteschat/adapters/machine-protocol";
+import type { AppProgram, AppProgramInfo } from "@agenteschat/adapters/runner-control";
 import { CLOUD_SERVER, isLoopback, readInstance, type ServerCheck } from "@agenteschat/client/lib/server";
 import type { Health, NotifyPermission } from "../control/essentials";
 import type { Candidate } from "../control/first-run";
@@ -240,6 +241,8 @@ export function createFakeHost(
     macAsked?: readonly MacPermission[];
     /** The coding tools this computer has (`?tools=`): both by default. */
     tools?: "claude" | "none";
+    /** First run and Folders and tools. Missing programs, an install failure, or a missing package manager. */
+    programs?: "missing" | "failed" | "manual";
     /** An agent's work on the first runner waits on this OS permission (`?ask=`). */
     ask?: OsPermission;
     /** False (`?site=0`): the site never shows behind the layer (offline, its server down). */
@@ -263,6 +266,12 @@ export function createFakeHost(
   let autostart = options.autostart !== false;
   let version = "0.6.0";
   const platform: Platform = scenario === "windows" ? "windows" : scenario === "linux" ? "linux" : "mac";
+  const prepared = new Set<AppProgram>();
+  if (!options.programs) {
+    prepared.add("tools").add("browser").add("desktop");
+    if (options.tools !== "none") prepared.add("claude");
+    if (!options.tools) prepared.add("codex");
+  }
   const here = options.here ?? {};
   let tailnet: Tailnet =
     here.tailscale === "missing"
@@ -445,7 +454,7 @@ export function createFakeHost(
   }
   // The sheets' states: the coding tools found here (`?tools=`), a permission an agent's work waits on (`?ask=`).
   for (const r of runners.values()) {
-    if (options.tools === "none") r.executors = {};
+    if (options.tools === "none" || options.programs) r.executors = {};
     if (options.tools === "claude") r.executors = { claude: r.executors.claude };
   }
   if (options.ask) {
@@ -767,6 +776,30 @@ export function createFakeHost(
     notchPlace: async () => FAKE_NOTCH,
     resize: async () => {},
     localServer: async () => local,
+    appPrograms: async (install) => {
+      if (install.length) await wait(here.pace ?? 800);
+      for (const id of install) {
+        if (options.programs === "failed" && id === "codex") continue;
+        prepared.add(id);
+        if (id !== "tools" && id !== "desktop" && id !== "browser") {
+          for (const r of runners.values()) r.executors[id] = { version: "1.0.0", loggedIn: false };
+        }
+      }
+      const all: AppProgram[] = ["tools", "browser", ...CLI_NAMES];
+      if (host.platform === "linux") all.push("desktop");
+      return (install.length ? install : all).map((id): AppProgramInfo => {
+        if (prepared.has(id)) return { id, state: "ready" };
+        if (id === "tools" || id === "desktop") {
+          const method = { mac: "brew", windows: "winget", linux: "apt" } as const;
+          return {
+            id,
+            state: options.programs === "manual" ? "manual" : method[host.platform],
+            ...(id === "tools" ? { missing: ["git", "rg", "python3", "node"] } : {}),
+          };
+        }
+        return { id, state: id === "devin" && host.platform === "windows" ? "manual" : "download" };
+      });
+    },
     onLocalServer: (cb) => {
       localListeners.add(cb);
       return () => localListeners.delete(cb);
@@ -983,12 +1016,21 @@ export function createFakeHost(
         devChanged();
       }, 6000);
     },
-    // A one-time sign-in for the phone, only while people reach it (Tailscale or the person's address).
+    // A one-time sign-in for another device, only while people reach it (Tailscale or the person's address): a new
+    // code each time, as the server makes one.
     phoneLink: async (): Promise<PhoneLink> => {
       if (!local.reach || !local.publicUrl) return Promise.reject("not_served");
       const token = `fake${Date.now().toString(36)}${"x".repeat(32)}`;
       const query = new URLSearchParams({ server: local.publicUrl, token });
-      return { link: `agenteschat://connect?${query}`, server: local.publicUrl, expiresIn: 180 };
+      const letters = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+      const code = Array.from({ length: 8 }, () => letters[Math.floor(Math.random() * letters.length)]).join("");
+      return {
+        link: `agenteschat://connect?${query}`,
+        signIn: `${local.publicUrl}/desktop/handover#token=${token}`,
+        code: `${code.slice(0, 4)}-${code.slice(4)}`,
+        server: local.publicUrl,
+        expiresIn: 180,
+      };
     },
     onNewHostHome: () => () => {},
     // Screen Recording and Full Disk Access take effect once the app opens again, as on a Mac.

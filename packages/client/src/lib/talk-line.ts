@@ -2,6 +2,7 @@ import { listParts } from "@agenteschat/i18n/format";
 import type { TFunction } from "i18next";
 import type { WorkView } from "../api/types";
 import { type ConsultPair, type ConsultPairItem, foldsAway, handOffOf, pairItemOf } from "./consult-group";
+import { approvalWaitsOn } from "./long-work";
 import { plainLines } from "./markdown";
 import { consultationOfNotice } from "./notices";
 
@@ -31,7 +32,7 @@ export function talkStateOfPair(pair: Pick<ConsultPair, "word" | "tone">): Agent
 
 /** A handed work's word, said only until it is done. `meId`: the reader, whose own approval or answer turns it amber. */
 export function talkStateOfWork(
-  w: Pick<WorkView, "status" | "state" | "requestedByUserId" | "question">,
+  w: Pick<WorkView, "status" | "state" | "requestedByUserId" | "question" | "approval">,
   meId: string | null,
 ): AgentTalkState | null {
   if (w.status === "done") return null;
@@ -40,7 +41,7 @@ export function talkStateOfWork(
   if (w.status === "queued" || w.state === "queued") return { key: "chat.consultPair.queued", tone: "working" };
   const mine = Boolean(meId && w.requestedByUserId === meId);
   if (w.state === "waiting_approval")
-    return mine
+    return approvalWaitsOn(w, meId)
       ? { key: "chat.consultPair.waitingYourApproval", tone: "waiting" }
       : { key: "chat.consultPair.waitingApproval", tone: "working" };
   if (w.state === "waiting_input") {

@@ -5,7 +5,6 @@ import { aiStateOf } from "@agenteschat/client/lib/no-ai";
 import { rightHandOf } from "@agenteschat/client/lib/right-hand";
 import {
   Button,
-  Chip,
   CloseButton,
   Dialog,
   DialogBody,
@@ -20,7 +19,7 @@ import {
 } from "@agenteschat/ui";
 import { useMutation } from "@tanstack/react-query";
 import { useRouterState } from "@tanstack/react-router";
-import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
@@ -43,7 +42,6 @@ import { useToast } from "@/lib/toast";
 import { useConnectionStatus } from "@/realtime/context";
 import { TeamScene } from "./TeamScene";
 import "./arrival.css";
-import { RowLabel } from "@/components/SidebarLines";
 
 /** As the server takes it (`FEEDBACK_MAX`). */
 const MAX = 4000;
@@ -471,27 +469,4 @@ export function FeedbackHost() {
   useEffect(() => closeFeedback, []);
   if (!on || !open) return null;
   return <FeedbackDialog key={open.n} reported={open.reported} onClose={closeFeedback} />;
-}
-
-/**
- * The way to the feedback form: a quiet row at the bottom of the sidebar, marked Beta. Only where the server takes
- * feedback (`FEEDBACK_EMAIL`): elsewhere there is no row.
- */
-export function FeedbackMark({ lead }: { lead?: ReactNode }) {
-  const { t } = useTranslation();
-  const on = useAuthConfig().data?.feedback === true;
-  // `lead` (a personal workspace's Settings gear) keeps the line where this server takes no feedback.
-  if (!on && !lead) return null;
-  return (
-    <div className="sidebar__feedback">
-      {lead}
-      {on && (
-        <button type="button" className="sidebar__item" aria-label={t("feedback.open")} onClick={() => openFeedback()}>
-          <Icon name="message" />
-          <RowLabel>{t("feedback.open")}</RowLabel>
-          <Chip>{t("feedback.mark")}</Chip>
-        </button>
-      )}
-    </div>
-  );
 }

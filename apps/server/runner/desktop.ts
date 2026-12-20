@@ -19,6 +19,7 @@ import {
   type RunnerDesktopInfo,
   type RunnerDesktopUseInfo,
 } from "@agenteschat/adapters/machine-protocol";
+import { DESKTOP_USE_PACKAGES, DESKTOP_USE_PROGRAMS } from "@agenteschat/setup/src/programs";
 import {
   HELPER_ENV,
   HELPER_TEXT_MAX,
@@ -79,7 +80,7 @@ import { KeyedQueue } from "./queue";
 const NEEDS_LINUX = "Desktop use runs on Linux computers with the agents' desktops only";
 const RUNNER_USER =
   "Desktop use needs each agent to work as its own user on this computer (system mode): here every agent works as the runner's own user";
-const INSTALL = "sudo apt install --no-install-recommends python3 python3-gi python3-xlib xdotool scrot at-spi2-core";
+const INSTALL = `sudo apt install --no-install-recommends ${DESKTOP_USE_PACKAGES.join(" ")}`;
 /** The command in backticks: the computer's page shows it to copy (`commandInReason`). */
 const installReason = (missing: readonly string[]) =>
   `Install what desktop use needs: \`${INSTALL}\` (missing: ${missing.join(", ")})`;
@@ -638,7 +639,7 @@ export class DesktopManager {
         code: desktops.code ?? "desktop_unavailable",
       };
     }
-    const tools = ["python3", "xdotool", "scrot"].filter((c) => !this.sys.which(c));
+    const tools = DESKTOP_USE_PROGRAMS.filter((c) => !this.sys.which(c));
     const missing = [...new Set([...tools, ...this.missing])];
     return missing.length > 0
       ? { available: false, reason: installReason(missing), code: "desktop_use_install" }

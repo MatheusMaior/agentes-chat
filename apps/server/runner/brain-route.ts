@@ -240,6 +240,34 @@ export function exitWithin(proc: { exited: boolean; onExit(handler: () => void):
   });
 }
 
+/** An idle CLI memory pressure may close: when it was last used, whether it is the waiting turn's own (`spare`). */
+export interface IdleCli {
+  since: number;
+  spare: boolean;
+  /** A Codex app-server: system mode's root closes one only after every other worker's idle Claude Code. */
+  codex?: boolean;
+}
+
+interface IdleClis {
+  idleCandidate(spare?: string): IdleCli | null;
+  reclaimIdle(spare?: string): Promise<boolean>;
+}
+
+/**
+ * Short of memory, one idle CLI closes: a Claude Code, else a Codex app-server, else the waiting turn's own Claude Code
+ * (`spare`), which a turn would start again at once.
+ */
+export async function reclaimIdleCli(claude: IdleClis, codex: IdleClis, spare?: string): Promise<boolean> {
+  if (claude.idleCandidate(spare)?.spare === false) return claude.reclaimIdle(spare);
+  return (await codex.reclaimIdle()) || claude.reclaimIdle(spare);
+}
+
+/** What `reclaimIdleCli` would close. */
+export function idleCliCandidate(claude: IdleClis, codex: IdleClis, spare?: string): IdleCli | null {
+  const c = claude.idleCandidate(spare);
+  return c && !c.spare ? c : (codex.idleCandidate() ?? c);
+}
+
 /** Codex's small model per sign-in, looked up at most hourly (each lookup starts the CLI). */
 const lunas = new Map<string, { model: string; at: number }>();
 const LUNA_TTL_MS = 3600_000;

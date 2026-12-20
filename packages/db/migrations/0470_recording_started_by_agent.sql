@@ -1,0 +1,2 @@
+ALTER TABLE "call_recordings" ADD COLUMN "started_by_agent_id" uuid;--> statement-breakpoint
+ALTER TABLE "call_recordings" ADD CONSTRAINT "call_recordings_started_by_agent_id_agents_id_fk" FOREIGN KEY ("started_by_agent_id") REFERENCES "public"."agents"("id") ON DELETE set null ON UPDATE no action;

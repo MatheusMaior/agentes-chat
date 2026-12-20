@@ -38,7 +38,6 @@ import {
   type RouterStrategy,
   removeMember,
   routeMessage,
-  setAccountPermissions,
   setAgentAudience,
   setAgentBrain,
   setAgentEditors,
@@ -290,7 +289,7 @@ describe("who can talk to the agent", () => {
     expect(mine.notices).toBeUndefined();
   });
 
-  test("someone its audience takes hears the check that turned them down: their roles, or its plan's switch", async () => {
+  test("someone its audience takes is turned down by their roles, never by its plan's switch: their run asks", async () => {
     const { bia } = await world();
     await setAgentAudience(f.db, f.owner.id, f.org.id, f.agent.id, { mode: "everyone", userIds: [] });
     const mention = async () =>
@@ -311,14 +310,8 @@ describe("who can talk to the agent", () => {
       .update(schema.agents)
       .set({ brain: "claude_code", brainAccountId: plan })
       .where(eq(schema.agents.id, f.agent.id));
-    // A new account's "Atende outras pessoas" is off: the agent answers only its owner.
-    expect(await mention()).toMatchObject([
-      {
-        code: "audience.plan_owner_only",
-        params: { agentId: f.agent.id, agentName: "Dev", ownerUserId: f.owner.id, ownerName: "ana" },
-        text: "Dev answers only ana: it uses ana's plan.",
-      },
-    ]);
+    // A new account's "Atende outras pessoas" is off: the message still starts a run, which asks the plan's owner.
+    expect(await mention()).toBeUndefined();
     await everyoneWithout(f.db, f.org.id, "talk_to_agents");
     expect(await mention()).toMatchObject([{ code: "audience.no_talk", params: { agentName: "Dev" } }]);
     await expect(openDm(f.db, bia.id, f.org.id, { agentId: f.agent.id })).rejects.toMatchObject({
@@ -329,7 +322,7 @@ describe("who can talk to the agent", () => {
     ).toEqual([]);
   });
 
-  test("its summary tells who its plan leaves out before they send, and who may open it", async () => {
+  test("its summary never says its plan leaves someone out: they write, and their run asks the plan's owner", async () => {
     const { bia } = await world();
     const walt = await addMember(f.db, f.org.id, "admin", "walt");
     await setAgentAudience(f.db, f.owner.id, f.org.id, f.agent.id, { mode: "everyone", userIds: [] });
@@ -353,11 +346,9 @@ describe("who can talk to the agent", () => {
     if (!agent) throw new Error("no agent");
     const kept = async (userId: string) =>
       (await agentBrainSummaries(f.db, userId, f.org.id, [agent])).get(agent.id)?.planOwnerOnly;
-    expect(await kept(bia.id)).toEqual({ ownerUserId: f.owner.id, canOpen: false });
-    expect(await kept(walt.id)).toEqual({ ownerUserId: f.owner.id, canOpen: true, accountId: plan });
-    expect(await kept(f.owner.id)).toBeUndefined();
-    await setAccountPermissions(deps(), walt.id, f.org.id, plan, { reply: { mode: "everyone" } });
     expect(await kept(bia.id)).toBeUndefined();
+    expect(await kept(walt.id)).toBeUndefined();
+    expect(await kept(f.owner.id)).toBeUndefined();
     const sent = await postPersonMessage(deps(), bia.id, f.org.id, f.general.id, { body: "@dev faz o relatório" });
     expect(sent.notices).toBeUndefined();
     expect(await runsOf(sent.id)).toHaveLength(1);

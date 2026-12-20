@@ -41,7 +41,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--action-clear);
-  max-width: var(--msg-card-w);
+  max-width: min(100%, var(--msg-card-w));
   margin-inline: auto;
   padding: var(--action-clear);
   background: var(--raised);
@@ -69,6 +69,27 @@
   font-size: var(--text-xs);
   color: var(--muted);
 }
+/* A lone disclosure and its clock follow the words, so even a narrow card can use the whole line. */
+.cn-github--inline {
+  width: fit-content;
+}
+.cn-github--inline .cn-github__main {
+  padding: 0;
+  padding-inline-start: var(--space-1);
+  text-wrap: balance;
+}
+.cn-github--inline .cn-github__mark {
+  display: inline-flex;
+  float: none;
+  vertical-align: calc(var(--cap-top) - var(--cap-mid) - 7px);
+}
+.cn-github__end {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  gap: var(--space-3);
+  max-width: 100%;
+}
 /* Compact measures the clock and the mark from the text column, before the card's padding. */
 [data-look="compact"] .cn-github {
   margin-inline: 0;
@@ -83,7 +104,7 @@
   gap: var(--action-clear);
 }
 /* Each button needs at least half the row and enough room for its whole label. A long translation gets a row. */
-.cn-github__action {
+.cn-github__actions > .cn-github__action {
   flex: 1 0 max-content;
   min-width: calc((100% - var(--action-clear)) / 2);
 }

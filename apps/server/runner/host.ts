@@ -219,12 +219,17 @@ export class HostComputer {
     const before = this.homes().filter((h) => h.config.managedBy === "host");
     const orgs = await this.ask();
     if (!orgs) return { status: this.status === "starting" ? "unreachable" : this.status, homes: [], gone: [] };
-    const homes = orgs.flatMap((org) => {
+    // A missing token for a new workspace isn't the same as a new owner with no workspaces yet.
+    if (orgs.some((org) => !org.token && !before.some((h) => h.orgId === org.orgId && h.config.token))) {
+      return { status: "no_token", homes: [], gone: [] };
+    }
+    const homes: HostSyncResult["homes"] = [];
+    for (const org of orgs) {
       const home = path.join(this.orgsDir, org.orgId);
-      if (!this.writeHome(home, org, false)) return [];
+      if (!this.writeHome(home, org, false)) return { status: "unreachable", homes: [], gone: [] };
       const fresh = !before.some((h) => h.orgId === org.orgId);
-      return [{ orgId: org.orgId, orgName: org.orgName, machineId: org.machineId, home, new: fresh }];
-    });
+      homes.push({ orgId: org.orgId, orgName: org.orgName, machineId: org.machineId, home, new: fresh });
+    }
     const gone = before
       .filter((h) => h.config.server === this.opts.server && !orgs.some((o) => o.orgId === h.orgId))
       .map((h) => h.orgId);

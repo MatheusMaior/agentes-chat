@@ -249,7 +249,12 @@ async function handoffSuite() {
   if (judgeKind === "jev") {
     const key = process.env.TYPESAFE_API_KEY;
     if (!key) throw new Error("TYPESAFE_API_KEY is missing (or run with --judge llm)");
-    judge = createJevJudge({ key, gateway: { recordExternalUsage: async () => null }, timeoutMs: 10_000 });
+    judge = createJevJudge({
+      key,
+      model: process.env.JEV_MODEL,
+      gateway: { recordExternalUsage: async () => null },
+      timeoutMs: 10_000,
+    });
   } else judge = createLlmJudge({ gateway, resolveModel: async () => model });
   await Promise.all(
     HANDOFF_CASES.map(async (c) => {

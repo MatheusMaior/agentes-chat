@@ -22,6 +22,8 @@
     "./agent/stickers": "./src/agent/stickers.ts",
     "./camera/catalog": "./src/camera/catalog.ts",
     "./camera/scenes": "./src/camera/scenes.ts",
+    "./camera/hand": "./src/camera/hand.ts",
+    "./camera/office": "./src/camera/office.ts",
     "./computer/portrait": {
       "types": "./src/computer/portrait.d.ts",
       "default": "./src/computer/portrait.js"

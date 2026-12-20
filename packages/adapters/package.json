@@ -22,7 +22,8 @@
     "./browser-device": "./src/browser-device.ts",
     "./page-layout": "./src/page-layout.ts",
     "./vault/site": "./src/vault/site.ts",
-    "./site-domain": "./src/site-domain.ts"
+    "./site-domain": "./src/site-domain.ts",
+    "./ip-address": "./src/ip-address.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

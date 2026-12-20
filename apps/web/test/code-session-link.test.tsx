@@ -100,6 +100,8 @@ test("only each session's newest milestone is its card; the older ones stay line
     },
   );
   expect(cards()).toEqual(["Code session “Search by tag”", "Code session “Fix the login form”"]);
+  // Each a card in the message cards' one frame (their width, corners and face), not words loose on the page.
+  expect(card("Fix the login form").classList.contains("ac-msgcard")).toBe(true);
   // The pull request it opened before it was merged: the milestone's own line.
   expect(document.body.textContent).toContain("Session “Fix the login form”: PR #12 opened");
   expect(document.querySelector('.mi-linkrow[data-message-id="m-login-pr"]')).toBeNull();

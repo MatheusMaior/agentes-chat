@@ -48,27 +48,29 @@ describe("buttons and kbd", () => {
       ".ac-composer__send-text .ac-kbd",
       ".ac-searchfield__hint",
       ".ac-palette .ac-kbd",
-      ".ac-mo__kbd",
     ])
       expect(hidden).toContain(hint);
-    expect(narrow).toMatch(/\.ac-mo__kbd \{\s*display: none;/);
+    expect(narrow).toMatch(/\.ac-palette \.ac-kbd \{\s*display: none;/);
   });
 
-  test("a Button that toggles stays pushed in while on (aria-pressed), hovered or not; a ghost one keeps its plate", async () => {
+  test("a Button that toggles stays pushed in while on (aria-pressed), hovered or not; a ghost one keeps its plate, a main or tinted one its own face", async () => {
     render(<Button aria-pressed>Teclado</Button>);
     expect(body().getByRole("button", { name: "Teclado" }).getAttribute("aria-pressed")).toBe("true");
     const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
     const rule = (selector: string) =>
       new RegExp(`(^|\\n)${selector.replace(/[.[\]()"=]/g, "\\$&")} \\{([^}]*)\\}`).exec(css)?.[2] ?? "";
-    const pressed = rule('.ac-btn[aria-pressed="true"]');
+    // The well is the plain faces': under the pointer a main action's face came back beneath the well's ink, one tone
+    // on the other. `:where` keeps the rule at the hover's weight.
+    const well = '.ac-btn[aria-pressed="true"]:where(:not(.ac-btn--primary, .ac-btn--tint))';
+    const pressed = rule(well);
     expect(pressed).toContain("background: var(--sunken)");
     expect(pressed).toContain("color: var(--ink)");
     expect(pressed).toContain("inset 0 0 0 1px var(--line)");
     expect(rule('.ac-btn--ghost[aria-pressed="true"]')).toContain("background: var(--plate)");
     // At the hover's weight, after it, so a pressed button stays pushed in under the pointer; before the focus ring.
     const at = (selector: string) => css.lastIndexOf(`\n${selector} {`);
-    expect(at(".ac-btn:hover")).toBeLessThan(at('.ac-btn[aria-pressed="true"]'));
-    expect(at('.ac-btn[aria-pressed="true"]')).toBeLessThan(at("html:not([data-pointer]) .ac-btn:focus-visible"));
+    expect(at(".ac-btn:hover")).toBeLessThan(at(well));
+    expect(at(well)).toBeLessThan(at("html:not([data-pointer]) .ac-btn:focus-visible"));
   });
 
   test("Kbd is a <kbd>", () => {

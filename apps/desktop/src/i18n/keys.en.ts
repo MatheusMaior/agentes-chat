@@ -298,35 +298,58 @@ export const desktopEn = {
       foundTailnet: "agentes.chat is on your network",
       foundHere: "agentes.chat is running on this {{device}}",
     },
-    /** Running agentes.chat on this computer in three steps (ADR 0265 §3), then the setup and the phone's code. */
+    /** Run here (ADR 0311). The installation starts only on an explicit action. */
     run: {
-      /** Over each step's title: "Run on this Mac · 1 of 3". */
-      step: "Run on this {{device}} · {{n}} of {{total}}",
-      /** Over the setup's and the phone's titles. */
-      flow: "Run on this {{device}}",
+      flow: "Local setup",
+      checking: "Checking for an existing server…",
+      readFailed: "Couldn't check for an installation on this {{device}}",
+      checkAgain: "Check again",
+      installTitle: "Install agentes.chat on this {{device}}",
+      data: "You'll own the server. Your data stays in {{path}}.",
+      resume: "Start the server on this {{device}}",
       ownerTitle: "Who will be the owner?",
       usage: "Send anonymous usage statistics",
       whereTitle: "Where will you use it?",
-      everywhere: "On this {{device}}, your phone and your team",
+      everywhere: "Other devices",
       hereOnly: "Only on this {{device}}",
-      /** How the phone and the team get here (ADR 0265 §4): Tailscale or an address of the person's own. */
-      netTitle: "How do the phone and the team get here?",
+      keepOpen: "The app opens at login. Quitting the app stops the server.",
+      commands: "Agents can use the terminal and access files with your permissions.",
+      install: "Install on this {{device}}",
+      createOwner: "Create owner account",
+      start: "Start server",
+      choose: "Choose access",
+      netTitle: "How will other devices reach the server?",
       later: "Do it later",
-      /** The setup's access step, an address that doesn't lead here: back to the step with its field. */
-      changeAddress: "Change the address",
-      /** Under the access step while Tailscale's page waits for HTTPS. "Enable" is that page's own button. */
+      netLead: "Use a private network or your own HTTPS address.",
+      addressFormat: "Use only the HTTPS address, like https://agentes.example.com, without a path or sign-in details.",
+      getTailscale: "Install Tailscale here and on your other devices, then confirm access.",
+      signIn: "Sign in to Tailscale, then confirm access here.",
+      tailscaleFailed: "Couldn't reach Tailscale. Try again or continue on this device only.",
+      installOnly: "Install only on this {{device}}",
+      startLocal: "Start only on this {{device}}",
+      installShared: "Install and enable access",
+      startShared: "Start and enable access",
+      enable: "Enable access",
+      approve: "Enable HTTPS in Tailscale",
+      waitForApproval: "Waiting for Tailscale approval",
+      /** "Enable" is the label on Tailscale’s HTTPS page. */
       askLine: "On the Tailscale page that opened, click <b>Enable</b>.",
-      askOpen: "Open the page",
-      askSkip: "Finish without it",
-      doneTitle: "Done. Take it to your phone",
+      continueLocal: "Continue only on this {{device}}",
+      wrongServer: "The address leads to another server",
+      wrongHelp:
+        "agentes.chat is running on this {{device}}. Check where your tunnel or proxy points before enabling access.",
+      changeAddress: "Change the address",
+      correct: "Correct address",
+      doneTitle: "Sign in on your phone",
+      qrPrivate: "This code signs you in. Use it only on your own phone and keep it private.",
       phone1: "Install the agentes.chat app",
       phone2: "Install Tailscale and sign in with the same account",
       phone2Text: "It's what takes your phone to this {{device}}, from anywhere.",
       phone3: "Point the camera at the code",
       qrLabel: "QR code to sign in on your phone",
       qrFailed: "The code didn't load.",
-      /** The address people use, in bold after it. */
-      address: "Your address: <b>{{address}}</b>",
+      address: "Server address · <b>{{address}}</b>",
+      password: "A password lets you sign in on other computers.",
       open: "Open agentes.chat",
     },
   },
@@ -458,14 +481,14 @@ export const desktopEn = {
       "Counts such as people, agents, machine sizes, AI tokens used, how much data the agents' browsers send and receive, and how fast the apps open and run. Never messages, files, names or sites.",
     setting: "Getting everything ready",
     /** The setup's title once it ended with access still to see to, and once a step failed. */
-    settingAlmost: "Almost ready",
+    settingAlmost: "Running only on this {{device}}",
     settingFailed: "Setup didn't finish",
     step: {
-      database: "Making room for your data",
-      start: "Turning agentes.chat on",
+      database: "Preparing your data",
+      start: "Starting the server",
       account: "Creating your account",
-      computer: "Calling your agents",
-      reach: "Turning on access from anywhere",
+      computer: "Connecting this {{device}} to your agents",
+      reach: "Enabling access from other devices",
     },
     /** Each step's state in words, for screen readers (the marks are drawn). */
     stepState: {
@@ -475,10 +498,10 @@ export const desktopEn = {
       warn: "needs your attention",
     },
     fail: {
+      computer: "This {{device}} couldn't connect to agentes.chat.",
       start: "agentes.chat didn't start on this {{device}}.",
       database: "The database wasn't prepared.",
       account: "Your account wasn't created.",
-      retry: "Try again in Settings",
     },
     reason: {
       https: "HTTPS is off on your Tailscale network",
@@ -502,14 +525,13 @@ export const desktopEn = {
     alreadyText: "It runs on its own, installed from the terminal. Use it in this app.",
     /** The same, for the Docker install answering on this computer. */
     alreadyDocker: "It runs on its own, installed with Docker. Use it in this app.",
-    useIt: "Use it",
+    useIt: "Use local server",
     notRunning: "agentes.chat is installed on this {{device}}, but it isn't running",
     /** The command to copy follows. */
     notRunningText:
       "It was installed from the terminal, in {{path}}. To start it, run this in the terminal, then try again:",
     running: "agentes.chat already runs on this {{device}}",
     runningText: "This app runs it. Open it to sign in.",
-    openIt: "Open it",
   },
   link: {
     question: "Open this workspace in the app?",
@@ -572,7 +594,6 @@ export const desktopEn = {
     tailnetDown: "Running · Tailscale isn't connected on this {{device}}",
     address: "Address",
     data: "Data",
-    phone: "On your phone",
     phoneOff: "Turn on reach first.",
     showQr: "Show QR code",
     usageRestart: "Changing it restarts agentes.chat for a moment.",
@@ -626,10 +647,7 @@ export const desktopEn = {
     noBackup: "No backup yet",
     backupFailed: "The last backup didn't finish.",
     copyTo: "Copy to",
-    copyToText:
-      "Each new backup is copied to this folder too, like a USB drive or iCloud Drive. The two newest stay there.",
     copyToStop: "Stop copying",
-    choose: "Choose",
     change: "Change",
     copyFailed: "The last backup didn't reach this folder. Check that it's still there, or choose another.",
     restore: "Restore",
@@ -822,7 +840,43 @@ export const desktopEn = {
       },
     },
   },
+  programs: {
+    title: "What should we install for your agents?",
+    lead: "You can also install these later in Folders and tools.",
+    tools: "Developer tools",
+    desktop: "Virtual desktop for agents",
+    install: "Install and continue",
+    installed: "Installed {{name}}.",
+    permission: "Your system may ask for permission to install with {{manager}}.",
+    manual: "Install this through your system.",
+    checkFailed: "We couldn't check the programs on this {{device}}.",
+    failed: "This program is still unavailable. Try again or install it later.",
+    wait: "If you continue now, only the current installation will finish.",
+    leave: "Continue without waiting",
+  },
   tools: {
+    accessHelp: "Use the switches to choose what agents can use. Installing a tool doesn't change permissions.",
+    beforePairing: "Connect a workspace to choose what agents can use.",
+    installation: "Installation",
+    agentAccess: "Agent access",
+    allowUse: "Allow agents to use {{name}}",
+    allowed: "Allowed",
+    blocked: "Blocked",
+    installFirst: "Install first",
+    byWorkspace: "Per workspace",
+    noSwitch: "Not applicable",
+    included: "Built in",
+    manualInstall: "Manual setup",
+    unavailable: "Unavailable",
+    installed: "Installed",
+    toolsInstalled: "Installed",
+    desktopInstalled: "Installed",
+    browserUse: "Opens sites in a separate profile.",
+    commandUse: "Runs commands with your permissions.",
+    developerAbout:
+      "These tools have no separate permission. Agents can use them through Commands or a coding program you've allowed.",
+    desktopAbout:
+      "Each agent gets a separate Linux desktop. Controlling it also requires Commands. Opening sites on it also requires Browser.",
     claudeName: "Claude Code",
     claudeDesc:
       "Writes and changes code in the allowed folders, with your Claude account. Runs its own commands in the agent's folder, even with Commands off.",
@@ -864,7 +918,7 @@ export const desktopEn = {
     lookPath: "agentes.chat looks in your login shell's PATH.",
     lookPathWindows: "agentes.chat looks in PATH.",
     stillMissing: "{{tool}} still isn't found. Run the command above, then check again.",
-    install: "Install for me",
+    install: "Install",
     installing: "Installing {{tool}}. It takes about a minute.",
     installFailed: "Couldn't install: {{message}}",
     gitMissing: "{{tool}} needs Git for Windows on this computer.",
@@ -1067,6 +1121,7 @@ export const desktopEn = {
       diagCopied: "Details copied, without passwords or files",
       showMore: "Show more",
       empty: "Nothing here yet.",
+      incomplete: "Some activity could not be loaded.",
       today: "Today",
       yesterday: "Yesterday",
       you: "You",
@@ -1144,6 +1199,9 @@ export const desktopEn = {
       server: "Server on this {{device}}",
       activity: "Activity",
       app: "App settings",
+      search: "Search settings",
+      clearSearch: "Clear search",
+      noResults: "No settings found",
       needs_one: "{{count}} thing needs you",
       needs_other: "{{count}} things need you",
     },
@@ -1156,15 +1214,16 @@ export const desktopEn = {
       rename: "Rename",
       allSet: "All set",
       always: "Always ready",
-      who: "Who uses this {{device}}",
+      who: "Workspace access",
+      withoutAccess: "Workspaces without access",
+      empty: "No workspaces connected.",
     },
     /** One row each in Overview's "Always ready", with its state or its one fix. */
     essentials: {
       on: "On",
       allOn: "All on",
-      /** One row for every essential that is on, named behind its ⓘ: under the ones that need the person, then alone. */
-      restOn: "Everything else",
-      everythingOn: "Everything",
+      optional: "Optional settings",
+      active: "Enabled settings",
       turnOn: "Turn on",
       turnOnAgain: "Turn on again",
       permissions: "macOS permissions",
@@ -1184,27 +1243,65 @@ export const desktopEn = {
       powerRestart: "Starts by itself after a power cut",
     },
     server: {
-      /** Under the address for people: how they get here (ADR 0265 §4). */
+      /** Under the switch in App settings while access is on: how people get here (ADR 0265 §4). */
       wayTailscale: "Through Tailscale, with a lock",
       wayAddress: "Through your address",
-      /** Quiet links under it: choose the way again, or turn access off (it asks first). */
+      /** The quiet link after how people get here (ADR 0265 §4): choose the way again. */
       changeWay: "Change",
-      reachOff: "Turn off",
       /** The picker's button while access is on. */
       useWay: "Use this",
-      phoneDesc:
-        "Install the agentes.chat app and Tailscale with the same account, and point the camera. It signs in by itself.",
-      phoneDescAddress: "Install the agentes.chat app and point the camera. It signs in by itself.",
       phoneSignedOut: "Sign in to agentes.chat on this {{device}} in the app to show the code.",
       qrLabel: "QR code to sign in on the phone",
-      invite: "Invite someone from the team",
-      inviteDesc: "Invite them to the workspace, then share this {{device}} with them in Tailscale.",
-      inviteDescAddress: "Invite them to the workspace. They open it at your address.",
       inviteButton: "Invite",
       share: "Share in Tailscale",
       everyNight: "Every night, at {{at}}",
-      copyAlso: "A copy also in",
       backupsOff: "Nightly backups are off",
+      /** The page's head: the server's state beside this computer's portrait, then the address and how people get in. */
+      headLocal: "Running, only on this {{device}}",
+      headStuck: "Running, but nobody outside reaches it",
+      localLine:
+        "Nobody outside reaches it yet. Turn on access to use it on your phone, on another computer and with your team.",
+      wayTailscaleLine: "Through Tailscale, with a lock: only devices on your network reach it.",
+      wayAddressLine: "Through your own address.",
+      failingLine: "Start it again. If it keeps stopping, its logs say why.",
+      copyAddress: "Copy address",
+      /** The picker's button while access is off. */
+      turnOnReach: "Turn on access",
+      /** In the page's ⋯: access from other devices goes off (it asks first). */
+      reachOffItem: "Turn off access from other devices",
+      /** Using it elsewhere, one tab each: the phone, another computer, someone from the team. */
+      devices: "Use on another device",
+      tabPhone: "Phone",
+      tabComputer: "Another computer",
+      tabTeam: "Someone from the team",
+      phoneApp: "Install the agentes.chat app on your phone.",
+      phoneTailscale: "Install Tailscale and sign in with the same account as this {{device}}.",
+      phoneScan: "Point the camera at the code. The app opens signed in to your account.",
+      appStore: "App Store",
+      googlePlay: "Google Play",
+      /** Under the phone's steps, `time` ticking ("2:41"). */
+      scanNote: "Whoever scans it signs in to your account. It works once, for {{time}} more.",
+      /** Over another computer's code, `time` ticking ("2:41"). */
+      codeLabel: "Sign-in code, good for {{time}} more",
+      computerTailscale: "On the other computer, connect Tailscale with the same account as this {{device}}.",
+      computerOpen: "Open agentes.chat there and go to <b>{{server}}</b>.",
+      /** "Have a code?" is the sign-in page's own words (the web's auth.code.ask). */
+      computerCode: "Choose <b>Have a code?</b> and type this code.",
+      /** A server older than the code: the sign-in link alone. */
+      computerLink: "Copy the sign-in link and open it there.",
+      codeNote: "Whoever has the code or the link signs in to your account. It works once.",
+      copyLink: "Copy the sign-in link",
+      signInFailed: "Couldn't make the code.",
+      tooMany: "Too many codes this hour. A new one comes in a few minutes.",
+      teamInvite: "Invite them to the workspace",
+      teamInviteSub: "They sign in with their own email and password.",
+      teamAddressSub: "They sign in with their own email and password, at your address.",
+      teamShare: "Share this {{device}} with them in Tailscale",
+      teamShareSub: "Without it, the address doesn't open for them.",
+      lastBackup: "Last backup: {{time}}",
+      copyOutside: "A copy outside this {{device}}",
+      copyOutsideSub: "On a USB drive or a cloud folder, in case this {{device}} breaks.",
+      chooseFolder: "Choose folder",
     },
     access: {
       title: "Folders and tools",
@@ -1222,8 +1319,6 @@ export const desktopEn = {
       thisApp: "This app",
       servers: "Servers and accounts",
       advanced: "Advanced",
-      /** The server here's reach, from App settings: off, it is only on this computer. */
-      onlyHere: "Only on this {{device}}",
       /** Updates' first row: this app's version. */
       version: "Version {{version}}",
       /** The last row of Servers and accounts, beside Add a server. */

@@ -38,10 +38,10 @@ const said = (id: string, author: { type: "person" | "agent"; id: string }, crea
   createdAt,
 });
 
-test("channels, groups and DMs open in neutral bubbles unless the person has picked a look", () => {
+test("channels, groups and DMs open in bubbles of the conversation's light color unless the person has picked a look", () => {
   for (const dm of [false, true]) {
-    expect(chatLookOf(undefined, dm)).toEqual({ style: "bubbles", tone: "ink" });
-    expect(chatLookOf({ textSize: "lg" }, dm)).toEqual({ style: "bubbles", tone: "ink" });
+    expect(chatLookOf(undefined, dm)).toEqual({ style: "bubbles", tone: "light" });
+    expect(chatLookOf({ textSize: "lg" }, dm)).toEqual({ style: "bubbles", tone: "light" });
   }
 });
 
@@ -49,7 +49,7 @@ test("channels and DMs keep their own style and color choices across devices", (
   const prefs = { channelStyle: "compact", dmStyle: "comfortable", channelTone: "strong", dmTone: "light" } as const;
   expect(chatLookOf(prefs, false)).toEqual({ style: "compact", tone: "strong" });
   expect(chatLookOf(prefs, true)).toEqual({ style: "comfortable", tone: "light" });
-  expect(chatLookOf({ channelStyle: "left" }, false)).toEqual({ style: "left", tone: "ink" });
+  expect(chatLookOf({ channelStyle: "left" }, false)).toEqual({ style: "left", tone: "light" });
   expect(chatLookOf({ dmTone: "strong", channelTone: "light" }, false)).toEqual({ style: "bubbles", tone: "light" });
 });
 

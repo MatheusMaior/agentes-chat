@@ -19,6 +19,7 @@ import {
 import { runReadOutsideById } from "./outside";
 import { locksTurn } from "./right-hand";
 import type { RoutineBrief } from "./routine-brief";
+import { commitScriptReport, lockScriptDelivery } from "./routine-scripts/guards";
 import { personCanPost } from "./routine-state";
 import { type AgentRun, addRunStep } from "./runs";
 import { localDateTimeOf } from "./schedule-reader";
@@ -253,7 +254,12 @@ export async function deliverRoutineReport(
 async function blockRoutineRun(tx: Executor, brief: RoutineBrief, orgId: string, code: HandOffBlock) {
   await tx
     .update(routineRuns)
-    .set({ status: "skipped", code, finishedAt: new Date() })
+    .set({
+      status: "skipped",
+      code,
+      finishedAt: new Date(),
+      ...(brief.scripts ? { script: sql`${routineRuns.script} - 'pending' - 'message' - 'data'` } : {}),
+    })
     .where(
       and(
         eq(routineRuns.id, brief.routineRunId),
@@ -644,7 +650,8 @@ export function createHandOffToolSource(deps: HandOffDeps): ToolSource {
           isError: true,
         };
       }
-      const held = await holdUntried(deps, ctx, text);
+      // A proven script's report is code's, not a model's turn: nothing to nudge (ADR 0317 §2).
+      const held = ctx.scriptDelivery ? null : await holdUntried(deps, ctx, text);
       if (held) return { content: held, data: { held: true } };
       // Searched outside the transaction below: the provider may take seconds, and the run's row stays locked there.
       let gif: GifMedia | null = null;
@@ -674,6 +681,8 @@ export function createHandOffToolSource(deps: HandOffDeps): ToolSource {
               "You already handed off this run's message; it was delivered and can't be changed. Finish now: nothing else is posted.",
           };
         }
+        if (ctx.scriptDelivery && !(await lockScriptDelivery(tx, ctx.orgId, brief.routineId, ctx.scriptDelivery)))
+          return { refused: "The routine or its script changed while reading.", stale: true };
         const block = await routineDeliveryBlock(tx, brief);
         if (block) {
           await blockRoutineRun(tx, brief, run.orgId, block);
@@ -681,9 +690,15 @@ export function createHandOffToolSource(deps: HandOffDeps): ToolSource {
         }
         const delivered = await deliverRoutineReport(tx, { run, brief, text, wake: input.wake_me === true, gif });
         if (!delivered) return { refused: `Nothing was delivered: ${BLOCKED.stopped}. Finish now.` };
+        if (ctx.scriptDelivery) await commitScriptReport(tx, ctx.orgId, ctx.scriptDelivery);
         return { delivered };
       });
-      if ("refused" in handed) return { content: handed.refused ?? "", isError: true };
+      if ("refused" in handed)
+        return {
+          content: handed.refused ?? "",
+          isError: true,
+          ...("stale" in handed ? { data: { staleScript: true } } : {}),
+        };
       await publishDelivery(deps.pubsub, handed.delivered);
       const { unreachedAgents: agents, unreachedPeople: people } = handed.delivered.message.meta;
       const note = unreachedNote(stringsOf(agents), "that conversation", false, stringsOf(people), true);

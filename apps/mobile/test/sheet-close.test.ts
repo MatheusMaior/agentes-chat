@@ -186,6 +186,8 @@ describe("a sheet's close is the system's bar button, wherever the bar is drawn"
     expect(src("ui/SheetScreen.tsx")).toContain("const body = useSheetBody();");
     // The zones sheet's header is such a body on both systems (on iOS it had no room over its bar).
     expect(src("features/me/AccountPage.tsx")).toContain("paddingTop: SHEET_TOP,");
+    // The call's sheet too: its title sat under the grabber.
+    expect(src("features/calls/CallScreen.tsx")).toContain("paddingTop: SHEET_TOP,");
     // Every task sheet's close goes through the bar: none draws a plate of its own, wherever the prop stands in the tag.
     expect(iconButtonTags('<IconButton icon="x" onPress={() => close()} plate label="Close" />')).toEqual([
       '<IconButton icon="x" onPress={() => close()} plate label="Close" />',

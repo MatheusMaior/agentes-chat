@@ -216,6 +216,26 @@ export function citedEvidence(text: string, needles: string[]) {
   return needles.filter((n) => t.includes(norm(n)));
 }
 
+/** A word: letters or digits, joined by an apostrophe, a dot, a slash or a hyphen ("0.1.32", "28/01/2027", "e-mail"). */
+const WORD = /[\p{L}\p{N}]+(?:['’./-][\p{L}\p{N}]+)*/gu;
+/** A list item's marker at a line's start ("- ", "* ", "2. ", "3) "): not a word anyone reads. */
+const LIST_MARKER = /^\s*(?:[-*+]|\d+[.)])\s+/gm;
+/** A collapsed block (ADR 0147): the apps show only its summary until someone opens it. */
+const FOLDED = /<details>[\s\S]*?(?:<\/details>|$)/gi;
+
+/**
+ * The words a person reads in a text before opening anything: Markdown's marks, list markers and what a Details block
+ * folds aside.
+ */
+export function wordCount(text: string): number {
+  return text.replace(FOLDED, "").replace(LIST_MARKER, "").match(WORD)?.length ?? 0;
+}
+
+/** A text's first word, its Markdown and punctuation aside ("**Marina,** o bloqueio…" → "Marina"). */
+export function firstWord(text: string): string {
+  return text.match(/[\p{L}\p{N}]+/u)?.[0] ?? "";
+}
+
 /**
  * "a|b" = any of them was called; "a+key" = `a` was called with a non-empty `key` (`hand_off+gif`: the routine's
  * message went with a GIF). Returns the groups nobody called.
@@ -292,6 +312,13 @@ export interface Expectations {
   ackNever?: string[];
   /** Right on its first turn: no turn-end check sent the run back (judged as in production). */
   firstTurn?: boolean;
+  /** At most this many words in what the person reads (`wordCount`): a reply that fits a phone's screen. */
+  maxWords?: number;
+  /**
+   * Words the reply never opens with, as its first word: the person's name, since a conversation carries on from the
+   * last message rather than starting over (`CONTINUE_THE_CONVERSATION` in context.ts).
+   */
+  notOpeningWith?: string[];
 }
 
 /** A line said before slow work (`say_now`, ADR 0207) as people read it, with the run that said it. */
@@ -721,6 +748,19 @@ export function deterministicChecks(expect: Expectations, run: RunObservation): 
         ? { id: "no_needless_question", pass: !asked, detail: asked ? "used ask_user" : "ok" }
         : { id: "asks_the_decision", pass: questioned, detail: questioned ? "asked" : "asked nothing" },
     );
+  }
+  if (expect.maxWords !== undefined) {
+    const words = wordCount(text);
+    out.push({
+      id: "short_reply",
+      pass: words <= expect.maxWords,
+      detail: `${words} words (${expect.maxWords} at most)`,
+    });
+  }
+  if (expect.notOpeningWith?.length) {
+    const first = firstWord(text);
+    const opens = expect.notOpeningWith.find((w) => norm(w) === norm(first));
+    out.push({ id: "carries_on", pass: !opens, detail: opens ? `opens with "${first}"` : "ok" });
   }
   return out;
 }

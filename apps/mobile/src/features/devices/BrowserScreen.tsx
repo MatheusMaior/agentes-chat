@@ -1,12 +1,11 @@
 import type { DevicesList, PersonalBrowser } from "@agenteschat/client";
-import { browserExtensionUrl } from "@agenteschat/client/lib/browser-extension";
+import { BROWSER_EXTENSION_STORE_URL } from "@agenteschat/client/lib/browser-extension";
 import { settingsFrozen } from "@agenteschat/client/lib/deletion";
 import { browserAccess, browserPairingText, browserStatus, LINK_POLL_MS } from "@agenteschat/client/lib/devices";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { can } from "@agenteschat/client/lib/permissions";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useServer } from "@/lib/server";
 import { useOrg } from "@/providers/org";
 import { Button, EmptyState, GroupedFooter, GroupedHeader, GroupedList, GroupedRow, Locked, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
@@ -24,7 +23,6 @@ import { useDeviceMutation, useDevices } from "./queries";
 export function BrowserScreen({ profile }: { profile?: string }) {
   const { t } = useTranslation();
   const { org } = useOrg();
-  const server = useServer();
   const toast = useToast();
   const make = useDeviceMutation((api, id, _: undefined) => api.devices.pairBrowser(id));
   const pair = make.data;
@@ -32,8 +30,9 @@ export function BrowserScreen({ profile }: { profile?: string }) {
   const expired = !!pair && Date.parse(pair.expiresAt) <= now;
   const list = useDevices(pair && !expired ? LINK_POLL_MS : "browsers");
   const browser = list.data?.browsers?.find((b) => b.id === (profile ?? pair?.id));
-  const copyDownload = async () => {
-    const copied = await copyText(browserExtensionUrl(server), {
+  // The phone can't install it: the person opens the Chrome Web Store link on their computer.
+  const copyStoreLink = async () => {
+    const copied = await copyText(BROWSER_EXTENSION_STORE_URL, {
       confirm: () => toast({ title: t("common.copied") }),
     });
     if (!copied) toast({ title: t("common.unknownError"), icon: "x" });
@@ -88,7 +87,7 @@ export function BrowserScreen({ profile }: { profile?: string }) {
             wide
             wrap
             label={t("devices.browser.copyLink")}
-            onPress={() => void copyDownload()}
+            onPress={() => void copyStoreLink()}
           />
           {make.isError && <Note icon="x">{errorText(t, make.error)}</Note>}
         </>

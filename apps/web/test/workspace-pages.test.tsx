@@ -79,7 +79,7 @@ describe("Requests in the inbox (ADR 0218)", () => {
 
   test("waiting rows, one open beside them; refusing sends the reason and moves it to the decided requests", async () => {
     const { state } = await go("notifications", waiting());
-    const list = screen().getByRole("region", { name: "Esperando você" });
+    const list = screen().getByRole("region", { name: "Precisa da sua atenção" });
     expect(list.contains(row("ap-merge"))).toBe(true);
     expect(list.contains(row("ap-deploy"))).toBe(true);
     expect(row("ap-merge").textContent).toContain("Ada");
@@ -160,6 +160,7 @@ describe("Requests in the inbox (ADR 0218)", () => {
       },
     ];
     await go("notifications", state);
+    await click(row("ap-trace"));
     const open = card();
     expect(open.querySelector(".ib-read__title")?.textContent).toBe("Ver stack trace do evento");
     expect(open.textContent).not.toContain("custom:");

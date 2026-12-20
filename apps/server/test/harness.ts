@@ -87,8 +87,11 @@ export async function createTestServer(
     github?: { gitUrl: string; apiUrl: string; fetch: typeof fetch };
     /** The working line's first words at a run's start (`intent-line.ts`). Default: none. */
     intents?: IntentWriter;
-    /** Answers of the fake judge (judge.ts). Default: every Noul 0, but an agent's mention needs nothing. */
-    judge?: Parameters<typeof createFakeJudge>[0];
+    /**
+     * Answers of the fake judge (judge.ts). Default: every Noul 0, but an agent's mention needs nothing. Null: the
+     * server's own judge (Jev through `jevFetch`).
+     */
+    judge?: Parameters<typeof createFakeJudge>[0] | null;
     /** The fake schedule reader's table (phrase → answer), on top of `TEST_SCHEDULES`. */
     schedules?: FakeScheduleAnswers;
     /** Fake Apple token revocation (account deletion). */
@@ -212,7 +215,7 @@ export async function createTestServer(
     speechFetch: options.speechFetch,
     resolveHost: options.resolveHost,
     github: options.github,
-    judge: createFakeJudge(options.judge),
+    judge: options.judge === null ? undefined : createFakeJudge(options.judge),
     schedules: createFakeScheduleReader({ ...TEST_SCHEDULES, ...options.schedules }),
     intents: options.intents ?? null,
     toolsOnDemand: false,

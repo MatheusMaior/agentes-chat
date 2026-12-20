@@ -7,7 +7,7 @@
  *
  *   bun --env-file=.env packages/engine/eval/memory.ts [--only words,llm,jev]
  *
- * Needs `TYPESAFE_API_KEY` for `jev` and `ANTHROPIC_API_KEY` for `llm`
+ * Needs `TYPESAFE_API_KEY` for `jev` (`JEV_MEMORY_MODEL` scores another release than the pinned one) and `ANTHROPIC_API_KEY` for `llm`
  * (`EVAL_LLM_MODEL`, default the router's cheap model). Cases: the synthetic
  * set next to this file, plus `memory-cases.local.json` if present: anonymized
  * real cases that never go in git (`*.local.json` is ignored).
@@ -100,6 +100,7 @@ const strategies: Record<string, () => Strategy | null> = {
     if (!apiKey) return null;
     const judge = createJevJudge({
       key: apiKey,
+      memoryModel: process.env.JEV_MEMORY_MODEL,
       timeoutMs: 10_000,
       gateway: {
         recordExternalUsage: (async (u: { inputTokens: number }) => {

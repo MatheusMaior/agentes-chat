@@ -8,20 +8,38 @@ import {
   openSfu,
   type SfuPeer,
   type SfuSession,
+  type SfuState,
   type TrackName,
 } from "@agenteschat/client";
+import { rttOfStats } from "@agenteschat/client/lib/call-audio";
 import { parseCallIdentity } from "@agenteschat/client/lib/call-card";
 import { parseCaption, parseFaceEvent, rmsOfBytes } from "@agenteschat/client/lib/call-faces";
+import { activityOf, type CallAgentActivity, marksOf } from "@agenteschat/client/lib/call-room";
 import type { CallMember } from "@agenteschat/client/lib/call-store";
 import { followLevel } from "@agenteschat/ui/agent/engine";
-import { type CallMedia, CallMediaError, type CallMediaOptions, isMicBlocked } from "./media";
+import type { Cutout } from "./backgrounds";
+import type { CameraPreview } from "./camera-preview";
+import {
+  type CallMedia,
+  CallMediaError,
+  type CallMediaOptions,
+  isMicBlocked,
+  savedAudio,
+  savedBackground,
+  savedCamera,
+} from "./media";
 
 /** How often voices' levels are measured (ms). */
 const LEVEL_EVERY_MS = 20;
 /** A level (0..1, see `rmsOfBytes`) above this is someone talking; they stay "speaking" this long after. */
 const SPEAKING_LEVEL = 0.08;
 const SPEAKING_HOLD_MS = 300;
-const ACTIVITIES = new Set<string>(["listening", "addressed", "thinking", "speaking"]);
+/**
+ * The microphone keeps the browser's defaults (echo cancellation, noise suppression, gain) and asks for voice
+ * isolation: where the browser has it, other people talking in the room are filtered out before an agent hears them.
+ * Browsers without it ignore the constraint.
+ */
+const MIC: MediaTrackConstraints & { voiceIsolation?: boolean } = { voiceIsolation: true };
 /** Quarter, half and full size: each viewer gets the layer its tile needs. */
 const CAMERA_LAYERS: LayerSpec[] = [
   { rid: "q", scaleResolutionDownBy: 4, maxBitrate: 150_000 },
@@ -45,24 +63,26 @@ type View = { el: HTMLVideoElement; layer: "f" | "h" | "q"; show(): void };
 /**
  * Joins the call's media through the forwarding unit (`packages/client/src/calls/sfu.ts`): my mic publishes, every
  * other mic plays, cameras and screens only while a tile shows them, faces and captions arrive over core's socket.
- * Same `CallMedia` as the room one, so the call's screens don't know which it is.
  */
 export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): Promise<CallMedia> {
   const { on, identity, callId, refresh } = options;
   let list: CallMediaList = { version: -1, members: [], tracks: [] };
   let session: SfuSession<MediaStreamTrack> | null = null;
   let leaving = false;
-  let state = { mic: false, camera: false, screen: false };
+  let state: SfuState = { mic: false, camera: false, screen: false, hand: null };
   const local: Partial<Record<TrackName, MediaStreamTrack>> = {};
   const remote = new Map<string, MediaStreamTrack>();
   const audio = new Map<string, HTMLAudioElement>();
   const meters = new Map<string, Meter>();
   const levels = new Map<string, { current: number }>();
   const speaking = new Set<string>();
-  const activity = new Map<string, string>();
+  const activity = new Map<string, CallAgentActivity>();
   const views = new Map<string, Set<View>>();
   /** "Mute for me": how loud each one plays on this device, kept for a voice that comes back. */
   const volumes = new Map<string, number>();
+  let { input, output } = savedAudio();
+  /** The newest peer connection, for the round trip. */
+  let pc: RTCPeerConnection | null = null;
   let ctx: AudioContext | null = null;
   try {
     ctx = new AudioContext();
@@ -90,23 +110,23 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
       if (!parsed) continue;
       const mine = who === identity;
       const agent = parsed.kind === "agent";
-      const doing = activity.get(who);
+      const marks = marksOf(list.marks?.[who]);
       out.push({
         identity: who,
         kind: parsed.kind,
         id: parsed.id,
         speaking: speaking.has(who),
         micOn: mine ? state.mic : live(who, "mic"),
-        // An agent's camera is drawn here, on unless turned off (which only the room media carries yet).
-        cameraOn: mine ? state.camera : agent || live(who, "camera"),
-        screenOn: mine ? state.screen : live(who, "screen"),
-        activity: agent ? ((doing && ACTIVITIES.has(doing) ? doing : "listening") as CallMember["activity"]) : null,
+        // An agent's camera is drawn here, on unless turned off.
+        cameraOn: mine ? state.camera : agent ? marks.camera : live(who, "camera"),
+        // An agent shows its computer's live view instead of a track.
+        screenOn: mine ? state.screen : agent ? marks.screen : live(who, "screen"),
+        scene: agent ? marks.scene : null,
+        activity: agent ? (activity.get(who) ?? "listening") : null,
         // The agents' voice time comes from the call itself (`useStageMembers`).
         voice: agent ? "on" : null,
-        // ponytail: this signaling carries no raised hands or quieted agents yet; add them to the media list when an
-        // `sfu` call needs them.
-        hand: null,
-        quiet: false,
+        hand: mine ? (state.hand ?? null) : marks.hand,
+        quiet: agent && marks.quiet,
       });
     }
     on.members(out);
@@ -167,6 +187,7 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
     el.hidden = true;
     el.srcObject = new MediaStream([track]);
     el.volume = volumes.get(who) ?? 1;
+    if (output) void el.setSinkId?.(output).catch(() => {});
     document.body.append(el);
     audio.set(who, el);
     void el.play().catch(unlockSoon);
@@ -193,8 +214,8 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
       } else if (e.kind === "caption") {
         const caption = parseCaption(e.caption);
         if (caption) on.caption(caption);
-      } else if (e.kind === "activity" && ACTIVITIES.has(e.activity) && activity.get(e.from) !== e.activity) {
-        activity.set(e.from, e.activity);
+      } else if (e.kind === "activity" && activity.get(e.from) !== activityOf(e.activity)) {
+        activity.set(e.from, activityOf(e.activity));
         members();
       }
     }
@@ -203,7 +224,10 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
 
   const getMic = async () => {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      // The kept microphone if it is still there, else the system's.
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { ...MIC, ...(input ? { deviceId: input } : {}) },
+      });
       const track = stream.getAudioTracks()[0];
       if (!track) throw new CallMediaError("mic_blocked");
       return track;
@@ -214,8 +238,27 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
   // Asked from the Join click, so the browser's prompt and its "may play sound" both come with it.
   local.mic = await getMic().catch(() => undefined);
 
+  let background = savedBackground();
+  /** My last camera choice: a camera still starting (its cut-out loading) that I turned off meanwhile never goes out. */
+  let cameraWanted = false;
+  /** The background's cut-out on my live camera; it goes with the camera's track and comes back with the next one. */
+  let cutout: Cutout | null = null;
+  /** What my camera sends and my own tile shows. */
+  const camera = () => cutout?.track ?? local.camera;
+  const dropCutout = () => {
+    const c = cutout;
+    cutout = null;
+    void c?.stop().catch(() => {});
+  };
+  const cutoutFor = async (raw: MediaStreamTrack) => {
+    if (background.kind === "off") return null;
+    const { startCutout } = await import("./backgrounds");
+    return startCutout(raw, background);
+  };
+
   const cleanup = () => {
     clearInterval(ticker);
+    dropCutout();
     offEvents();
     document.removeEventListener("pointerdown", unlock);
     document.removeEventListener("keydown", unlock);
@@ -231,7 +274,10 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
     session = await openSfu<MediaStreamTrack>(
       {
         media: options.media,
-        createPeer: (iceServers) => new RTCPeerConnection({ iceServers }) as unknown as SfuPeer<MediaStreamTrack>,
+        createPeer: (iceServers) => {
+          pc = new RTCPeerConnection({ iceServers });
+          return pc as unknown as SfuPeer<MediaStreamTrack>;
+        },
         iceServers: join.iceServers,
         expiresAt: join.expiresAt,
         ...(refresh ? { refresh: () => freshIce(refresh) } : {}),
@@ -278,17 +324,33 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
     members();
   };
 
+  let preview: CameraPreview | null = null;
   const startVideo = async (name: "camera" | "screen", get: () => Promise<MediaStream>, layers: LayerSpec[]) => {
     const track = (await get()).getVideoTracks()[0];
     if (!track) throw new CallMediaError("connect");
     if (name === "screen") track.contentHint = "detail";
+    // A camera with a background picked goes out with it already on, so nobody ever sees the room it hides.
+    const cut =
+      name === "camera"
+        ? await cutoutFor(track).catch(() => {
+            on.backgroundFailed();
+            return null;
+          })
+        : null;
+    if (name === "camera" && (!cameraWanted || local.camera)) {
+      track.stop();
+      void cut?.stop().catch(() => {});
+      return;
+    }
     try {
-      await s.publish(name, track, layers);
+      await s.publish(name, cut?.track ?? track, layers);
     } catch (error) {
       track.stop();
+      void cut?.stop().catch(() => {});
       throw error;
     }
     local[name] = track;
+    if (name === "camera") cutout = cut;
     sendState({ [name]: true });
     showAll();
     // The browser's own Stop sharing (or a camera unplugged) ends the track: unpublish it the same way.
@@ -296,9 +358,19 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
       if (local[name] === track) void stopVideo(name);
     });
   };
+  const startCamera = () => {
+    const deviceId = savedCamera();
+    return startVideo(
+      "camera",
+      () =>
+        navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720, ...(deviceId ? { deviceId } : {}) } }),
+      CAMERA_LAYERS,
+    );
+  };
   const stopVideo = async (name: "camera" | "screen") => {
     const track = local[name];
     delete local[name];
+    if (name === "camera") dropCutout();
     track?.stop();
     sendState({ [name]: false });
     showAll();
@@ -321,14 +393,10 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
       sendState({ mic: next });
     },
     async setCamera(next) {
+      cameraWanted = next;
       if (next === Boolean(local.camera)) return;
       // Off unpublishes, so the camera's light goes off too.
-      if (next)
-        await startVideo(
-          "camera",
-          () => navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 } }),
-          CAMERA_LAYERS,
-        );
+      if (next) await startCamera();
       else await stopVideo("camera");
     },
     async setScreen(next) {
@@ -353,7 +421,7 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
         el,
         layer: layerFor(el),
         show() {
-          const track = mine ? local[source] : remote.get(key);
+          const track = mine ? (source === "camera" ? camera() : local.screen) : remote.get(key);
           const current = el.srcObject instanceof MediaStream ? el.srcObject.getVideoTracks()[0] : undefined;
           if (track === current) return;
           el.srcObject = track ? new MediaStream([track]) : null;
@@ -384,29 +452,104 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
       };
     },
     level: levelRef,
-    // ponytail: a plain camera here; camera backgrounds run on the room media only (the choice stays saved).
-    async setBackground() {},
+    async setBackground(next) {
+      background = next;
+      await preview?.setBackground(next);
+      // A camera that is off takes the pick when it turns on.
+      const raw = local.camera;
+      if (!raw) return;
+      if (next.kind === "off") {
+        if (!cutout) return;
+        await s.replace("camera", raw);
+        dropCutout();
+      } else if (cutout) {
+        await cutout.switchTo(next);
+        return;
+      } else {
+        // The plain camera keeps going out until the cut-out has its first picture: no freeze, no black frame.
+        const cut = await cutoutFor(raw);
+        if (!cut) return;
+        if (local.camera !== raw || cutout) {
+          void cut.stop().catch(() => {});
+          return;
+        }
+        cutout = cut;
+        try {
+          await s.replace("camera", cut.track);
+        } catch (error) {
+          if (cutout === cut) dropCutout();
+          throw error;
+        }
+      }
+      showAll();
+    },
+    async previewCamera(el) {
+      const { openCameraPreview } = await import("./camera-preview");
+      const mine = await openCameraPreview(el, savedCamera(), savedBackground());
+      preview = mine;
+      return () => {
+        if (preview === mine) preview = null;
+        mine.stop();
+      };
+    },
+    async setCameraDevice(deviceId) {
+      await preview?.setDevice(deviceId);
+      // ponytail: a live camera goes off and back on with the new device; swapping it in place (`s.replace`, with a
+      // fresh cut-out) would skip the gap.
+      if (local.camera) {
+        await stopVideo("camera");
+        await startCamera();
+      }
+    },
     setVolume(who, volume) {
       volumes.set(who, volume);
       const el = audio.get(who);
       if (el) el.volume = volume;
     },
-    // ponytail: no raised hand over this signaling yet (see `hand` above).
-    async setHand() {},
-    // ponytail: no data packets over this signaling, so an agent's camera stays on; carry it in the media list when needed.
-    async setAgentCamera() {},
+    async setHand(up) {
+      sendState({ hand: up ? Math.round(Date.now()) : null });
+    },
+    async setDevice(kind, deviceId) {
+      if (kind === "audiooutput") {
+        output = deviceId;
+        await Promise.all([...audio.values()].map((el) => el.setSinkId?.(deviceId ?? "").catch(() => {})));
+        return;
+      }
+      input = deviceId;
+      const old = local.mic;
+      if (!old) return;
+      const track = await getMic();
+      track.enabled = old.enabled;
+      await s.unpublish("mic");
+      await s.publish("mic", track).catch(async (error) => {
+        // The old microphone back on the call: a failed switch never leaves the person unheard.
+        track.stop();
+        await s.publish("mic", old).catch(() => {});
+        throw error;
+      });
+      local.mic = track;
+      old.stop();
+      meter(identity, track);
+    },
+    async rtt() {
+      const report = await pc?.getStats().catch(() => null);
+      return report ? rttOfStats(report.values() as Iterable<Record<string, unknown>>) : null;
+    },
+    async setAgentCamera(agentId, on) {
+      await options.media({ op: "agent_camera", sessionId: s.sessionId, agentId, on });
+    },
     disconnect() {
       if (leaving) return;
       leaving = true;
+      preview?.stop();
       cleanup();
       void s.close();
     },
   };
 }
 
-/** A new join's ICE servers; the call can't change its media kind under a device, so any other kind is a failure. */
+/** A new join's ICE servers. */
 async function freshIce(refresh: NonNullable<CallMediaOptions["refresh"]>) {
   const join = await refresh();
-  if (join.kind !== "sfu") throw new Error("the call's join changed kind");
   return { iceServers: join.iceServers, expiresAt: join.expiresAt };
 }

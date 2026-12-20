@@ -6,15 +6,15 @@ import {
   VOICE_BAR_GAP as GAP,
   VOICE_HANDLE as HANDLE,
   playedBars,
+  playedHandleAt,
+  playedProgressAt,
   resamplePeaks,
 } from "./voice-bars";
 
-/** Where `clientX` falls on a wave drawn with its handle: along the bars' span, 0 at the first bar, 1 after the last. */
+/** Where `clientX` falls on a wave drawn with its handle: 0 on the first bar's middle, 1 on the last's. */
 export function waveAt(canvas: HTMLElement, clientX: number) {
   const r = canvas.getBoundingClientRect();
-  const { count, start } = playedBars(r.width);
-  const span = count * (BAR + GAP) - GAP;
-  return Math.min(1, Math.max(0, (clientX - r.left - start) / span));
+  return playedProgressAt(clientX - r.left, r.width);
 }
 
 /**
@@ -50,10 +50,9 @@ export function drawVoiceWave(
   const span = data.length * (BAR + GAP) - GAP;
   // Live: the newest bar at the right edge. Otherwise centred on whole pixels, the same room at both ends.
   const x0 = live ? w - span : Math.round((w - span) / 2);
-  // Where the audio is along the bars' span: a bar is played once its middle is behind it. The handle's middle is
-  // there too, kept a radius in from each end so it is never cut.
-  const at = x0 + progress * span;
-  const knob = Math.min(w - HANDLE, Math.max(HANDLE, at));
+  // Where the audio is: a bar is played once its middle is behind it. With the handle, its middle is there, riding on
+  // the bars from the first one's middle to the last one's.
+  const at = handle ? playedHandleAt(progress, w) : x0 + progress * span;
   if (live) {
     g.fillStyle = off;
     for (let px = x0 - (BAR + GAP); px > -BAR; px -= BAR + GAP) {
@@ -64,7 +63,7 @@ export function drawVoiceWave(
   }
   data.forEach((v, i) => {
     const bar = Math.max(3, Math.min(h, v * h));
-    g.fillStyle = live || x0 + i * (BAR + GAP) + BAR / 2 <= at ? on : off;
+    g.fillStyle = live || (progress > 0 && x0 + i * (BAR + GAP) + BAR / 2 <= at) ? on : off;
     g.beginPath();
     if (g.roundRect) g.roundRect(x0 + i * (BAR + GAP), (h - bar) / 2, BAR, bar, 1.5);
     else g.rect(x0 + i * (BAR + GAP), (h - bar) / 2, BAR, bar);
@@ -74,7 +73,7 @@ export function drawVoiceWave(
   if (handle) {
     g.fillStyle = on;
     g.beginPath();
-    g.arc(knob, h / 2, HANDLE, 0, 7);
+    g.arc(at, h / 2, HANDLE, 0, 7);
     g.fill();
   }
 }

@@ -41,6 +41,7 @@ import {
   onConsultedRunFinished,
   openAgentDm,
   openDm,
+  PLAN_ANSWER_TOOL,
   postPersonMessage,
   recoverStaleRuns,
   releaseInbox,
@@ -1024,7 +1025,7 @@ describe("ask_agent", () => {
     ]);
   });
 
-  test("an agent whose plan answers only its owner is refused at once for anyone else, naming the owner and the switch; its owner asks it", async () => {
+  test("an agent whose plan answers only its owner, asked for anyone else, asks the plan's owner where the person asked", async () => {
     f = await setup({ askAgent: true, reply: consultReply(() => answer("Staging deploys with deploy.sh")) });
     const infra = await addInfra();
     const nora = await addMember(f.db, f.org.id, "member", "Nora");
@@ -1054,45 +1055,19 @@ describe("ask_agent", () => {
       .where(eq(schema.agents.id, infra.id));
     await post("@dev how do we deploy to staging?");
     await drainOutbox(f.db, f.handlers);
-    expect(await consultations()).toHaveLength(0);
-    expect((await runs()).some((r) => r.agentId === infra.id)).toBe(false);
-    const results = f.provider.calls.map((c) => lastText(c.request)).filter((t) => t.includes("tool_result"));
-    expect(
-      results.some((t) =>
-        t.includes(
-          "@infra thinks with Nora's AI plan, which answers only Nora. Calling @infra directly won't work either. Nora or an admin can turn on \\\"Answers other people\\\" on @infra's page.",
-        ),
-      ),
-    ).toBe(true);
-    expect(results.some((t) => t.includes("plan_not_shared"))).toBe(false);
-
-    // A plan of someone else's answers only @infra's owner too, but the words name no one as its owner.
-    await f.db
-      .update(schema.machineAccounts)
-      .set({ createdBy: f.owner.id })
-      .where(eq(schema.machineAccounts.id, accountId));
-    const before = f.provider.calls.length;
-    await post("@dev how do we deploy to staging?");
-    await drainOutbox(f.db, f.handlers);
-    expect(await consultations()).toHaveLength(0);
-    const again = f.provider.calls
-      .slice(before)
-      .map((c) => lastText(c.request))
-      .filter((t) => t.includes("tool_result"));
-    expect(
-      again.some((t) =>
-        t.includes(
-          "@infra thinks with an AI plan that doesn't answer the person you are helping. Calling @infra directly won't work either. The plan's owner or an admin can change whom it answers.",
-        ),
-      ),
-    ).toBe(true);
-    expect(again.some((t) => t.includes("Nora"))).toBe(false);
-
-    // Asked for its own owner, the same plan answers.
-    await f.db.update(schema.agents).set({ ownerUserId: f.owner.id }).where(eq(schema.agents.id, infra.id));
-    await post("@dev how do we deploy to staging?");
-    await drainOutbox(f.db, f.handlers);
-    expect(await consultations()).toMatchObject([{ targetAgentId: infra.id }]);
+    // The consultation goes on: @infra's run waits on Nora's card, posted where the person asked @dev.
+    const [asked] = await consultations();
+    expect(asked).toMatchObject({ targetAgentId: infra.id });
+    const target = (await runs()).find((r) => r.id === asked?.targetRunId);
+    expect(target?.status).toBe("waiting_approval");
+    const [ask] = await f.db.select().from(schema.approvals).where(eq(schema.approvals.tool, PLAN_ANSWER_TOOL));
+    expect(ask).toMatchObject({
+      runId: target?.id,
+      channelId: f.general.id,
+      approvers: { userIds: [nora.id] },
+      requestedByUserId: f.owner.id,
+    });
+    expect((await whereAsked()).some((m) => m.id === ask?.messageId)).toBe(true);
   });
 
   test("a question waits as long as its colleague's run is queued; once that run is gone it expires and the asker hears it", async () => {
@@ -2138,7 +2113,7 @@ describe("tell_agent: what comes of work handed off comes back by itself (ADR 00
     const [closed] = await consultations();
     expect(closed?.status).toBe("failed");
     expect(closed?.answer).toContain(
-      "@infra thinks with an AI plan that doesn't answer the person you are helping. Calling @infra directly won't work either.",
+      "@infra thinks with an AI plan that doesn't answer the person you are helping, and its owner didn't let it answer this time.",
     );
     expect(closed?.answer).not.toContain("plan_not_shared");
   });

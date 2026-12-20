@@ -1,7 +1,6 @@
 import { composioOffText } from "@agenteschat/client/lib/composio";
 import { isServerUrl } from "@agenteschat/client/lib/custom-tools";
 import { can } from "@agenteschat/client/lib/permissions";
-import { connectorDescription, connectorName } from "@agenteschat/client/lib/scopes";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
@@ -16,17 +15,9 @@ import { SheetHostProvider } from "../shared/SheetHost";
 import { AddressRow, kindOf, Lockup, openCategory, ShelfRow, useGallery, useStoreWords } from "./ConnectorsScreen";
 import { openAddress as openAddressScreen } from "./connect";
 import { FeaturedCards } from "./FeaturedCards";
-import {
-  catalogShelves,
-  galleryTiles,
-  SHELF_ROWS,
-  type Shelf,
-  SUGGESTED,
-  searchConnectors,
-  suggestionsOf,
-} from "./logic";
+import { catalogShelves, galleryTiles, SHELF_ROWS, type Shelf, SUGGESTED, searchStore, suggestionsOf } from "./logic";
 import { CONNECTORS } from "./nav";
-import { isPluginTile, type StoreDef, searchPlugins } from "./plugins";
+import { isPluginTile, type StoreDef } from "./plugins";
 
 /** The featured cards at the top: the suggested services that open here, not connected yet (`suggestionsOf`). */
 const FEATURED = 6;
@@ -36,8 +27,8 @@ const FEATURED = 6;
  * the iPhone's places menu): the large title and the search of the system, "Manage apps" leading to Apps (what is
  * connected, Settings' page), then the catalog: the suggestions as cards, then each category in shelves that slide
  * sideways, three services a column (the mark at 44, the name, one line of what it is), "Ver todos" opening the whole
- * category on a screen of its own. A search lists what matches in one column, what is connected with its check; a
- * pasted address connects a server from the search itself, as "+" does. What isn't open yet is left out rather than
+ * category on a screen of its own. A search lists what matches in one column, best first as on the web, what is
+ * connected with its check; a pasted address connects a server from the search itself, as "+" does. What isn't open yet is left out rather than
  * shown dead. A service opens its own page, whose Conectar goes straight to its sign-in. `personal`: whose apps it adds
  * (Apps' tab), else the team's for who manages apps and one's own for everyone else, as the web's store.
  */
@@ -50,7 +41,7 @@ export function AppStoreScreen({ personal, fromApps = false }: { personal?: bool
 }
 
 function Store({ personal: asked, fromApps }: { personal: boolean | undefined; fromApps: boolean }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { org } = useOrg();
   // Whose apps it adds: Apps' tab, else the team's for who manages apps and one's own for everyone else.
   const side = (asked ?? !can(org, "manage_connectors")) ? "personal" : "team";
@@ -107,22 +98,22 @@ function Store({ personal: asked, fromApps }: { personal: boolean | undefined; f
       .slice(0, FEATURED);
   }, [offered, list, items, plugins]);
   const shelves = useMemo(() => catalogShelves(offered), [offered]);
-  // A search finds what is connected too (it opens its page, which leads to the connection), and the plugins.
+  // A search finds what is connected too (it opens its page, which leads to the connection), and the plugins, in one
+  // list, best first (the web's ranking).
   const results: { def: StoreDef; connected: boolean }[] = useMemo(
     () =>
       searching
-        ? [
-            ...galleryTiles(
-              searchConnectors(list, q, (d) => `${connectorName(t, d)} ${connectorDescription(t, d)}`),
-              items,
-            ).filter((x) => x.opens),
-            ...searchPlugins(plugins, q, (p) => `${words.name(p)} ${words.text(p)}`).map((p) => ({
-              def: p,
-              connected: p.on.size > 0,
-            })),
-          ]
+        ? searchStore(
+            t,
+            (key) => i18n.exists(key),
+            [
+              ...galleryTiles(list, items).filter((x) => x.opens),
+              ...plugins.map((p) => ({ def: p, connected: p.on.size > 0 })),
+            ],
+            q,
+          )
         : [],
-    [searching, list, q, items, t, plugins, words],
+    [searching, list, q, items, t, i18n, plugins],
   );
   // Without Composio here, the services that connect only through it are left out: admins read why.
   const composioOff = admin ? composioOffText(t, list, SUGGESTED) : null;

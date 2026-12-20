@@ -31,6 +31,7 @@ export const BROWSER_TOOLS = [
   "browser_wait",
   "browser_screenshot",
   "browser_ask_person",
+  "browser_solve",
   "browser_close",
   "browser_profile",
 ] as const;
@@ -71,6 +72,10 @@ export const BROWSER_TOOL_INFO: Record<BrowserToolName, { label: string; descrip
   browser_ask_person: {
     label: "Ask for help in the browser",
     description: "Asks a person to do something on the page (like signing in) and waits until they're done.",
+  },
+  browser_solve: {
+    label: "Verify automatically",
+    description: "Asks the workspace's configured provider to verify the current challenge, then reads the page again.",
   },
   browser_close: { label: "Close the browser", description: "Closes the agent's browser; logins stay saved." },
   browser_profile: {

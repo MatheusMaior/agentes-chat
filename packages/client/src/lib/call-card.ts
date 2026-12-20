@@ -97,7 +97,7 @@ export function callRecordingOf(meta: unknown): CallRecordingCard | null {
   const startedAt = str(c.startedAt);
   const endedAt = str(c.endedAt);
   if (!recordingId || !callId || !startedAt || !endedAt) return null;
-  const by = isObj(c.by) && c.by.kind === "person" && str(c.by.id) ? c.by : null;
+  const by = isObj(c.by) && (c.by.kind === "person" || c.by.kind === "agent") && str(c.by.id) ? c.by : null;
   const artifactId = str(c.artifactId);
   const stated = RECORDING_CARD_STATES.find((st) => st === c.state) ?? "processing";
   return {
@@ -105,7 +105,7 @@ export function callRecordingOf(meta: unknown): CallRecordingCard | null {
     recordingId,
     callId,
     title: str(c.title) ?? "",
-    by: by ? { kind: "person", id: str(by.id) ?? "", name: str(by.name) ?? "" } : null,
+    by: by ? { kind: by.kind === "agent" ? "agent" : "person", id: str(by.id) ?? "", name: str(by.name) ?? "" } : null,
     startedAt,
     endedAt,
     durationMs: num(c.durationMs),
@@ -117,6 +117,12 @@ export function callRecordingOf(meta: unknown): CallRecordingCard | null {
     height: num(c.height),
     reason: RECORDING_FAILURES.find((r) => r === c.reason) ?? null,
   };
+}
+
+/** A recording's length as the recap and the phone's card say it: seconds under a minute, else whole minutes. */
+export function recordingLength(ms: number): { unit: "seconds" | "minutes"; count: number } {
+  const s = Math.max(1, Math.round(ms / 1000));
+  return s < 60 ? { unit: "seconds", count: s } : { unit: "minutes", count: Math.round(s / 60) };
 }
 
 /** Past this after it stopped, a recording still saving lost its upload: it reads as failed, never a loader forever. */

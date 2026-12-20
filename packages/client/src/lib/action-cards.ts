@@ -1,4 +1,4 @@
-import type { PackageCard, PackageDetails } from "@agenteschat/tokens/agent-package";
+import type { PackageCard } from "@agenteschat/tokens/agent-package";
 import type { TFunction } from "i18next";
 import {
   type Agent,
@@ -21,20 +21,17 @@ import {
   WORKSPACE_ACTION_IDS,
   type WorkspaceActionCard,
 } from "../api/types";
-import { isPluginId } from "../plugins/types";
 import type { Level } from "./access-levels";
 import { alwaysKindOfWords, workspaceActionContext, workspaceActionWords } from "./actions";
 import { type AppPage, isAppPage } from "./app-pages";
 import { approveAlwaysHint } from "./approval-words";
 import type { ConnectedItem } from "./connected";
 import { isHttpsUrl, serverCovers } from "./custom-tools";
-import { formatBytes } from "./files";
 import { formatUsd, joinNames } from "./format";
 import { agentGrammar } from "./grammar";
 import { serverBody } from "./message-body";
 import { aiStateOf, PLAN_BRAIN } from "./no-ai";
 import type { Permission } from "./permissions";
-import { pluginName } from "./plugins";
 import { COMPUTER_KEYS, COMPUTERS_ROW } from "./roles";
 import { type TeamWeekCard, teamWeekCardOf } from "./team-week";
 import { type UsagePauseCard, usagePauseCardOf } from "./usage-pause";
@@ -1195,54 +1192,4 @@ export function packageWords(t: TFunction, card: PackageCard) {
           : null;
   const notes = scripts ? [t("agentPackage.scripts", { total: scripts })] : [];
   return { counts, notes, end };
-}
-
-/** Review text comes from the archive. Both screens render it as plain text, including file and folder names. */
-export function packageSections(t: TFunction, locale: string, data: PackageDetails) {
-  const rows: { title: string; text: string }[] = [];
-  for (const agent of data.agents) rows.push({ title: `${agent.name} · @${agent.handle}`, text: agent.instructions });
-  for (const mcp of data.mcps ?? []) {
-    rows.push({
-      title: `${t("agentPackage.apps")} · ${mcp.label}`,
-      text: [mcp.why, mcp.agents.map((a) => `@${a}`).join(" · "), mcp.connector ?? mcp.url].join("\n"),
-    });
-  }
-  for (const request of data.plugins ?? []) {
-    rows.push({
-      title: `${t("plugins.settings.title")} · ${isPluginId(request.plugin) ? pluginName(t, request.plugin) : request.plugin}`,
-      text: [request.why, `@${request.agent}`].join("\n"),
-    });
-  }
-  for (const skill of data.skills)
-    rows.push({
-      title: `${t("skills.title")} · ${skill.name}`,
-      text: [
-        skill.description,
-        skill.body,
-        ...skill.files.map((f) => `${f.path} · ${formatBytes(locale, f.size)}`),
-      ].join("\n\n"),
-    });
-  for (const page of data.wiki)
-    rows.push({ title: [t("wiki.title"), page.folder, page.title].filter(Boolean).join(" / "), text: page.body });
-  if (data.board) {
-    rows.push({
-      title: `${t("issues.board")} · ${data.board.name}`,
-      text: data.board.columns.map((c) => `${c.name} · ${t(`issues.status.${c.stage}`)}`).join("\n"),
-    });
-    for (const task of data.board.tasks)
-      rows.push({
-        title: [task.column, task.title, task.agent ? `@${task.agent}` : ""].filter(Boolean).join(" · "),
-        text: task.description,
-      });
-  }
-  // When each routine runs on its own, first: what installing it agrees to. Local wall time in the named zone.
-  const weekday = new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "UTC" });
-  const days = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"];
-  for (const r of data.routines) {
-    const day = r.weekdays.length
-      ? r.weekdays.map((code) => weekday.format(new Date(Date.UTC(2024, 0, 1 + days.indexOf(code))))).join(", ")
-      : t("agentPackage.daily");
-    rows.push({ title: `${r.name} · @${r.agent}`, text: `${day} ${r.time} (${r.timezone})\n\n${r.prompt}` });
-  }
-  return rows;
 }

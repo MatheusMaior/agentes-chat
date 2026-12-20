@@ -1073,36 +1073,6 @@ html:not([data-pointer]) .arrival-have__link:focus-visible {
   line-height: 18px;
 }
 
-/* The way to the feedback form: a quiet row at the sidebar's bottom, over its foot when it has one. In a personal
-   workspace Settings' gear (a tile, as under Agora in a team's column) starts the line, and the row fills the rest. */
-.sidebar__feedback {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  margin-top: auto;
-}
-.sidebar__feedback > .sidebar__item {
-  flex: 1;
-  min-width: 0;
-}
-.sidebar__feedback + .sidebar__foot {
-  margin-top: 0;
-}
-.sidebar__feedback > .sidebar__item {
-  color: var(--muted);
-}
-.sidebar__feedback > .sidebar__item > .ac-icon {
-  color: inherit;
-}
-.sidebar__feedback .ac-chip {
-  margin-left: auto;
-}
-/* Chat with us (SupportChat.tsx) stands over Send feedback: the first of the two rows takes the room above them. */
-.sidebar__feedback + .sidebar__feedback {
-  margin-top: 0;
-}
-
 /* The support chat: a narrower pane on a wide window, since the chat's page is made for a phone's width, which its
    page fills. Under 1200 it keeps the thread panel's width, and under 861 the whole screen (threads.css). */
 @media (min-width: 1200px) {

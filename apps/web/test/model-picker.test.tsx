@@ -28,13 +28,12 @@ test("who can't change it reads what it thinks with, with nothing to press", asy
   expect(header.querySelector(".mp-label")?.textContent).toBeTruthy();
 });
 
-test("on a phone the read-only label keeps its words for screen readers: only the button's are removed", () => {
-  // The button carries its name in `aria-label`; the read-only label's words are its only name.
+test("the mark alone keeps the AI's words, clipped, never removed: the tip says them, the read-only label is named", () => {
+  // The read-only label's words are its only name for screen readers, and the product's tip says a button's words
+  // whole only while they are laid out (`data-tip-whole`): the mark's form clips them, no rule removes them.
   const css = readFileSync(new URL("../src/components/ai/model-picker.css", import.meta.url), "utf8");
   const removing = [...css.matchAll(/([^{}]+)\{[^}]*display:\s*none/g)].map((m) => m[1] ?? "");
-  const textRules = removing.filter((sel) => sel.includes(".mp-label__text"));
-  expect(textRules.length).toBeGreaterThan(0);
-  for (const sel of textRules) expect(sel).not.toMatch(/\.mp-label(?![\w-])/);
+  expect(removing.filter((sel) => sel.includes(".mp-label__text"))).toEqual([]);
 });
 
 test("an agent with no AI: its header's button says so in the model's place, under the line saying it won't reply", async () => {

@@ -1,11 +1,11 @@
 /**
  * The Overview's "Always ready" (ADR 0265 §7): this computer's essentials, one row each with what it is, a line, and
- * at the end "On" in the ok colour or its one fix. What needs the person comes first. The three macOS permissions are
+ * at the end "On" or its one fix. What needs the person comes first. The three macOS permissions are
  * one row ("macOS permissions"): on when all are, else the ones still off and the fix for the first. Asking for Screen
- * Recording or Full Disk Access keeps Settings to open again when macOS reopens the app. Rows that are on fold into one
- * row whose ⓘ names them, so what needs the person stands alone at the top.
+ * Recording or Full Disk Access keeps Settings to open again when macOS reopens the app. Optional choices and enabled settings
+ * have their own lists. Pending actions and progress always stay in view.
  */
-import { Icon, type IconName, PixelSpinner, Section, SettingRow } from "@agenteschat/ui";
+import { Disclosure, Icon, type IconName, PixelSpinner, SettingRow } from "@agenteschat/ui";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useHost } from "../../app";
@@ -17,13 +17,14 @@ import { useLocalServer } from "../../hooks";
 import type { Essentials } from "../../ui/essentials";
 import { ServerTile } from "../../ui/here";
 import { useMacGrants } from "../../ui/permissions";
+import { hintFor, SettingsSummary } from "../../ui/settings";
 import { listNames } from "../../ui/time";
 import { essentialLine, FixButton, type FixContext, ReachRows, useReach } from "./fixes";
 
 /** The permissions' one row stands in for its three essentials. */
 type RowId = Exclude<EssentialId, "notifications" | "screen" | "disk"> | "permissions";
 
-const TITLE: Record<RowId, string> = {
+export const ESSENTIAL_TITLE: Record<RowId, string> = {
   permissions: "desktop.settings.essentials.permissions",
   launchAtLogin: "desktop.settings.essentials.launchAtLogin",
   reach: "desktop.settings.essentials.reach",
@@ -59,7 +60,7 @@ export function ServerLead({ kind }: { kind: ServerKind }) {
   return kind === "tailnet" ? <ServerTile kind="tailnet" small /> : <Lead icon={SERVER_ICON[kind]} />;
 }
 
-/** "On" in the ok colour, with its check: a state in words, never a pill. */
+/** A check with a state in words. */
 export function OnText({ children }: { children: string }) {
   return (
     <span className="dk-sx__on">
@@ -131,66 +132,91 @@ export function AlwaysOn({ essentials, chooseReach }: { essentials: Essentials; 
   );
   const reopen = mac && (grants.grants?.screen === "off" || grants.grants?.disk === "off");
   const reachUnder = reach.reaching || reach.problem;
-  // Rows that are on and carry nothing under them fold into one "Everything (else) ✓ On" row, named behind its ⓘ.
-  const folds = (r: Row) =>
-    r.state === "on" && !(r.id === "permissions" && (reopen || resumed)) && !(r.id === "reach" && reachUnder);
-  const shown = rows.filter((r) => !folds(r));
-  const folded = rows.filter(folds);
+  const shown: Row[] = [];
+  const active: Row[] = [];
+  const optionalRows: Row[] = [];
+  for (const row of rows) {
+    const message = (row.id === "permissions" && (reopen || resumed)) || (row.id === "reach" && reachUnder);
+    if (rows.length === 1 || message || row.state === "checking") shown.push(row);
+    else if (row.state === "on") active.push(row);
+    else if (row.optional) optionalRows.push(row);
+    else shown.push(row);
+  }
+
+  const renderRow = ({ id, state, essential, optional }: Row) => {
+    const off = state === "off";
+    const line =
+      id !== "permissions"
+        ? essentialLine(t, essential, local)
+        : off
+          ? t("desktop.settings.essentials.permissionsOff", { names: offNames })
+          : null;
+    return (
+      <SettingRow
+        key={id}
+        nested={rows.length > 1 && (state === "on" || optional)}
+        fit={off}
+        lead={id === "reach" ? <ReachLead way={local.reach ? local.way : null} /> : undefined}
+        title={<span data-focus={`essential-${id}`}>{t(ESSENTIAL_TITLE[id])}</span>}
+        hint={
+          optional &&
+          off &&
+          (id === "autoLogin" || id === "powerRestart") &&
+          hintFor(
+            t,
+            t(ESSENTIAL_TITLE[id]),
+            t(id === "autoLogin" ? "desktop.server.keepAutoLoginText" : "desktop.server.keepPowerText"),
+          )
+        }
+        status={line}
+        under={
+          id === "permissions" && (reopen || resumed) ? (
+            <span className="dk-help" aria-live="polite">
+              {reopen ? t("desktop.prepare.reopen") : t("desktop.prepare.tookEffect")}
+            </span>
+          ) : id === "reach" && reachUnder ? (
+            <ReachRows control={reach} port={local.port} />
+          ) : undefined
+        }
+      >
+        {state === "checking" ? (
+          <PixelSpinner size={14} />
+        ) : off && essential.fix ? (
+          <FixButton fix={essential.fix} ctx={ctx} primary={id === first} />
+        ) : state === "on" ? (
+          <OnText>
+            {id === "permissions" ? t("desktop.settings.essentials.allOn") : t("desktop.settings.essentials.on")}
+          </OnText>
+        ) : undefined}
+      </SettingRow>
+    );
+  };
 
   return (
     <>
-      <Section>
-        {shown.map(({ id, state, essential, optional }) => {
-          const off = state === "off";
-          const line =
-            id !== "permissions"
-              ? essentialLine(t, essential, local)
-              : off
-                ? t("desktop.settings.essentials.permissionsOff", { names: offNames })
-                : null;
-          return (
-            <SettingRow
-              key={id}
-              // Only Tailscale's mark: the other rows say what they are in words.
-              lead={id === "reach" ? <ReachLead way={local.reach ? local.way : null} /> : undefined}
-              title={t(TITLE[id])}
-              status={line && (off && !optional ? <span className="dk-sx__warn">{line}</span> : line)}
-              under={
-                id === "permissions" && (reopen || resumed) ? (
-                  <span className="dk-help" aria-live="polite">
-                    {reopen ? t("desktop.prepare.reopen") : t("desktop.prepare.tookEffect")}
-                  </span>
-                ) : id === "reach" && reachUnder ? (
-                  <ReachRows control={reach} port={local.port} />
-                ) : undefined
-              }
-            >
-              {state === "checking" ? (
-                <PixelSpinner size={14} />
-              ) : off && essential.fix ? (
-                <FixButton fix={essential.fix} ctx={ctx} primary={id === first} />
-              ) : state === "on" ? (
-                <OnText>
-                  {id === "permissions" ? t("desktop.settings.essentials.allOn") : t("desktop.settings.essentials.on")}
-                </OnText>
-              ) : undefined}
-            </SettingRow>
-          );
-        })}
-        {folded.length > 0 && (
-          <SettingRow
-            title={t(
-              shown.length > 0 ? "desktop.settings.essentials.restOn" : "desktop.settings.essentials.everythingOn",
-            )}
-            hint={listNames(
-              folded.map((r) => t(TITLE[r.id])),
-              i18n.language,
-            )}
-          >
-            <OnText>{t("desktop.settings.essentials.on")}</OnText>
-          </SettingRow>
-        )}
-      </Section>
+      {shown.map(renderRow)}
+      {optionalRows.length > 0 && (
+        <Disclosure
+          summary={
+            <SettingsSummary
+              icon="settings"
+              label={t("desktop.settings.essentials.optional")}
+              count={optionalRows.length}
+            />
+          }
+        >
+          {optionalRows.map(renderRow)}
+        </Disclosure>
+      )}
+      {active.length > 0 && (
+        <Disclosure
+          summary={
+            <SettingsSummary icon="check" label={t("desktop.settings.essentials.active")} count={active.length} />
+          }
+        >
+          {active.map(renderRow)}
+        </Disclosure>
+      )}
       {reach.dialog}
     </>
   );

@@ -2,13 +2,14 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve, sep } from "node:path";
+import { BROWSER_EXTENSION_STORE_URL } from "@agenteschat/client/lib/browser-extension";
 import { chromium } from "playwright-core";
 import { readZip } from "../../../packages/engine/src/zip";
 import { fixture } from "./fixture";
-import { allowHost, dismissDownload, picture, sidePanel, toolbar, until } from "./panel";
+import { allowHost, picture, sidePanel, toolbar, until } from "./panel";
 import { addPersonalTab, agentGroup, groups, openFromChat, personalLayout } from "./tab-groups";
 
-// Chromium loads unpacked folders at startup. Use the ZIP a person receives and compare the download to these bytes.
+// Chromium loads unpacked folders at startup. Use this build's ZIP, the one a release sends to the Chrome Web Store.
 const archive = await Bun.file(resolve(import.meta.dir, "../.data/agentes-chat-chromium.zip")).bytes();
 const dist = mkdtempSync(resolve(tmpdir(), "agentes-browser-"));
 process.once("exit", () => rmSync(dist, { recursive: true, force: true }));
@@ -58,24 +59,16 @@ try {
   const button = (name: string | RegExp) => page.getByRole("button", { name, exact: typeof name === "string" });
   await button("Conectar um dispositivo").click();
   await button(/^Navegador/).click();
-  const download = page.getByRole("link", { name: "Baixar extensão" });
-  const downloadInstaller = async () => {
-    await download.waitFor();
-    assert.equal(await download.getAttribute("href"), "/downloads/agentes-chat-chromium.zip");
-    const pending = page.waitForEvent("download", { timeout: 10000 });
-    await download.click();
-    const file = await pending;
-    assert.equal(file.suggestedFilename(), "agentes-chat-chromium.zip");
-    const bytes = await Bun.file(await file.path()).bytes();
-    assert(Buffer.from(bytes).equals(archive), "Rebuild the web app after the extension");
-    await page.getByText(/Ative o Modo do desenvolvedor/).waitFor();
-    dismissDownload();
+  // The extension installs from the Chrome Web Store, in a new tab. This test never leaves its own sites.
+  const store = page.getByRole("link", { name: "Adicionar ao Chrome" });
+  const storeLink = async () => {
+    await store.waitFor();
+    assert.equal(await store.getAttribute("href"), BROWSER_EXTENSION_STORE_URL);
+    assert.equal(await store.getAttribute("target"), "_blank");
   };
-  await download.waitFor();
+  await storeLink();
   assert.equal(await button("Voltar").count(), 0);
-  await picture("00-baixar");
-  await downloadInstaller();
-  await picture("00-instalar");
+  await picture("00-loja");
   await button("Já instalei").click();
   await button("Usar código").waitFor();
   await picture("00-conectar");
@@ -85,18 +78,14 @@ try {
   assert(back && useCode && dialog);
   assert(back.x - dialog.x < 44 && dialog.x + dialog.width - useCode.x - useCode.width < 44);
   const pairing = () => page.locator("[data-agentes-browser-pairing]").getAttribute("data-agentes-browser-pairing");
-  const current = await pairing();
-  assert(current);
-  await downloadInstaller();
-  await button("Já instalei").click();
-  await button("Usar código").waitFor();
-  assert((await pairing()) === current, "Downloading again must keep the current pairing");
-  console.log("Downloaded the same local ZIP before and during pairing without replacing the code");
+  assert(await pairing());
+  await storeLink();
+  console.log("The Chrome Web Store link stays offered while pairing");
   assert.equal(await page.locator("[role=dialog] pre").count(), 0);
   let code = "";
   if (manual) {
     await button("Usar código").click();
-    await download.waitFor();
+    await store.waitFor();
     const shown = await page.locator("dialog pre, [role=dialog] pre").innerText();
     assert(shown.startsWith(`${origin} acbp_`), "Expected the pairing address of the local fixture");
     await button("Copiar").click();

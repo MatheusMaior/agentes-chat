@@ -31,6 +31,8 @@ import {
   BROWSER_TABS_LISTED,
   BROWSER_VIEW,
   BROWSER_VIEWPORT_SIDE,
+  type BrowserCaptchaApplyRequest,
+  type BrowserCaptchaDescriptor,
   type BrowserHandoffInfo,
   type BrowserInputEvent,
   type BrowserSetup,
@@ -38,6 +40,7 @@ import {
   type BrowserTabs,
   type BrowserViewport,
   browserViewportOf,
+  CAPTCHA_DESCRIPTOR_MAX_BYTES,
   CHROME_FAILURES,
   CHROME_FOR_TESTING_VERSION,
   CHROMIUM_LINUX,
@@ -58,6 +61,7 @@ import type { PageLayoutRequest } from "@agenteschat/adapters/page-layout";
 import type { ControlBrowser, ControlBrowserDoing } from "@agenteschat/adapters/runner-control";
 import { CODE_VALUE, SECRET_NAME } from "@agenteschat/adapters/secret-box";
 import { vaultRuleLabel, vaultRuleMatches } from "@agenteschat/adapters/vault/site";
+import { applyCaptcha, type CaptchaBridge, detectCaptcha } from "./browser-captcha";
 import { layoutPage, layoutRequestProblem, snapshotPage } from "./browser-layout";
 import { picturePage } from "./browser-picture";
 import type { BrowserPorts } from "./browser-ports";
@@ -890,6 +894,8 @@ export interface OwnChrome {
   pid: number;
   /** Its debugging port (`agent-browser --cdp`). */
   port: number;
+  /** Unique to this Chrome process: CAPTCHA bindings never survive a replacement on the same port. */
+  boot?: string;
   /** Its browser endpoint on that port (`/devtools/browser/<id>`), which its traffic is counted on. */
   wsPath?: string;
   /** Asks it to quit, then kills it if it lingers. */
@@ -1101,6 +1107,7 @@ export async function launchChrome(
       return {
         pid: child.pid,
         port,
+        boot: randomUUID(),
         kill,
         exited,
         ...(validPath ? { wsPath } : {}),
@@ -1777,6 +1784,11 @@ export interface BrowserManagerOptions {
   connectStream?: (url: string) => StreamSocket;
   /** Tests: opens a tab's own DevTools socket, where a person's input goes (`PageLink`). */
   connectPage?: (url: string) => StreamSocket;
+  /** Tests: supplies CAPTCHA extraction without a live browser. Production uses the private loopback bridge. */
+  captcha?: {
+    detect: typeof detectCaptcha;
+    apply: typeof applyCaptcha;
+  };
   /** Tests: opens a Chrome's browser endpoint (its traffic and its pages that die). */
   connectDevtools?: (url: string) => StreamSocket;
   /**
@@ -2186,6 +2198,17 @@ export class BrowserManager {
   /** Writes to the pid file, one at a time. */
   private pidWrites: Promise<unknown> = Promise.resolve();
   private sweepTimer: ReturnType<typeof setInterval> | null = null;
+  /** One-use CAPTCHA widget bindings, scoped by this browser session and its Chrome process. */
+  private readonly captchaBindings = new Map<
+    string,
+    {
+      chrome: { boot: string; port: number; wsPath?: string };
+      observation: import("./browser-captcha").CaptchaObservation;
+      descriptor: BrowserCaptchaDescriptor;
+    }
+  >();
+  /** Tombstones distinguish a consumed binding from a widget id this runner never issued. */
+  private readonly captchaUsed = new Map<string, number>();
 
   constructor(private readonly opts: BrowserManagerOptions) {
     this.now = opts.now ?? Date.now;
@@ -2231,7 +2254,7 @@ export class BrowserManager {
         : { chromeMissing: true as const };
     if (recent)
       return { available: false, version: AGENT_BROWSER_VERSION, reason: recent.reason, code: recent.code, ...chrome };
-    return { available: true, version: AGENT_BROWSER_VERSION, ...chrome };
+    return { available: true, version: AGENT_BROWSER_VERSION, captcha: true, ...chrome };
   }
 
   /** The desktop app's sidecar next to the runner, if there is one. */
@@ -2927,6 +2950,114 @@ export class BrowserManager {
       if (session.viewport) this.setViewport(session, session.viewport);
       return free() ? picture : null;
     });
+  }
+
+  /** `browser.captcha.detect`: no browser is started; the active tab alone supplies a challenge. */
+  async captchaDetect(
+    agent: AgentScope,
+    allowedDomains?: unknown,
+    signal?: AbortSignal,
+  ): Promise<MachineReplies["browser.captcha.detect"]> {
+    const allowed = allowedDomainsOf(allowedDomains);
+    const agentId = String(agent.id ?? "");
+    const session = this.sessions.get(agentId);
+    if (!session?.chrome?.boot) return { status: "none" };
+    return this.enqueue(session, async () => {
+      const chrome = session.chrome;
+      if (!chrome?.boot || this.driving(session)) return { status: "none" };
+      const targetId = await this.activeTab(session, chrome, signal);
+      if (!targetId) return { status: "none" };
+      const found = await (this.opts.captcha?.detect ?? detectCaptcha)({
+        bridge: this.captchaBridge(chrome),
+        targetId,
+        allowed: (url) => domainAllowed(url, allowed),
+        now: this.now,
+        signal,
+      });
+      if (found.status !== "detected") return found;
+      const widgetId = found.observation.descriptor.widget.id;
+      const descriptor = found.observation.descriptor;
+      if (Buffer.byteLength(JSON.stringify(descriptor)) > CAPTCHA_DESCRIPTOR_MAX_BYTES) {
+        return { status: "unsupported", kind: found.observation.descriptor.kind };
+      }
+      this.captchaBindings.set(`${agentId}:${widgetId}`, {
+        chrome: { boot: chrome.boot, port: chrome.port, ...(chrome.wsPath ? { wsPath: chrome.wsPath } : {}) },
+        observation: { ...found.observation, descriptor, targetId },
+        descriptor,
+      });
+      return { status: "detected", descriptor };
+    });
+  }
+
+  /** `browser.captcha.apply`: one attempt consumes its binding whether it applies, goes stale or is refused. */
+  async captchaApply(
+    agent: AgentScope,
+    request: BrowserCaptchaApplyRequest,
+    signal?: AbortSignal,
+  ): Promise<MachineReplies["browser.captcha.apply"]> {
+    const bad = (reason: NonNullable<MachineReplies["browser.captcha.apply"]["reason"]>) => ({
+      status: "refused" as const,
+      reason,
+    });
+    if (
+      typeof request.attemptId !== "string" ||
+      request.attemptId.length < 1 ||
+      request.attemptId.length > 128 ||
+      typeof request.expectedFingerprint !== "string" ||
+      !/^[a-f0-9]{64}$/.test(request.expectedFingerprint) ||
+      typeof request.widgetId !== "string" ||
+      request.widgetId.length > 64 ||
+      typeof request.token !== "string" ||
+      request.token.length < 1 ||
+      request.token.length > 16_384 ||
+      (request.userAgent !== undefined && (typeof request.userAgent !== "string" || request.userAgent.length > 512)) ||
+      !Number.isSafeInteger(request.expiresAt)
+    ) {
+      return bad("attempt");
+    }
+    const agentId = String(agent.id ?? "");
+    const session = this.sessions.get(agentId);
+    if (!session) return bad("unavailable");
+    return this.enqueue(session, async () => {
+      for (const [key, at] of this.captchaUsed) if (at <= this.now() - 15 * 60_000) this.captchaUsed.delete(key);
+      for (const [key, kept] of this.captchaBindings) {
+        if (kept.descriptor.widget.expiresAt <= this.now() - 15 * 60_000) this.captchaBindings.delete(key);
+      }
+      const key = `${agentId}:${request.widgetId}`;
+      if (this.captchaUsed.has(key)) return { status: "refused", reason: "duplicate" as const };
+      const binding = this.captchaBindings.get(key);
+      if (!binding) return { status: "refused", reason: "duplicate" as const };
+      this.captchaBindings.delete(key);
+      this.captchaUsed.set(key, this.now());
+      if (binding.descriptor.widget.expiresAt <= this.now() || request.expiresAt <= this.now()) {
+        return { status: "stale", reason: "expired" as const };
+      }
+      if (request.expectedFingerprint !== binding.descriptor.widget.fingerprint) return bad("fingerprint");
+      const chrome = session.chrome;
+      if (!chrome?.boot || chrome.boot !== binding.chrome.boot || chrome.port !== binding.chrome.port) {
+        return { status: "stale", reason: "tab" as const };
+      }
+      if (this.driving(session)) return bad("unavailable");
+      const targetId = await this.activeTab(session, chrome, signal);
+      if (targetId !== binding.observation.targetId) return { status: "stale", reason: "tab" as const };
+      return (this.opts.captcha?.apply ?? applyCaptcha)({
+        bridge: this.captchaBridge(chrome),
+        observation: binding.observation,
+        request,
+        ...(signal ? { signal } : {}),
+      });
+    });
+  }
+
+  /** Private loopback DevTools only: neither an agent command nor a new browser-wide debugging server. */
+  private captchaBridge(chrome: OwnChrome): CaptchaBridge {
+    return {
+      open: (targetId, signal) => ({
+        wsUrl: `ws://127.0.0.1:${chrome.port}/devtools/page/${targetId}`,
+        connect: this.opts.connectPage ?? ((url) => new WebSocket(url) as unknown as StreamSocket),
+        ...(signal ? { signal } : {}),
+      }),
+    };
   }
 
   /** The Chrome's browser endpoint: the one it printed when it started, or the one it lists now. */

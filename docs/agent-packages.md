@@ -2,8 +2,8 @@
 
 A `.agentes` file is a ZIP archive with `manifest.json` at its root. Send one as an attachment in a direct message
 to Lodi, or mention Lodi in the same channel message. Lodi shows the agents and their appearance, resources, scripts
-and schedules. Use **Review contents** to inspect the instructions, skill files, wiki, board, routines, MCP requests
-and plugin requests.
+and schedules. Use **Review contents** to see each agent, skill, wiki page, task and routine with its whole text.
+Uncheck what you don't want and edit an agent's name, role or instructions there.
 The sender can choose **Install package** once or dismiss the card. Only install packages from sources you trust.
 
 ## Teach an agent to build a package
@@ -86,8 +86,11 @@ This is a complete minimal manifest. The [studio example](examples/estudio/manif
   use 1 MiB. Wiki and skill documents may use up to 4 MiB combined. Each skill has a separate allowance of 16 MiB
   for text and scripts and 128 MiB for binary files. Workspace permissions, quotas and resource limits still apply.
 
-If a name is taken or a required permission is missing, none of the package is installed. Fix the conflict or
-permissions and try again. Send a changed archive as a new message so the updated contents can be reviewed.
+An agent whose handle is taken in the workspace gets the next free one, such as `luma-2`, and its mentions in the
+package's texts follow it. An agent left out takes its routines with it, and its tasks come with no one assigned.
+If a skill or column name is taken or a required permission is missing, none of the package is installed. Leave that
+item out in the review, or fix the conflict or permissions, and try again. Send a changed archive as a new message so
+the updated contents can be reviewed.
 
 ## Request MCP access
 

@@ -9,6 +9,7 @@ import {
   callRecordingOf,
   recordingDurationOf,
   recordingFileName,
+  recordingLength,
   recordingStateOf,
 } from "../src/lib/call-card";
 
@@ -57,6 +58,14 @@ describe("call recordings on the client", () => {
     expect(callRecordingOf({ callRecording: { ...card, state: "later" } })?.state).toBe("processing");
     expect(callRecordingOf({ callRecording: { ...card, callId: 4 } })).toBeNull();
     expect(callRecordingOf({})).toBeNull();
+    // An agent that started it for someone is who the card and the toast name.
+    const agent = { kind: "agent" as const, id: "a1", name: "Ada" };
+    expect(callRecordingOf({ callRecording: { ...card, by: agent } })?.by).toEqual(agent);
+    const byAgent: unknown = { ...event("started", "recording"), by: { kind: "agent", id: "a1" } };
+    expect(callRecordingEventOf(byAgent as Parameters<typeof callRecordingEventOf>[0])?.by).toEqual({
+      kind: "agent",
+      id: "a1",
+    });
   });
 
   test("a card saving for hours reads as failed, and its length falls back to start to stop", () => {
@@ -65,6 +74,14 @@ describe("call recordings on the client", () => {
     expect(recordingStateOf(saving, Date.parse(card.endedAt) + 60_000)).toBe("processing");
     expect(recordingStateOf(saving, Date.parse(card.endedAt) + 3 * 3600_000)).toBe("failed");
     expect(recordingDurationOf(saving)).toBe(32 * 60_000);
+  });
+
+  test("a recording's length: seconds under a minute, else whole minutes", () => {
+    expect(recordingLength(0)).toEqual({ unit: "seconds", count: 1 });
+    expect(recordingLength(16_200)).toEqual({ unit: "seconds", count: 16 });
+    expect(recordingLength(59_400)).toEqual({ unit: "seconds", count: 59 });
+    expect(recordingLength(59_600)).toEqual({ unit: "minutes", count: 1 });
+    expect(recordingLength(32 * 60_000)).toEqual({ unit: "minutes", count: 32 });
   });
 
   test("the recap lists its recordings, and a recap from before has none", () => {

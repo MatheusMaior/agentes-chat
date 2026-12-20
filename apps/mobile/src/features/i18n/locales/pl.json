@@ -222,6 +222,7 @@
     "view": {
       "title": "Pokaż rozmowy",
       "sections": "Sekcje",
+      "sectors": "Działy",
       "dms": "Wiadomości bezpośrednie",
       "channels": "Kanały"
     },
@@ -1033,6 +1034,10 @@
       "routine_paused_few": "Rutyny wstrzymane",
       "routine_paused_many": "Rutyny wstrzymane",
       "routine_paused_other": "Rutyny wstrzymane",
+      "routine_script_one": "Rutyna stała się nawykiem",
+      "routine_script_few": "Rutyny stały się nawykami",
+      "routine_script_many": "Rutyny stały się nawykami",
+      "routine_script_other": "Rutyny stały się nawykami",
       "routine_stalled_one": "Rutyna czeka na komputer",
       "routine_stalled_few": "Rutyny czekają na komputer",
       "routine_stalled_many": "Rutyny czekają na komputer",
@@ -1264,7 +1269,8 @@
       "computers": "urządzenia, maszyny, komputer, telefon",
       "storage": "pliki, S3, przechowywanie",
       "import": "eksport, import, migracja",
-      "audit": "dziennik, historia"
+      "audit": "dziennik, historia",
+      "captcha": "captcha, weryfikacja, przeglądarka, HTTPS, limit"
     }
   },
   "homeLayout": {
@@ -3691,6 +3697,10 @@
       "minutes_few": "{{count}} minuty",
       "minutes_many": "{{count}} minut",
       "minutes_other": "{{count}} minuty",
+      "seconds_one": "{{count}} sekunda",
+      "seconds_few": "{{count}} sekundy",
+      "seconds_many": "{{count}} sekund",
+      "seconds_other": "{{count}} sekundy",
       "actionItems": "Kolejne kroki",
       "decisions": "Decyzje",
       "summary": "Podsumowanie",

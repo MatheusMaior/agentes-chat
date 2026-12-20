@@ -27,6 +27,7 @@ import {
   type MachineReplies,
   type RunnerDesktopInfo,
 } from "@agenteschat/adapters/machine-protocol";
+import { DESKTOP_APT_PACKAGES, DESKTOP_PROGRAMS } from "@agenteschat/setup/src/programs";
 import type { Launcher } from "./agent-users";
 import { cpuTimes } from "./computer-now";
 import { BROWSER_SOCKET, closeBrowser, serveBrowser } from "./desktop-browser";
@@ -195,30 +196,11 @@ const SYSTEM_RUN_DIR = "/run/agentes-desktop";
 /** Where X servers keep their display locks and sockets. */
 const X_LOCK_DIR = "/tmp";
 
-/** A command each of the desktop's Debian packages installs, to tell which are missing. */
-const PACKAGES: readonly (readonly [command: string, pkg: string])[] = [
-  ["Xtigervnc", "tigervnc-standalone-server"],
-  ["xauth", "xauth"],
-  ["dbus-launch", "dbus-x11"],
-  ["xfce4-session", "xfce4-session"],
-  ["xfwm4", "xfwm4"],
-  ["xfce4-panel", "xfce4-panel"],
-  ["xfdesktop", "xfdesktop4"],
-  ["xfsettingsd", "xfce4-settings"],
-  ["thunar", "thunar"],
-  ["xfce4-terminal", "xfce4-terminal"],
-];
 /**
  * Without `--no-install-recommends` the desktop gets a screen locker nobody
  * can unlock, more daemons, and eight folders in every agent's home.
  */
-const INSTALL = `sudo apt install --no-install-recommends ${[
-  ...PACKAGES.map(([, pkg]) => pkg),
-  "adwaita-icon-theme",
-  "elementary-xfce-icon-theme",
-  "fonts-noto-core",
-  "fonts-noto-cjk",
-].join(" ")}`;
+const INSTALL = `sudo apt install --no-install-recommends ${DESKTOP_APT_PACKAGES.join(" ")} fonts-noto-cjk`;
 
 /**
  * Run as the agent: its desktop folder (0700), HOME and XFCE's settings
@@ -876,7 +858,7 @@ export class DesktopSessions {
         code: "runner_bun_old",
       };
     }
-    const missing = PACKAGES.filter(([command]) => !this.sys.which(command)).map(([, pkg]) => pkg);
+    const missing = DESKTOP_PROGRAMS.filter(([command]) => !this.sys.which(command)).map(([, pkg]) => pkg);
     if (missing.length > 0) {
       return {
         available: false,

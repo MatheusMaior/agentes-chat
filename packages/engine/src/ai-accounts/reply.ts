@@ -1,31 +1,56 @@
 import { and, type Executor, eq, type SQL, schema, sql } from "@agenteschat/db";
 import type { Agent } from "../agents";
-import { fromApp, runAuthorityById } from "../authority";
+import { accountablePerson, fromApp, runAuthorityById, UUID } from "../authority";
 import type { AgentRun } from "../runs";
-import { audienceAllowsSql } from "./serves";
+import { planAnswersSql } from "./serves";
 
 const { machineAccounts } = schema;
 
 /**
- * Who a run answers besides its agent's owner: the person behind it, null when that is the owner or nobody. A run an
- * integration app's message started (ADR 0251) answers someone outside: `app:<id>`, nobody's id, so only an account
- * whose audience is everyone takes it.
+ * The approval a run asks its plan's owner when the plan doesn't answer the person behind it (ADR 0059, amended
+ * 2026-12-16): approved, the run thinks on that plan for them once; "Always" or "Everyone" widens the plan's `reply`.
+ */
+export const PLAN_ANSWER_TOOL = "answer_with_plan";
+
+/**
+ * Who a run answers besides its agent's owner: the person behind it, or for a routine's run its creator
+ * (`accountablePerson`, any trigger), so a routine never thinks on a plan that wouldn't answer them in a chat. So does
+ * a run a routine's work or report woke (an agent it asked, its work coming back): its routine's creator (`brief`).
+ * Null when that is the owner or nobody. A run an integration app's message started (ADR 0251) answers someone
+ * outside: `app:<id>`, nobody's id, so only an account whose audience is everyone takes it.
  */
 export async function runAsker(
   db: Executor,
   agent: Pick<Agent, "ownerUserId">,
   run: Pick<AgentRun, "orgId" | "id">,
 ): Promise<string | null> {
+  return (await askerOf(db, agent, run)).person;
+}
+
+/** `runAsker`, with the routine run (`brief.routineRunId`) the run is or was woken by, when a routine is behind it. */
+async function askerOf(
+  db: Executor,
+  agent: Pick<Agent, "ownerUserId">,
+  run: Pick<AgentRun, "orgId" | "id">,
+): Promise<{ person: string | null; routineRunId: string | null }> {
   const authority = await runAuthorityById(db, run.orgId, run.id).catch(() => null);
-  if (fromApp(authority)) return `app:${authority.appId ?? ""}`;
-  const person = authority?.personId ?? null;
-  return person && person !== agent.ownerUserId ? person : null;
+  const brief = authority?.kind === "routine" || authority?.kind === "unattended" ? (authority.brief ?? null) : null;
+  const woken = authority?.kind === "unattended" ? (brief?.creatorUserId ?? null) : null;
+  if (fromApp(authority)) return { person: `app:${authority.appId ?? ""}`, routineRunId: null };
+  const person = woken ?? (authority ? accountablePerson(authority) : null);
+  return {
+    person: person && person !== agent.ownerUserId ? person : null,
+    routineRunId: brief?.routineRunId ?? null,
+  };
 }
 
 /**
  * "Atender todos" at a run's start: an agent thinking with a plan account answers someone besides its own owner only
- * when the account's `reply` audience takes them. A run nobody is behind (a routine, a webhook) answers its owner's
- * work; one an integration app's message started answers an outsider (`runAsker`). The right hand follows "Usar em agentes" instead (`thinkingAgent`). Null: it may think.
+ * when the account's `reply` audience takes them (`planAnswersSql`), or its owner approved this run on it
+ * (`PLAN_ANSWER_TOOL`), or the routine firing that woke it: "Answer once" covers a firing and what it wakes (its
+ * report, its work coming back). A routine's run answers its creator; one nobody is behind answers its owner's work;
+ * one an integration app's message started answers an outsider (`runAsker`). The right hand follows "Usar em agentes"
+ * instead (`thinkingAgent`). Null: it may think.
  */
 export async function replyRefusal(
   db: Executor,
@@ -33,10 +58,20 @@ export async function replyRefusal(
   accountId: string,
   run: Pick<AgentRun, "orgId" | "id">,
 ): Promise<{ code: "plan_not_shared"; message: string } | null> {
-  const person = await runAsker(db, agent, run);
+  const { person, routineRunId } = await askerOf(db, agent, run);
   if (!person) return null;
+  const firing =
+    routineRunId && UUID.test(routineRunId)
+      ? sql`or granted.run_id = (select fired.agent_run_id from routine_runs fired
+        where fired.org_id = ${agent.orgId}::uuid and fired.id = ${routineRunId}::uuid)`
+      : sql``;
   const [row] = await db
-    .select({ answers: audienceAllowsSql("reply", person) })
+    .select({
+      answers: sql<boolean>`(${planAnswersSql(person)} or exists (select 1 from approvals granted
+        where granted.org_id = ${agent.orgId}::uuid and (granted.run_id = ${run.id}::uuid ${firing})
+          and granted.tool = ${PLAN_ANSWER_TOOL} and granted.status = 'approved'
+          and granted.params ->> 'accountId' = ${accountId}))`,
+    })
     .from(machineAccounts)
     .where(and(eq(machineAccounts.orgId, agent.orgId), eq(machineAccounts.id, accountId)));
   if (!row || row.answers) return null;
@@ -55,7 +90,7 @@ export function replyAllowsSql(alias: string, userId: SQL): SQL<boolean> {
   return sql<boolean>`(${a}.brain_account_id is null or ${a}.brain = 'model'
     or ${a}.builtin is not distinct from 'right_hand'
     or not exists (select 1 from machine_accounts reply_acct where reply_acct.org_id = ${a}.org_id and reply_acct.id = ${a}.brain_account_id
-      and not ${audienceAllowsSql("reply", userId, "reply_acct")}))`;
+      and not ${planAnswersSql(userId, "reply_acct")}))`;
 }
 
 /**

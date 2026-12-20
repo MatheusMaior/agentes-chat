@@ -22,6 +22,7 @@ import {
   type SkillDeps,
   type SkillDetail,
   type SkillRow,
+  sameSkillScope,
   saveSkill,
   skillDetail,
   skillFolderFiles,
@@ -197,7 +198,7 @@ export async function describeSkill(deps: ContextDeps, orgId: string, skillId: s
       icon: isIcon(raw.icon) ? raw.icon : "book",
       describedHash: hash,
     })
-    .where(and(eq(skills.id, s.id), eq(skills.orgId, orgId)));
+    .where(and(sameSkillScope(s), eq(skills.version, s.version)));
 }
 
 /** A person names a skill (its page): kept through new versions. Empty gives it back its own name. */
@@ -206,8 +207,11 @@ export async function setSkillTitle(deps: SkillDeps, actorId: string, orgId: str
   const clean = oneLine(title, 60);
   await deps.db
     .update(skills)
-    .set(clean && clean !== s.name ? { title: clean, titleByPerson: true } : { title: null, titleByPerson: false })
-    .where(eq(skills.id, s.id));
+    .set({
+      ...(clean && clean !== s.name ? { title: clean, titleByPerson: true } : { title: null, titleByPerson: false }),
+      updatedAt: new Date(),
+    })
+    .where(sameSkillScope(s));
 }
 
 // ── Use ──────────────────────────────────────────────────────────────────────
@@ -237,11 +241,19 @@ export async function recordSkillUse(
   });
 }
 
+/** A change of audience starts a fresh use history, including the counts shown on each agent. */
+const currentSkillUses = and(
+  eq(skills.orgId, skillUses.orgId),
+  eq(skills.id, skillUses.skillId),
+  sql`(${skills.scopeChangedAt} is null or ${skillUses.createdAt} > ${skills.scopeChangedAt})`,
+);
+
 /** Each skill's uses in the last week, and by which agents (most uses first). */
 export async function weekUsesBySkill(db: Database, orgId: string, now = new Date()) {
   const rows = await db
     .select({ skillId: skillUses.skillId, agentId: skillUses.agentId, n: sql<number>`count(*)::int` })
     .from(skillUses)
+    .innerJoin(skills, currentSkillUses)
     .where(and(eq(skillUses.orgId, orgId), gt(skillUses.createdAt, weekAgo(now))))
     .groupBy(skillUses.skillId, skillUses.agentId);
   const out = new Map<string, { uses: number; byAgent: Map<string, number> }>();
@@ -263,6 +275,7 @@ export async function agentSkillUses(db: Database, orgId: string, agentId: strin
       last: sql<string>`max(${skillUses.createdAt})`,
     })
     .from(skillUses)
+    .innerJoin(skills, currentSkillUses)
     .where(and(eq(skillUses.orgId, orgId), eq(skillUses.agentId, agentId)))
     .groupBy(skillUses.skillId);
   return new Map(rows.map((r) => [r.skillId, { week: Number(r.week), lastAt: new Date(r.last).toISOString() }]));
@@ -310,9 +323,16 @@ export async function skillRecentUses(
       body: messages.body,
     })
     .from(skillUses)
+    .innerJoin(skills, currentSkillUses)
     .leftJoin(channels, and(eq(channels.id, skillUses.channelId), eq(channels.orgId, orgId)))
     .leftJoin(messages, and(eq(messages.id, skillUses.messageId), eq(messages.orgId, orgId)))
-    .where(and(eq(skillUses.orgId, orgId), eq(skillUses.skillId, skillId)))
+    .where(
+      and(
+        eq(skillUses.orgId, orgId),
+        eq(skillUses.skillId, skillId),
+        sql`(${skills.ownerUserId} is null or ${skills.ownerUserId} = ${actorId})`,
+      ),
+    )
     .orderBy(desc(skillUses.createdAt))
     .limit(limit);
   const placeIds = [...new Set(rows.flatMap((r) => (r.channelId ? [r.channelId] : [])))];
@@ -385,13 +405,25 @@ const AUDIT_KINDS: Record<string, SkillEvent["kind"]> = {
 /** A skill's history from the workspace's audit (people and its link) and the agents' receipts. */
 export async function skillHistory(
   db: Database,
-  s: Pick<SkillDetail, "id" | "lastUpdate">,
+  s: Pick<SkillDetail, "id" | "lastUpdate" | "ownerUserId">,
   orgId: string,
 ): Promise<SkillEvent[]> {
+  const [current] = await db
+    .select({ since: skills.scopeChangedAt })
+    .from(skills)
+    .where(and(eq(skills.orgId, orgId), eq(skills.id, s.id), skillsOf(s.ownerUserId), isNull(skills.deletedAt)));
+  if (!current) return [];
   const audits = await db
     .select()
     .from(auditLog)
-    .where(and(eq(auditLog.orgId, orgId), eq(auditLog.targetType, "skill"), eq(auditLog.targetId, s.id)))
+    .where(
+      and(
+        eq(auditLog.orgId, orgId),
+        eq(auditLog.targetType, "skill"),
+        eq(auditLog.targetId, s.id),
+        current.since ? gt(auditLog.createdAt, current.since) : undefined,
+      ),
+    )
     .orderBy(desc(auditLog.createdAt))
     .limit(SKILL_HISTORY_SHOWN);
   const acts = await db
@@ -401,6 +433,7 @@ export async function skillHistory(
       and(
         eq(agentActions.orgId, orgId),
         eq(agentActions.targetId, s.id),
+        current.since ? gt(agentActions.createdAt, current.since) : undefined,
         inArray(agentActions.kind, ["skill.updated", "skill.created"]),
       ),
     )
@@ -752,7 +785,7 @@ export async function saveDraftedSkill(
       icon: isIcon(input.icon) ? input.icon : "book",
       describedHash: describedHashOf(input),
     })
-    .where(eq(skills.id, skill.id));
+    .where(and(eq(skills.orgId, orgId), eq(skills.id, skill.id), eq(skills.version, skill.version)));
   return skill;
 }
 

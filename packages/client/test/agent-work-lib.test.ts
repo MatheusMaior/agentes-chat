@@ -28,7 +28,7 @@ import {
 } from "../src/lib/agent-work";
 import { consultPair, pairItemOf } from "../src/lib/consult-group";
 import { formatTime } from "../src/lib/format";
-import { agentFaceWord, agentPresenceShown } from "../src/lib/presence";
+import { agentFaceOf, agentFaceWord, agentPresenceShown } from "../src/lib/presence";
 import { applyConsultEvent, type ConsultsState } from "../src/realtime/consults";
 
 const NOW = Date.parse("2026-10-14T13:44:00Z");
@@ -161,6 +161,17 @@ describe("an agent's face", () => {
     expect(agentFaceWord(t, "working")).toBe("Trabalhando");
     expect(agentFaceWord(t, "waiting")).toBe("Esperando você");
     expect(agentFaceWord(en, "online")).toBe("Available");
+  });
+
+  test("in a call it is there: never offline for want of this person's AI, out or idle; held still reads offline", () => {
+    expect(agentFaceOf(status({ presence: "away" }), "no_ai")).toEqual({ presence: "offline", noAi: true });
+    expect(agentFaceOf(status({ presence: "away" }), "no_ai", false, true)).toEqual({
+      presence: "online",
+      noAi: false,
+    });
+    expect(agentFaceOf(status({ presence: "out" }), "ready", false, true).presence).toBe("online");
+    expect(agentFaceOf(status({ presence: "busy", working: true }), "ready", false, true).presence).toBe("working");
+    expect(agentFaceOf(status({ presence: "offline" }), "ready", false, true).presence).toBe("offline");
   });
 });
 

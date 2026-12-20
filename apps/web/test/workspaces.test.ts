@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { CLOUD_SERVER } from "@agenteschat/client/lib/server";
-import { serverLabel, workspaceGroups } from "@/lib/workspaces";
+import { addWays, serverLabel, workspaceGroups } from "@/lib/workspaces";
 
 const OWN = "https://agentes.exemplo.com.br";
 
@@ -130,4 +130,21 @@ test("another server's accounts, as the desktop app read them: one group each, n
     [OWN, "u1", true, ["oficina"]],
     [OWN, "u2", true, ["atelie"]],
   ]);
+});
+
+test("Add workspace: create one where the person may, another server only in the desktop app, another account always", () => {
+  const groups = (desktop: boolean) =>
+    workspaceGroups({
+      here: CLOUD_SERVER,
+      orgs: [{ id: "acme", name: "Acme" }],
+      currentOrgId: "acme",
+      unread: null,
+      desktop,
+      others: [],
+    });
+  expect(addWays(undefined, groups(false))).toEqual(["create", "account"]);
+  expect(addWays(true, groups(true))).toEqual(["create", "server", "account"]);
+  // On agentes.chat Cloud while sign-up is by invitation (ADR 0078): nothing to create there, the rest stays.
+  expect(addWays(false, groups(false))).toEqual(["account"]);
+  expect(addWays(false, groups(true))).toEqual(["server", "account"]);
 });

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { join } from "node:path";
 import { and, eq, schema } from "@agenteschat/db";
 import { openPersonAgentDm, rightHandId, zip } from "@agenteschat/engine";
-import type { PackageCard, PackageDetails } from "@agenteschat/tokens/agent-package";
+import type { PackageCard, PackageChoices, PackageDetails } from "@agenteschat/tokens/agent-package";
 import { type Browser, browser, createTestServer, joinByInvitation, seedOrg, signUp, type TestServer } from "./harness";
 
 const sample = join(import.meta.dir, "../../../docs/examples/estudio");
@@ -23,6 +23,8 @@ let channelId: string;
 let base: string;
 let agentId: string;
 let userId: string;
+/** The workspace's agents before any package (Lodi and the seeded one). */
+let before: Set<string>;
 
 beforeEach(async () => {
   t = await createTestServer();
@@ -35,6 +37,8 @@ beforeEach(async () => {
   agentId = lodiId;
   base = `/api/app/organizations/${orgId}`;
   dmId = (await openPersonAgentDm(t.db, orgId, userId, lodiId)).id;
+  const present = await t.db.select({ id: schema.agents.id }).from(schema.agents).where(eq(schema.agents.orgId, orgId));
+  before = new Set(present.map((a) => a.id));
 });
 afterEach(() => t.close());
 
@@ -69,6 +73,7 @@ async function send(body: Uint8Array, channel = dmId) {
     path,
     card,
     decide: (decision: "install" | "decline", digest = card.digest) => owner(path, { json: { decision, digest } }),
+    choose: (choices: PackageChoices) => owner(path, { json: { decision: "install", digest: card.digest, choices } }),
   };
 }
 const luma = () =>
@@ -76,6 +81,27 @@ const luma = () =>
     .select()
     .from(schema.agents)
     .where(and(eq(schema.agents.orgId, orgId), eq(schema.agents.handle, "luma")));
+const madeAgents = async () =>
+  (await t.db.select().from(schema.agents).where(eq(schema.agents.orgId, orgId))).filter((a) => !before.has(a.id));
+/** The example's two agents, each naming the other by its @ (and an email and a link that only look like one). */
+const pair = [
+  {
+    name: "Luma",
+    handle: "luma",
+    role: "Direção criativa",
+    instructions: "Escreva o roteiro. Peça ao @cadu o corte, nunca a cadu@example.com nem https://example.com/@cadu.",
+    appearance: { color: "violet", eyes: "happy", accessory: "flower" },
+    skills: ["ritmo-de-corte"],
+  },
+  {
+    name: "Cadu",
+    handle: "cadu",
+    role: "Edição de vídeo",
+    instructions: "Revise cada cena e combine o tom com @luma.",
+    appearance: { color: "teal", eyes: "wide", accessory: "headphones" },
+    skills: ["ritmo-de-corte"],
+  },
+];
 
 test("the example opens a Lodi card without a model turn. A single confirmation creates everything once", async () => {
   const { path, card, decide } = await send(await studio());
@@ -186,4 +212,124 @@ test("replacing the uploaded package after a review invalidates the approval, ev
   expect((await decide("install")).status).toBe(409);
   expect(await luma()).toHaveLength(0);
   expect((await decide("decline")).status).toBe(200);
+});
+
+test("the review's choices: a renamed agent's @ moves in the package's texts, and only what was kept is made", async () => {
+  const routines = [
+    {
+      name: "Revisão semanal de pautas",
+      agent: "luma",
+      prompt: "Leia as pautas e mande ao @cadu o que for urgente.",
+      time: "09:00",
+      timezone: "America/Sao_Paulo",
+      weekdays: ["MO"],
+    },
+    {
+      name: "Fechamento do corte",
+      agent: "cadu",
+      prompt: "Conte a @luma o que ficou pronto.",
+      time: "17:00",
+      timezone: "America/Sao_Paulo",
+    },
+  ];
+  const { card, choose } = await send(await studio({ agents: pair, routines }));
+  const response = await choose({
+    edits: { cadu: { name: "Beto", handle: "beto", role: "Montagem" } },
+    pages: [0],
+    tasks: [0],
+    routines: [0],
+  });
+  if (response.status !== 200) throw new Error(`${response.status} ${await response.text()}`);
+  const installed = ((await response.json()) as { card: PackageCard }).card;
+  const made = await madeAgents();
+  const director = made.find((a) => a.handle === "luma");
+  const editor = made.find((a) => a.handle === "beto");
+  expect(made).toHaveLength(2);
+  expect(editor).toMatchObject({ name: "Beto", role: "Montagem", instructions: pair[1]?.instructions });
+  expect(director?.instructions).toBe(
+    "Escreva o roteiro. Peça ao @beto o corte, nunca a cadu@example.com nem https://example.com/@cadu.",
+  );
+  expect(installed).toMatchObject({
+    state: "installed",
+    agents: [
+      { name: "Luma", handle: "luma" },
+      { name: "Beto", handle: "beto", role: "Montagem", appearance: card.agents[1]?.appearance },
+    ],
+    agentIds: [director?.id, editor?.id],
+    schedules: [{ name: "Fechamento do corte", agent: "beto" }],
+    totals: { skills: 1, pages: 0, columns: 3, tasks: 1, routines: 1, scripts: 0 },
+  });
+  expect(await t.db.select().from(schema.wikiPages).where(eq(schema.wikiPages.orgId, orgId))).toHaveLength(0);
+  const tasks = await t.db.select().from(schema.issues).where(eq(schema.issues.orgId, orgId));
+  expect(tasks.map((task) => task.title)).toEqual(["Corte do reel de verão"]);
+  const [routine] = await t.db.select().from(schema.routines).where(eq(schema.routines.orgId, orgId));
+  expect(routine).toMatchObject({
+    name: "Fechamento do corte",
+    agentId: editor?.id,
+    prompt: "Conte a @luma o que ficou pronto.",
+  });
+  const audit = await t.db
+    .select()
+    .from(schema.auditLog)
+    .where(and(eq(schema.auditLog.orgId, orgId), eq(schema.auditLog.action, "agent_package.installed")));
+  expect(audit[0]?.details).toMatchObject({ agentIds: [director?.id, editor?.id], pages: 0, tasks: 1, routines: 1 });
+});
+
+test("an agent left out takes its routines, connections and plugins, and its tasks come with no one on them", async () => {
+  const { choose } = await send(await studio());
+  const response = await choose({ skip: ["luma"] });
+  if (response.status !== 200) throw new Error(`${response.status} ${await response.text()}`);
+  const installed = ((await response.json()) as { card: PackageCard }).card;
+  const made = await madeAgents();
+  expect(made.map((a) => a.handle)).toEqual(["cadu"]);
+  expect(installed).toMatchObject({ agents: [{ handle: "cadu" }], agentIds: [made[0]?.id], schedules: [] });
+  // Notion and HeyGen were asked for Luma alone.
+  expect(installed.mcps).toBeUndefined();
+  expect(installed.plugins).toBeUndefined();
+  expect(await t.db.select().from(schema.routines).where(eq(schema.routines.orgId, orgId))).toHaveLength(0);
+  const tasks = await t.db.select().from(schema.issues).where(eq(schema.issues.orgId, orgId));
+  expect(tasks).toHaveLength(2);
+  const assigned = await t.db.select().from(schema.issueAssignees).where(eq(schema.issueAssignees.orgId, orgId));
+  expect(assigned.map((row) => [row.assigneeType, row.assigneeId])).toEqual([["agent", made[0]?.id ?? ""]]);
+  const [skill] = await t.db.select().from(schema.skills).where(eq(schema.skills.slug, "ritmo-de-corte"));
+  expect(
+    await t.db
+      .select()
+      .from(schema.agentSkills)
+      .where(eq(schema.agentSkills.skillId, skill?.id ?? "")),
+  ).toHaveLength(1);
+});
+
+test("an @ taken here gets the next free one, everywhere the package names it. The board and a skill can stay out", async () => {
+  expect((await owner(`${base}/agents`, { json: { name: "Luma", handle: "luma" } })).status).toBe(201);
+  const { choose } = await send(await studio({ agents: pair }));
+  const response = await choose({ noBoard: true, tasks: [1], skills: [0] });
+  if (response.status !== 200) throw new Error(`${response.status} ${await response.text()}`);
+  const installed = ((await response.json()) as { card: PackageCard }).card;
+  const mine = (await madeAgents()).filter((a) => installed.agentIds?.includes(a.id));
+  expect(installed.agents.map((a) => a.handle)).toEqual(["luma-2", "cadu"]);
+  expect(installed.agents.map((a) => a.skills)).toEqual([[], []]);
+  expect(installed.mcps?.[0]?.agents).toEqual(["luma-2"]);
+  expect(installed.plugins?.[0]?.agent).toBe("luma-2");
+  expect(installed.totals).toEqual({ skills: 0, pages: 1, columns: 0, tasks: 0, routines: 1, scripts: 0 });
+  expect(mine.find((a) => a.handle === "cadu")?.instructions).toBe("Revise cada cena e combine o tom com @luma-2.");
+  expect(await t.db.select().from(schema.issueProjects).where(eq(schema.issueProjects.orgId, orgId))).toHaveLength(0);
+  expect(await t.db.select().from(schema.issues).where(eq(schema.issues.orgId, orgId))).toHaveLength(0);
+  expect(await t.db.select().from(schema.skills).where(eq(schema.skills.slug, "ritmo-de-corte"))).toHaveLength(0);
+});
+
+test("choices that don't match the package install nothing and leave the card open", async () => {
+  const { choose, decide } = await send(await studio());
+  for (const choices of [
+    { skip: ["luma", "cadu"] },
+    { skip: ["ninguem"] },
+    { edits: { ninguem: { name: "Ana" } } },
+    { pages: [1] },
+    { routines: [-1] },
+    { edits: { luma: { handle: "Não pode" } } },
+    { edits: { luma: { name: " " } } },
+  ] as PackageChoices[])
+    expect((await choose(choices)).status).toBe(400);
+  expect(await madeAgents()).toHaveLength(0);
+  expect((await decide("install")).status).toBe(200);
 });

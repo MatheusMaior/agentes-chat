@@ -54,6 +54,7 @@ if (!apiKey) {
 let tokens = 0;
 const judge = createJevJudge({
   key: apiKey,
+  model: process.env.JEV_MODEL,
   timeoutMs: 10_000,
   gateway: {
     recordExternalUsage: (async (u: { inputTokens: number }) => {

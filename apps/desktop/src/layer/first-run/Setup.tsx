@@ -1,15 +1,9 @@
 /**
- * "Setting everything up" (ADR 0265 §3), in the first run's frame: the steps as the app runs them, each problem on its
- * own step with what happened (Copy details beside Cancel), Cancel at every step (Esc presses it). A step under way shows its time
- * from 10 s and, from 30 s, that it takes longer than expected. Access from anywhere through Tailscale waits on the
- * person on Tailscale's page with no time limit: it says the one click left there, with that page a button away
- * and a quiet way to finish without it. Only the steps begun show; ended on a problem, only that problem. Through an address of the person's own (ADR 0265 §4) it checks that the address
- * leads here; when it doesn't, it says why in plain words under its step, and the footer holds "Finish without it",
- * "Change the address" and Try again. The title says how it ended: almost ready (done, with access to see to), or
- * that it didn't finish.
+ * Run here's progress (ADR 0311). Progress stays in the list. Decisions stay in the footer, including
+ * Tailscale's HTTPS approval and recovery after the local server is already running.
  */
 import { Button, Icon, PixelSpinner, useNow } from "@agenteschat/ui";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useHost } from "../../app";
 import {
@@ -49,27 +43,27 @@ export function HereSetup({
   end,
   reachOnly = false,
   port,
+  previouslyShared,
   onCancel,
   onRetry,
   onContinue,
   onSkipReach,
   onRetryReach,
   onChangeAddress,
-  onFinish,
 }: Setup & {
   /** The server here's port at loopback: where the person's tunnel should point. */
   port: number | null;
+  /** A failed change can leave the previous public address in place. */
+  previouslyShared: boolean;
   onCancel: () => void;
   onRetry: () => void;
   onContinue: () => void;
-  /** "Finish without it": stop waiting on Tailscale's page; agentes.chat stays on this computer only. */
+  /** "Continue locally": stop waiting on Tailscale's page; agentes.chat stays on this computer only. */
   onSkipReach: () => void;
   /** Access alone again, through the same address. */
   onRetryReach: () => void;
   /** "Change the address": back to how the phone and the team get here. */
   onChangeAddress: () => void;
-  /** "Finish without it" after the address didn't lead here: agentes.chat stays on this computer only. */
-  onFinish: () => void;
 }) {
   const { t } = useTranslation();
   const host = useHost();
@@ -85,10 +79,19 @@ export function HereSetup({
   const reachProblem = changes.findLast((c) => c.step === "reach" && c.state === "warn")?.reason;
   const address = reachProblem?.reason === "address" ? addressWords(reachProblem.why, reachProblem.status, port) : null;
   const clock = stepClock(now - activeAt);
+  const approval = end === "running" && states.reach === "active" && stage?.stage === "approve";
+  const reachWarned = states.reach === "warn";
+  const wrong = reachProblem?.reason === "address" && reachProblem.why === "otherServer";
+  const [openFailed, setOpenFailed] = useState(false);
+  const openApproval = () => {
+    setOpenFailed(false);
+    void host.openTailscale("https").catch(() => setOpenFailed(true));
+  };
   // Screen readers start where they are, at every run.
+  const focusTitle = approval ? "approval" : end === "running" ? "running" : null;
   useEffect(() => {
-    if (end === "running") title.current?.focus();
-  }, [end]);
+    if (focusTitle) title.current?.focus();
+  }, [focusTitle]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
@@ -100,131 +103,166 @@ export function HereSetup({
     return () => window.removeEventListener("keydown", onKey);
   }, [end, reachOnly, onCancel, onContinue]);
 
-  // An address that didn't lead here: its ways on are the footer's (Try again the main one).
-  const addressActs = end === "done" && address !== null;
-  // How it ended, in the title: set up with access still to see to, or not finished.
-  const reachWarned = changes.some((c) => c.step === "reach" && c.state === "warn");
-  const titleKey =
-    end === "done" && reachWarned
-      ? "desktop.here.settingAlmost"
-      : end === "failed"
-        ? "desktop.here.settingFailed"
-        : "desktop.here.setting";
+  let titleKey = "desktop.here.setting";
+  let quiet: ReactNode;
+  let action: ReactNode;
+  if (end === "done" && reachWarned) {
+    // A known mismatch needs correction. A temporary failure can be checked again as is.
+    titleKey = wrong
+      ? "desktop.first.run.wrongServer"
+      : previouslyShared
+        ? "desktop.here.running"
+        : "desktop.here.settingAlmost";
+    quiet = (
+      <>
+        <Button onClick={onContinue}>
+          {t(previouslyShared ? "desktop.first.run.open" : "desktop.first.run.continueLocal")}
+        </Button>
+        {wrong ? (
+          <Button onClick={onRetryReach} icon="refresh">
+            {t("desktop.first.run.checkAgain")}
+          </Button>
+        ) : address ? (
+          <Button onClick={onChangeAddress}>{t("desktop.first.run.changeAddress")}</Button>
+        ) : null}
+      </>
+    );
+    action = wrong ? (
+      <Button variant="primary" autoFocus onClick={onChangeAddress}>
+        {t("desktop.first.run.correct")}
+      </Button>
+    ) : (
+      <Button variant="primary" icon="refresh" autoFocus onClick={onRetryReach}>
+        {t("desktop.common.retry")}
+      </Button>
+    );
+  } else if (end === "done") {
+    action = (
+      <Button variant="primary" autoFocus onClick={onContinue}>
+        {t("desktop.first.run.open")}
+      </Button>
+    );
+  } else {
+    const cancel = !reachOnly && (
+      <Button loading={end === "stopping"} onClick={onCancel}>
+        {t("desktop.common.cancel")}
+      </Button>
+    );
+    quiet = cancel;
+    if (approval) {
+      titleKey = "desktop.first.run.approve";
+      quiet = (
+        <>
+          {cancel}
+          <Button onClick={onSkipReach}>
+            {t(previouslyShared ? "desktop.here.approveStop" : "desktop.first.run.continueLocal")}
+          </Button>
+        </>
+      );
+      action = (
+        <Button variant="primary" icon="external" onClick={openApproval}>
+          {t("desktop.here.approveOpen")}
+        </Button>
+      );
+    } else if (end === "failed") {
+      titleKey = "desktop.here.settingFailed";
+      quiet = (
+        <>
+          {cancel}
+          <CopyDetails size="md" />
+        </>
+      );
+      action = (
+        <Button variant="primary" icon="refresh" autoFocus onClick={onRetry}>
+          {t("desktop.common.retry")}
+        </Button>
+      );
+    }
+  }
+
   return (
     <Flow
       screen="setup"
       step={t("desktop.first.run.flow")}
       title={t(titleKey)}
       titleRef={title}
-      quiet={
-        addressActs ? (
-          <>
-            <Button onClick={onFinish}>{t("desktop.first.run.askSkip")}</Button>
-            <Button onClick={onChangeAddress}>{t("desktop.first.run.changeAddress")}</Button>
-          </>
-        ) : end === "done" || reachOnly ? undefined : (
-          <>
-            <Button loading={end === "stopping"} onClick={onCancel}>
-              {t("desktop.common.cancel")}
-            </Button>
-            {/* Failed: the details for a report are a quiet second action, out of the sentence. */}
-            {end === "failed" && <CopyDetails size="md" />}
-          </>
-        )
-      }
-      action={
-        addressActs ? (
-          <Button variant="primary" icon="refresh" autoFocus onClick={onRetryReach}>
-            {t("desktop.common.retry")}
-          </Button>
-        ) : end === "done" ? (
-          <Button variant="primary" autoFocus onClick={onContinue}>
-            {t("desktop.common.continue")}
-          </Button>
-        ) : end === "failed" ? (
-          <Button variant="primary" icon="refresh" autoFocus onClick={onRetry}>
-            {t("desktop.common.retry")}
-          </Button>
-        ) : undefined
-      }
+      quiet={quiet}
+      action={action}
     >
-      <ol className="dk-fr__steps dk-first__steps" aria-live="polite">
-        {steps.map((step) => {
-          const state = step === failed ? "failed" : states[step];
-          // The steps as they come, never a list of the ones still ahead; ended on a problem, that problem alone.
-          if (state === "todo" || (state === "done" && (failed !== null || reachWarned))) return null;
-          const reachActive = step === "reach" && state === "active";
-          return (
-            <li key={step} className="ac-iconline" data-state={state}>
-              <span className="dk-fr__stepmark" aria-hidden="true">
-                {state === "active" ? (
-                  <PixelSpinner size={16} color="sky" />
-                ) : state === "done" ? (
-                  <Icon name="check" size={16} />
-                ) : state === "failed" ? (
-                  <Icon name="close" size={16} />
-                ) : (
-                  <Icon name="alert" size={16} />
-                )}
-              </span>
-              <span className="dk-fr__steptext">
-                <span className="dk-fr__stepname">
-                  <b className={state === "active" && !reachActive ? "dk-shimmer" : undefined}>
-                    {t(`desktop.here.step.${step}`)}
-                  </b>
-                  {/* The marks are drawn: screen readers hear the state as words. The time is silent. */}
-                  <span className="ac-visually-hidden">{t(`desktop.here.stepState.${state}`)}</span>
-                  {state === "active" && !reachActive && clock.time && (
-                    <span className="dk-fr__steptime" aria-hidden="true">
-                      {elapsedClock(now - activeAt)}
+      {wrong && end === "done" ? (
+        <p className="dk-first__problem dk-honest" role="alert">
+          {t("desktop.first.run.wrongHelp")}
+        </p>
+      ) : (
+        <ol className="dk-fr__steps dk-first__steps" aria-live="polite">
+          {steps.map((step) => {
+            const state = step === failed ? "failed" : states[step];
+            // The steps as they come, never a list of the ones still ahead; ended on a problem, that problem alone.
+            if (state === "todo" || (state === "done" && (failed !== null || reachWarned))) return null;
+            const reachActive = step === "reach" && state === "active";
+            return (
+              <li key={step} className="ac-iconline" data-state={state}>
+                <span className="dk-fr__stepmark" aria-hidden="true">
+                  {state === "active" ? (
+                    <PixelSpinner size={16} color="sky" />
+                  ) : state === "done" ? (
+                    <Icon name="check" size={16} />
+                  ) : state === "failed" ? (
+                    <Icon name="close" size={16} />
+                  ) : (
+                    <Icon name="alert" size={16} />
+                  )}
+                </span>
+                <span className="dk-fr__steptext">
+                  <span className="dk-fr__stepname">
+                    <b className={state === "active" && !reachActive ? "dk-shimmer" : undefined}>
+                      {state === "warn" && step === "reach"
+                        ? t("desktop.first.run.everywhere")
+                        : approval && reachActive
+                          ? t("desktop.first.run.waitForApproval")
+                          : t(`desktop.here.step.${step}`)}
+                    </b>
+                    {/* The marks are drawn: screen readers hear the state as words. The time is silent. */}
+                    <span className="ac-visually-hidden">{t(`desktop.here.stepState.${state}`)}</span>
+                    {state === "active" && !reachActive && clock.time && (
+                      <span className="dk-fr__steptime" aria-hidden="true">
+                        {elapsedClock(now - activeAt)}
+                      </span>
+                    )}
+                  </span>
+                  {/* Access waits on the person with no time limit: never slow. */}
+                  {state === "active" && !reachActive && clock.slow && (
+                    <span className="dk-fr__stepline">
+                      {t("desktop.here.slow")} · <CopyDetails as="link" />
+                    </span>
+                  )}
+                  {state === "failed" && <span className="dk-honest">{t(FAIL_TEXT[step])}</span>}
+                  {reachActive && approval && (
+                    <span className="dk-first__ask">
+                      <span>
+                        <Trans i18nKey="desktop.first.run.askLine" components={{ b: <b /> }} />
+                      </span>
+                      {openFailed && <span role="alert"> {t("desktop.first.run.tailscaleFailed")}</span>}
+                    </span>
+                  )}
+                  {reachActive && stage && stage.stage !== "approve" && stage.stage !== "done" && (
+                    <ReachProgress stage={stage} />
+                  )}
+                  {step === "reach" && reachProblem && !address && <ReachProblem problem={reachProblem} text="fail" />}
+                  {/* Why the address didn't lead here; its ways on are the footer's. */}
+                  {step === "reach" && address && end === "done" && (
+                    <span className="dk-first__ask">
+                      <span className="dk-honest" role="alert">
+                        {t(address.key, address.values)}
+                      </span>
                     </span>
                   )}
                 </span>
-                {/* Access waits on the person with no time limit: never slow. */}
-                {state === "active" && !reachActive && clock.slow && (
-                  <span className="dk-fr__stepline">
-                    {t("desktop.here.slow")} · <CopyDetails as="link" />
-                  </span>
-                )}
-                {state === "failed" && <span className="dk-honest">{t(FAIL_TEXT[step])}</span>}
-                {reachActive && stage?.stage === "approve" && (
-                  <span className="dk-first__ask">
-                    <span>
-                      <Trans i18nKey="desktop.first.run.askLine" components={{ b: <b /> }} />
-                    </span>
-                    {/* The step's one button; finishing without it is a quiet link. Cancel stays the footer's. */}
-                    <span className="dk-first__askacts ac-acts">
-                      <Button
-                        size="sm"
-                        variant="primary"
-                        icon="external"
-                        onClick={() => void host.openTailscale("https").catch(() => {})}
-                      >
-                        {t("desktop.first.run.askOpen")}
-                      </Button>
-                      <button type="button" className="ac-link ac-link--muted dk-link" onClick={onSkipReach}>
-                        {t("desktop.first.run.askSkip")}
-                      </button>
-                    </span>
-                  </span>
-                )}
-                {reachActive && stage && stage.stage !== "approve" && stage.stage !== "done" && (
-                  <ReachProgress stage={stage} />
-                )}
-                {step === "reach" && reachProblem && !address && <ReachProblem problem={reachProblem} text="fail" />}
-                {/* Why the address didn't lead here; its ways on are the footer's. */}
-                {step === "reach" && address && end === "done" && (
-                  <span className="dk-first__ask">
-                    <span className="dk-honest" role="alert">
-                      {t(address.key, address.values)}
-                    </span>
-                  </span>
-                )}
-              </span>
-            </li>
-          );
-        })}
-      </ol>
+              </li>
+            );
+          })}
+        </ol>
+      )}
     </Flow>
   );
 }

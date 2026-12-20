@@ -289,6 +289,7 @@ export function RequestCard({
   who: whoProp,
   asker,
   source,
+  elsewhere,
   close,
   lead,
   heading,
@@ -330,6 +331,8 @@ export function RequestCard({
   asker?: string;
   /** Where it was asked, after the kind ("Thread · #eng"), where the card stands away from its conversation. */
   source?: ReactNode;
+  /** A request from outside this list docks without a stub. Its links open the review and the source. */
+  elsewhere?: { links: ReactNode; neutral?: boolean };
   /** A close at the first line's end (a choice card's ×, ADR 0124: folds it for this reader, declines nothing). */
   close?: ReactNode;
   /**
@@ -455,7 +458,7 @@ export function RequestCard({
       ? (t as unknown as (key: string) => string)(`ask.card.${kind}`)
       : asker && mine
         ? t("chat.request.asksYou", { name: asker })
-        : askKindWords(t, kind, mine);
+        : askKindWords(t, kind, mine && !elsewhere?.neutral);
   // Every card says what it is on its first line, an approval in its conversation too (ADR 0273, addendum of
   // 2026-12-14): one anatomy for every request.
   const topLine = !headless || waitsOnOther;
@@ -524,7 +527,7 @@ export function RequestCard({
           name={agent?.name ?? ""}
           size="sm"
           className="rq__face"
-          state={mine ? "waiting" : undefined}
+          state={mine && !elsewhere?.neutral ? "waiting" : undefined}
         />
       )}
       {!headless && (
@@ -568,6 +571,7 @@ export function RequestCard({
       {heading && why}
       {inChat && waiting && <div className="rq__waits">{waiting}</div>}
       {preview && !(open && details) && <div className="rq__preview">{preview}</div>}
+      {elsewhere?.links}
       {opens && !inChat && (
         <RequestMore open={open} onClick={toggle} name={hideDetails ?? moreName}>
           {hideDetails ?? more}
@@ -618,6 +622,7 @@ export function RequestCard({
       className={cx(
         "rq ac-msgcard",
         docks && "rq--docked",
+        elsewhere && "wait-review",
         // An agent asking a person: in a message, one of its bubbles.
         ASKS.has(kind) && "rq--ask",
         muted && "rq--muted",
@@ -646,6 +651,7 @@ export function RequestCard({
     </div>
   );
   if (!docks) return card;
+  if (elsewhere) return docked.slot ? createPortal(card, docked.slot) : null;
   return (
     <>
       <RequestStub

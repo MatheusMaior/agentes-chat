@@ -1,8 +1,12 @@
+import { parseFaceEvent } from "@agenteschat/client/lib/call-faces";
 import { capTiles, raisedHands } from "@agenteschat/client/lib/call-grid";
-import { activityOf, handOf, isAtWork, quietOf } from "@agenteschat/client/lib/call-room";
-import { type RosterMark, type RosterVoiceMark, rosterMarks } from "@agenteschat/client/lib/call-roster";
+import { agentKeepsCallAwake } from "@agenteschat/client/lib/call-idle";
+import { activityOf, type CallMarks, isAtWork, marksOf, NO_MARKS } from "@agenteschat/client/lib/call-room";
+import type { AgentColorName } from "@agenteschat/ui/agent/engine";
 import { isCameraReaction } from "@agenteschat/ui/camera/catalog";
+import { callOffices, type OfficeView, officeWalks, type Walk } from "@agenteschat/ui/camera/office";
 import type { RippleMode } from "@agenteschat/ui/sky/ripples";
+import type { Gaze } from "@/agent/AgentAvatar";
 import { videoClock } from "../files/logic";
 import type {
   AgentRoomState,
@@ -74,6 +78,8 @@ export interface RoomMember {
   camera: boolean;
   /** An agent's slow state (`state`, `voice`), set by the voice service. */
   attributes: Readonly<Record<string, string>>;
+  /** A raised hand, an agent quieted or showing its screen. */
+  marks: CallMarks;
 }
 
 export type TileChip = "thinking" | "working" | "joining" | "ringing" | "sharing";
@@ -102,6 +108,13 @@ export interface Tile {
   atWork: boolean;
   /** An agent showing its computer's screen in the call (a tap opens it). */
   screen: boolean;
+  /** An agent's office group from the server: with others of it on office rooms, they share an office on camera. */
+  office: string | null;
+}
+
+/** The marks beside a tile's name, as on the web's tile: microphone off, and a camera that is on (an agent's drawn one once it has joined). */
+export function nameMarks(tile: Tile): { micOff: boolean; cameraOn: boolean } {
+  return { micOff: tile.muted || tile.quiet, cameraOn: tile.camera || (tile.agentCamera && tile.chip !== "joining") };
 }
 
 /** What an agent's tile sky draws (`RippleSky`): rings while it speaks, motes while it thinks, the field alone joining. */
@@ -117,7 +130,7 @@ function agentChip(p: CallParticipant | undefined, member: RoomMember | undefine
   const state = activityOf(member.attributes.state);
   if (member.speaking || state === "speaking") return null;
   if (state === "thinking" || state === "working") return state;
-  if (member.attributes.screen === "on") return "sharing";
+  if (member.marks.screen) return "sharing";
   return null;
 }
 
@@ -147,13 +160,14 @@ export function tilesOf(call: CallView | undefined, room: readonly RoomMember[],
       speaking: Boolean(member?.speaking),
       muted: kind === "person" && Boolean(member) && !member?.mic,
       camera: kind === "person" && Boolean(member?.camera),
-      agentCamera: kind === "agent" && Boolean(member) && member?.attributes.camera !== "off",
-      scene: kind === "agent" ? (member?.attributes.scene ?? null) : null,
+      agentCamera: kind === "agent" && Boolean(member?.marks.camera),
+      scene: kind === "agent" ? (member?.marks.scene ?? null) : null,
       capped: kind === "agent" && voice === "capped",
-      hand: handOf(member?.attributes.hand),
-      quiet: kind === "agent" && quietOf(member?.attributes.quiet),
+      hand: member?.marks.hand ?? null,
+      quiet: kind === "agent" && Boolean(member?.marks.quiet),
       atWork: kind === "agent" && Boolean(member) && isAtWork(activityOf(member?.attributes.state)),
-      screen: kind === "agent" && member?.attributes.screen === "on",
+      screen: kind === "agent" && Boolean(member?.marks.screen),
+      office: kind === "agent" ? (p?.office ?? null) : null,
     });
   };
   for (const p of call?.participants ?? []) {
@@ -199,6 +213,14 @@ export function tileActions(
 /** People connected to the room (agents never count toward "alone"). */
 export const peopleIn = (room: readonly RoomMember[]) => room.filter((m) => m.identity.startsWith("u:")).length;
 
+/** An agent in the room speaking, thinking or at work for the call: as good as this person's own activity for idle. */
+export const agentsBusy = (room: readonly RoomMember[]) =>
+  room.some(
+    (m) =>
+      identityOf(m.identity)?.kind === "agent" &&
+      agentKeepsCallAwake({ activity: activityOf(m.attributes.state), speaking: m.speaking }),
+  );
+
 /** A phone's stage shows this many tiles at most: past it, the last place is a "+N" tile that opens who is in it. */
 export const STAGE_CAP = 6;
 
@@ -226,15 +248,14 @@ export function callerOf(call: CallView | undefined, meId: string): CallParticip
   return call?.participants.find((p) => inCall(p) && !(p.kind === "person" && p.id === meId)) ?? null;
 }
 
-/** A mark on a face in the call strip: what that device told the server, so people not in the call see it too. */
-export type StripMark = RosterMark | RosterVoiceMark;
+/** Faces the strip over the composer shows before "+N", as the web's call bar. */
+export const STRIP_FACES = 5;
 
-/** Who is in a live call, each with their marks: the phone's twin of the web sidebar's roster under a voice channel. */
-export const stripFaces = (call: CallView) =>
-  call.participants.filter(inCall).map((p) => {
-    const { marks, voice } = rosterMarks(p);
-    return { kind: p.kind, id: p.id, marks: voice ? [...marks, voice] : marks };
-  });
+/** Who is in a live call, as the strip over the composer shows them: the first faces, and how many more. */
+export function stripFaces(call: CallView): { shown: { kind: "person" | "agent"; id: string }[]; more: number } {
+  const all = call.participants.filter(inCall).map((p) => ({ kind: p.kind, id: p.id }));
+  return { shown: all.slice(0, STRIP_FACES), more: Math.max(0, all.length - STRIP_FACES) };
+}
 
 /** The live call in a conversation, if any. */
 export const liveCallIn = (calls: readonly CallView[] | undefined, channelId: string) =>
@@ -306,7 +327,12 @@ export function gazeOf(to: string | null, viewer: string, self: string): "you" |
   return to === viewer ? "you" : "aside";
 }
 
-/** A face event read from a data packet's bytes as text; null for anything else. */
+/** Where a face looks: at its raised hand, up and to its right as on the web, while it waits to speak. */
+export function faceGaze(handUp: boolean, speaking: boolean, gaze: Gaze | undefined): Gaze | undefined {
+  return handUp && !speaking ? "hand" : gaze;
+}
+
+/** A face event read from its JSON text; null for anything else. */
 export function faceEventOf(text: string): FaceEvent | null {
   let v: unknown;
   try {
@@ -321,10 +347,14 @@ export function faceEventOf(text: string): FaceEvent | null {
   if (e.k === "speak" && (e.p === "pre" || e.p === "start" || e.p === "end")) return { k: "speak", p: e.p };
   if (e.k === "expr" && e.e === "happy" && typeof e.ms === "number") return { k: "expr", e: "happy", ms: e.ms };
   if (e.k === "react" && isCameraReaction(e.r)) return { k: "react", r: e.r };
+  if (e.k === "walk") {
+    const w = parseFaceEvent(e);
+    return w?.k === "walk" ? w : null;
+  }
   return null;
 }
 
-/** A caption read from a data packet's bytes as text; null for anything else. */
+/** A caption read from its JSON text; null for anything else. */
 export function captionOf(text: string): Caption | null {
   let v: unknown;
   try {
@@ -363,11 +393,17 @@ export const callDropOf = (status: string): "trying" | "lost" | undefined =>
   status === "reconnecting" ? "trying" : status === "lost" ? "lost" : undefined;
 
 /**
- * What the line over the tabs and the stage's title say instead of the clock: a dropped call never reads as one going
- * on as usual. The words' key, or null for the clock.
+ * What the line over the tabs says instead of the clock: a call still joining or dropped never reads as one going on as
+ * usual. The words' key, or null for the clock.
  */
-export const callDropWords = (status: string): "call.drop.title" | "call.drop.lost" | null =>
-  status === "reconnecting" ? "call.drop.title" : status === "lost" ? "call.drop.lost" : null;
+export const callDropWords = (status: string): "call.voice.connecting" | "call.drop.title" | "call.drop.lost" | null =>
+  status === "connecting"
+    ? "call.voice.connecting"
+    : status === "reconnecting"
+      ? "call.drop.title"
+      : status === "lost"
+        ? "call.drop.lost"
+        : null;
 
 /** Minutes a call lasted, at least one. */
 export const callMinutes = (ms: number) => Math.max(1, Math.round(ms / 60_000));
@@ -464,7 +500,7 @@ export const videoLayerFor = (width: number): Layer => (width < 200 ? "q" : "h")
 
 const TRACK_NAMES = new Set(["mic", "camera", "screen"]);
 const LAYERS = new Set(["f", "h", "q"]);
-const ACTIVITIES = new Set<string>(["listening", "addressed", "thinking", "speaking"]);
+const ACTIVITIES = new Set<string>(["listening", "addressed", "thinking", "working", "speaking"]);
 const NO_ATTRIBUTES: Readonly<Record<string, string>> = {};
 const OVER = new Set(["call.ended", "call.not_found", "call.not_in"]);
 
@@ -494,6 +530,7 @@ export function callMediaListOf(event: unknown, callId: string): CallMediaList |
     version: l.version,
     members: l.members.filter((m): m is string => typeof m === "string"),
     tracks: l.tracks.map(trackOf).filter((t): t is CallTrack => t !== null),
+    ...(l.marks && typeof l.marks === "object" ? { marks: l.marks as CallMediaList["marks"] } : {}),
   };
 }
 
@@ -553,13 +590,15 @@ export function speakingFrom(
 
 /**
  * The room's members from the call's media list: this phone first (with its own microphone and camera), then everyone
- * in the list or publishing in it. An agent's slow state comes from the room's activity events.
+ * in the list or publishing in it. An agent's slow state comes from the room's activity events, everyone's marks from the
+ * list (mine from this phone: `hand`).
  */
 export function sfuMembers(o: {
   list: CallMediaList;
   me: string;
   mic: boolean;
   camera: boolean;
+  hand: number | null;
   speaking: ReadonlySet<string>;
   activity: Readonly<Record<string, string>>;
 }): RoomMember[] {
@@ -574,6 +613,7 @@ export function sfuMembers(o: {
         mic: o.mic,
         camera: o.camera,
         attributes: NO_ATTRIBUTES,
+        marks: o.hand === null ? NO_MARKS : { ...NO_MARKS, hand: o.hand },
       };
     const state = o.activity[identity];
     return {
@@ -582,6 +622,32 @@ export function sfuMembers(o: {
       mic: on(identity, "mic"),
       camera: on(identity, "camera"),
       attributes: state ? { state } : NO_ATTRIBUTES,
+      marks: marksOf(o.list.marks?.[identity]),
     };
   });
 }
+
+/**
+ * Who sits in a shared office on camera, by identity, with what the office is doing: the agents of one office group
+ * (`Tile.office`) whose rooms are offices (`room`: the room each shows now), their walks, who speaks, on the call's
+ * clock (`clock0`, when it started).
+ */
+export function officeViewsOf(
+  tiles: readonly Tile[],
+  room: (tile: Tile) => { scene: string | null | undefined; color: AgentColorName },
+  walks: readonly Walk[],
+  clock0: number,
+): Map<string, OfficeView> {
+  const agents = tiles.filter((x) => x.kind === "agent");
+  const seats = callOffices(agents.map((x) => ({ identity: x.identity, office: x.office, ...room(x) })));
+  const speaking = new Set(agents.filter((x) => x.speaking).map((x) => x.identity));
+  return new Map([...seats].map(([who, seat]) => [who, { ...seat, walks, clock0, speaking }]));
+}
+
+/** The walks the agents' faces say are on, as one string that changes only when a walk does. */
+export const walksKey = (
+  faces: Readonly<Record<string, { walk?: { to: string; at: number; back: number | null } | null } | undefined>>,
+) =>
+  JSON.stringify(
+    officeWalks(Object.fromEntries(Object.entries(faces).map(([k, f]) => [k, { walk: f?.walk ?? null }]))),
+  );

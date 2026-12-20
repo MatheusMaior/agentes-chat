@@ -34,6 +34,8 @@ export interface MailSummary {
   id: string;
   threadId?: string;
   folder?: string;
+  /** Every folder the message is in, where one message can be in several (Gmail labels); absent = just `folder`. */
+  folders?: string[];
   from: MailAddress | null;
   to: MailAddress[];
   cc: MailAddress[];
@@ -293,6 +295,8 @@ export interface ComposioClient {
     connectedAccountId: string;
     userId: string;
     query: string | null;
+    /** The watched folder's id (`INBOX`, a Gmail label id, `ALL`); Outlook's trigger ignores it. */
+    folder: string;
   }): Promise<{ triggerId: string }>;
   deleteTrigger(triggerId: string): Promise<void>;
   /** Checks a webhook's signature (Standard Webhooks HMAC) and parses it. */

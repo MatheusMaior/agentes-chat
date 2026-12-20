@@ -110,6 +110,7 @@ export const BUILTIN_TOOLS: Record<string, string[]> = {
     "read_skill_file",
     "update_skill",
     "create_skill",
+    "change_skill_scope",
     "offer_install_skill",
     "update_skill_from_source",
   ],
@@ -312,7 +313,11 @@ export const BUILTIN_TOOL_INFO: Record<string, { label: string; description: str
   update_skill: { label: "Fix skill", description: "Fixes a skill it loaded. A person's skill becomes a proposal." },
   create_skill: {
     label: "Create skill",
-    description: "Turns what it did into a skill of its own when a person asks. Shows in Skills, with Undo.",
+    description: "Creates a skill for the person who asked or for the whole team.",
+  },
+  change_skill_scope: {
+    label: "Change skill visibility",
+    description: "Moves a skill between personal and team at its author's request.",
   },
   offer_install_skill: {
     label: "Offer to install a skill",

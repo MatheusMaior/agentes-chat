@@ -4,6 +4,7 @@ export * from "./auth";
 export * from "./browser";
 export * from "./browser-devices";
 export * from "./calls";
+export * from "./captcha";
 export * from "./chat";
 export * from "./code";
 export * from "./connectors";

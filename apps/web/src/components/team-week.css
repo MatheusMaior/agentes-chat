@@ -290,6 +290,18 @@ label.tw__mark {
   .tw__go > .tw__chev {
     grid-area: 1 / 3;
   }
+  /* With a line under it, the title takes the chevron's room too and the chevron ends the line instead: at a large
+     chat text a title beside both wrapped two words a line. */
+  .tw__go:has(> .tw__text > .tw__line) .tw__title {
+    grid-column: 2 / -1;
+  }
+  .tw__go:has(> .tw__text > .tw__line) .tw__line {
+    grid-column: 1 / 3;
+  }
+  .tw__go:has(> .tw__text > .tw__line) > .tw__chev {
+    grid-area: 2 / 3;
+    align-self: center;
+  }
   .tw__place > .tw__ends {
     margin-inline-start: 0;
   }

@@ -133,7 +133,7 @@ describe("The inbox: every request of one agent at once", () => {
     state.approvals.splice(0, 1, ask("ap-a1", 4), ask("ap-a2", 3));
     await renderApp(`/org/${ORG_ID}/notifications`, { api: createFakeApi(state) });
     await settle(6);
-    const waiting = screen().getByRole("region", { name: "Esperando você" });
+    const waiting = screen().getByRole("region", { name: "Precisa da sua atenção" });
     const rows = [...waiting.querySelectorAll(".ap-agents__row")] as HTMLElement[];
     // Atlas has one request: its own card decides it.
     expect(rows.map((r) => r.querySelector(".ap-agents__who")?.textContent)).toEqual(["2 pedidos de Ada"]);

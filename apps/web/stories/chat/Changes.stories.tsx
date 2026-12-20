@@ -149,3 +149,79 @@ export const AskingDocked: StoryObj = screen(DM, {
     );
   },
 });
+
+/** A skill its author shared, followed by a new skill whose audience only the requester can choose. */
+export const SkillAudience: StoryObj = {
+  ...screen(DM, {
+    state: (s) => {
+      withRightHand(s);
+      const dm = seedDm(s, { type: "agent", id: LODI_ID }, { ago: 10, body: "Hi Lodi" });
+      const me = s.me?.user.id ?? "";
+      const person = { type: "person", id: me } as const;
+      const agent = { type: "agent", id: LODI_ID } as const;
+      s.messages.push(
+        said("m-share", person, "Share my weekly-report skill with the team.", 6, {}, dm),
+        said(
+          "m-shared",
+          agent,
+          "Everyone can find it in Skills now.",
+          5,
+          {
+            agentRunId: "r-share",
+            actions: [
+              {
+                ...receipt(me),
+                id: "act-share",
+                kind: "skill.scope_changed",
+                messageId: "m-shared",
+                target: { type: "skill", id: "s-weekly", title: "weekly-report" },
+                params: { name: "weekly-report", scope: "team" },
+                createdAt: ago(5),
+                undoableUntil: ago(5),
+              },
+            ],
+          },
+          dm,
+        ),
+        said("m-new", person, "Turn our release checklist into a skill too.", 3, {}, dm),
+        said(
+          "m-scope",
+          agent,
+          "",
+          2,
+          {
+            agentRunId: "r-scope",
+            meta: {
+              question: {
+                id: "q-scope",
+                agentId: LODI_ID,
+                runId: "r-scope",
+                channelId: dm,
+                threadId: null,
+                messageId: "m-scope",
+                text: "Who should be able to see and use the skill release-checklist?",
+                choices: ["Just me", "The whole team"],
+                requestedForUserId: me,
+                status: "open",
+                answer: null,
+                answeredByUserId: null,
+              },
+            },
+          },
+          dm,
+        ),
+      );
+      return s;
+    },
+    play: async () => {
+      await waitFor(
+        () => {
+          if (!document.querySelector('.ag-rcs a[href$="/skills/s-weekly"]')) throw new Error("missing skill link");
+          if (!document.querySelector(".rq")) throw new Error("missing audience question");
+        },
+        { timeout: 5000 },
+      );
+    },
+  }),
+  tags: ["narrow", "long-text"],
+};

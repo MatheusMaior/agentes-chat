@@ -61,23 +61,36 @@ pub fn parse(stdout: &[u8]) -> Option<(Vec<(String, bool)>, Vec<String>)> {
     let homes = value["homes"]
         .as_array()?
         .iter()
-        .filter_map(|h| Some((ids(&h["orgId"])?, h["new"].as_bool().unwrap_or(false))))
-        .collect();
+        .map(|h| Some((ids(&h["orgId"])?, h["new"].as_bool()?)))
+        .collect::<Option<Vec<_>>>()?;
     let gone = value["gone"].as_array().map(|g| g.iter().filter_map(ids).collect()).unwrap_or_default();
     Some((homes, gone))
 }
 
-/// One sync now, then the homes it wrote run and the gone ones stop. Nothing while the server here isn't up.
-pub fn sync_now(app: &AppHandle, rotate: &[String]) {
+/// A clean exit alone says nothing about the exchange: even a refused token exits with 0. A fresh owner
+/// may not have made a workspace yet, in which case a successful exchange really does have no homes.
+fn sync_answer(ran: &crate::Ran) -> Result<(Vec<(String, bool)>, Vec<String>), String> {
+    if ran.code != Some(0) || ran.cut.is_some() {
+        return Err(format!(
+            "computer sync ended with {:?} ({:?})",
+            ran.code, ran.cut
+        ));
+    }
+    parse(ran.out.as_bytes())
+        .ok_or_else(|| "the server didn't confirm this computer's connection".into())
+}
+
+/// One sync now, then the homes it wrote run and the gone ones stop. Setup needs to know if this failed.
+pub fn sync_now(app: &AppHandle, rotate: &[String]) -> Result<(), String> {
     let sync = app.state::<HostSync>();
     let _one = sync.running.lock().unwrap_or_else(|e| e.into_inner());
     if !local_server::is_running(app) {
-        return;
+        return Err("the server isn't running".into());
     }
     let (Some(folder), Some(runner), Ok(home)) = (local_server::folder(app), local_server::runner_binary(), app.path().home_dir()) else {
-        return;
+        return Err("the computer's files couldn't be found".into());
     };
-    let Some(server) = local_server::loopback(app) else { return };
+    let server = local_server::loopback(app).ok_or("the server has no local address")?;
     let mut command = Command::new(runner);
     command
         .args(["host", "--once", "--server", &server, "--token-file"])
@@ -90,8 +103,9 @@ pub fn sync_now(app: &AppHandle, rotate: &[String]) {
     for org in rotate {
         command.args(["--rotate", org]);
     }
-    let Ok(ran) = crate::run_program(&mut command, SYNC_WAIT, &|| local_server::cancelled(app)) else { return };
-    let Some((homes, gone)) = parse(ran.out.as_bytes()) else { return };
+    let ran = crate::run_program(&mut command, SYNC_WAIT, &|| local_server::cancelled(app))
+        .map_err(|e| format!("couldn't run the computer sync: {e}"))?;
+    let (homes, gone) = sync_answer(&ran)?;
     let runners = app.state::<crate::runners::Runners>();
     for org in &gone {
         let _ = runners.remove(app, org);
@@ -100,11 +114,19 @@ pub fn sync_now(app: &AppHandle, rotate: &[String]) {
     for org in rotate.iter().filter(|o| homes.iter().any(|(id, _)| id == *o)) {
         runners.restart(app, org);
     }
-    for (org, fresh) in homes {
-        if fresh && runners.has(&org) {
+    for (org, fresh) in &homes {
+        if *fresh && runners.has(org) {
             let _ = app.emit_to("popover", NEW_HOME_EVENT, org);
         }
     }
+    let running = runners.list();
+    if homes
+        .iter()
+        .any(|(id, _)| !running.iter().any(|r| r.running && &r.home_id == id))
+    {
+        return Err("a workspace's connection couldn't start".into());
+    }
+    Ok(())
 }
 
 /// A sync soon (the server answered, the site has a new organization).
@@ -138,7 +160,7 @@ pub fn start(app: &AppHandle) {
             local_server::check_reach(&app);
             local_server::ensure_served(&app);
             if woken || synced.is_none_or(|at| at.elapsed() >= EVERY) {
-                sync_now(&app, &[]);
+                let _ = sync_now(&app, &[]);
                 synced = Some(Instant::now());
             }
         }
@@ -158,12 +180,34 @@ mod tests {
 
     #[test]
     fn the_line_host_once_prints() {
-        let line = br#"{"status":"on","homes":[{"orgId":"0e7c1d2a-0000-4000-8000-000000000001","orgName":"Acme","machineId":"m","home":"/h","new":true},{"orgId":"../x","new":true}],"gone":["0e7c1d2a-0000-4000-8000-000000000002"]}"#;
+        let line = br#"{"status":"on","homes":[{"orgId":"0e7c1d2a-0000-4000-8000-000000000001","orgName":"Acme","machineId":"m","home":"/h","new":true}],"gone":["0e7c1d2a-0000-4000-8000-000000000002"]}"#;
         let (homes, gone) = parse(line).unwrap();
         assert_eq!(homes, vec![("0e7c1d2a-0000-4000-8000-000000000001".to_string(), true)]);
         assert_eq!(gone, vec!["0e7c1d2a-0000-4000-8000-000000000002".to_string()]);
         assert!(parse(br#"{"status":"refused","homes":[],"gone":[]}"#).is_none());
         assert!(parse(b"not json").is_none());
+        assert!(parse(br#"{"status":"on","homes":[{"orgId":"../x","new":true}]}"#).is_none());
+    }
+
+    #[test]
+    fn setup_waits_for_a_successful_exchange_even_before_the_first_workspace() {
+        let mut ran = crate::Ran {
+            code: Some(0),
+            cut: None,
+            err: String::new(),
+            out: r#"{"status":"on","homes":[],"gone":[]}"#.into(),
+        };
+        assert!(sync_answer(&ran).is_ok());
+        ran.code = Some(1);
+        assert!(sync_answer(&ran).is_err());
+        ran.code = Some(0);
+        ran.cut = Some(crate::Cut::TooLong);
+        assert!(sync_answer(&ran).is_err());
+        ran.cut = None;
+        for status in ["refused", "unreachable", "off", "no_token"] {
+            ran.out = json!({"status":status, "homes":[]}).to_string();
+            assert!(sync_answer(&ran).is_err());
+        }
     }
 
     #[test]

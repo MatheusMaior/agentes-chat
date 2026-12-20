@@ -189,16 +189,44 @@ The addendum of 2026-11-29 (§4) left the phone out of "Agentes na lista": its A
 sector. Whoever listed them apart on the web still found every agent in Mensagens diretas in the phone's Seções. Now:
 
 1. **The same choice on both.** The phone's Seções reads the person's `chatPrefs.agentList`. `dms`, the default, stays
-   as §8 says. `sections` lists it as the web does: the person's own sections, Canais, then Agentes (the DMs with
-   agents in no sector), then a part per sector, in the workspace's order of sectors, holding the DMs with its agents,
-   then Mensagens diretas with the people. Each part by latest activity, an empty one left out, no sector's mark.
-   Recentes groups nothing and stays as it was.
+   as §8 says. `sections`, while the person sees a sector (§3), lists it as the web does: the person's own sections,
+   Canais, then Agentes (the DMs with agents in no sector), then a part per sector, in the workspace's order of sectors,
+   holding the DMs with its agents, then Mensagens diretas with the people. Each part by latest activity, an empty one
+   left out, no sector's mark. Recentes groups nothing and stays as it was.
 2. **A sector's part is like a section's.** It opens and closes, remembered on the phone (`sector:<id>`); closed, it
    keeps the agents at work or that wrote to the person in sight, with one count. Agentes, like Canais and Mensagens
    diretas, keeps nothing in sight when closed.
-3. **Where the phone changes it.** Você › Personalizar Conversas, while Conversas shows Seções, has "Agentes na lista"
-   (Com as pessoas, Separados), the web's words and the web's setting: saved on the server, so it changes the web's
-   sidebar too. "Voltar ao padrão" puts back only what is kept on the phone.
+3. **Changed where the list is.** Conversas' view menu offers Setores after Recentes and Seções once the person sees a
+   sector: Seções with the agents apart. Picking Setores saves `sections`, picking Seções saves `dms`, Recentes changes
+   nothing (`homeViewChoices`, `homeViewChoiceOf`, `pickHomeView`). With no sector to show, Setores isn't offered,
+   Seções leaves the setting as it is and keeps the agents in Mensagens diretas, as its check says, even when the web
+   lists them apart: the phone has no other way to put them back (`listedSectors`). The web's sidebar has the same
+   choice in Mensagens diretas' ⋯ (and Agentes' ⋯, apart), after "Mostrar", besides Aparência. It is one setting on the
+   server, so changing it on one device changes the other's list too. It was first in Você › Personalizar Conversas,
+   two screens away and off by default, where someone looking for the sectors didn't find it.
 
-Code: phone `features/chats/logic.ts` (`sectorSections`, its `sectors`), `ChatsScreen.tsx`,
-`features/me/HomeLayoutPage.tsx`.
+Code: phone `features/chats/logic.ts` (`sectorSections`, its `sectors` from `listedSectors`; the view menu's choices),
+`ChatsScreen.tsx`, `features/me/HomeLayoutPage.tsx` (its list named as the view menu's check); web `Sidebar.tsx`
+(`listMenu`).
+
+## Addendum (2026-12-17): the foot is a voice panel across the whole sidebar
+
+1. **One foot across the column and the list.** On the full sidebar (not the rail) the foot spans the tool column and
+   the list: the column's tiles end over it. It holds the person's card and, while this tab is in a call or joining
+   one, the call's card over it. The rail keeps its foot in the list's place as before.
+2. **The person's card has the person's call audio and Settings.** After the name: the microphone and "Mute what you
+   hear" (every voice in a call silenced on this device, the microphone with them), each with a chevron that lists the
+   input or output devices, then the Settings gear. The column's gear shows only on the rail, so the sidebar has one.
+   The microphone and the sound only show where calls do. Out of a call they are what the next call starts with, kept
+   on the device (`call-audio.ts`). In a call, the line under the name says so.
+3. **The call's card.** Its state as it moves (Connecting…, Connected, Reconnecting…, Couldn't reconnect), three bars
+   from the connection's round trip (the milliseconds in their tip), the call's place (which opens the call), Leave,
+   then the camera and sharing the screen.
+4. **A personal workspace.** Its gear's line at the bottom gets the microphone and the sound before the gear, and the
+   call's card over them.
+5. **The phone.** No sidebar: the call screen's More has "Mute what you hear", and the line over the tabs says
+   Connecting… while the call joins.
+
+Code: `apps/web/src/calls/VoicePanel.tsx`, kit `VoicePanel.tsx` (`VoiceToggle`, `VoiceConnection`), `CallProvider.tsx`
+(`toggleDeafen`, `setDevice`, `rtt`), `media-room.ts` and `media-sfu.ts` (`setDevice`, `rtt`), phone `session.ts`
+(`setDeafened`).

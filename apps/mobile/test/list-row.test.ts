@@ -195,9 +195,11 @@ describe("the app's other rows keep what leads them on the first line of words t
     expect(grouped).toMatch(/\{chevron && !ANDROID \? \(\s*<View style=\{\[onLine\(ROW_MARK\.disclosure\), dim\]\}>/);
   });
 
-  test("a card's row: a subtitle that wraps tops the lead and keeps the meta and the chevron on the title's line", () => {
+  test("a card's row keeps the meta and chevron on the first line when the title or subtitle wraps", () => {
     const row = src("ui/Row.tsx");
-    expect(row).toContain("const tall = subtitleLines > 1 || Boolean(below);");
+    expect(row).toContain("titleLines = 1,");
+    expect(row).toContain("numberOfLines={titleLines}");
+    expect(row).toContain("const tall = titleLines !== 1 || subtitleLines !== 1 || Boolean(below);");
     expect(row).toContain('alignItems: tall ? "flex-start" : "center",');
     expect(row).toContain("<View style={line ? leadBox(line, ROW_MARK.disclosure) : null}>");
   });
