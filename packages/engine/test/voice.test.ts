@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import {
   channelTopic,
   createMemoryBlobStore,
+  createSpeechEngine,
   type RealtimeEvent,
   type SpeechEngine,
   SpeechError,
@@ -34,11 +35,11 @@ import {
   sweepExpiredVoice,
   transcribeVoiceClip,
   VOICE_NO_ENGINE_BODY,
-  VOICE_NO_WORDS_BODY,
   type VoiceDeps,
   type VoiceLimits,
   voiceAllowed,
   voiceClipAudio,
+  voiceFailureBody,
   voiceOf,
   voiceStatusText,
 } from "../src";
@@ -480,8 +481,61 @@ describe("when there are no words", () => {
     expect((await clipOf(clipId)).status).toBe("pending");
     await transcribeVoiceClip(deps, clipId, { finalAttempt: true });
     const message = await messageOf(clipId);
-    expect(message?.body).toBe(VOICE_NO_WORDS_BODY);
+    expect(message?.body).toBe(voiceFailureBody({ provider: "groq", category: "unavailable" }));
     expect(voiceOf(message?.meta)?.noWords).toBe(true);
+  });
+
+  test("HTTP 400 invalid_api_key and refused audio produce sanitized diagnostics without raw body, key or terms", async () => {
+    f = await setup();
+    const rawSecret = "raw-provider-secret-999";
+    const apiKey = "xi-secret-key-888";
+    const authFetch = (async () =>
+      Response.json(
+        { detail: { status: "invalid_api_key", message: `Invalid key ${apiKey} ${rawSecret}` } },
+        { status: 400 },
+      )) as unknown as typeof globalThis.fetch;
+    const authEngine = createSpeechEngine("elevenlabs", { apiKey }, { fetch: authFetch });
+    if (!authEngine) throw new Error("expected engine");
+    const authDeps = voiceDeps([authEngine]);
+    const authClip = await accept(authDeps);
+    await transcribeVoiceClip(authDeps, authClip.clipId, { finalAttempt: false });
+    const authMsg = await messageOf(authClip.clipId);
+    expect(authMsg?.body).toBe(voiceFailureBody({ provider: "elevenlabs", category: "auth" }));
+    expect(authMsg?.body).not.toContain(rawSecret);
+    expect(authMsg?.body).not.toContain(apiKey);
+    expect(authMsg?.body).not.toContain(f.agent.name);
+    expect(voiceOf(authMsg?.meta)?.noWords).toBe(true);
+
+    const refusedFetch = (async () =>
+      Response.json(
+        { detail: { status: "invalid_audio", message: `Bad clip ${rawSecret}` } },
+        { status: 400 },
+      )) as unknown as typeof globalThis.fetch;
+    const refusedEngine = createSpeechEngine("elevenlabs", { apiKey }, { fetch: refusedFetch });
+    if (!refusedEngine) throw new Error("expected engine");
+    const refusedDeps = voiceDeps([refusedEngine]);
+    const refusedClip = await accept(refusedDeps);
+    await transcribeVoiceClip(refusedDeps, refusedClip.clipId, { finalAttempt: false });
+    const refusedMsg = await messageOf(refusedClip.clipId);
+    expect(refusedMsg?.body).toBe(voiceFailureBody({ provider: "elevenlabs", category: "refused" }));
+    expect(refusedMsg?.body).not.toContain(rawSecret);
+    expect(refusedMsg?.body).not.toContain(apiKey);
+    expect(voiceOf(refusedMsg?.meta)?.noWords).toBe(true);
+  });
+
+  test("an auth failure on the first provider falls back to a working second provider", async () => {
+    f = await setup();
+    const badFetch = (async () =>
+      Response.json({ detail: { status: "invalid_api_key" } }, { status: 400 })) as unknown as typeof globalThis.fetch;
+    const okFetch = (async () => Response.json({ text: "bom dia" })) as unknown as typeof globalThis.fetch;
+    const first = createSpeechEngine("elevenlabs", { apiKey: "bad-key" }, { fetch: badFetch });
+    const second = createSpeechEngine("groq", { apiKey: "good-key" }, { fetch: okFetch });
+    if (!first || !second) throw new Error("expected engines");
+    const deps = voiceDeps([first, second]);
+    const { clipId } = await accept(deps);
+    await transcribeVoiceClip(deps, clipId, { finalAttempt: false });
+    expect((await messageOf(clipId))?.body).toBe("bom dia");
+    expect((await clipOf(clipId)).engine).toBe("groq");
   });
 });
 
@@ -541,7 +595,7 @@ describe("typed text and files beside the take", () => {
     const { clipId } = await accept(deps, { text: "veja a tela" });
     await transcribeVoiceClip(deps, clipId, { finalAttempt: true });
     const message = await messageOf(clipId);
-    expect(message?.body).toBe(`veja a tela\n\n${VOICE_NO_WORDS_BODY}`);
+    expect(message?.body).toBe(`veja a tela\n\n${voiceFailureBody({ provider: "groq", category: "unavailable" })}`);
     expect(voiceOf(message?.meta)).toMatchObject({ text: "veja a tela", noWords: true });
     // Apps that predate the typed text hide a `noWords` body: this one holds the typed text, so they show it whole.
     expect(message?.meta.voice).not.toHaveProperty("noWords");
@@ -788,23 +842,71 @@ describe("the owner's provider", () => {
     return createSpeechSettings({ db: f.db, keyWrapper, keyWrappers: [keyWrapper], envEngines, fetch });
   };
 
-  test("a refused key is never kept; an accepted one goes first and is never returned", async () => {
+  test("a refused key is never kept (401, 400 invalid_api_key, 400 refused, 503); only a 200 probe saves as ok", async () => {
     f = await setup();
-    let status = 401;
-    const fetch = (async () =>
-      status === 200
-        ? Response.json({ text: "" })
-        : new Response("no", { status })) as unknown as typeof globalThis.fetch;
+    let answer: () => Response = () => new Response("no", { status: 401 });
+    const fetch = (async () => answer()) as unknown as typeof globalThis.fetch;
     const speech = settings(fetch, [engine("oi")]);
     await speech.ready();
-    await expect(speech.save({ provider: "elevenlabs", apiKey: "bad-key-123" }, f.owner.id)).rejects.toMatchObject({
+
+    // 401 unauthorized: rejected, nothing written to DB.
+    await expect(speech.save({ provider: "elevenlabs", apiKey: "bad-key-401" }, f.owner.id)).rejects.toMatchObject({
       code: "speech_key_invalid",
     });
     expect((await speech.view()).state).toBe("off");
-    status = 200;
+    expect(await f.db.select().from(schema.instanceSecrets)).toHaveLength(0);
+
+    // HTTP 400 with ElevenLabs structured invalid_api_key: rejected, nothing written to DB.
+    answer = () =>
+      Response.json({ detail: { status: "invalid_api_key", message: "Invalid API key" } }, { status: 400 });
+    await expect(speech.save({ provider: "elevenlabs", apiKey: "bad-key-400" }, f.owner.id)).rejects.toMatchObject({
+      code: "speech_key_invalid",
+    });
+    expect((await speech.view()).state).toBe("off");
+    expect(await f.db.select().from(schema.instanceSecrets)).toHaveLength(0);
+
+    // HTTP 400 non-auth refusal on remote provider: no proof of valid key, must not save.
+    answer = () => Response.json({ detail: { status: "invalid_audio", message: "bad audio" } }, { status: 400 });
+    await expect(speech.save({ provider: "elevenlabs", apiKey: "unverified-400" }, f.owner.id)).rejects.toMatchObject({
+      code: "speech_key_invalid",
+    });
+    expect((await speech.view()).state).toBe("off");
+    expect(await f.db.select().from(schema.instanceSecrets)).toHaveLength(0);
+
+    // HTTP 503 unavailable on remote provider: no proof of valid key, must not save.
+    answer = () => new Response("service unavailable", { status: 503 });
+    await expect(speech.save({ provider: "elevenlabs", apiKey: "unverified-503" }, f.owner.id)).rejects.toMatchObject({
+      code: "speech_key_invalid",
+    });
+    expect((await speech.view()).state).toBe("off");
+    expect(await f.db.select().from(schema.instanceSecrets)).toHaveLength(0);
+
+    // HTTP 200 JSON without a string `text` field: invalid response, must not save.
+    answer = () => Response.json({ ok: true });
+    await expect(
+      speech.save({ provider: "elevenlabs", apiKey: "unverified-200-no-text" }, f.owner.id),
+    ).rejects.toMatchObject({
+      code: "speech_key_invalid",
+    });
+    expect((await speech.view()).state).toBe("off");
+    expect(await f.db.select().from(schema.instanceSecrets)).toHaveLength(0);
+
+    // HTTP 200 JSON with non-string `text` field: invalid response, must not save.
+    answer = () => Response.json({ text: null });
+    await expect(
+      speech.save({ provider: "elevenlabs", apiKey: "unverified-200-null-text" }, f.owner.id),
+    ).rejects.toMatchObject({
+      code: "speech_key_invalid",
+    });
+    expect((await speech.view()).state).toBe("off");
+    expect(await f.db.select().from(schema.instanceSecrets)).toHaveLength(0);
+
+    // HTTP 200 silence probe (`text: ""`): accepted and saved.
+    answer = () => Response.json({ text: "" });
     const view = await speech.save({ provider: "elevenlabs", apiKey: "good-key-1234" }, f.owner.id);
     expect(view).toMatchObject({ provider: "elevenlabs", hint: "1234", state: "ok" });
     expect(JSON.stringify(view)).not.toContain("good-key");
+    expect(await f.db.select().from(schema.instanceSecrets)).toHaveLength(1);
     expect(speech.chain().map((e) => e.id)).toEqual(["elevenlabs", "groq"]);
     expect((await speech.remove()).state).toBe("off");
     expect(speech.chain().map((e) => e.id)).toEqual(["groq"]);

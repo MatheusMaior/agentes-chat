@@ -1,5 +1,5 @@
-import type { BlobStore, BlobStoreResolver, PubSub, SpeechEngine } from "@agenteschat/adapters";
-import { audioExtensionOf, firstWords, typingTopic } from "@agenteschat/adapters";
+import type { BlobStore, BlobStoreResolver, PubSub, SpeechEngine, SpeechFailure } from "@agenteschat/adapters";
+import { audioExtensionOf, firstWords, SpeechError, speechFailureOf, typingTopic } from "@agenteschat/adapters";
 import {
   and,
   asc,
@@ -56,6 +56,10 @@ const VOICE_ATTEMPTS = 4;
 const DAY_MS = 24 * 3600_000;
 /** What an agent reads when no engine could make out the words. */
 export const VOICE_NO_WORDS_BODY = "(voice message: the words could not be made out)";
+/** Sanitized terminal diagnostic for a voice message that could not be transcribed. */
+export function voiceFailureBody(failure: SpeechFailure): string {
+  return `(voice message: the words could not be made out; provider: ${failure.provider}, category: ${failure.category})`;
+}
 /** What an agent reads of a recording made while nothing on this server turns voice into text. */
 export const VOICE_NO_ENGINE_BODY =
   "(a voice message, and this server has no speech-to-text, so you can't hear it: tell the person, and that typing it works)";
@@ -330,7 +334,7 @@ async function wordsOf(
   deps: VoiceDeps,
   clip: Clip,
   audio: Uint8Array,
-): Promise<{ engine: SpeechEngine; text: string } | null> {
+): Promise<{ engine: SpeechEngine; text: string }> {
   const terms = await namesFor(deps.db, clip.orgId);
   const input = {
     audio,
@@ -386,7 +390,8 @@ export async function transcribeVoiceClip(deps: VoiceDeps, clipId: string, optio
   const place = await deps.blobs.forConfig(clip.orgId, clip.storageConfigId);
   const stored = await place.get(clip.blobKey);
   if (!stored) return dropClip(deps, clip, "refused");
-  let words: Awaited<ReturnType<typeof wordsOf>> = null;
+  let words: { engine: SpeechEngine; text: string } | null = null;
+  let failure: SpeechFailure | null = null;
   // No engine at all: nothing to wait for, the recording goes now as audio.
   const noEngine = deps.engines().length === 0;
   if (!noEngine) {
@@ -394,7 +399,9 @@ export async function transcribeVoiceClip(deps: VoiceDeps, clipId: string, optio
     try {
       words = await wordsOf(deps, clip, stored.body);
     } catch (error) {
-      if (!options.finalAttempt) throw error;
+      const terminal = error instanceof SpeechError && (error.reason === "refused" || error.reason === "auth");
+      if (!options.finalAttempt && !terminal) throw error;
+      failure = speechFailureOf(error);
     } finally {
       await recorded();
     }
@@ -412,7 +419,13 @@ export async function transcribeVoiceClip(deps: VoiceDeps, clipId: string, optio
   };
   // Typed first, so agents, mentions and search read both: the apps show `meta.voice.text` as text, the rest as words.
   // The typed text may use the whole length a message has: the words then keep what is left of it.
-  const spoken = words ? words.text : noEngine ? VOICE_NO_ENGINE_BODY : VOICE_NO_WORDS_BODY;
+  const spoken = words
+    ? words.text
+    : noEngine
+      ? VOICE_NO_ENGINE_BODY
+      : failure
+        ? voiceFailureBody(failure)
+        : VOICE_NO_WORDS_BODY;
   const said = typed ? spoken.slice(0, Math.max(0, MAX_MESSAGE_LENGTH - typed.length - 2)) : spoken;
   const { keyHidden, ...via } = clip.via ?? {};
   let message: Awaited<ReturnType<typeof postPersonMessage>>;

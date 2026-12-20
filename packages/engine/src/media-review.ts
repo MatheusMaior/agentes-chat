@@ -1,4 +1,4 @@
-import { firstWords, type SpeechEngine } from "@agenteschat/adapters";
+import { firstWords, type SpeechEngine, speechFailureOf } from "@agenteschat/adapters";
 import { clockOf } from "./format";
 
 /**
@@ -142,9 +142,10 @@ export async function transcriptLines(
         const durationMs = Math.round((stretch[1] - stretch[0]) * 1000);
         const input = { audio, contentType: "audio/mp4", language: null, terms: [], orgId, durationMs };
         const words = await firstWords(engines, input, 30_000);
-        lines[i] = `${at} ${words === null ? "(the speech service refused it)" : words.text || "(no words made out)"}`;
+        lines[i] = `${at} ${words.text || "(no words made out)"}`;
       } catch (error) {
-        lines[i] = `${at} (couldn't be transcribed: ${error instanceof Error ? error.message : String(error)})`;
+        const failure = speechFailureOf(error);
+        lines[i] = `${at} (couldn't be transcribed; provider: ${failure.provider}, category: ${failure.category})`;
       }
     }
   };

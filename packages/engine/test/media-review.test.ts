@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import type { SpeechEngine } from "@agenteschat/adapters";
+import { createSpeechEngine, type SpeechEngine, type SpeechFetch } from "@agenteschat/adapters";
 import { eq, schema } from "@agenteschat/db";
 import { drainOutbox, postPersonMessage, type ToolContext } from "../src";
-import { frameTimes, isSilent, parseProbe, parseSilences, speechStretches } from "../src/media-review";
+import { frameTimes, isSilent, parseProbe, parseSilences, speechStretches, transcriptLines } from "../src/media-review";
 import { type Fixture, setup } from "./fixtures";
 import { connectedComputer } from "./machine-fixtures";
 
@@ -50,6 +50,79 @@ describe("the pieces", () => {
       [40, 64],
     ]);
     expect(speechStretches(5, 15, [])).toEqual([[5, 15]]);
+  });
+
+  test("transcriptLines reports sanitized provider and category on failures and preserves silence and fallback", async () => {
+    const audio = async () => new Uint8Array([1, 2, 3]);
+    const stretches: [number, number][] = [[0, 20]];
+    const rawDetail = "raw-vendor-body-secret-key";
+
+    const makeEngine = (provider: "elevenlabs" | "groq", res: () => Response) => {
+      const fetch = (async () => res()) as unknown as SpeechFetch;
+      const e = createSpeechEngine(provider, { apiKey: "secret-key-123" }, { fetch });
+      if (!e) throw new Error("expected engine");
+      return e;
+    };
+
+    const authLines = await transcriptLines(
+      [
+        makeEngine("elevenlabs", () =>
+          Response.json({ detail: { status: "invalid_api_key", message: rawDetail } }, { status: 400 }),
+        ),
+      ],
+      stretches,
+      [],
+      audio,
+      "org-1",
+    );
+    expect(authLines).toEqual(["[0:00–0:20] (couldn't be transcribed; provider: elevenlabs, category: auth)"]);
+    expect(authLines[0]).not.toContain(rawDetail);
+    expect(authLines[0]).not.toContain("secret-key");
+
+    const refusedLines = await transcriptLines(
+      [
+        makeEngine("elevenlabs", () =>
+          Response.json({ detail: { status: "invalid_audio", message: rawDetail } }, { status: 400 }),
+        ),
+      ],
+      stretches,
+      [],
+      audio,
+      "org-1",
+    );
+    expect(refusedLines).toEqual(["[0:00–0:20] (couldn't be transcribed; provider: elevenlabs, category: refused)"]);
+    expect(refusedLines[0]).not.toContain(rawDetail);
+
+    const unavailableLines = await transcriptLines(
+      [makeEngine("groq", () => new Response(rawDetail, { status: 503 }))],
+      stretches,
+      [],
+      audio,
+      "org-1",
+    );
+    expect(unavailableLines).toEqual(["[0:00–0:20] (couldn't be transcribed; provider: groq, category: unavailable)"]);
+    expect(unavailableLines[0]).not.toContain(rawDetail);
+
+    const fallbackLines = await transcriptLines(
+      [
+        makeEngine("groq", () => new Response("down", { status: 503 })),
+        makeEngine("elevenlabs", () => Response.json({ text: "olá mundo" })),
+      ],
+      stretches,
+      [],
+      audio,
+      "org-1",
+    );
+    expect(fallbackLines).toEqual(["[0:00–0:20] olá mundo"]);
+
+    const silentLines = await transcriptLines(
+      [makeEngine("elevenlabs", () => Response.json({ text: "   " }))],
+      stretches,
+      [],
+      audio,
+      "org-1",
+    );
+    expect(silentLines).toEqual(["[0:00–0:20] (no words made out)"]);
   });
 });
 

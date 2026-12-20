@@ -35,30 +35,64 @@ export interface SpeechEngine {
   warm?(orgId: string): void;
 }
 
+export type SpeechErrorReason = "auth" | "busy" | "refused";
+export type SpeechFailureCategory = "auth" | "unavailable" | "refused";
+
+export interface SpeechFailure {
+  provider: SpeechProviderId | "unknown";
+  category: SpeechFailureCategory;
+}
+
 /** `auth`: the key was refused, and retrying can't help. `busy`: try again or use the next engine. */
 export class SpeechError extends Error {
   constructor(
-    readonly reason: "auth" | "busy" | "refused",
+    readonly reason: SpeechErrorReason,
     message: string,
+    readonly provider?: SpeechProviderId,
   ) {
     super(message);
     this.name = "SpeechError";
   }
 }
 
+const errorProviders = new WeakMap<object, SpeechProviderId>();
+
+/** Sanitized failure summary with closed provider and category enums: never carries raw responses, audio, terms or keys. */
+export function speechFailureOf(error: unknown, fallbackProvider?: SpeechProviderId): SpeechFailure {
+  const rawProvider =
+    error instanceof SpeechError
+      ? (error.provider ?? errorProviders.get(error))
+      : error && typeof error === "object"
+        ? errorProviders.get(error)
+        : undefined;
+  const provider =
+    rawProvider && SPEECH_PROVIDER_SET.has(rawProvider)
+      ? rawProvider
+      : fallbackProvider && SPEECH_PROVIDER_SET.has(fallbackProvider)
+        ? fallbackProvider
+        : "unknown";
+  if (error instanceof SpeechError) {
+    const category: SpeechFailureCategory =
+      error.reason === "auth" ? "auth" : error.reason === "refused" ? "refused" : "unavailable";
+    return { provider, category };
+  }
+  return { provider, category: "unavailable" };
+}
+
 /**
  * The words of audio from the first of `engines` that answers (`alone`: ms an engine works by itself before the next
- * starts beside it); null when every engine refused it, a throw when none could try.
+ * starts beside it). Rejects with the most actionable failure (`busy` > `auth` > `refused`), preserving which engine failed.
  */
 export function firstWords(
   engines: SpeechEngine[],
   input: SpeechFileInput,
   alone: number,
-): Promise<{ engine: SpeechEngine; text: string } | null> {
+): Promise<{ engine: SpeechEngine; text: string }> {
   return new Promise((resolve, reject) => {
-    // The last failure that a retry may get past: one engine busy is worth a retry even when the others refused.
-    let last: unknown = null;
-    let refused = false;
+    // One engine busy is worth a retry even when another refused; auth and refused stay terminal with their provider.
+    let lastBusy: unknown = null;
+    let lastAuth: SpeechError | null = null;
+    let lastRefused: SpeechError | null = null;
     let next = 0;
     let working = 0;
     let done = false;
@@ -70,8 +104,7 @@ export function firstWords(
       if (!engine) {
         if (working > 0) return;
         done = true;
-        if (refused && !last) resolve(null);
-        else reject(last ?? new Error("no speech engine on this server"));
+        reject(lastBusy ?? lastAuth ?? lastRefused ?? new Error("no speech engine on this server"));
         return;
       }
       working++;
@@ -85,8 +118,12 @@ export function firstWords(
         },
         (error: unknown) => {
           working--;
-          if (error instanceof SpeechError && error.reason === "refused") refused = true;
-          else last = error;
+          if (error && typeof error === "object" && !errorProviders.has(error)) {
+            errorProviders.set(error, engine.id);
+          }
+          if (error instanceof SpeechError && error.reason === "refused") lastRefused = error;
+          else if (error instanceof SpeechError && error.reason === "auth") lastAuth = error;
+          else lastBusy = error;
           start();
         },
       );
@@ -100,6 +137,7 @@ export type SpeechFetch = typeof fetch;
 
 export const SPEECH_PROVIDERS = ["assemblyai", "elevenlabs", "soniox", "groq", "openai", "local", "deepinfra"] as const;
 export type SpeechProviderId = (typeof SPEECH_PROVIDERS)[number];
+const SPEECH_PROVIDER_SET: ReadonlySet<string> = new Set(SPEECH_PROVIDERS);
 
 export interface SpeechCredentials {
   /** Optional only for `local`, whose server may take none. */
@@ -130,13 +168,81 @@ const MAX_PROMPT_TERMS = 40;
 
 const defaultSleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
-/** A failed answer as an error that says whether another try can work. Never carries the key. */
-async function refuse(res: Response, name: string): Promise<SpeechError> {
-  const detail = (await res.text().catch(() => "")).slice(0, 200);
-  const text = `${name} answered ${res.status}: ${detail}`;
-  if (res.status === 401 || res.status === 403) return new SpeechError("auth", text);
-  if (res.status === 402 || res.status === 429 || res.status >= 500) return new SpeechError("busy", text);
-  return new SpeechError("refused", text);
+/** Structured error identifiers that prove a credential failure even when the provider answers HTTP 400. */
+const AUTH_ERROR_CODES = new Set([
+  "invalid_api_key",
+  "api_key_invalid",
+  "invalid_token",
+  "invalid_auth",
+  "authentication_error",
+  "unauthorized",
+  "missing_permissions",
+]);
+
+function structuredCodesFromObject(obj: Record<string, unknown>): string[] {
+  const out: string[] = [];
+  const take = (value: unknown) => {
+    if (typeof value === "string" && value.trim()) out.push(value.trim().toLowerCase());
+  };
+  const takeFrom = (node: unknown) => {
+    if (!node || typeof node !== "object") return;
+    const rec = node as Record<string, unknown>;
+    take(rec.status);
+    take(rec.code);
+    take(rec.type);
+    take(rec.error_code);
+    take(rec.error_type);
+  };
+  takeFrom(obj);
+  if (typeof obj.error === "string") take(obj.error);
+  else takeFrom(obj.error);
+  takeFrom(obj.detail);
+  return out;
+}
+
+function structuredErrorCodes(raw: string): string[] {
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("{")) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return [];
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return [];
+  return structuredCodesFromObject(parsed as Record<string, unknown>);
+}
+
+/** Validates ElevenLabs' JSON transcript payload: requires `text` to be a string (including `""` for silence). */
+async function readElevenLabsTranscript(res: Response): Promise<{ text: string }> {
+  let payload: unknown;
+  try {
+    payload = await res.json();
+  } catch {
+    throw new SpeechError("busy", "ElevenLabs returned an invalid transcript response (busy)", "elevenlabs");
+  }
+  if (payload && typeof payload === "object" && !Array.isArray(payload)) {
+    const rec = payload as Record<string, unknown>;
+    if (typeof rec.text === "string") return { text: rec.text };
+    const reason: SpeechErrorReason = structuredCodesFromObject(rec).some((code) => AUTH_ERROR_CODES.has(code))
+      ? "auth"
+      : "busy";
+    throw new SpeechError(reason, `ElevenLabs returned an invalid transcript response (${reason})`, "elevenlabs");
+  }
+  throw new SpeechError("busy", "ElevenLabs returned an invalid transcript response (busy)", "elevenlabs");
+}
+
+/** A failed answer as an error that says whether another try can work. Never carries the key or raw response body. */
+async function refuse(res: Response, provider: SpeechProviderId, name: string): Promise<SpeechError> {
+  const raw = await res.text().catch(() => "");
+  const codes = structuredErrorCodes(raw);
+  const reason: SpeechErrorReason =
+    res.status === 401 || res.status === 403 || codes.some((code) => AUTH_ERROR_CODES.has(code))
+      ? "auth"
+      : res.status === 402 || res.status === 429 || res.status >= 500
+        ? "busy"
+        : "refused";
+  return new SpeechError(reason, `${name} answered ${res.status} (${reason})`, provider);
 }
 
 /** Up to `max` distinct terms of at most `words` words, without the characters providers refuse. */
@@ -187,13 +293,13 @@ const fileOf = (input: SpeechFileInput) =>
   });
 
 /** Waits for a job a provider runs in the background; `read` answers null while it isn't done. */
-async function poll<T>(read: () => Promise<T | null>, options: SpeechOptions): Promise<T> {
+async function poll<T>(read: () => Promise<T | null>, options: SpeechOptions, provider?: SpeechProviderId): Promise<T> {
   const sleep = options.sleep ?? defaultSleep;
   const deadline = Date.now() + (options.timeoutMs ?? TIMEOUT_MS);
   for (;;) {
     const done = await read();
     if (done !== null) return done;
-    if (Date.now() > deadline) throw new SpeechError("busy", "the provider took too long");
+    if (Date.now() > deadline) throw new SpeechError("busy", "the provider took too long", provider);
     await sleep(POLL_MS);
   }
 }
@@ -214,7 +320,7 @@ function assemblyAi(apiKey: string, options: SpeechOptions): SpeechEngine {
         headers: { ...headers, "content-type": "application/octet-stream" },
         body: input.audio as Uint8Array<ArrayBuffer>,
       });
-      if (!upload.ok) throw await refuse(upload, "AssemblyAI");
+      if (!upload.ok) throw await refuse(upload, "assemblyai", "AssemblyAI");
       const { upload_url: audioUrl } = (await upload.json()) as { upload_url: string };
       const terms = cleanTerms(input.terms, MAX_TERMS, 6);
       const created = await http(`${base}/transcript`, {
@@ -226,19 +332,23 @@ function assemblyAi(apiKey: string, options: SpeechOptions): SpeechEngine {
           ...(terms.length > 0 ? { keyterms_prompt: terms } : {}),
         }),
       });
-      if (!created.ok) throw await refuse(created, "AssemblyAI");
+      if (!created.ok) throw await refuse(created, "assemblyai", "AssemblyAI");
       const { id } = (await created.json()) as { id: string };
-      return poll(async () => {
-        const res = await http(`${base}/transcript/${id}`, { headers });
-        if (!res.ok) throw await refuse(res, "AssemblyAI");
-        const job = (await res.json()) as { status: string; text?: string | null; error?: string };
-        if (job.status === "error") {
-          // Nothing said at all is an answer, not a failure.
-          if (/no spoken audio/i.test(job.error ?? "")) return { text: "" };
-          throw new SpeechError("refused", `AssemblyAI: ${job.error ?? "failed"}`);
-        }
-        return job.status === "completed" ? { text: job.text ?? "" } : null;
-      }, options);
+      return poll(
+        async () => {
+          const res = await http(`${base}/transcript/${id}`, { headers });
+          if (!res.ok) throw await refuse(res, "assemblyai", "AssemblyAI");
+          const job = (await res.json()) as { status: string; text?: string | null; error?: string };
+          if (job.status === "error") {
+            // Nothing said at all is an answer, not a failure.
+            if (/no spoken audio/i.test(job.error ?? "")) return { text: "" };
+            throw new SpeechError("refused", "AssemblyAI refused the recording", "assemblyai");
+          }
+          return job.status === "completed" ? { text: job.text ?? "" } : null;
+        },
+        options,
+        "assemblyai",
+      );
     },
   };
 }
@@ -262,9 +372,8 @@ function elevenLabs(apiKey: string, options: SpeechOptions): SpeechEngine {
         headers: { "xi-api-key": apiKey },
         body: form,
       });
-      if (!res.ok) throw await refuse(res, "ElevenLabs");
-      const { text } = (await res.json()) as { text?: string };
-      return { text: text ?? "" };
+      if (!res.ok) throw await refuse(res, "elevenlabs", "ElevenLabs");
+      return readElevenLabsTranscript(res);
     },
   };
 }
@@ -282,7 +391,7 @@ function soniox(apiKey: string, options: SpeechOptions): SpeechEngine {
       const form = new FormData();
       form.set("file", fileOf(input));
       const upload = await http(`${base}/files`, { method: "POST", headers, body: form });
-      if (!upload.ok) throw await refuse(upload, "Soniox");
+      if (!upload.ok) throw await refuse(upload, "soniox", "Soniox");
       const { id: fileId } = (await upload.json()) as { id: string };
       try {
         const terms = cleanTerms(input.terms, MAX_TERMS, 6);
@@ -296,20 +405,24 @@ function soniox(apiKey: string, options: SpeechOptions): SpeechEngine {
             ...(terms.length > 0 ? { context: { terms } } : {}),
           }),
         });
-        if (!created.ok) throw await refuse(created, "Soniox");
+        if (!created.ok) throw await refuse(created, "soniox", "Soniox");
         const { id } = (await created.json()) as { id: string };
         try {
-          return await poll(async () => {
-            const res = await http(`${base}/transcriptions/${id}`, { headers });
-            if (!res.ok) throw await refuse(res, "Soniox");
-            const job = (await res.json()) as { status: string; error_message?: string | null };
-            if (job.status === "error") throw new SpeechError("refused", `Soniox: ${job.error_message ?? "failed"}`);
-            if (job.status !== "completed") return null;
-            const words = await http(`${base}/transcriptions/${id}/transcript`, { headers });
-            if (!words.ok) throw await refuse(words, "Soniox");
-            const { text } = (await words.json()) as { text?: string };
-            return { text: text ?? "" };
-          }, options);
+          return await poll(
+            async () => {
+              const res = await http(`${base}/transcriptions/${id}`, { headers });
+              if (!res.ok) throw await refuse(res, "soniox", "Soniox");
+              const job = (await res.json()) as { status: string; error_message?: string | null };
+              if (job.status === "error") throw new SpeechError("refused", "Soniox refused the recording", "soniox");
+              if (job.status !== "completed") return null;
+              const words = await http(`${base}/transcriptions/${id}/transcript`, { headers });
+              if (!words.ok) throw await refuse(words, "soniox", "Soniox");
+              const { text } = (await words.json()) as { text?: string };
+              return { text: text ?? "" };
+            },
+            options,
+            "soniox",
+          );
         } finally {
           await http(`${base}/transcriptions/${id}`, { method: "DELETE", headers }).catch(() => undefined);
         }
@@ -367,11 +480,15 @@ function openAiFormat(
         });
       } catch (error) {
         if (error instanceof Error && error.name === "TimeoutError") {
-          throw new SpeechError("busy", `${config.label} gave no answer within ${Math.round(limitMs / 1000)} s`);
+          throw new SpeechError(
+            "busy",
+            `${config.label} gave no answer within ${Math.round(limitMs / 1000)} s`,
+            config.id,
+          );
         }
         throw error;
       }
-      if (!res.ok) throw await refuse(res, config.label);
+      if (!res.ok) throw await refuse(res, config.id, config.label);
       const { text } = (await res.json()) as { text?: string };
       return { text: text ?? "" };
     },
