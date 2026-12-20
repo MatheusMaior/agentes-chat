@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { cleanTerms, createSpeechEngine, SpeechError, type SpeechFetch, silentWav } from "../src/speech";
+import {
+  cleanTerms,
+  createSpeechEngine,
+  firstWords,
+  SpeechError,
+  type SpeechFetch,
+  silentWav,
+  speechFailureOf,
+} from "../src/speech";
 
 type Call = { url: string; init?: RequestInit };
 
@@ -186,7 +194,7 @@ describe("providers", () => {
 });
 
 describe("errors", () => {
-  test("say whether another try can work, and never carry the key", async () => {
+  test("say whether another try can work, and never carry the key or raw body", async () => {
     for (const provider of ["elevenlabs", "deepinfra"] as const) {
       for (const [status, reason] of [
         [401, "auth"],
@@ -195,15 +203,71 @@ describe("errors", () => {
         [503, "busy"],
         [400, "refused"],
       ] as const) {
-        const f = fake(new Response("nope", { status }));
+        const f = fake(new Response("raw-secret-payload-secret-key", { status }));
         const error = await createSpeechEngine(provider, { apiKey: "secret-key" }, options(f))
           ?.file(input)
           .catch((e) => e);
         expect(error).toBeInstanceOf(SpeechError);
         expect((error as SpeechError).reason).toBe(reason);
+        expect((error as SpeechError).provider).toBe(provider);
         expect((error as SpeechError).message).not.toContain("secret-key");
+        expect((error as SpeechError).message).not.toContain("raw-secret-payload");
       }
     }
+  });
+
+  test("classifies structured invalid_api_key as auth even on HTTP 400, while keeping non-auth 400 refused", async () => {
+    const elevenAuth = fake(
+      Response.json(
+        { detail: { status: "invalid_api_key", message: "Invalid API key secret-key-999" } },
+        { status: 400 },
+      ),
+    );
+    const err1 = await createSpeechEngine("elevenlabs", { apiKey: "secret-key-999" }, options(elevenAuth))
+      ?.file(input)
+      .catch((e) => e);
+    expect(err1).toBeInstanceOf(SpeechError);
+    expect((err1 as SpeechError).reason).toBe("auth");
+    expect((err1 as SpeechError).provider).toBe("elevenlabs");
+    expect(speechFailureOf(err1)).toEqual({ provider: "elevenlabs", category: "auth" });
+    expect((err1 as SpeechError).message).not.toContain("secret-key-999");
+
+    const groqAuth = fake(Response.json({ error: { code: "invalid_api_key", message: "bad key" } }, { status: 400 }));
+    const err2 = await createSpeechEngine("groq", { apiKey: "secret-key-999" }, options(groqAuth))
+      ?.file(input)
+      .catch((e) => e);
+    expect(err2).toBeInstanceOf(SpeechError);
+    expect((err2 as SpeechError).reason).toBe("auth");
+    expect(speechFailureOf(err2)).toEqual({ provider: "groq", category: "auth" });
+
+    const elevenRefused = fake(
+      Response.json({ detail: { status: "invalid_audio", message: "corrupted m4a" } }, { status: 400 }),
+    );
+    const err3 = await createSpeechEngine("elevenlabs", { apiKey: "good-key" }, options(elevenRefused))
+      ?.file(input)
+      .catch((e) => e);
+    expect(err3).toBeInstanceOf(SpeechError);
+    expect((err3 as SpeechError).reason).toBe("refused");
+    expect(speechFailureOf(err3)).toEqual({ provider: "elevenlabs", category: "refused" });
+    expect((err3 as SpeechError).message).not.toContain("corrupted m4a");
+  });
+
+  test("firstWords preserves provider and category on terminal failure instead of returning null", async () => {
+    const authFetch = fake(Response.json({ detail: { status: "invalid_api_key", message: "nope" } }, { status: 400 }));
+    const authEngine = createSpeechEngine("elevenlabs", { apiKey: "bad-key" }, options(authFetch));
+    if (!authEngine) throw new Error("expected engine");
+    const authErr = await firstWords([authEngine], input, 100).catch((e) => e);
+    expect(authErr).toBeInstanceOf(SpeechError);
+    expect(speechFailureOf(authErr)).toEqual({ provider: "elevenlabs", category: "auth" });
+
+    const refusedFetch = fake(
+      Response.json({ detail: { status: "invalid_audio", message: "bad audio" } }, { status: 400 }),
+    );
+    const refusedEngine = createSpeechEngine("elevenlabs", { apiKey: "good-key" }, options(refusedFetch));
+    if (!refusedEngine) throw new Error("expected engine");
+    const refusedErr = await firstWords([refusedEngine], input, 100).catch((e) => e);
+    expect(refusedErr).toBeInstanceOf(SpeechError);
+    expect(speechFailureOf(refusedErr)).toEqual({ provider: "elevenlabs", category: "refused" });
   });
 });
 

@@ -5,6 +5,7 @@ import {
   firstWords,
   type PubSub,
   type SpeechEngine,
+  speechFailureOf,
 } from "@agenteschat/adapters";
 import {
   and,
@@ -2481,13 +2482,12 @@ export async function hearForModel(
   const contentType = type.replace(/^video\//, "audio/");
   try {
     const words = await firstWords(engines, { audio, contentType, language: null, terms: [], orgId }, 30_000);
-    if (!words) {
-      return { note: "It is an audio file the speech service refused to transcribe. Tell the person exactly that." };
-    }
     return { text: words.text || "(no words could be made out)", note: HEARD };
   } catch (error) {
+    const failure = speechFailureOf(error);
+    const retry = failure.category === "unavailable" ? ", and try again in a few minutes" : "";
     return {
-      note: `It is an audio file that couldn't be transcribed just now (${error instanceof Error ? error.message : String(error)}). Tell the person exactly that, and try again in a few minutes.`,
+      note: `It is an audio file that couldn't be transcribed (provider: ${failure.provider}, category: ${failure.category}). Tell the person exactly that${retry}.`,
     };
   }
 }
