@@ -213,27 +213,23 @@ function structuredErrorCodes(raw: string): string[] {
   return structuredCodesFromObject(parsed as Record<string, unknown>);
 }
 
-/** Validates a JSON transcript payload: requires `text` to be a string (including `""` for legitimate silence). */
-function transcriptTextOf(payload: unknown, provider: SpeechProviderId, name: string): { text: string } {
+/** Validates ElevenLabs' JSON transcript payload: requires `text` to be a string (including `""` for silence). */
+async function readElevenLabsTranscript(res: Response): Promise<{ text: string }> {
+  let payload: unknown;
+  try {
+    payload = await res.json();
+  } catch {
+    throw new SpeechError("busy", "ElevenLabs returned an invalid transcript response (busy)", "elevenlabs");
+  }
   if (payload && typeof payload === "object" && !Array.isArray(payload)) {
     const rec = payload as Record<string, unknown>;
     if (typeof rec.text === "string") return { text: rec.text };
     const reason: SpeechErrorReason = structuredCodesFromObject(rec).some((code) => AUTH_ERROR_CODES.has(code))
       ? "auth"
       : "busy";
-    throw new SpeechError(reason, `${name} returned an invalid transcript response (${reason})`, provider);
+    throw new SpeechError(reason, `ElevenLabs returned an invalid transcript response (${reason})`, "elevenlabs");
   }
-  throw new SpeechError("busy", `${name} returned an invalid transcript response (busy)`, provider);
-}
-
-async function readTranscript(res: Response, provider: SpeechProviderId, name: string): Promise<{ text: string }> {
-  let payload: unknown;
-  try {
-    payload = await res.json();
-  } catch {
-    throw new SpeechError("busy", `${name} returned an invalid transcript response (busy)`, provider);
-  }
-  return transcriptTextOf(payload, provider, name);
+  throw new SpeechError("busy", "ElevenLabs returned an invalid transcript response (busy)", "elevenlabs");
 }
 
 /** A failed answer as an error that says whether another try can work. Never carries the key or raw response body. */
@@ -348,7 +344,7 @@ function assemblyAi(apiKey: string, options: SpeechOptions): SpeechEngine {
             if (/no spoken audio/i.test(job.error ?? "")) return { text: "" };
             throw new SpeechError("refused", "AssemblyAI refused the recording", "assemblyai");
           }
-          return job.status === "completed" ? transcriptTextOf(job, "assemblyai", "AssemblyAI") : null;
+          return job.status === "completed" ? { text: job.text ?? "" } : null;
         },
         options,
         "assemblyai",
@@ -377,7 +373,7 @@ function elevenLabs(apiKey: string, options: SpeechOptions): SpeechEngine {
         body: form,
       });
       if (!res.ok) throw await refuse(res, "elevenlabs", "ElevenLabs");
-      return readTranscript(res, "elevenlabs", "ElevenLabs");
+      return readElevenLabsTranscript(res);
     },
   };
 }
@@ -421,7 +417,8 @@ function soniox(apiKey: string, options: SpeechOptions): SpeechEngine {
               if (job.status !== "completed") return null;
               const words = await http(`${base}/transcriptions/${id}/transcript`, { headers });
               if (!words.ok) throw await refuse(words, "soniox", "Soniox");
-              return readTranscript(words, "soniox", "Soniox");
+              const { text } = (await words.json()) as { text?: string };
+              return { text: text ?? "" };
             },
             options,
             "soniox",
@@ -492,7 +489,8 @@ function openAiFormat(
         throw error;
       }
       if (!res.ok) throw await refuse(res, config.id, config.label);
-      return readTranscript(res, config.id, config.label);
+      const { text } = (await res.json()) as { text?: string };
+      return { text: text ?? "" };
     },
     ...(config.warm
       ? {

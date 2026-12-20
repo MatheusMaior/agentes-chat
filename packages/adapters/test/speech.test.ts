@@ -45,13 +45,22 @@ describe("providers", () => {
     expect(json(f.calls[1])).toMatchObject({ keyterms_prompt: ["Ada", "Theo"] });
   });
 
-  test("AssemblyAI reads no speech as an empty answer", async () => {
+  test("AssemblyAI reads no speech and completed null text as an empty answer", async () => {
     const f = fake(
       Response.json({ upload_url: "u" }),
       Response.json({ id: "t1" }),
       Response.json({ status: "error", error: "language_detection cannot be performed: no spoken audio" }),
     );
     expect(await createSpeechEngine("assemblyai", { apiKey: "key" }, options(f))?.file(input)).toEqual({ text: "" });
+
+    const nullText = fake(
+      Response.json({ upload_url: "u" }),
+      Response.json({ id: "t2" }),
+      Response.json({ status: "completed", text: null }),
+    );
+    expect(await createSpeechEngine("assemblyai", { apiKey: "key" }, options(nullText))?.file(input)).toEqual({
+      text: "",
+    });
   });
 
   test("ElevenLabs sends the terms one by one", async () => {
