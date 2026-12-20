@@ -19,6 +19,7 @@ import {
   sendWaits,
   signInRefusalText,
   vaultConnectRefusal,
+  wikiGitError,
 } from "../src/lib/errors";
 import { clippedHeight, LONG_MESSAGE, MAX_MESSAGE_LENGTH, tooLongToSend } from "../src/lib/message-length";
 
@@ -546,9 +547,7 @@ const PLAIN_LINE = new Set([
   // A right hand's catalog action on a server that didn't pass it what its screen needs: only the agent reads it, and
   // the app's own routes always pass it (`actionServices`).
   "action.no_service",
-  // "Pedir para falar" (talk asks): `refusalText` words the plan's refusal before `KNOWN`; the apps offer the ask only
-  // on the person's own message.
-  "audience.plan_owner_only",
+  // "Pedir para falar" (talk asks): the apps offer the ask only on the person's own message.
   "talk_ask.not_yours",
   // A DM with an agent my roles don't write to: `refusalText` words it, with the agent's name, before `KNOWN`.
   "audience.no_dm",
@@ -566,6 +565,9 @@ const PLAIN_LINE = new Set([
   "call.speaker",
   "call.who_failed",
   "call.who_off",
+  // A name an agent was asked aloud to invite: only the voice service meets these, and the agent says the line.
+  "call.invitee_ambiguous",
+  "call.invitee_not_found",
   // Recording a call: the recorder and the voice service meet the token, upload and size codes on their own routes;
   // `recording.already` is adopted by the app as the live recording; a stopped one is gone from the bar.
   "recording.already",
@@ -684,6 +686,9 @@ const PLAIN_LINE = new Set([
   // package is in, and only on the rows the package asked for (`packagePluginRows`).
   "agent_package.not_installed",
   "agent_package.plugin",
+  // What the sender leaves out and edits in the review (ADR 0301, addendum of 2026-12-17): the review sends only what
+  // the package holds and keeps the last agent's box, so other choices are a client fault.
+  "agent_package.choices",
   // Every "Responde a" picker and drag offers only what `mayReportTo` allows, the server's own rules.
   "agent.reports_to",
   "agent_proposal.yours",
@@ -782,6 +787,9 @@ const PLAIN_LINE = new Set([
   "routine.action_always_asks",
   "routine.action_invalid",
   "routine.connector_hook",
+  // A routine's script (ADR 0317): the apps offer its code only where the routine's view carries its summary, which
+  // the server leaves out for whoever may not read the routine's instructions.
+  "routine.script_hidden",
   "routine.unknown_event",
   "routine.webhook_rate_limited",
   "schedule.invalid_count",
@@ -843,6 +851,29 @@ function serverCodes() {
     }
   return [...codes].sort();
 }
+
+test("manual and scheduled wiki sync failures use the same local words, even for an unfamiliar Git code", () => {
+  for (const [lng, words] of [
+    ["pt-BR", ptBR],
+    ["en", enStrings],
+  ] as const) {
+    const t = i18next.createInstance();
+    void t.init({ lng, resources, initAsync: false, interpolation: { escapeValue: false } });
+    for (const [code, expected] of [
+      ["wiki.git_push_failed", words.wiki.gitSync.pushError],
+      ["wiki.git_conflict_changed", words.wiki.gitSync.changed],
+      ["wiki.git_auth_required", words.wiki.gitSync.noConnection],
+      ["wiki.git_unknown", words.wiki.gitSync.syncFailed],
+    ] as const) {
+      expect(errorText(t.t, new ApiError(400, code, "Server message"), lng)).toBe(expected);
+      expect(wikiGitError(t.t, code)).toBe(expected);
+    }
+    expect(wikiGitError(t.t, "toString")).toBe(words.wiki.gitSync.syncFailed);
+    expect(wikiGitError(t.t, "org.resetting")).toBe(words.wiki.gitSync.syncFailed);
+    const reset = new ApiError(409, "org.resetting", "Reset in progress", { name: "Acme" });
+    expect(errorText(t.t, reset, lng)).toBe(words.resetOrg.resetting.replace("{{name}}", "Acme"));
+  }
+});
 
 describe("a message past the length limit", () => {
   const tooLong = new ApiError(400, "message.too_long", "Message is longer than 100000 characters", {

@@ -22,6 +22,7 @@
     "check:migrations": "bun scripts/check-migrations.ts",
     "check:geometry": "bun scripts/geometry/check.ts",
     "check:shifts": "bun scripts/geometry/shifts.ts",
+    "check:inbox": "bun scripts/inbox-e2e.ts",
     "check:catalog": "bun scripts/catalog/coverage.ts --out catalog-out/coverage.json",
     "catalog:build": "bun scripts/catalog/emails.ts && bun run --cwd tools/catalog build",
     "catalog:dev": "bun scripts/catalog/emails.ts && bun run --cwd tools/catalog dev",
@@ -62,6 +63,9 @@
     "@biomejs/biome": "^2.5.15",
     "@types/bun": "^1.4.2",
     "typescript": "^7.0.2"
+  },
+  "overrides": {
+    "dompurify": "^3.5.1"
   },
   "patchedDependencies": {
     "react-native-screens@4.30.0": "patches/react-native-screens@4.30.0.patch",

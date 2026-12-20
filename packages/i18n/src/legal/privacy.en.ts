@@ -3,7 +3,7 @@ import type { LegalDocument } from "./types";
 export const privacyEn: LegalDocument = {
   title: "Privacy Policy",
   summary: "What we collect, what agents send where, who can see your workspace, and the rights you have.",
-  updated: "2026-12-09",
+  updated: "2026-12-17",
   sections: [
     {
       id: "overview",
@@ -138,7 +138,7 @@ export const privacyEn: LegalDocument = {
       id: "transfers",
       heading: "9. International transfers",
       blocks: [
-        "Our application and its database run in the United States, and the providers named in this policy process data in the United States, except the model providers and connected services a workspace chooses, and the companies they pass calls on to, which may process data in other countries under their own terms, and except DuckDuckGo, GIPHY, DeepInfra, Inc., Meta, Team Cymru, the registry of an email's domain, our proxy provider, the push service of your browser's maker and our storage providers, whose location we do not state. The model provider of our AI assistants (Section 5) processes data in the United States, and in other countries when it routes a request there. The workspaces' computers run in the United States and the European Union. Our network provider handles traffic at its data center nearest to each device, in the United States or elsewhere. Himetrica is a Brazilian service that processes data mostly in the United States.",
+        "Our application and its database run in the United States, and the providers named in this policy process data in the United States, except the model providers and connected services a workspace chooses, and the companies they pass calls on to, which may process data in other countries under their own terms, and except DuckDuckGo, GIPHY, DeepInfra, Inc., Meta, Team Cymru, the registry of an email's domain, our proxy provider, the push service of your browser's maker and our storage providers, whose location we do not state. The model provider of our AI assistants (Section 5) processes data in the United States, and in other countries when it routes a request there. The workspaces' computers run in the United States and the European Union. Our network provider handles traffic at its data center nearest to each device, in the United States or elsewhere. Himetrica is a Brazilian service that processes data mostly in the United States. TypeSafe processes data in the United States and in other regions where it operates. Where a provider processes data outside the United States, the safeguards described below apply.",
         "**Subprocessors.** These companies process Workspace Content for us:",
         {
           list: [
@@ -146,7 +146,7 @@ export const privacyEn: LegalDocument = {
             "**Our hosting providers:** hosting of the application and its database, and of workspaces' computers. Location: United States for the application and its database, the United States and the European Union for workspaces' computers.",
             "**Our file storage and backup storage providers:** storage of uploaded files and of database backups, and encrypted backups of workspaces' computers.",
             "**MillionSend, a service of CODARI GLOBAL, LLC:** email delivery and receiving, and our team's mailboxes, where support requests arrive. Location: United States.",
-            "**TypeSafe:** AI services we provide: choosing which agent answers, judging memory and actions, reading a screen, abuse checks. Location: United States.",
+            "**TypeSafe:** AI services we provide: choosing which agent answers, judging memory and actions, reading a screen, abuse checks. Location: the United States and other regions where it operates.",
             "**DeepInfra, Inc.:** search (text embeddings).",
             "**Composio:** connections to the services listed in Section 5. Location: United States.",
             "**Apple Inc., Google LLC and the push service of your browser's maker:** delivery of notifications. Location: United States for Apple and Google.",

@@ -186,6 +186,7 @@ export const motion = {
   out: [0.2, 0.8, 0.2, 1],
   ios: [0.32, 0.72, 0, 1],
   move: [0.65, 0, 0.35, 1],
+  unfold: [0.3, 0.1, 0.1, 1],
 } as const satisfies Record<string, readonly [number, number, number, number]>;
 
 export const durations = {
@@ -193,4 +194,5 @@ export const durations = {
   base: 180,
   panel: 240,
   morph: 260,
+  unfold: 280,
 } as const;

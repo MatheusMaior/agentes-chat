@@ -2190,6 +2190,35 @@ describe("a browser card's view of the screen (ADR 0058 §7)", () => {
     expect(rfb().log).toEqual([]);
   });
 
+  test("a card only peeks at the computer; a screen an agent shows in a call wakes it", async () => {
+    for (const wake of [false, true]) {
+      cleanup();
+      const b = await backend(RUNNING);
+      const peeks: (boolean | undefined)[] = [];
+      const status = b.api.desktop.status.bind(b.api.desktop);
+      b.api.desktop.status = (org, agent, seat, peek) => {
+        peeks.push(peek);
+        return status(org, agent, seat, peek);
+      };
+      await renderPage(
+        <DesktopView
+          preview
+          wake={wake}
+          agentId={ADA_ID}
+          name="Ada"
+          computer=""
+          edition="selfhost"
+          machine={null}
+          canTakeOver={false}
+        />,
+        { api: b.api, org: true, createSocket: b.sockets.factory },
+      );
+      await settle(6);
+      expect(peeks.length).toBeGreaterThan(0);
+      expect(peeks.every((p) => p === !wake)).toBe(true);
+    }
+  });
+
   test("a close it can't wait out ends it at once: the card shows the frames, no socket opens again", async () => {
     const t = await card();
     await connected();

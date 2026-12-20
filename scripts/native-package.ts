@@ -37,6 +37,8 @@ export const EXTERNAL = [
   "@electric-sql/pglite-tools",
   "libpg-query",
   "@resvg/resvg-wasm",
+  // The routine scripts' interpreter (ADR 0317): its WebAssembly file is read beside its code.
+  "@jitl/quickjs-wasmfile-release-sync",
 ];
 
 /** Package targets, and the name of Bun's build for each (install.sh pins the same ones). */
@@ -176,6 +178,7 @@ export async function buildFolders(out: string, version: string) {
   const from = {
     "libpg-query": join(ROOT, "packages/engine"),
     "@resvg/resvg-wasm": join(ROOT, "packages/engine"),
+    "@jitl/quickjs-wasmfile-release-sync": join(ROOT, "packages/engine"),
   } as Record<string, string>;
   for (const name of EXTERNAL) copyPackage(name, from[name] ?? join(ROOT, "packages/db"), server);
 

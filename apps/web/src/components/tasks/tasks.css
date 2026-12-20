@@ -207,24 +207,22 @@
 .tm-pill__count {
   display: none;
 }
-/* The phone's one-line header (responsive.css): the counts alone, so the agent's name keeps its room. */
-@media (max-width: 760px) {
-  .tm-pill__words,
-  .tm-pill__chevron {
-    display: none;
-  }
-  .tm-pill__count {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-  }
-  /* The waiting mark's box as wide as its 8px square: its 3px of air each side read as padding the number lacks. */
-  .tm-pill__mark:has(> .rq-wait),
-  .tm-pill .rq-wait {
-    width: 8px;
-  }
+/* The counts alone, so the agent's name and its line keep their room: a header short of room for the words, a phone's
+   always (`counts`, DmPage's `DmHeadLine`). */
+.tm-pill[data-form="counts"] :is(.tm-pill__words, .tm-pill__chevron) {
+  display: none;
+}
+.tm-pill[data-form="counts"] .tm-pill__count {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* The waiting mark's box as wide as its 8px square: its 3px of air each side read as padding the number lacks. */
+.tm-pill[data-form="counts"] .tm-pill__mark:has(> .rq-wait),
+.tm-pill[data-form="counts"] .rq-wait {
+  width: 8px;
 }
 
 /* "Parar todas" confirmed in one line (an agent's panel's foot): the question, the reason, Cancelar and Parar. */

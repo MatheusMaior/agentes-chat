@@ -87,18 +87,21 @@ function EventLine({ message, kind, view }: { message: Message; kind: string; vi
       </div>
     ) : null;
   if (github && (text || answer)) {
+    const more = text && (
+      <Button className="cn-github__action" size="sm" variant="well" wrap aria-expanded={open} onClick={toggle}>
+        {toggleLabel}
+        <Icon name="chevronRight" className="cn-github__chevron" />
+      </Button>
+    );
     return (
-      <GitHubEventCard message={message} mark={mark} label={label} time={time}>
+      <GitHubEventCard message={message} mark={mark} label={label} time={time} action={!answer && more}>
         {below}
-        <div className="cn-github__actions">
-          {text && (
-            <Button className="cn-github__action" size="sm" variant="well" wrap aria-expanded={open} onClick={toggle}>
-              {toggleLabel}
-              <Icon name="chevronRight" className="cn-github__chevron" />
-            </Button>
-          )}
-          {answer && <AnswerGitHub messageId={message.id} />}
-        </div>
+        {answer && (
+          <div className="cn-github__actions">
+            {more}
+            <AnswerGitHub messageId={message.id} />
+          </div>
+        )}
       </GitHubEventCard>
     );
   }
@@ -128,31 +131,45 @@ function GitHubEventCard({
   mark,
   label,
   time,
+  action,
   children,
 }: {
   message: Message;
   mark: ReactNode;
   label: string;
   time: string;
+  action: ReactNode;
   children: ReactNode;
 }) {
   const compact = useContext(MessageLookContext)?.style === "compact";
   const card = useRef<HTMLDivElement>(null);
   useMorph(card);
+  const clock = (
+    <time className="cn-github__time" dateTime={message.createdAt}>
+      {time}
+    </time>
+  );
   return (
     <div className="cn-pill cn-pill--github" data-message-id={message.id}>
-      <div className="cn-github" ref={card}>
+      <div className={cx("cn-github", Boolean(action) && "cn-github--inline")} ref={card}>
         {compact ? (
-          <EventPill className="cn-github__compact ac-eventpill--start" mark={mark} time={time}>
-            {label}
-          </EventPill>
+          <div className="ac-actline ac-actline--middle">
+            <EventPill className="cn-github__compact ac-eventpill--start" mark={mark} time={time}>
+              {label}
+            </EventPill>
+            {action}
+          </div>
         ) : (
           <div className="cn-github__main">
-            <span className="cn-github__mark ac-iconline">{mark}</span>
-            <time className="cn-github__time" dateTime={message.createdAt}>
-              {time}
-            </time>
+            <span className={cx("cn-github__mark", !action && "ac-iconline")}>{mark}</span>
+            {!action && clock}
             {label}
+            {action && (
+              <span className="cn-github__end">
+                {clock}
+                {action}
+              </span>
+            )}
           </div>
         )}
         {children}

@@ -133,3 +133,20 @@ export function wheelIntent(e: { ctrlKey: boolean; deltaMode: number; deltaX: nu
   if (e.deltaMode !== 0) return "wheel";
   return e.deltaX === 0 && Number.isInteger(e.deltaY) && Math.abs(e.deltaY) >= 50 ? "wheel" : "scroll";
 }
+
+/** A press that moves less than this many screen pixels from where it started is a click, not a drag. */
+export const CLICK_SLOP = 4;
+
+export const isClick = (from: Point, to: Point) => Math.hypot(to.x - from.x, to.y - from.y) <= CLICK_SLOP;
+
+/** Safari's own trackpad pinch events (`scale` counts from the gesture's start); other browsers send a ctrl wheel. */
+export const GESTURE_EVENTS = ["gesturestart", "gesturechange", "gestureend"] as const;
+
+/**
+ * How much a zooming wheel event scales: a pinch moves in fine pixel steps, a mouse wheel's notch (~100 px) by about
+ * a fifth. `page` is the height a page-mode delta stands for.
+ */
+export function wheelZoom(e: { deltaMode: number; deltaY: number }, intent: WheelIntent, page: number): number {
+  const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? page : 1;
+  return Math.exp(-e.deltaY * unit * (intent === "pinch" ? 0.01 : 0.002));
+}

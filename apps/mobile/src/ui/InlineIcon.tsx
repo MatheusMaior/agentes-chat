@@ -3,10 +3,7 @@ import { Icon, type IconName } from "./Icon";
 import { SPACE } from "./rhythm";
 import { type TextVariant, variantStyle } from "./Text";
 import { useFontScale } from "./text-scale";
-import { CHROME_MAX_SCALE } from "./type-scale";
-
-/** How far over the baseline the capitals' middle stands, of the font's size (SF Pro and Roboto: 0.70–0.71 caps). */
-const CAPS_MIDDLE = 0.355;
+import { CAPS_MIDDLE, CHROME_MAX_SCALE } from "./type-scale";
 
 /**
  * Our icon inside a line of words, as the web's `Icon inline` (an agent's status, ADR 0084 addendum of 2026-12-13):

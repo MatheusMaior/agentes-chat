@@ -1,5 +1,5 @@
 /**
- * An agent's call tile sky, "voice ripples": a soft field from the surface into the agent's light tones (`softTones`),
+ * An agent's call tile sky, "voice ripples": a quiet field from the surface into the agent's light tones (`callTones`),
  * lighter behind the face. Speaking, three dithered rings travel out from behind the face, as strong as its voice;
  * listening, they pass slowly and faint; thinking, three pixel motes circle the face; joining, the field alone.
  * DOM-free: the web's `CallTileSky` draws it on the pixel sky, the phone's `ripples` dither draws the same steps in SkSL.

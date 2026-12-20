@@ -18,7 +18,7 @@
     "social": {
       "failed": "Belum bisa memasukkanmu sekarang. Coba lagi.",
       "unfinished": "Proses masuk tidak selesai. Coba lagi atau pakai emailmu.",
-      "scanLead": "Di komputer tempat kamu sudah masuk, buka Akunmu › Buka di perangkat lain › Ponsel."
+      "scanLead": "Di komputer tempat kamu sudah masuk, klik namamu lalu pilih Buka di perangkat lain › Ponsel."
     },
     "errors": {
       "network": "Tidak ada koneksi. Periksa internet lalu coba lagi.",
@@ -27,8 +27,8 @@
     },
     "flow": {
       "email": "Apa alamat emailmu?",
-      "ownerElsewhere": "Kamu memasang server ini di komputermu? Buka agentes.chat di sana, masuk ke Akunmu › Buka di perangkat lain › Ponsel, lalu pindai kodenya.",
-      "noPasswordScan": "Di perangkat tempat kamu sudah masuk, buka Akunmu › Buka di perangkat lain › Ponsel, lalu pindai kodenya.",
+      "ownerElsewhere": "Kamu memasang server ini di komputermu? Di sana, klik namamu, pilih Buka di perangkat lain › Ponsel, lalu pindai kodenya.",
+      "noPasswordScan": "Di komputer tempat kamu sudah masuk, klik namamu, pilih Buka di perangkat lain › Ponsel, lalu pindai kodenya.",
       "emailUp": "Buat akunmu",
       "emailUpLead": "Mulai dengan emailmu.",
       "signUp": "Tim memanggilmu apa?"

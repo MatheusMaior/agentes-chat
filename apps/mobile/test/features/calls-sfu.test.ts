@@ -13,12 +13,23 @@ mock.module("../../src/features/calls/audio-route", () => ({
 class FakeTrack {
   enabled = true;
   stopped = false;
-  constructor(readonly id: string) {}
+  facing: unknown;
+  constructor(
+    readonly id: string,
+    video?: unknown,
+  ) {
+    this.facing = (video as { facingMode?: unknown } | undefined)?.facingMode;
+  }
   stop() {
     this.stopped = true;
   }
+  async applyConstraints(c: { facingMode?: unknown }) {
+    this.facing = c.facingMode;
+  }
 }
 let stats: Record<string, unknown>[] = [];
+/** Every camera track published, in order. */
+const cameras: FakeTrack[] = [];
 const peers: { iceServers: unknown }[] = [];
 let streamCount = 0;
 mock.module("@livekit/react-native-webrtc", () => ({
@@ -42,7 +53,7 @@ mock.module("@livekit/react-native-webrtc", () => ({
   mediaDevices: {
     getUserMedia: async (c: { audio?: boolean; video?: unknown }) => ({
       getAudioTracks: () => (c.audio ? [new FakeTrack("my-mic")] : []),
-      getVideoTracks: () => (c.video ? [new FakeTrack("my-camera")] : []),
+      getVideoTracks: () => (c.video ? [new FakeTrack("my-camera", c.video)] : []),
     }),
   },
 }));
@@ -58,7 +69,10 @@ function fakeEngine() {
   const session: SfuSession = {
     sessionId: "s1",
     list: { version: 0, members: [], tracks: [] },
-    publish: async (...a) => void calls.push(["publish", a[0], a[2]]),
+    publish: async (...a) => {
+      calls.push(["publish", a[0], a[2]]);
+      if (a[0] === "camera") cameras.push(a[1] as unknown as FakeTrack);
+    },
     unpublish: async (name) => void calls.push(["unpublish", name]),
     setState: (s) => void calls.push(["state", s]),
     want: (...a) => void calls.push(["want", ...a]),
@@ -190,7 +204,7 @@ describe("the phone's call over our own media signaling", () => {
     expect(peers.at(-1)).toEqual({ iceServers: join.iceServers });
     expect((engine.first() as { mic: FakeTrack }).mic.id).toBe("my-mic");
     expect(out.status).toEqual(["connected"]);
-    expect(engine.calls).toContainEqual(["state", { mic: true, camera: false, screen: false }]);
+    expect(engine.calls).toContainEqual(["state", { mic: true, camera: false, screen: false, hand: null }]);
     expect(out.members.map((m) => m.identity)).toEqual(["u:me"]);
   });
 
@@ -225,8 +239,44 @@ describe("the phone's call over our own media signaling", () => {
     await room.setMic(false);
     expect(mic.enabled).toBe(false);
     expect(mic.stopped).toBe(false);
-    expect(engine.calls.at(-1)).toEqual(["state", { mic: false, camera: false, screen: false }]);
+    expect(engine.calls.at(-1)).toEqual(["state", { mic: false, camera: false, screen: false, hand: null }]);
     expect(out.members[0]?.mic).toBe(false);
+  });
+
+  test("my raised hand goes out with my state and shows on my tile; lowered the same way", async () => {
+    const { engine, out, room } = await connect();
+    await room.setHand(true);
+    const up = engine.calls.at(-1) as [string, { hand: number | null }];
+    expect(up[0]).toBe("state");
+    expect(typeof up[1].hand).toBe("number");
+    expect(out.members[0]?.marks.hand).toBe(up[1].hand);
+    await room.setHand(false);
+    expect(engine.calls.at(-1)).toEqual(["state", { mic: true, camera: false, screen: false, hand: null }]);
+    expect(out.members[0]?.marks.hand).toBeNull();
+  });
+
+  test("turning an agent's camera off or on is a media step of its own", async () => {
+    const asked: MediaRequest[] = [];
+    const { room } = await connect({
+      media: (async (r: MediaRequest) => {
+        asked.push(r);
+        return { op: r.op };
+      }) as never,
+    });
+    await room.setAgentCamera("ada-id", false);
+    expect(asked.at(-1)).toEqual({ op: "agent_camera", sessionId: "s1", agentId: "ada-id", on: false });
+  });
+
+  test("everyone's marks come with the call's media list", async () => {
+    const { rt, out } = await connect();
+    rt.user({
+      type: "call.media",
+      callId: "call-1",
+      list: { ...list, marks: { "u:ana": { hand: 1_765_000_000_000 }, "a:ada": { quiet: true, screen: true } } },
+    });
+    const by = Object.fromEntries(out.members.map((m) => [m.identity, m.marks]));
+    expect(by["u:ana"]).toMatchObject({ hand: 1_765_000_000_000 });
+    expect(by["a:ada"]).toMatchObject({ quiet: true, screen: true, hand: null });
   });
 
   test("the camera publishes in two layers, and off it is unpublished and stopped", async () => {
@@ -240,11 +290,24 @@ describe("the phone's call over our own media signaling", () => {
         { rid: "q", scaleResolutionDownBy: 4 },
       ],
     ]);
-    expect(engine.calls.at(-1)).toEqual(["state", { mic: true, camera: true, screen: false }]);
+    expect(engine.calls.at(-1)).toEqual(["state", { mic: true, camera: true, screen: false, hand: null }]);
     expect(room.videoOf("u:me")).toEqual({ streamURL: expect.stringMatching(/^stream-/) });
     await room.setCamera(false);
     expect(engine.calls).toContainEqual(["unpublish", "camera"]);
     expect(room.videoOf("u:me")).toBeNull();
+  });
+
+  test("the camera switches to the back one at once, and turns on with it next time", async () => {
+    const { room } = await connect();
+    await room.setCamera(true);
+    const first = cameras.at(-1);
+    expect(first?.facing).toBe("user");
+    await room.setFacing("environment");
+    expect(first?.facing).toBe("environment");
+    await room.setCamera(false);
+    await room.setCamera(true);
+    expect(cameras.at(-1)).not.toBe(first);
+    expect(cameras.at(-1)?.facing).toBe("environment");
   });
 
   test("a tile subscribes to a camera at its size and lets it go; the stream stays one per track", async () => {

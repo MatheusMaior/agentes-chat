@@ -11,6 +11,7 @@ import type {
   ThreadInfo,
 } from "@agenteschat/client";
 import { hiddenAgentIds, hiddenDm, opensDm } from "@agenteschat/client/lib/audience";
+import type { ChatAgentList } from "@agenteschat/client/lib/chat-look";
 import { type GroupFaceMembers, groupFaceOf } from "@agenteschat/client/lib/group-conversations";
 import { dmActivityAt } from "@agenteschat/client/lib/recent";
 import type { ServerCheck, ServerProblem } from "@agenteschat/client/lib/server";
@@ -571,6 +572,46 @@ export type HomeView = "recent" | "sectors";
 export const homeViewOf = (stored: string | null): HomeView => (stored === "sectors" ? "sectors" : "recent");
 
 /**
+ * What Conversas' view menu offers a team: Recentes, Seções and, once the person sees a sector, Setores. Setores is
+ * Seções with the agents apart, in Agentes and a part per sector: the web's "Agentes na lista: Separados", picked here
+ * with the view instead of in the settings (ADR 0260, addendum of 2026-12-17).
+ */
+export type HomeViewChoice = "recent" | "sections" | "bySector";
+
+export const homeViewChoices = (hasSectors: boolean): HomeViewChoice[] =>
+  hasSectors ? ["recent", "sections", "bySector"] : ["recent", "sections"];
+
+/** The choice the menu checks. With no sector to show it is Seções, the agents among the people (`listedSectors`). */
+export function homeViewChoiceOf(view: HomeView, agentsApart: boolean, hasSectors: boolean): HomeViewChoice {
+  if (view === "recent") return "recent";
+  return agentsApart && hasSectors ? "bySector" : "sections";
+}
+
+/**
+ * What a choice changes: the view, kept on this phone, and where the agents are listed, the person's own on every device
+ * (null: left as it is). Recentes leaves the agents' place alone. Seções puts the agents back with the people only where
+ * Setores is offered, so picking it with no sector to show changes nothing on the web.
+ */
+export function pickHomeView(
+  choice: HomeViewChoice,
+  agentsApart: boolean,
+  hasSectors: boolean,
+): { view: HomeView; agentList: ChatAgentList | null } {
+  if (choice === "recent") return { view: "recent", agentList: null };
+  if (choice === "bySector") return { view: "sectors", agentList: agentsApart ? null : "sections" };
+  return { view: "sectors", agentList: agentsApart && hasSectors ? "dms" : null };
+}
+
+/**
+ * The sectors Seções lists the agents by, which is Setores: only with the agents apart and a sector to show. Otherwise
+ * none, and the agents stay in Mensagens diretas as the menu's check says, even where the web lists them apart in a
+ * workspace with no sector: the phone has no other way to put them back.
+ */
+export function listedSectors<T>(agentsApart: boolean, sectors: readonly T[] | undefined): readonly T[] | null {
+  return agentsApart && sectors && sectors.length > 0 ? sectors : null;
+}
+
+/**
  * One part of Seções: one of the person's channel sections, the channels in none, the direct messages; with the agents
  * apart, Agentes and each sector too.
  */
@@ -585,9 +626,9 @@ export interface HomeSectorSection {
 
 /**
  * Seções, as the web's sidebar (ADR 0260): each of the person's own sections with its channels in their order, then
- * the channels in none, then Mensagens diretas with people and agents together, by latest activity. With the agents
- * apart (`sectors`: the person's "Agentes na lista", ADR 0260's addendum of 2026-11-29 §4, the workspace's sectors in
- * their order) the DMs with agents leave Mensagens diretas, as on the web: Agentes holds the ones in no sector, then
+ * the channels in none, then Mensagens diretas with people and agents together, by latest activity. In Setores
+ * (`sectors`: the workspace's sectors in their order, from `listedSectors`, ADR 0260's addendum of 2026-12-17) the DMs
+ * with agents leave Mensagens diretas, as on the web with the agents apart: Agentes holds the ones in no sector, then
  * each sector its own, each by latest activity, and Mensagens diretas the people. Threads and missions stay in
  * Recentes and Threads. An empty part is left out.
  */

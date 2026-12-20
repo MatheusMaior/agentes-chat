@@ -218,7 +218,9 @@ export function describeCapabilities(
       );
     }
     // One line for both: every DM's prompt carries it (the size ceiling in turns-eval.test.ts).
-    const make = names.has("create_skill") ? "Asked to make one: `create_skill`. " : "";
+    const make = names.has("create_skill") ? "Make one: `create_skill` (omit scope to ask who it's for). " : "";
+    if (names.has("change_skill_scope"))
+      lines.push("- Share or make private a skill the requester owns: `change_skill_scope`.");
     if (names.has("offer_install_skill")) {
       lines.push(
         `- To install a skill: \`offer_install_skill\`. ${make}Never a repository or your CLI's own skills folder (~/.claude/skills…). To update installed ones from their links: \`update_skill_from_source\`.`,

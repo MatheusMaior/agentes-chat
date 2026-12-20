@@ -15,13 +15,10 @@ export type VoiceRecordingStart = { recordingId: string; viewUrl: string; token:
 export type IceServer = { urls: string | string[]; username?: string; credential?: string };
 
 /**
- * What an app needs to join a call, by the media the voice service hosts it on. `room`: a media room it connects to
- * with `url` and `token`. `sfu`: a forwarding media server reached with standard WebRTC, offers and answers going
+ * What an app needs to join a call: a forwarding media server reached with standard WebRTC, offers and answers going
  * through `POST /calls/{callId}/media`. `expiresAt` is ISO time.
  */
-export type CallJoin =
-  | { kind: "room"; url: string; token: string; expiresAt: string }
-  | { kind: "sfu"; iceServers: IceServer[]; expiresAt: string };
+export type CallJoin = { kind: "sfu"; iceServers: IceServer[]; expiresAt: string };
 
 export type TrackName = "mic" | "camera" | "screen";
 /** A camera's simulcast layer: full, half and quarter size. */
@@ -30,8 +27,25 @@ export type Sdp = { type: "offer" | "answer"; sdp: string };
 
 /** A published track as every device in the call sees it; `gen` changes each time it is published again. */
 export type CallTrack = { identity: string; name: TrackName; gen: number; muted: boolean; layers: Layer[] };
+/**
+ * What someone's tile shows beyond their tracks: a raised hand (ms it went up), and an agent quieted, on its computer's
+ * screen, its camera on or off and the room it moved to. Mirrors `CallMarks` in packages/client/src/lib/call-room.ts.
+ */
+export type CallMarks = {
+  hand?: number | null;
+  quiet?: boolean;
+  screen?: boolean;
+  camera?: boolean;
+  scene?: string | null;
+};
 /** Who has media open in the call and what they publish; a device keeps the list with the highest `version`. */
-export type CallMediaList = { version: number; members: string[]; tracks: CallTrack[] };
+export type CallMediaList = {
+  version: number;
+  members: string[];
+  tracks: CallTrack[];
+  /** Each one's marks, by identity. */
+  marks?: Record<string, CallMarks>;
+};
 
 /** One step of a device's media session (`sfu` joins). Each device runs them one at a time. */
 export type MediaRequest =
@@ -48,7 +62,9 @@ export type MediaRequest =
   | { op: "answer"; sessionId: string; answer: Sdp }
   | { op: "unsubscribe"; sessionId: string; mids: string[] }
   | { op: "layer"; sessionId: string; mid: string; layer: Layer }
-  | { op: "state"; sessionId: string; mic: boolean; camera: boolean; screen: boolean }
+  | { op: "state"; sessionId: string; mic: boolean; camera: boolean; screen: boolean; hand?: number | null }
+  /** Turns an agent's camera on or off for everyone in the call. */
+  | { op: "agent_camera"; sessionId: string; agentId: string; on: boolean }
   | { op: "close"; sessionId?: string };
 
 export type MediaResponse =
@@ -64,6 +80,7 @@ export type MediaResponse =
   | { op: "answer" }
   | { op: "unsubscribe" }
   | { op: "layer" }
+  | { op: "agent_camera" }
   | { op: "close" };
 
 export type MediaInput = {
@@ -307,11 +324,9 @@ export function createVoiceService(options: {
   };
 }
 
-/** The service's join as core hands it on: anything but an `sfu` join is a media room's (older services send no `kind`). */
 function asJoin(raw: Record<string, unknown>): CallJoin {
-  const expiresAt = String(raw.expiresAt ?? "");
-  if (raw.kind === "sfu") return { kind: "sfu", iceServers: (raw.iceServers ?? []) as IceServer[], expiresAt };
-  return { kind: "room", url: String(raw.url ?? ""), token: String(raw.token ?? ""), expiresAt };
+  if (raw.kind !== "sfu") throw new VoiceServiceError(`voice service join: unsupported kind ${String(raw.kind)}`, 502);
+  return { kind: "sfu", iceServers: (raw.iceServers ?? []) as IceServer[], expiresAt: String(raw.expiresAt ?? "") };
 }
 
 function jitter() {
@@ -338,8 +353,6 @@ export type FakeVoiceService = VoiceService & {
   /** What `startRecording` answers from now on. */
   setRecordingAnswer(answer: "starting" | "busy" | "off"): void;
   recordings: (VoiceRecordingStart & { callId: string; stopped: boolean })[];
-  /** What `token` answers: a media room's join (the default) or an `sfu` one. */
-  joinKind: CallJoin["kind"];
   /** Every media step asked for, in order. */
   mediaSteps: { callId: string; identity: string; op: MediaRequest["op"] }[];
   /** Each call's media list as the fake keeps it. */
@@ -365,6 +378,7 @@ function fakeMedia(room: FakeMediaRoom, input: MediaInput): MediaResponse {
     version: list.version,
     members: [...list.members],
     tracks: list.tracks.map((t) => ({ ...t })),
+    marks: { ...list.marks },
   });
   const changed = () => {
     list.version++;
@@ -379,8 +393,10 @@ function fakeMedia(room: FakeMediaRoom, input: MediaInput): MediaResponse {
   };
   const drop = (sessionIds: string[]) => {
     for (const sid of sessionIds) room.sessions.delete(sid);
-    if (![...room.sessions.values()].includes(identity))
+    if (![...room.sessions.values()].includes(identity)) {
       list.tracks = list.tracks.filter((t) => t.identity !== identity);
+      if (list.marks) delete list.marks[identity];
+    }
   };
   const mine = [...room.sessions].filter(([, who]) => who === identity).map(([sid]) => sid);
   const replaced = () => new VoiceServiceError("taken over by another device", 409, "media_replaced");
@@ -425,6 +441,7 @@ function fakeMedia(room: FakeMediaRoom, input: MediaInput): MediaResponse {
     case "state": {
       const on = { mic: req.mic, camera: req.camera, screen: req.screen };
       for (const t of list.tracks) if (t.identity === identity) t.muted = !on[t.name];
+      if (req.hand !== undefined) list.marks = { ...list.marks, [identity]: { hand: req.hand } };
       changed();
       return { op: "state", ...snapshot() };
     }
@@ -434,6 +451,8 @@ function fakeMedia(room: FakeMediaRoom, input: MediaInput): MediaResponse {
       return { op: "unsubscribe" };
     case "layer":
       return { op: "layer" };
+    case "agent_camera":
+      return { op: "agent_camera" };
   }
 }
 
@@ -461,7 +480,6 @@ export function createFakeVoiceService(initial?: Partial<VoiceServiceConfig>): F
     setRecordingAnswer: (next) => {
       recordingAnswer = next;
     },
-    joinKind: "room",
     mediaSteps: [],
     mediaLists: new Map(),
     setConfig: (next) => {
@@ -480,15 +498,7 @@ export function createFakeVoiceService(initial?: Partial<VoiceServiceConfig>): F
       if (!fake.rooms.has(callId)) throw new VoiceServiceError("no such call", 404);
       fake.tokens.push({ callId, identity: input.identity, kind: input.kind });
       const expiresAt = new Date(Date.now() + 10 * 60_000).toISOString();
-      if (fake.joinKind === "sfu") {
-        return { kind: "sfu", iceServers: [{ urls: "stun:stun.example.com:3478" }], expiresAt };
-      }
-      return {
-        kind: "room",
-        url: "wss://media.example.com",
-        token: `fake-token-${callId}-${input.identity}`,
-        expiresAt,
-      };
+      return { kind: "sfu", iceServers: [{ urls: "stun:stun.example.com:3478" }], expiresAt };
     },
     async media(_orgId, callId, input) {
       if (!fake.rooms.has(callId)) throw new VoiceServiceError("no such call", 404);

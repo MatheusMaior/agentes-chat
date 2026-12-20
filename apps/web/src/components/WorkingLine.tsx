@@ -153,14 +153,17 @@ export function TurnText({ text }: { text: string }) {
 /**
  * The faces of who is on it, a few at most (`barFaces`, or the `faces` given). Agents stand in their tile, as the one
  * in the row's face column, side by side so each one's aura (an agent at work) shows whole; people stack on a plate so
- * overlaps stay readable. Nothing when there is no face.
+ * overlaps stay readable. `small`: agents at the size of a look's small face too (Compacta's line). Nothing when there
+ * is no face.
  */
 export function WorkingStack({
   entries,
   faces = barFaces(entries),
+  small = false,
 }: {
   entries: ActivityEntry[];
   faces?: ActivityEntry[];
+  small?: boolean;
 }) {
   const { org } = useOrg();
   const dir = useDirectory(org.id);
@@ -175,7 +178,10 @@ export function WorkingStack({
       {faces.map((e) => {
         if (e.type === "person")
           return tok(`p:${e.id}`, <Avatar size="xs" name={e.name} imageUrl={dir.memberById.get(e.id)?.image} />, false);
-        return tok(`a:${e.id}`, <AgentAvatar agentId={e.id} size="sm" name={e.name} state="writing" />);
+        return tok(
+          `a:${e.id}`,
+          <AgentAvatar agentId={e.id} size={small ? "xs" : "sm"} name={e.name} state="writing" />,
+        );
       })}
     </span>
   );

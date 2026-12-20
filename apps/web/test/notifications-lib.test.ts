@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { AppNotification, NotificationPage } from "@agenteschat/client";
+import { briefQuestion, inboxBrief, waitingBadge } from "@agenteschat/client/lib/inbox-brief";
 import {
   dayGroupOf,
   groupByDay,
@@ -36,6 +37,56 @@ const page = (items: AppNotification[], counts: Partial<NotificationPage["counts
   pageParams: [""],
 });
 
+describe("the inbox summary", () => {
+  const ask = (id: string, channelId: string) =>
+    notification({
+      id,
+      kind: "agent_question",
+      waiting: true,
+      source: { channelId, label: "Launch" },
+      updatedAt: at(1440),
+    });
+
+  test("older requests carry over, grouped by channel id, with only today's latest updates", () => {
+    const waiting = [ask("first", "one"), ask("second", "two"), ask("third", "one")];
+    const updates = [3, 1, 2, 4, 1440].map((minutes) =>
+      notification({ id: String(minutes), kind: "mention", updatedAt: at(minutes) }),
+    );
+    const brief = inboxBrief(waiting, groupByDay(updates, NOW), 3, false);
+    expect(brief.first?.id).toBe("first");
+    expect([...brief.groups].map(([key, rows]) => [key, rows.map((r) => r.id)])).toEqual([
+      ["one", ["first", "third"]],
+      ["two", ["second"]],
+    ]);
+    expect(brief.updates.map((n) => n.id)).toEqual(["1", "2", "3"]);
+    expect(brief.updateCount).toBe(4);
+    expect(waiting.map((n) => n.id)).toEqual(["first", "second", "third"]);
+  });
+
+  test("a partial list uses the full waiting count and never invents a total for today's updates", () => {
+    const rows = Array.from({ length: 8 }, (_, i) => ask(String(i), "one"));
+    const brief = inboxBrief(rows, [], 32, true);
+    expect(brief.pending).toBe(32);
+    expect(brief.groups.get("one")).toHaveLength(5);
+    expect(brief.hasMoreWaiting).toBe(true);
+    expect(brief.updateCount).toBeNull();
+    const yesterday = groupByDay(rows, NOW);
+    expect(inboxBrief([], yesterday, 0, true).updateCount).toBe(0);
+    expect(inboxBrief([], [], 1, false).pending).toBe(0);
+  });
+
+  test("question text, choices and request categories stay distinct from raw approval titles", () => {
+    const q = ask("q", "one");
+    q.latest = { text: "**Qual** lista?", suggestions: ["Clientes", "Parceiros"] };
+    expect(briefQuestion(q, "pt-BR")).toEqual({ title: "Qual lista?", detail: "Clientes ou Parceiros" });
+    expect(briefQuestion(q, "en")?.detail).toBe("Clientes or Parceiros");
+    expect(briefQuestion({ ...q, kind: "approval", latest: { title: "internal_tool" } }, "en")).toBeNull();
+    expect(waitingBadge("agent_question")).toBe("notifications.brief.reply");
+    expect(waitingBadge("approval")).toBe("notifications.source.approval");
+    expect(waitingBadge("join_request")).toBe("notifications.brief.access");
+  });
+});
+
 describe("filters", () => {
   test("mentions are mentions, DMs and agents' questions; done and snoozed ones are hidden everywhere", () => {
     const now = NOW.getTime();
@@ -62,6 +113,16 @@ describe("live changes on a loaded list", () => {
     const next = upsertInPages(data, "all", w, undefined, NOW.getTime());
     expect(next.pages[0]?.items.map((n) => n.id)).toEqual(["w", "b", "a"]);
     expect(next.pages[0]?.counts).toMatchObject({ all: 3, waiting: 1, unread: 2, mentions: 2 });
+  });
+
+  test("reading the first of two simultaneous requests keeps the next one after it", () => {
+    const first = notification({ id: "one", kind: "approval", waiting: true, updatedAt: at(10) });
+    const second = { ...first, id: "two" };
+    const data = page([first, second], { all: 2, unread: 2, waiting: 2 });
+    const read = { ...first, readAt: at(0) };
+    const next = upsertInPages(data, "all", read, undefined, NOW.getTime());
+    expect(next.pages[0]?.items).toEqual([read, second]);
+    expect(next.pages[0]?.counts).toMatchObject({ all: 2, unread: 1, waiting: 2 });
   });
 
   test("done leaves the list and every count it was in; read only moves unread", () => {

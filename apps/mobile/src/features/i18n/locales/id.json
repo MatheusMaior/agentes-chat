@@ -204,6 +204,7 @@
     "view": {
       "title": "Tampilkan percakapan",
       "sections": "Bagian",
+      "sectors": "Departemen",
       "dms": "Pesan langsung",
       "channels": "Kanal"
     },
@@ -889,6 +890,7 @@
       "admin_ask_voice": "{{names}} memintamu menyalakan pesan suara",
       "admin_ask_connector": "{{names}} memintamu menghubungkan {{service}}",
       "routine_paused_other": "Rutinitas dijeda",
+      "routine_script_other": "Rutinitas menjadi kebiasaan",
       "routine_stalled_other": "Rutinitas menunggu komputer",
       "agent_unreached_other": "Rutinitas tidak bisa memanggil agen",
       "routine_waiting_plan_other": "Rutinitas menunggu paket direset",
@@ -1021,7 +1023,8 @@
       "computers": "perangkat, mesin, komputer, ponsel",
       "storage": "file, S3, penyimpanan",
       "import": "ekspor, impor, migrasi",
-      "audit": "log, riwayat"
+      "audit": "log, riwayat",
+      "captcha": "captcha, verifikasi, browser, HTTPS, kuota"
     }
   },
   "homeLayout": {
@@ -3262,6 +3265,7 @@
       "title": "Ringkasan panggilan",
       "meta_other": "{{count}} menit · {{people}} dalam panggilan",
       "minutes_other": "{{count}} menit",
+      "seconds_other": "{{count}} detik",
       "actionItems": "Langkah berikutnya",
       "decisions": "Keputusan",
       "summary": "Ringkasan",

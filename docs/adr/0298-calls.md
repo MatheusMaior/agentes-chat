@@ -18,9 +18,16 @@ agent does with what it heard, the recap afterwards) is the product's own and be
 
 **Two parts.** The server keeps the calls themselves: their rows, who may start, join or bring an agent, rings, the
 idle end, the transcript, the recap and its tasks. A separate **voice service** hosts the media: one room per call,
-join tokens for people, each agent as a participant with its own voice, hearing what is said, when an agent is
-addressed, and how much voice a workspace has left. The server never holds a media secret; the service never holds
+a join for each person's device, each agent as a participant with its own voice, hearing what is said, when an agent
+is addressed, and how much voice a workspace has left. The server never holds a media secret; the service never holds
 a model key.
+
+**Media.** A device joins through the service's forwarding unit with standard WebRTC: the join (from starting or
+joining a call, or `POST …/calls/{id}/token`) is `{kind: "sfu", iceServers, expiresAt}`, short-lived ICE servers for
+its peer connection, and each offer and answer goes through `POST …/calls/{id}/media/steps`, which the server checks
+and passes on. The first version also let the service host a room that devices joined with a media library's own
+client and a token; that path is gone, and a join of any other kind from the service is refused as the service being
+down (503 `call.service_down`).
 
 **Off by default.** Calls exist only with `VOICE_SERVICE_URL`, `VOICE_SERVICE_TOKEN` and `VOICE_BRIDGE_TOKEN` set
 (all three or none). Even then, a workspace may call only when the service's switch lists it (`GET /v1/config`, read
@@ -83,11 +90,10 @@ paused off screen, hidden or with reduced motion; the phone draws the room still
 `agents.camera_scene`, set from Settings › Camera by whoever edits the agent; null is its default, picked by
 `defaultCameraScenes` over every agent the workspace ever made, in order: a place nobody before it has, one that suits
 its role where one does, by a hash of its id, so it never changes on its own. The service gets the room's name and line
-and the room list in the agent's context. Anyone in the call turns an agent's camera off or on (a `camera` data
-packet), and the agent does it itself, or moves rooms for the call, when asked; the service holds both as the
-agent's participant attributes (`camera`, `scene`). Reactions are face events (`{k: "react", r}`, `CAMERA_REACTIONS`)
-the service sends from what is said, within its budgets. In an `sfu` call an agent's camera stays on: that
-signaling carries no data packets yet.
+and the room list in the agent's context. Anyone in the call turns an agent's camera off or on (a media step of its
+own, `agent_camera`), and the agent does it itself, or moves rooms for the call, when asked; the service holds both
+as the agent's marks (`camera`, `scene`, see Marks). Reactions are face events (`{k: "react", r}`,
+`CAMERA_REACTIONS`) the service sends from what is said, within its budgets.
 
 **Talking.** When an agent is addressed, the service asks the server for its answer (`POST /api/voice/v1/reply`),
 which goes through the Model Gateway on the workspace's small model, streamed back as NDJSON and recorded as usage
@@ -128,7 +134,9 @@ a call the right hand says so once in that conversation (`chat.body.call_voice_c
 back). Nothing shows usage before that.
 
 **Idle end.** A call ends at once when its last person presses Leave, and with one person who said nothing for five
-minutes (their app asks "Still here?" a minute before). When the last person only dropped (the service reports them
+minutes (their app asks "Still here?" a minute before). An agent in the call speaking, thinking or at work on a job
+handed over in the call counts as that person's activity: their app pings for it, so neither the prompt nor the end
+comes while they wait on it. When the last person only dropped (the service reports them
 gone, they never pressed Leave), the call stays live for two minutes (`REJOIN_GRACE_MS`, the apps' own reconnect
 limit) so their app can rejoin it with a fresh token; the sweep ends it after that. Two or more people stay connected in silence. The apps' activity pings
 (`POST /calls/{id}/activity`, 4 a minute), the service's `activity` events and joins move `last_activity_at`. One
@@ -140,6 +148,13 @@ roster in the sidebar shows who is muted, sharing or on camera to everyone. Each
 change (`POST /calls/{id}/media`, one request at a time, the newest state next), and the voice service reports an
 agent's from its seat (a `media` event). Both land in `call_participants.mic_on`, `camera_on` and `screen_on` (null:
 not said yet), cleared when the person or agent leaves, and travel in the call's view with `call.updated`.
+
+**Marks.** What a tile shows beyond its tracks (a raised hand; an agent quieted, showing its computer's screen, its
+camera off or moved to another room) is one shape on every device, `CallMarks` in
+`packages/client/src/lib/call-room.ts`. The voice service keeps them in the call's media list (`marks`, by
+identity): a person's hand from their own `state` step (also the heartbeat), an agent's from its worker. A device that
+joins late or rebuilds its connection reads them with the list. Faces, reactions, captions and an agent's activity are
+moments, passed on as `call.room`.
 
 **Transcript and recap.** Only calls with an agent are heard. What was said is kept in `call_utterances` (a phrase
 is keyed by its speaker and start, so a resend is a no-op), read by people through `GET /calls/{id}/transcript` and

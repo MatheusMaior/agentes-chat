@@ -18,7 +18,7 @@
     "social": {
       "failed": "Nie udało się teraz zalogować. Spróbuj ponownie.",
       "unfinished": "Logowanie się nie zakończyło. Spróbuj ponownie albo użyj adresu e-mail.",
-      "scanLead": "Na komputerze, na którym jesteś zalogowany, otwórz Twoje konto › Otwórz na innym urządzeniu › Telefon."
+      "scanLead": "Na komputerze, na którym jesteś zalogowany, kliknij swoje imię i wybierz Otwórz na innym urządzeniu › Telefon."
     },
     "errors": {
       "network": "Brak połączenia. Sprawdź internet i spróbuj ponownie.",
@@ -27,8 +27,8 @@
     },
     "flow": {
       "email": "Jaki masz adres e-mail?",
-      "ownerElsewhere": "Ten serwer działa na Twoim komputerze? Otwórz tam agentes.chat, przejdź do Twoje konto › Otwórz na innym urządzeniu › Telefon i zeskanuj kod.",
-      "noPasswordScan": "Na urządzeniu, na którym jesteś zalogowany, otwórz Twoje konto › Otwórz na innym urządzeniu › Telefon i zeskanuj kod.",
+      "ownerElsewhere": "Ten serwer działa na Twoim komputerze? Tam kliknij swoje imię, wybierz Otwórz na innym urządzeniu › Telefon i zeskanuj kod.",
+      "noPasswordScan": "Na komputerze, na którym jesteś zalogowany, kliknij swoje imię, wybierz Otwórz na innym urządzeniu › Telefon i zeskanuj kod.",
       "emailUp": "Załóż konto",
       "emailUpLead": "Zacznij od adresu e-mail.",
       "signUp": "Jak mówi do ciebie zespół?"

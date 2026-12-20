@@ -115,7 +115,7 @@ describe("signing in", () => {
     await settle(4);
     expect(heading()).toBe("Esta conta entra pelo app do agentes.chat.");
     expect(document.querySelector(".auth__lead")?.textContent).toBe(
-      "Num dispositivo em que você já entrou, abra Sua conta\u00a0›\u00a0Abrir em outro dispositivo\u00a0›\u00a0Computador.",
+      "Num dispositivo em que você já entrou, clique no seu nome e escolha Abrir em outro dispositivo\u00a0›\u00a0Computador.",
     );
     expect(screen().getByRole("button", { name: "Usar outro e-mail" })).toBeTruthy();
     await click(screen().getByRole("button", { name: "Tem um código?" }));

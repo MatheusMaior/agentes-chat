@@ -222,6 +222,7 @@
     "view": {
       "title": "Показывать чаты",
       "sections": "Разделы",
+      "sectors": "Отделы",
       "dms": "Личные сообщения",
       "channels": "Каналы"
     },
@@ -1033,6 +1034,10 @@
       "routine_paused_few": "Регулярные задачи на паузе",
       "routine_paused_many": "Регулярные задачи на паузе",
       "routine_paused_other": "Регулярные задачи на паузе",
+      "routine_script_one": "Регулярная задача стала привычкой",
+      "routine_script_few": "Регулярные задачи стали привычками",
+      "routine_script_many": "Регулярные задачи стали привычками",
+      "routine_script_other": "Регулярные задачи стали привычками",
       "routine_stalled_one": "Регулярная задача ждёт компьютер",
       "routine_stalled_few": "Регулярные задачи ждут компьютер",
       "routine_stalled_many": "Регулярные задачи ждут компьютер",
@@ -1264,7 +1269,8 @@
       "computers": "устройства, машины, компьютер, телефон",
       "storage": "файлы, S3, хранилище",
       "import": "экспорт, импорт, перенос",
-      "audit": "журнал, история"
+      "audit": "журнал, история",
+      "captcha": "captcha, проверка, браузер, HTTPS, лимит"
     }
   },
   "homeLayout": {
@@ -3691,6 +3697,10 @@
       "minutes_few": "{{count}} минуты",
       "minutes_many": "{{count}} минут",
       "minutes_other": "{{count}} минуты",
+      "seconds_one": "{{count}} секунда",
+      "seconds_few": "{{count}} секунды",
+      "seconds_many": "{{count}} секунд",
+      "seconds_other": "{{count}} секунды",
       "actionItems": "Следующие шаги",
       "decisions": "Решения",
       "summary": "Кратко",

@@ -184,11 +184,13 @@ describe("after a reconnect, every screen of the workspace reads again", () => {
       `/org/${ORG_ID}/notifications`,
       seedState({ notifications: [asked("ap-merge", ADA_ID), asked("ap-deploy", ATLAS_ID)] }),
     );
-    // The requests among what waits on me (the proposals to decide are rows there too).
+    // Only the requests that are still waiting belong in the attention section.
     const waiting = () =>
-      [...screen().getByRole("region", { name: "Esperando você" }).querySelectorAll('.ib-row[data-n^="n-ap-"]')].map(
-        (r) => r.getAttribute("data-n"),
-      );
+      [
+        ...screen()
+          .getByRole("region", { name: "Precisa da sua atenção" })
+          .querySelectorAll('.ib-row[data-n^="n-ap-"]'),
+      ].map((r) => r.getAttribute("data-n"));
     expect(waiting().sort()).toEqual(["n-ap-deploy", "n-ap-merge"]);
     // The deploy is the one open beside the list, with its decision.
     await act(async () => fireEvent.click(document.querySelector('.ib-row[data-n="n-ap-deploy"]') as HTMLElement));

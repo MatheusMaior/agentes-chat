@@ -438,6 +438,12 @@ html:not([data-pointer]) .brw-key:focus-visible {
   color: var(--ink);
   font-weight: 600;
 }
+.brw-captcha__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  justify-content: flex-end;
+}
 
 /* ---------- the agent's browser in its card ---------- */
 .brw-ac {
@@ -1488,8 +1494,10 @@ html:not([data-pointer]) .brw-trail__ext:focus-visible {
 /* The page always in view; the frame's top says where it is and what it does now (its steps on hover);
    Assumir, Parar and full screen show over the page on hover. In control, the frame turns graphite. */
 .brw-ac.brw-mf {
+  /* The message cards' width and corners (`.ac-msgcard`), its own colour: the frame's gradient, no hairline. Without
+     the width the page filled a wide window's column, the screen in it taller than the window. */
+  max-width: var(--msg-card-w);
   padding: 0 5px 5px;
-  /* The message cards' corners (`.ac-msgcard`), its own colour: the frame's gradient, no hairline. */
   border-radius: var(--msg-card-r);
   border-start-start-radius: var(--msg-card-cut);
   overflow: visible;

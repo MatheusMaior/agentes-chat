@@ -755,6 +755,16 @@ test("room for a turn: root closes one idle CLI, the least recently used across 
   answer(bia, 6, { closed: true });
   expect(await browsers).toBe(true);
   expect(asks(ana)).toHaveLength(5);
+
+  // An idle Codex app-server closes only after every worker's idle Claude Code, even if used longer ago.
+  const codexLast = t.sup.reclaimBrains("ana:s1");
+  await waitFor(() => asks(ana).length === 6 && asks(bia).length === 8);
+  answer(ana, 5, { closed: false, idle: { since: 10, spare: false, codex: true } });
+  answer(bia, 7, { closed: false, idle: { since: 100, spare: false } });
+  await waitFor(() => asks(bia).length === 9);
+  answer(bia, 8, { closed: true });
+  expect(await codexLast).toBe(true);
+  expect(asks(ana)).toHaveLength(6);
   for (const [w, q] of [
     [ana, await requestOn(ana)],
     [bia, await requestOn(bia)],

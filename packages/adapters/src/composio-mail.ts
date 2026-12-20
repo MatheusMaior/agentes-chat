@@ -19,9 +19,12 @@ export const clampLimit = (limit: number | undefined) => Math.min(50, Math.max(1
 
 export { decodeEntities, htmlToText } from "./html-text";
 
-/** Whether a body looks like HTML rather than plain text. */
+/**
+ * Whether a body looks like HTML rather than plain text. A tag stops at the next `<`, so many open ones read in linear
+ * time.
+ */
 export function looksLikeHtml(text: string): boolean {
-  return /<\/?(html|body|div|p|br|table|span|td|img|style|head|meta|font|b|strong|ul|li)\b[^>@]*>|<a\s[^>]*href/i.test(
+  return /<\/?(html|body|div|p|br|table|span|td|img|style|head|meta|font|b|strong|ul|li)\b[^<>@]*>|<a\s[^<>]*href/i.test(
     text,
   );
 }
@@ -56,9 +59,12 @@ function splitAddresses(value: string): string[] {
   return parts.map((part) => part.trim()).filter(Boolean);
 }
 
+/** Far past any real `Name <address>`: the patterns below read a longer header quadratically. */
+const MAX_ADDRESS_CHARS = 1000;
+
 /** One address: `Name <a@b.c>`, `"Last, First" <a@b.c>` or `a@b.c`; null when there is no address. */
 export function parseAddress(value: string): MailAddress | null {
-  const trimmed = value.trim();
+  const trimmed = value.trim().slice(0, MAX_ADDRESS_CHARS);
   const angle = /^(.*)<\s*([^<>\s]+@[^<>\s]+)\s*>\s*$/.exec(trimmed);
   if (angle) {
     const name = decodeEntities(

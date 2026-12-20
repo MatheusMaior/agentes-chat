@@ -82,9 +82,9 @@ describe("New and Chat with…", () => {
 describe("headers", () => {
   test("the wiki's graph: a clear bar on both platforms, its title, back and status bar white over the night", () => {
     const map = src("features/wiki/WikiMap.tsx");
-    expect(map).toContain('<PushedHeader title={t("wiki.graph")} plate />');
+    expect(map).toMatch(/<PushedHeader\s+title=\{t\("wiki\.graph"\)\}\s+plate\s/);
     // White in the bar's own type: Material 3's Title Large on Android, the system's title on iOS.
-    expect(map).toContain('headerTintColor: "#ffffff", headerTitleStyle: barTitleStyle("#ffffff")');
+    expect(map).toMatch(/headerTintColor: "#ffffff",\s+headerTitleStyle: barTitleStyle\("#ffffff"\)/);
     expect(map).toContain('{focused ? <StatusBar style="light" /> : null}');
     // Under a clear bar the filters' `headerHeight + 8` is right on both platforms (an opaque one doubled it).
     const layout = readFileSync(join(import.meta.dir, "../../app/(app)/(main,sheet)/_layout.tsx"), "utf8");

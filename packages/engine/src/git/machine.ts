@@ -16,7 +16,7 @@ import { and, type Database, eq, isNull, lte, or, schema } from "@agenteschat/db
 import { getAgentCached } from "../agents";
 import { recordAudit } from "../audit";
 import { activeConnections } from "../connectors/connections";
-import { ago } from "../context";
+import { ago } from "../format";
 import type { MachineCaller, MachineCallOptions, MachineStatus } from "../machine-hub";
 import { MachineOfflineError, MachinePausedError, REMOVED_COMPUTER_MESSAGE } from "../machines";
 import { missionOfRun } from "../mission-context";

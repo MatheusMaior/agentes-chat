@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
@@ -36,6 +36,7 @@ const widthIs = (query: string) => {
 };
 
 afterEach(() => {
+  setSystemTime();
   cleanup();
   media?.mockRestore();
   media = null;
@@ -365,6 +366,7 @@ describe("the members column", () => {
 
   test("an agent out of its plan: one short line with no emoji, the whole line on hover and on its card", async () => {
     widthIs(DESKTOP_QUERY);
+    setSystemTime(new Date(2026, 11, 18, 12));
     const until = new Date(Date.now() + 60_000).toISOString();
     const state = seedState({
       agentStatuses: [
@@ -380,7 +382,7 @@ describe("the members column", () => {
     await settle(4);
     const ada = row(column() as HTMLElement, "Ada") as HTMLElement;
     const line = ada.querySelector(".members-side__line") as HTMLElement;
-    expect(line.textContent).toMatch(/^Sem limite · volta às \d{1,2}:\d{2}$/);
+    expect(line.textContent).toBe("Sem limite · volta às 12:01");
     expect(line.querySelector(".status-line__emoji")).toBeNull();
     const inner = ada.querySelector(".members-side__inner") as HTMLElement;
     expect(inner.getAttribute("title")).toContain("Sem limite no plano");
@@ -413,6 +415,8 @@ describe("the members column", () => {
 
   test("agents out of office or paused sit under Offline, faded as the people there, saying why; a run brings one back", async () => {
     widthIs(DESKTOP_QUERY);
+    // The next minute is Saturday in the reader's time zone, so the short line includes the weekday.
+    setSystemTime(new Date(2026, 11, 18, 23, 59));
     const until = new Date(Date.now() + 60_000).toISOString();
     const state = seedState({
       agentStatuses: [
@@ -439,7 +443,7 @@ describe("the members column", () => {
       "João",
     ]);
     const line = (name: string) => row(offline, name)?.querySelector(".members-side__line")?.textContent;
-    expect(line("Ada")).toMatch(/^Sem limite · volta às \d{1,2}:\d{2}$/);
+    expect(line("Ada")).toBe("Sem limite · volta sábado às 00:00");
     // Why it is off comes before its role.
     expect(line("Atlas")).toBe("Pausado");
     // A run of Ada's starts: at work, she is back under Agentes, and her row and her group agree.

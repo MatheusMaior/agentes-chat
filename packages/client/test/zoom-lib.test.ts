@@ -1,15 +1,18 @@
 import { describe, expect, test } from "bun:test";
 import {
+  CLICK_SLOP,
   clampPan,
   clickZoom,
   fitScale,
   fitView,
+  isClick,
   isZoomed,
   lensLayout,
   lensMag,
   panBy,
   stepZoom,
   wheelIntent,
+  wheelZoom,
   ZOOM_MAX,
   zoomAt,
 } from "../src/lib/zoom";
@@ -117,5 +120,25 @@ describe("what a wheel event is", () => {
     expect(w(4)).toBe("scroll");
     expect(w(-62.5)).toBe("scroll");
     expect(w(100, 2)).toBe("scroll");
+  });
+});
+
+describe("click or drag", () => {
+  test("a press that ends within the slop of where it started is a click, past it a drag", () => {
+    expect(isClick({ x: 10, y: 10 }, { x: 10 + CLICK_SLOP, y: 10 })).toBe(true);
+    expect(isClick({ x: 10, y: 10 }, { x: 12, y: 13 })).toBe(true);
+    expect(isClick({ x: 10, y: 10 }, { x: 14, y: 14 })).toBe(false);
+  });
+});
+
+describe("wheel zoom", () => {
+  test("a notch zooms by about a fifth, down in, up out; a pinch's pixels count five times as much", () => {
+    expect(wheelZoom({ deltaMode: 0, deltaY: -100 }, "wheel", 700)).toBeCloseTo(Math.exp(0.2));
+    expect(wheelZoom({ deltaMode: 0, deltaY: 100 }, "wheel", 700)).toBeLessThan(1);
+    expect(wheelZoom({ deltaMode: 0, deltaY: -10 }, "pinch", 700)).toBeCloseTo(Math.exp(0.1));
+  });
+  test("lines and pages count as pixels", () => {
+    expect(wheelZoom({ deltaMode: 1, deltaY: -3 }, "wheel", 700)).toBeCloseTo(Math.exp(48 * 0.002));
+    expect(wheelZoom({ deltaMode: 2, deltaY: -1 }, "wheel", 700)).toBeCloseTo(Math.exp(700 * 0.002));
   });
 });

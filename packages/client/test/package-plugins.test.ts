@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { TFunction } from "i18next";
 import type { PackageCard } from "../src/api/types";
-import { actionCardOf, packageSections } from "../src/lib/action-cards";
+import { actionCardOf } from "../src/lib/action-cards";
 import { packagePluginRows } from "../src/lib/package-plugins";
 import type { PluginInstall, PluginRecipe } from "../src/plugins/types";
 
@@ -122,20 +122,10 @@ test("the agent is the receipt's, whatever its handle now; who may not install i
   ).toEqual([]);
 });
 
-test("a card's plugins are read as its MCPs are, and the review lists each with its agent", () => {
+test("a card's plugins are read as its MCPs are", () => {
   const meta = (plugins: unknown) => ({ actionCard: { ...card, plugins } });
   expect(actionCardOf(meta(card.plugins))).toMatchObject({ plugins: card.plugins });
   expect(actionCardOf(meta(undefined))).toMatchObject({ kind: "agent_package" });
   for (const bad of ["heygen", [{ plugin: "heygen", agent: "luma" }], [{ plugin: 1, agent: "luma", why: "" }], [null]])
     expect(actionCardOf(meta(bad))).toBeNull();
-  const sections = packageSections(t, "en", {
-    agents: [],
-    skills: [],
-    wiki: [],
-    routines: [],
-    plugins: card.plugins,
-  });
-  expect(sections).toEqual([
-    { title: "plugins.settings.title · plugins.heygen.name", text: "Record the weekly video.\n@luma" },
-  ]);
 });

@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { CallKind, CallVoice } from "../calls/types";
+import { CALL_AUDIO_DEFAULT, type CallAudio } from "./call-audio";
 import type { Caption, FaceState } from "./call-faces";
 import type { CallIdleStage } from "./call-idle";
 import { type CallAgentActivity, MY_SPEECH_IDLE, type MySpeech, mySpeechAfter, stampSpeakers } from "./call-room";
@@ -53,7 +54,10 @@ export interface CallSnapshot {
   startedAt: string | null;
   /** When the connection dropped (ms since the epoch), while it reconnects: the banner's elapsed time. */
   droppedAt: number | null;
+  /** My microphone as it is now: what `audio` wants, off while deafened or when it couldn't start. */
   micOn: boolean;
+  /** What this device joins with and hears through, in and out of a call (`call-audio.ts`). */
+  audio: CallAudio;
   cameraOn: boolean;
   screenOn: boolean;
   captionsOn: boolean;
@@ -82,6 +86,7 @@ export const CALL_IDLE_SNAPSHOT: CallSnapshot = {
   startedAt: null,
   droppedAt: null,
   micOn: true,
+  audio: CALL_AUDIO_DEFAULT,
   cameraOn: false,
   screenOn: false,
   captionsOn: true,

@@ -176,7 +176,7 @@ export const legalTr: Partial<Record<LegalKind, LegalDocument>> = {
       "Neleri topladığımız, ajanların neyi nereye gönderdiği, çalışma alanınızı kimlerin görebildiği ve sahip olduğunuz haklar.",
     courtesy:
       "Bu metin bir nezaket çevirisidir. İngilizce sürümden farklılık göstermesi hâlinde İngilizce sürüm esas alınır.",
-    updated: "2026-12-09",
+    updated: "2026-12-17",
     sections: [
       {
         id: "overview",
@@ -311,7 +311,7 @@ export const legalTr: Partial<Record<LegalKind, LegalDocument>> = {
         id: "transfers",
         heading: "9. Uluslararası aktarımlar",
         blocks: [
-          "Uygulamamız ve veritabanı Amerika Birleşik Devletleri'nde çalışır. Bu politikada adı geçen sağlayıcılar, verileri kendi koşulları çerçevesinde başka ülkelerde işleyebilen, bir çalışma alanının seçtiği model sağlayıcıları ve bağlı hizmetler ile bunların çağrıları ilettiği şirketler hariç ve konumunu belirtmediğimiz DuckDuckGo, GIPHY, DeepInfra, Inc., Meta, Team Cymru, bir e-postanın alan adının sicili, proxy sağlayıcımız, tarayıcınızın üreticisinin anlık bildirim (push) hizmeti ve depolama sağlayıcılarımız hariç, verileri Amerika Birleşik Devletleri'nde işler. Yapay zekâ asistanlarımızın model sağlayıcısı (5. Bölüm) verileri Amerika Birleşik Devletleri'nde ve bir isteği başka ülkelere yönlendirdiğinde o ülkelerde işler. Çalışma alanı bilgisayarları Amerika Birleşik Devletleri'nde ve Avrupa Birliği'nde çalışır. Ağ sağlayıcımız trafiği her cihaza en yakın, Amerika Birleşik Devletleri'nde veya başka bir yerde bulunan veri merkezinde işler. Himetrica, verileri çoğunlukla Amerika Birleşik Devletleri'nde işleyen bir Brezilya hizmetidir.",
+          "Uygulamamız ve veritabanı Amerika Birleşik Devletleri'nde çalışır. Bu politikada adı geçen sağlayıcılar, verileri kendi koşulları çerçevesinde başka ülkelerde işleyebilen, bir çalışma alanının seçtiği model sağlayıcıları ve bağlı hizmetler ile bunların çağrıları ilettiği şirketler hariç ve konumunu belirtmediğimiz DuckDuckGo, GIPHY, DeepInfra, Inc., Meta, Team Cymru, bir e-postanın alan adının sicili, proxy sağlayıcımız, tarayıcınızın üreticisinin anlık bildirim (push) hizmeti ve depolama sağlayıcılarımız hariç, verileri Amerika Birleşik Devletleri'nde işler. Yapay zekâ asistanlarımızın model sağlayıcısı (5. Bölüm) verileri Amerika Birleşik Devletleri'nde ve bir isteği başka ülkelere yönlendirdiğinde o ülkelerde işler. Çalışma alanı bilgisayarları Amerika Birleşik Devletleri'nde ve Avrupa Birliği'nde çalışır. Ağ sağlayıcımız trafiği her cihaza en yakın, Amerika Birleşik Devletleri'nde veya başka bir yerde bulunan veri merkezinde işler. Himetrica, verileri çoğunlukla Amerika Birleşik Devletleri'nde işleyen bir Brezilya hizmetidir. TypeSafe verileri Amerika Birleşik Devletleri'nde ve faaliyet gösterdiği diğer bölgelerde işler. Bir sağlayıcı verileri Amerika Birleşik Devletleri dışında işlediğinde, aşağıda açıklanan güvenceler uygulanır.",
           "**Alt işleyenler.** Şu şirketler Çalışma Alanı İçeriğini bizim için işler:",
           {
             list: [
@@ -319,7 +319,7 @@ export const legalTr: Partial<Record<LegalKind, LegalDocument>> = {
               "**Barındırma hizmeti sağlayıcılarımız:** uygulamanın ve veritabanının, ayrıca çalışma alanı bilgisayarlarının barındırılması. Konum: uygulama ve veritabanı için Amerika Birleşik Devletleri, çalışma alanı bilgisayarları için Amerika Birleşik Devletleri ve Avrupa Birliği.",
               "**Dosya depolama ve yedek depolama sağlayıcılarımız:** yüklenen dosyaların ve veritabanı yedeklerinin depolanması ile çalışma alanı bilgisayarlarının şifrelenmiş yedekleri.",
               "**MillionSend, CODARI GLOBAL, LLC'nin bir hizmeti:** e-posta teslimi ve alımı ile destek taleplerinin ulaştığı ekibimizin posta kutuları. Konum: Amerika Birleşik Devletleri.",
-              "**TypeSafe:** sağladığımız yapay zekâ hizmetleri: hangi ajanın yanıt vereceğinin seçilmesi, hafızanın ve işlemlerin değerlendirilmesi, ekranın okunması, kötüye kullanım denetimleri. Konum: Amerika Birleşik Devletleri.",
+              "**TypeSafe:** sağladığımız yapay zekâ hizmetleri: hangi ajanın yanıt vereceğinin seçilmesi, hafızanın ve işlemlerin değerlendirilmesi, ekranın okunması, kötüye kullanım denetimleri. Konum: Amerika Birleşik Devletleri ve faaliyet gösterdiği diğer bölgeler.",
               "**DeepInfra, Inc.:** arama (metin embedding'leri).",
               "**Composio:** 5. Bölümde listelenen hizmetlere yapılan bağlantılar. Konum: Amerika Birleşik Devletleri.",
               "**Apple Inc., Google LLC ve tarayıcınızın üreticisinin anlık bildirim (push) hizmeti:** bildirimlerin teslimi. Konum: Apple ve Google için Amerika Birleşik Devletleri.",

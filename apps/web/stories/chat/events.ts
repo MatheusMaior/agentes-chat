@@ -1,7 +1,7 @@
 import { ADA_ID, ENG_ID, type FakeState, withChatPrefs } from "../../test/fake-api";
 import { lineOf } from "./open-page";
 
-/** An agent's merge belongs to its reply. The next two events belong to the conversation. */
+/** An agent's merge belongs to its reply. GitHub comments and a teammate's merge stand on their own. */
 export function channelEvents(state: FakeState) {
   withChatPrefs(state, { channelStyle: "bubbles" });
   const agent = { type: "agent", id: ADA_ID } as const;
@@ -30,10 +30,21 @@ export function channelEvents(state: FakeState) {
       meta: { notice: { kind: "github_event", text, refs } },
     });
   };
+  const merged = {
+    event: "merged",
+    item: "pull_request",
+    who: "river",
+    number: "43",
+    repo,
+    url: `https://github.com/${repo}/pull/43`,
+  };
   state.messages = [
     reply,
     comment("43", "river", 45),
     comment("123456", "alexandra-reviewing-checkout", 38),
+    lineOf("pr-merged", ENG_ID, agent, "river merged PR #43", 5, {
+      meta: { notice: { kind: "github_event", text: "", refs: merged } },
+    }),
     lineOf("next", ENG_ID, agent, "I’ll check the payment flow next.", 1),
   ];
   return state;

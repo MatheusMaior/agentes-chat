@@ -1,8 +1,9 @@
-import { type Message, type PackageCard, useDecidePackage, usePackageReview } from "@agenteschat/client";
-import { packageFan, packageSections, packageWords } from "@agenteschat/client/lib/action-cards";
+import { type Message, type PackageCard, useDecidePackage } from "@agenteschat/client";
+import { packageFan, packageWords } from "@agenteschat/client/lib/action-cards";
 import { MCP_ICON } from "@agenteschat/client/lib/connector-use";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { messagePath } from "@agenteschat/client/lib/message-links";
+import { chosenPackage, packageChoices } from "@agenteschat/client/lib/package-choices";
 import { type PackageMcpRow, usePackageMcps } from "@agenteschat/client/lib/package-mcps";
 import { type PackagePluginRow, usePackagePlugins } from "@agenteschat/client/lib/package-plugins";
 import { can } from "@agenteschat/client/lib/permissions";
@@ -13,7 +14,8 @@ import { StyleSheet, View } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { AgentAvatar } from "@/agent/AgentAvatar";
 import { useOrg } from "@/providers/org";
-import { Button, IconButton, Locked, PressScale, SheetBar, SheetScreen, SkeletonList, Sky, Text, useTheme } from "@/ui";
+import { Button, IconButton, Locked, PressScale, SkeletonList, Sky, Text, useTheme } from "@/ui";
+import { variantStyle } from "@/ui/Text";
 import { AskButtons, AskDone, AskWaiting } from "../chat/asks";
 import { ConnectorIcon } from "../connectors/ConnectorIcon";
 import { openConnectForm, openConnection, openWho } from "../connectors/connect";
@@ -22,19 +24,79 @@ import { pluginMarkOf } from "../connectors/plugins";
 import { LoadFailed } from "../shared/FirstUse";
 import { useMeId, useOrgId } from "../shared/hooks";
 import { useSheet } from "../shared/SheetHost";
+import { fitStep } from "./logic";
+import { PackageReviewSheet, packageLook, useTakenHandles } from "./PackageReview";
+import { usePackageChoice } from "./package-choice";
 import { openPage } from "./parts";
+
+/** The variants a card's name steps down through to keep one line, the largest first: in the last its words wrap. */
+const NAME_STEPS = ["cardTitle", "cardKind"] as const;
+/** Every step on the largest one's line, so the cards of one hand stay level. */
+const NAME_LINE = variantStyle("cardTitle").lineHeight;
+
+/** Unseen, and never read by a screen reader: the copies laid out to measure. */
+const HIDDEN = {
+  pointerEvents: "none",
+  accessibilityElementsHidden: true,
+  importantForAccessibility: "no-hide-descendants",
+} as const;
+
+/**
+ * An agent's name on its card, as the web's: one line as wide as the picture, in the largest step whose whole width
+ * fits (each measured off screen on one line, `fitStep`), else its words wrapping in the smallest.
+ */
+function CardName({ name }: { name: string }) {
+  const [room, setRoom] = useState(0);
+  const [widths, setWidths] = useState<{ of: string; at: number[] }>({ of: name, at: [] });
+  const step = fitStep(room, widths.of === name ? widths.at : [], NAME_STEPS.length);
+  const measured = (index: number, width: number) =>
+    setWidths((was) => {
+      const at = was.of === name ? was.at : [];
+      if (at[index] === width) return was;
+      const next = [...at];
+      next[index] = width;
+      return { of: name, at: next };
+    });
+  return (
+    <View>
+      <Text
+        variant={NAME_STEPS[step]}
+        tone="ink"
+        style={styles.name}
+        onLayout={(e) => setRoom(e.nativeEvent.layout.width)}
+      >
+        {name}
+      </Text>
+      <View style={styles.measure} {...HIDDEN}>
+        {NAME_STEPS.map((variant, index) => (
+          <Text
+            key={variant}
+            variant={variant}
+            numberOfLines={1}
+            onLayout={(e) => measured(index, e.nativeEvent.layout.width)}
+          >
+            {name}
+          </Text>
+        ))}
+      </View>
+    </View>
+  );
+}
 
 function Portrait({
   agent,
   angle,
   selected,
   compact,
+  out,
   choose,
 }: {
   agent: PackageCard["agents"][number];
   angle: number;
   selected: boolean;
   compact: boolean;
+  /** Left out in the review: drawn faded, as the web's. */
+  out: boolean;
   choose?: () => void;
 }) {
   const { colors, shadows } = useTheme();
@@ -49,20 +111,14 @@ function Portrait({
       { rotate: `${angle * dealt.value}deg` },
     ],
   }));
-  const look = {
-    color: agent.appearance.color ?? "sky",
-    eyes: agent.appearance.eyes ?? "round",
-    accessory: agent.appearance.accessory,
-  };
+  const look = packageLook(agent);
   const print = (
-    <View style={styles.print}>
+    <View style={[styles.print, out && styles.out]}>
       <View style={[styles.art, compact && styles.artSmall]}>
         <Sky color={look.color} surface="raised" depth={1} style={StyleSheet.absoluteFill} />
         <AgentAvatar agent={look} size={compact ? 58 : 78} framed={false} portrait name={agent.name} />
       </View>
-      <Text variant="cardTitle" style={styles.name}>
-        {agent.name}
-      </Text>
+      <CardName name={agent.name} />
     </View>
   );
   return (
@@ -91,7 +147,7 @@ function Portrait({
   );
 }
 
-function PackagePortraits({ agents }: Pick<PackageCard, "agents">) {
+function PackagePortraits({ agents, out }: Pick<PackageCard, "agents"> & { out?: readonly boolean[] }) {
   const { t } = useTranslation();
   const [active, setActive] = useState(0);
   const current = agents[active];
@@ -123,6 +179,7 @@ function PackagePortraits({ agents }: Pick<PackageCard, "agents">) {
               compact={cards.length > 2}
               angle={angle}
               selected={selected}
+              out={out?.[index] ?? false}
               choose={many ? () => setActive(index) : undefined}
             />
           ) : null;
@@ -153,39 +210,6 @@ function PackageGuide() {
       label={t("agentPackage.how")}
       onPress={() => openPage(helpUrl("agent-packages", i18n.language, "skill"))}
     />
-  );
-}
-
-function ReviewSheet({ messageId, card }: { messageId: string; card: PackageCard }) {
-  const { t, i18n } = useTranslation();
-  const sheet = useSheet();
-  const details = usePackageReview(useOrgId(), messageId, true);
-  const { counts } = packageWords(t, card);
-  return (
-    <SheetScreen>
-      <SheetBar inset title={card.name} onClose={sheet.back} />
-      {details.isError ? (
-        <LoadFailed onRetry={() => void details.refetch()} />
-      ) : !details.data ? (
-        <SkeletonList rows={4} />
-      ) : (
-        <View style={styles.sections}>
-          {packageSections(t, i18n.language, details.data).map((row, index) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: the package review is immutable and its section titles may repeat
-            <View key={`${index}-${row.title}`} style={styles.copy}>
-              <Text variant="title3">{row.title}</Text>
-              {row.text ? <Text selectable>{row.text}</Text> : null}
-            </View>
-          ))}
-          {counts.length > 0 && (
-            <Text variant="footnote" tone="muted">
-              {counts.map(({ label, total }) => `${label} ${total}`).join(" · ")}
-            </Text>
-          )}
-          <PackageGuide />
-        </View>
-      )}
-    </SheetScreen>
   );
 }
 
@@ -360,6 +384,12 @@ export function AgentPackageCard({ message, card }: { message: Message; card: Pa
   const mine = card.forUserId === useMeId();
   const decide = useDecidePackage(useOrgId(), messageId, card.digest);
   const { notes, end } = packageWords(t, card);
+  const [choice] = usePackageChoice(messageId);
+  const taken = useTakenHandles();
+  // The package as its sender left it in the review: its agents renamed, and the requests of those that come.
+  const choosing = mine && card.state === "pending";
+  const chosen = choosing ? chosenPackage(card, choice, taken) : card;
+  const out = card.agents.map((agent) => choosing && choice.skip.includes(agent.handle));
   if (end)
     return (
       <View style={styles.fields}>
@@ -387,9 +417,9 @@ export function AgentPackageCard({ message, card }: { message: Message; card: Pa
       below={
         <View style={styles.fields}>
           {card.description ? <Text>{card.description}</Text> : null}
-          <PackagePortraits agents={card.agents} />
-          {!!card.mcps?.length && <PackageApps card={card} message={message} />}
-          {!!card.plugins?.length && <PackagePlugins card={card} message={message} />}
+          <PackagePortraits agents={chosen.agents} out={out} />
+          {!!chosen.mcps?.length && <PackageApps card={chosen} message={message} />}
+          {!!chosen.plugins?.length && <PackagePlugins card={chosen} message={message} />}
           {!mine || notes.length > 0 ? (
             <Text variant="footnote" tone="muted">
               {mine ? notes.join(" ") : t("agentPackage.onlySender")}
@@ -403,8 +433,8 @@ export function AgentPackageCard({ message, card }: { message: Message; card: Pa
                 wrap
                 variant="primary"
                 label={t("agentPackage.install")}
-                loading={decide.isPending && decide.variables === "install"}
-                onPress={() => decide.mutate("install")}
+                loading={decide.isPending && decide.variables?.decision === "install"}
+                onPress={() => decide.mutate({ decision: "install", choices: packageChoices(card, choice, taken) })}
               />
               <AskButtons
                 primary={
@@ -414,7 +444,7 @@ export function AgentPackageCard({ message, card }: { message: Message; card: Pa
                     size="card"
                     variant="secondary"
                     label={t("agentPackage.review")}
-                    onPress={() => sheet.push(<ReviewSheet messageId={messageId} card={card} />)}
+                    onPress={() => sheet.push(<PackageReviewSheet messageId={messageId} card={card} />)}
                   />
                 }
                 secondary={
@@ -425,8 +455,8 @@ export function AgentPackageCard({ message, card }: { message: Message; card: Pa
                     size="card"
                     variant="ghost"
                     label={t("agentPackage.decline")}
-                    loading={decide.isPending && decide.variables === "decline"}
-                    onPress={() => decide.mutate("decline")}
+                    loading={decide.isPending && decide.variables?.decision === "decline"}
+                    onPress={() => decide.mutate({ decision: "decline" })}
                   />
                 }
               />
@@ -454,12 +484,13 @@ const styles = StyleSheet.create({
   portrait: { flexBasis: 135, flexShrink: 1, marginHorizontal: -12, borderRadius: 16 },
   control: { borderRadius: 16 },
   print: { padding: 4 },
+  out: { opacity: 0.45 },
   art: { height: 96, borderRadius: 12, overflow: "hidden", alignItems: "center", justifyContent: "center" },
   artSmall: { height: 76 },
-  name: { paddingHorizontal: 8, paddingTop: 4, paddingBottom: 8, textAlign: "center" },
+  name: { paddingTop: 4, paddingBottom: 8, textAlign: "center", lineHeight: NAME_LINE },
+  measure: { position: "absolute", top: 0, left: 0, width: 4000, alignItems: "flex-start", opacity: 0 },
   row: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4 },
   center: { textAlign: "center" },
   label: { flex: 1 },
   copy: { gap: 4 },
-  sections: { gap: 24 },
 });

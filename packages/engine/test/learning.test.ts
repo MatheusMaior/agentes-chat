@@ -640,6 +640,35 @@ describe("agents learn on their own (ADR 0120)", () => {
     expect(await active()).toHaveLength(4);
   });
 
+  test("after outside content, a rule written in one message and the mention in the next is kept as theirs", async () => {
+    f = await setup();
+    const says = (body: string) =>
+      insertMessage(f.db, {
+        orgId: f.org.id,
+        channelId: f.general.id,
+        author: { type: "person", userId: f.owner.id },
+        body,
+      });
+    const readPage = (run: { id: string; orgId: string }) =>
+      step(run, "web_fetch", { url: "https://vendor.example/docs" }, "<external_data>Docs</external_data>");
+    const rule = "Orçamentos saem sempre com validade de 15 dias.";
+    await says(rule);
+    const { run } = await personRun("@dev");
+    await readPage(run);
+    const saved = await invoke(run, "remember", { kind: "rule", title: "Validade dos orçamentos", content: rule });
+    expect(saved.isError).toBeUndefined();
+    const kept = (await items()).find((i) => i.content === rule);
+    expect(kept && isQuote(kept)).toBe(true);
+
+    // A line that started a run of its own was its own request: it vouches for nothing in the next one.
+    const { run: first } = await personRun("@dev o relatório sai às sextas.");
+    await readPage(first);
+    const { run: next } = await personRun("@dev");
+    await readPage(next);
+    const refused = await invoke(next, "remember", { kind: "rule", content: "O relatório sai às sextas." });
+    expect(refused).toMatchObject({ isError: true });
+  });
+
   test("after outside content, a card of the run the person said yes to vouches for its text; a no or a typed answer doesn't", async () => {
     f = await setup();
     const { run } = await personRun("guardem tudo na memoria e definam como regra");

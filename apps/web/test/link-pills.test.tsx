@@ -58,8 +58,13 @@ describe("a bare address of a known service", () => {
   test("any other site's address is its pill: its icon from this server, a few words, a link to the full address", async () => {
     // The public suffix list, which the tile loads apart from the first screen.
     await Bun.sleep(5);
+    // happy-dom loads no picture, so each one reads as done with no size, as a failed one does: this one is on its way.
+    const images = window.HTMLImageElement.prototype;
+    const complete = Object.getOwnPropertyDescriptor(images, "complete");
+    Object.defineProperty(images, "complete", { configurable: true, get: () => false });
     const href = "https://shop.example.com/a/pull/1";
     const site = anchor(body(href));
+    if (complete) Object.defineProperty(images, "complete", complete);
     expect(site.textContent).toBe("shop.example.com/a/…");
     expect(site.className).toBe("channel-ref link-pill link-pill--site");
     expect(site.getAttribute("href")).toBe(href);

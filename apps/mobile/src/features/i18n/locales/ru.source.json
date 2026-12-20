@@ -494,6 +494,9 @@
   "chats.view.sections": {
     "value": "Sections"
   },
+  "chats.view.sectors": {
+    "value": "Sectors"
+  },
   "chats.view.dms": {
     "value": "Direct messages"
   },
@@ -2224,6 +2227,12 @@
     "value": {
       "one": "Routine paused",
       "other": "Routine paused"
+    }
+  },
+  "activity.kind.routine_script": {
+    "value": {
+      "one": "Routine became a habit",
+      "other": "Routines became habits"
     }
   },
   "activity.kind.routine_stalled": {
@@ -8238,6 +8247,12 @@
     "value": {
       "one": "{{count}} minute",
       "other": "{{count}} minutes"
+    }
+  },
+  "phoneCall.recap.seconds": {
+    "value": {
+      "one": "{{count}} second",
+      "other": "{{count}} seconds"
     }
   },
   "phoneCall.recap.actionItems": {

@@ -155,6 +155,19 @@ describe("one device's media through the forwarding unit", () => {
     await session.close();
   });
 
+  test("a published track swapped in place sends with no new offer, and a rebuild sends the swapped one", async () => {
+    const { server, peers, session } = await setup();
+    await session.publish("camera", { kind: "video", enabled: true, id: "camera" });
+    const asked = server.requests.length;
+    await session.replace("camera", { kind: "video", enabled: true, id: "camera-blurred" });
+    expect(server.requests.length).toBe(asked);
+    expect(peers[0]?.transceivers[1]?.sent?.id).toBe("camera-blurred");
+    peers[0]?.setConnection("failed");
+    await settle();
+    expect(peers[1]?.transceivers.map((t) => t.sent?.id)).toEqual(["my-mic", "camera-blurred"]);
+    await session.close();
+  });
+
   test("a connection that fails is built again: new session, my mic again, everyone's again", async () => {
     const { server, peers, got, statuses, session } = await setup([track("u:bo", "mic")]);
     peers[0]?.setConnection("failed");

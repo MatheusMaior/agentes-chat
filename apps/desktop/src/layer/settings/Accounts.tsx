@@ -153,7 +153,12 @@ export function ToolAccounts({ homes, executors }: { homes: Home[]; executors: C
         </div>
       )}
       {kinds.map((kind) => (
-        <div key={kind} className="dk-group" aria-busy={loaded.state === "loading" || undefined}>
+        <div
+          key={kind}
+          className="dk-group"
+          data-focus={kind === "codex" ? "accounts-codex" : "accounts-claude"}
+          aria-busy={loaded.state === "loading" || undefined}
+        >
           <Section
             title={t(KINDS[kind].title)}
             info={hintFor(

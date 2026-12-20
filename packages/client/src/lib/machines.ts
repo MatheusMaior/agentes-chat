@@ -90,6 +90,16 @@ export function commandInReason(reason: string | null | undefined): string | nul
 }
 
 /**
+ * What a Linux computer still lacks for each agent's own screen, with the code its words go by: the desktops first,
+ * since until they run nothing desktop use lacks (each agent its own user, say) is the next step; null when nothing.
+ */
+export function screensLack(m: Pick<Machine, "desktop" | "desktopUse">) {
+  if (m.desktop?.available === false) return { info: m.desktop, install: "desktop_install" };
+  if (m.desktopUse?.available === false) return { info: m.desktopUse, install: "desktop_use_install" };
+  return null;
+}
+
+/**
  * Turns a tool on at the computer (`desktop`: the agents' screens): its runner's settings, which are root's in system
  * mode (ADR 0057).
  */

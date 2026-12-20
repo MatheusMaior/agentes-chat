@@ -46,12 +46,12 @@ const mail = (id: string, from: string, subject = "Hello", extra: Partial<MailSu
 
 const routineDeps = (x: MailFixture): RoutineDeps => ({ db: x.f.db, pubsub: x.f.pubsub, mail: x.mail });
 
-async function emailRoutine(x: MailFixture, accountId: string, filter = {}) {
+async function emailRoutine(x: MailFixture, accountId: string, filter = {}, folder = "INBOX") {
   return createRoutine(routineDeps(x), x.f.owner.id, x.f.org.id, {
     agentId: x.f.agent.id,
     prompt: "Triage new support mail",
     target: { type: "dm" },
-    trigger: { type: "email", accountId, folder: "INBOX", filter },
+    trigger: { type: "email", accountId, folder, filter },
   });
 }
 
@@ -86,6 +86,7 @@ test("an email routine keeps its Composio trigger in step: created, paused, resu
       connectedAccountId: gmail.connectedAccountId,
       userId: `org_${m.f.org.id}`,
       query: 'from:(@acme.com) subject:"ticket"',
+      folder: "INBOX",
     },
   ]);
 
@@ -219,6 +220,23 @@ test("Composio webhooks: bad signature refused; new mail fires the routine; expi
   expect((await halfway())?.revokedAt).not.toBeNull();
 });
 
+test("a Gmail routine watching a user label or All Mail gets a trigger on that folder, not the inbox", async () => {
+  m = await mailSetup();
+  const gmail = await gmailAccount(m);
+  await giveMail(m, gmail.accountId, "read");
+  const label = await emailRoutine(m, gmail.accountId, { subject: "ticket" }, "Label_42");
+  const all = await emailRoutine(m, gmail.accountId, {}, "ALL");
+  const triggerOf = async (routineId: string) =>
+    m.composio.state.triggers.get((await watchOf(m, routineId))?.externalTriggerId ?? "");
+  expect(await triggerOf(label.id)).toMatchObject({ folder: "Label_42", query: 'subject:"ticket"' });
+  expect(await triggerOf(all.id)).toMatchObject({ folder: "ALL", query: null });
+
+  await updateRoutine(routineDeps(m), m.f.owner.id, m.f.org.id, label.id, {
+    trigger: { type: "email", accountId: gmail.accountId, folder: "Label_7", filter: { subject: "ticket" } },
+  });
+  expect(await triggerOf(label.id)).toMatchObject({ folder: "Label_7" });
+});
+
 test("a Gmail reconnected: its routines watch again, with triggers on the new Composio account", async () => {
   m = await mailSetup();
   const gmail = await gmailAccount(m);
@@ -246,7 +264,13 @@ test("a Gmail reconnected: its routines watch again, with triggers on the new Co
   expect([...m.composio.state.triggers]).toEqual([
     [
       watch?.externalTriggerId ?? "",
-      { toolkit: "gmail", connectedAccountId, userId: `org_${m.f.org.id}`, query: 'subject:"ticket"' },
+      {
+        toolkit: "gmail",
+        connectedAccountId,
+        userId: `org_${m.f.org.id}`,
+        query: 'subject:"ticket"',
+        folder: "INBOX",
+      },
     ],
   ]);
   // A paused routine gets no trigger, and no longer asks for a reconnect.

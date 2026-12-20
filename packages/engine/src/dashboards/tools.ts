@@ -27,7 +27,7 @@ import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "../too
 import { dashboardRights, dashboardSeerSql, viewerOf } from "./access";
 import { proposeDashboardAudience } from "./proposals";
 import { recipeSchema, type WidgetRecipeRequest } from "./recipe-field";
-import { applyWidgetUpdate, refreshWidgetNow, UPDATE_WIDGET_TOOL } from "./refresh";
+import { applyWidgetUpdate, refreshWidgetNow, UPDATE_WIDGET_TOOL, WIDGET_SUMMARY_MAX } from "./refresh";
 import { WIDGET_KIND_MANUAL } from "./refresh-context";
 import { widgetNeedsAi } from "./refresh-ledger";
 import {
@@ -628,7 +628,7 @@ export function createDashboardToolSource(deps: DashboardDeps): ToolSource {
       type: "object",
       properties: {
         data: { ...dataSchema, description: "The widget's new data (see this run's instructions)" },
-        summary: { type: "string", maxLength: 280 },
+        summary: { type: "string", maxLength: WIDGET_SUMMARY_MAX },
         recipe: recipeSchema,
         sources: { type: "array", items: { type: "string", maxLength: 80 }, maxItems: 12 },
         title: { type: "string", minLength: 1, maxLength: WIDGET_AGENT_TITLE_MAX },
@@ -651,6 +651,7 @@ export function createDashboardToolSource(deps: DashboardDeps): ToolSource {
           routineRunId: brief.routineRunId,
           agentRunId: ctx.runId,
           replay: ctx.widgetReplay,
+          script: ctx.scriptDelivery,
           update: {
             ...(input.recipe ? { recipe: input.recipe as WidgetRecipeRequest } : {}),
             ...(input.data !== undefined && input.failed === undefined ? { spec: input.data as WidgetSpec } : {}),

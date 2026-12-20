@@ -124,6 +124,17 @@ export async function requireDashboard(
   return { board, viewer, membership };
 }
 
+/** A draft stays with its creator, even on a shared board. Used by both direct reads and routine lists. */
+export function widgetRights(
+  widget: Pick<WidgetRow, "draft" | "createdByUserId">,
+  board: RightsFields,
+  viewer: DashboardViewer,
+): DashboardRights {
+  if (board.deletedAt) return NO_RIGHTS;
+  if (!widget.draft) return dashboardRights(board, viewer);
+  return widget.createdByUserId === viewer.userId ? { see: true, edit: true, manage: true } : NO_RIGHTS;
+}
+
 /**
  * A widget and its board, with the same rule on the board (`widget.not_found` when the board is hidden). A draft
  * (ADR 0135 §16) is its creator's alone, whatever the board's audience: anyone else gets `widget.not_found`.
@@ -134,7 +145,13 @@ export async function requireWidget(
   orgId: string,
   widgetId: string,
   need: DashboardNeed,
-): Promise<{ widget: WidgetRow; board: DashboardRow; viewer: DashboardViewer; membership: Membership }> {
+): Promise<{
+  widget: WidgetRow;
+  board: DashboardRow;
+  viewer: DashboardViewer;
+  membership: Membership;
+  rights: DashboardRights;
+}> {
   const membership = await requireActiveMembership(db, actorId, orgId);
   const viewer = viewerOf(membership, actorId);
   const [row] = await db
@@ -149,16 +166,10 @@ export async function requireWidget(
         isNull(dashboards.deletedAt),
       ),
     );
-  const rights = !row
-    ? NO_RIGHTS
-    : row.widget.draft
-      ? row.widget.createdByUserId === actorId
-        ? { see: true, edit: true, manage: true }
-        : NO_RIGHTS
-      : dashboardRights(row.board, viewer);
+  const rights = row ? widgetRights(row.widget, row.board, viewer) : NO_RIGHTS;
   if (!row || !rights.see) throw new NotFoundError("Widget not found", DASHBOARD_ERRORS.widgetNotFound);
   if (!rights[need]) throw forbidden();
-  return { widget: row.widget, board: row.board, viewer, membership };
+  return { widget: row.widget, board: row.board, viewer, membership, rights };
 }
 
 type AudienceFields = Pick<DashboardRow, "kind" | "audience" | "audienceRoleIds" | "ownerUserId">;

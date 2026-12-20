@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentAccess, AppNotification, Member, Proposal, WorkingRun } from "@agenteschat/client";
+import { briefCounts, inboxBrief } from "@agenteschat/client/lib/inbox-brief";
 import { inboxFilterKey, isHistoryFilter } from "@agenteschat/client/lib/notifications";
 import { resources } from "@agenteschat/i18n";
 import i18next from "i18next";
@@ -14,6 +15,7 @@ import {
   improvementHistory,
   type SayWords,
   subtitleOf,
+  waitingRowWords,
   whoOf,
 } from "../../src/features/activity/logic";
 import {
@@ -27,7 +29,7 @@ import {
 } from "../../src/features/agents/logic";
 import { featureKeysEn } from "../../src/features/i18n/keys.en";
 import { featureKeysPtBR } from "../../src/features/i18n/keys.pt-BR";
-import { notificationHref } from "../../src/features/links/logic";
+import { notificationHref, waitingHref } from "../../src/features/links/logic";
 import {
   filterResults,
   fold,
@@ -79,6 +81,29 @@ describe("Atividade", () => {
     ]);
   });
 
+  test("the summary counts open requests and today's updates without done, snoozed or legacy notices", async () => {
+    const t = await translator("pt-BR");
+    const old = notification({ id: "legacy", kind: "proposal_waiting", waiting: true });
+    const { waiting, days } = activitySections([...items, old], "all", NOW);
+    const brief = inboxBrief(waiting, days, 3, false);
+    expect(briefCounts(t, brief)).toBe("2 pendências · 1 atualização");
+    expect(brief.updates.map((n) => n.id)).toEqual(["today"]);
+    expect(brief.first?.id).toBe("question");
+    const question = notification({
+      id: "q",
+      waiting: true,
+      kind: "agent_question",
+      latest: { text: "Qual lista?" },
+      source: { label: "#avisos" },
+    });
+    expect(waitingRowWords(t, question, "pt-BR", "Ada", "Qual lista?", null)).toEqual({
+      title: "Qual lista?",
+      sub: "Ada · #avisos",
+      badge: "Resposta",
+      label: "Qual lista?, Ada · #avisos, Resposta",
+    });
+  });
+
   test("what waits is rows of the list: who asks, when it came, what and where; nothing is decided on them", () => {
     const screen = readFileSync(join(import.meta.dir, "../../src/features/activity/ActivityScreen.tsx"), "utf8");
     const start = screen.indexOf("function WaitingRow(");
@@ -86,20 +111,17 @@ describe("Atividade", () => {
     expect(start).toBeGreaterThan(-1);
     expect(end).toBeGreaterThan(start);
     const row = screen.slice(start, end);
-    // ADR 0218 §6: the list's own row, no card and no buttons. Who asks is the title; the request in words (the
-    // chat's, with how many wait on its card) and where it happened are the line under it.
+    // ADR 0218 §6. Decisions stay on the opened item.
     expect(row).toContain("<ListRow");
-    expect(row).toContain("title={wants?.title || name || title}");
+    expect(row).toContain("title={words.title}");
     expect(row).toContain('[wants?.action, onCard > 1 ? t("approval.all.waitingCount", { count: onCard }) : null]');
-    expect(row).toContain('const sub = [title, placeOf(n)].filter(Boolean).join(" · ");');
+    expect(row).toContain("sub={words.sub || null}");
     // When it came, never the time left (ADR 0273): nothing counts down, nothing turns amber near the deadline.
     expect(row).toContain("time={when.short(asked)}");
     for (const gone of ["timeLeft(", "timeWaiting", "URGENT_MS"])
       expect([gone, screen.includes(gone)]).toEqual([gone, false]);
     // The row reads whole to a screen reader: who, what and where.
-    expect(row).toContain(
-      'accessibilityLabel={[wants?.whole ?? name, wants ? placeOf(n) : sub].filter(Boolean).join(", ")}',
-    );
+    expect(row).toContain("accessibilityLabel={words.label}");
     // No request is approved or refused from the list.
     for (const gone of ["<Button", "<HoldButton", "decision="])
       expect([gone, row.includes(gone)]).toEqual([gone, false]);
@@ -108,19 +130,23 @@ describe("Atividade", () => {
     // A device's notice is decided on its own card, so it keeps it among the rows.
     expect(screen).toMatch(/isDeviceNotice\(n\.kind\) \? \([\s\S]*?<DeviceNoticeCard item=\{n\} first=\{i === 0\} \/>/);
     // How many wait is said once, on the section, not again in the filters' menu.
-    expect(screen).toContain('<SectionHeader title={t("mobile.home.waiting")} count={waitingCount} />');
+    expect(screen).toContain("count={waitingCount}");
     expect(screen).not.toContain("count: waitingCount");
   });
 
   test("a request and a question open on screens of their own; anything else opens where it happened", () => {
-    const screen = readFileSync(join(import.meta.dir, "../../src/features/activity/ActivityScreen.tsx"), "utf8");
-    // A question is answered on its screen, named by its notification; a request's link is its own screen already.
-    expect(screen).toContain(
-      // biome-ignore lint/suspicious/noTemplateCurlyInString: the screen's own template, read as source text
-      'card.kind === "question" && n.source.questionId ? (`/question/${n.id}` as AppHref) : notificationHref(n, ai);',
-    );
+    const ask = notification({
+      id: "n2",
+      kind: "agent_question",
+      waiting: true,
+      source: { questionId: "q1", channelId: "c1" },
+    });
+    expect(waitingHref(ask)).toBe("/question/n2");
+    expect(notificationHref(ask)).toBe("/chat/c1");
+    expect(waitingHref({ ...ask, source: { channelId: "c1" } })).toBe("/chat/c1");
+    expect(waitingHref({ ...ask, id: "bad/path" })).toBe("/chat/c1");
     const request = notification({ id: "n1", kind: "approval", waiting: true, source: { approvalId: "ap1" } });
-    expect(notificationHref(request)).toBe("/approval/ap1");
+    expect(waitingHref(request)).toBe("/approval/ap1");
     for (const route of ["(main,sheet)/question/[id].tsx", "approval/[id].tsx"])
       expect({ route, there: existsSync(join(import.meta.dir, "../../app/(app)", route)) }).toEqual({
         route,

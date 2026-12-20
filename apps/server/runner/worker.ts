@@ -19,6 +19,7 @@ import { agentAccountHome, agentAccountsDir, grantOf, lentAccounts } from "./acc
 import { dropAgySignIns } from "./agy-home";
 import { BrainManager, readyRoom, turnContext } from "./brain";
 import { CodexAppServers } from "./brain-codex-app";
+import { idleCliCandidate, reclaimIdleCli } from "./brain-route";
 import { BrowserManager, type BrowserManagerOptions, launchChrome } from "./browser";
 import type { BrowserPorts } from "./browser-ports";
 import { type Dial, RunnerConnection, type SocketHandlers } from "./connection";
@@ -756,8 +757,8 @@ export async function runWorker(o: WorkerOptions): Promise<number> {
       const since = browser.reclaimCandidate();
       return { closed: false, ...(since !== null ? { browserIdle: since } : {}) };
     }
-    if (!peek) return { closed: await brains.reclaimIdle(spare) };
-    const idle = brains.idleCandidate(spare);
+    if (!peek) return { closed: await reclaimIdleCli(brains, codexApp, spare) };
+    const idle = idleCliCandidate(brains, codexApp, spare);
     return { closed: false, ...(idle ? { idle } : {}), ...(spare && brains.warm(spare) ? { warm: true } : {}) };
   };
   link.onBrowserRoom = (agentId, view) => {

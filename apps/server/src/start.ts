@@ -5,6 +5,7 @@ import {
   type Adapters,
   backfillFoldedSearch,
   createBitwardenSource,
+  createCaptchaSolverRegistry,
   createComposioClient,
   createComposioMailConnector,
   createDiskBlobStore,
@@ -63,7 +64,6 @@ import {
   APP_JOB_KINDS,
   adoptRestoredOperatorEvents,
   allowOutbound,
-  allowPrivateOutbound,
   allowsPrivateEndpoints,
   backfillMemoryTrust,
   composioUsageHook,
@@ -87,6 +87,7 @@ import {
   isAgentesCloud,
   isBlockedAddress,
   laneLimits,
+  loadManagedCaptchaPolicy,
   memoryBudget,
   meterComposio,
   moveIssueComments,
@@ -359,6 +360,21 @@ async function boot(
     // People's Postgres databases for agents (ADR 0039): always on; every connection is checked and read-only.
     databases: createPostgresDatabaseDriver(),
     humanCheck: createHumanCheck(config, { log }),
+    captchaRegistry: createCaptchaSolverRegistry({
+      ninetileApiKey: config.NINETILE_API_KEY,
+      capmonsterApiKey: config.CAPMONSTER_API_KEY,
+      imagetyperzApiKey: config.IMAGETYPERZ_API_KEY,
+      ...(config.CAPTCHA_SOLVER_URL && config.CAPTCHA_SOLVER_API_KEY
+        ? {
+            custom: {
+              id: "managed",
+              url: config.CAPTCHA_SOLVER_URL,
+              apiKey: config.CAPTCHA_SOLVER_API_KEY,
+              maxChargeNanoUsd: config.CAPTCHA_SOLVER_MAX_CHARGE_NANO_USD,
+            },
+          }
+        : {}),
+    }),
     // GIFs in chat (ADR 0091), only with a key: without one nothing reaches GIPHY and the app shows no GIFs.
     gifs: gifProvider(config, () => gifKey?.key() ?? null),
     // The Vault's external sources (ADR 0144): nothing reaches them until a person connects one. A self-hosted
@@ -463,9 +479,6 @@ async function boot(
   }
   const ctx: ModuleContext = { ...base, adapters };
 
-  // Addresses a workspace names (custom MCP servers, its own bucket, pages agents read) are pinned to public ones at
-  // every request, except where the operator lets workspaces reach this server's network.
-  allowPrivateOutbound(allowsPrivateEndpoints(config));
   // ADR 0237: people's computers lend their internet to this server's own computer and its reads of web pages, except
   // where a provisioner makes the workspaces' computers (the Cloud), which borrow alone.
   setServerLending(config.MACHINE_PROVISIONING !== "external");
@@ -514,6 +527,7 @@ async function boot(
   }
   // Websites' icons (ADR 0278 §9): one memory for the routes, the messages and the daily look.
   const siteIcons = createSiteIcons({ db: database.db, log });
+  await loadManagedCaptchaPolicy(database.db, config.CAPTCHA_BLOCKED_DOMAINS);
   const engine = buildEngine({
     siteIcons,
     db: database.db,
@@ -693,6 +707,12 @@ async function boot(
     approvalDigest: { publicUrl: config.PUBLIC_URL, afterHours: config.APPROVAL_REMINDER_HOURS },
     mail: { deps: engine.mail, pollSeconds: config.MAIL_POLL_SECONDS },
     connectors: engine.connectorDeps,
+    wikiGitSync: {
+      db: database.db,
+      connectors: engine.connectorDeps,
+      wiki: { db: database.db, pubsub: adapters.pubsub },
+      github: { app: () => engine.githubApp.current(), http: engine.githubAccess.http },
+    },
     github: {
       db: database.db,
       github: engine.githubAccess,
@@ -902,6 +922,7 @@ async function boot(
         sessions: engine.sessions,
         surface: services,
         calls: engine.calls,
+        jev: engine.jevKey,
       });
   if (operator && config.OPERATOR_API_TOKEN) {
     log.info("operator API listening", { url: `http://${config.HOST}:${operator.port}${OPERATOR_API_PREFIX}` });
@@ -919,8 +940,7 @@ async function boot(
     log.info("shutting down", { signal });
     // No new jobs, from now on: one started during the delay below would be cut by the drain.
     workers.stop();
-    // The switch is the process's: a server started after this one sets its own.
-    allowPrivateOutbound(false);
+    // The lists are the process's: a server started after this one sets its own.
     allowOutbound();
     setServerLending(false);
     // `/api/health` answers 503 from now on: the proxy's health check takes this instance out before it stops

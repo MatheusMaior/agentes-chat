@@ -8,30 +8,24 @@ import { channelEvents } from "./events";
 import { groupedMessages } from "./grouped";
 import { requestConversation } from "./request-sequence";
 import { said } from "./said";
+import { nameApprovalThread, realMerge, threadApproval, threadApprovalsInChannel } from "./thread-approval";
 
 const meta = {
   title: "Web/Chat/Channel",
   parameters: {
     covers: {
       route: "/org/$orgId/c/$channelId",
-      files: ["pages/ChannelPage.tsx", "components/artifacts/MessageFileCards.tsx", "components/BackgroundWork.tsx"],
+      files: [
+        "pages/ChannelPage.tsx",
+        "components/artifacts/MessageFileCards.tsx",
+        "components/BackgroundWork.tsx",
+        "components/WaitingLine.tsx",
+        "pages/ApprovalsPage.tsx",
+      ],
     },
   },
 } satisfies Meta;
 export default meta;
-
-/**
- * Ada's merge as a real one comes: the pull request and its repository in the tool's values, and her reason (an
- * approval card's title, where it acts and its why).
- */
-function realMerge(state: FakeState) {
-  const merge = state.approvals.find((a) => a.id === "ap-merge");
-  if (merge) {
-    merge.params = { owner: "agentes-chat", repo: "app", pullNumber: 42, merge_method: "squash" };
-    merge.why = "Fixes the magic link sign-in. All 214 tests passed.";
-  }
-  return state;
-}
 
 /** #eng as Walter sees it: João asks Ada, Ada answers and asks to merge the fix. Also at the tablet widths. */
 export const Messages: StoryObj = {
@@ -43,6 +37,50 @@ export const Messages: StoryObj = {
     },
   }),
   tags: ["mid-width"],
+};
+
+/** Ada's DM shows both the action to review and the link back to the original request in #eng. */
+export const ThreadApproval: StoryObj = {
+  ...screen(`/org/${ORG_ID}/dm/agent/${ADA_ID}`, {
+    state: threadApproval,
+    prepare: nameApprovalThread,
+    play: async () => {
+      const link = await within(document.body).findByRole("link", { name: /Fix sign-in after the release/ });
+      await expect(link).toBeVisible();
+    },
+  }),
+  tags: ["mid-width", "long-text", "narrow"],
+};
+
+/** The reader can see the reason and decide the request without leaving the conversation. */
+export const ReviewFromAgentDM: StoryObj = {
+  ...screen(`/org/${ORG_ID}/dm/agent/${ADA_ID}`, {
+    state: threadApproval,
+    prepare: nameApprovalThread,
+    play: async () => {
+      const page = within(document.body);
+      const thread = await page.findByRole("link", { name: /Fix sign-in after the release/ });
+      const review = thread.closest(".wait-review")?.querySelector<HTMLAnchorElement>('a[href$="?open=ap-merge"]');
+      if (!review) throw new Error("No approval to review");
+      review.click();
+      const dialog = await page.findByRole("dialog", {}, { timeout: 5000 });
+      await expect(within(dialog).getByText(/All 214 tests passed/)).toBeVisible();
+    },
+  }),
+  tags: ["mid-width", "narrow"],
+};
+
+/** A request for the reader in #eng and a second open card, each in its own thread. */
+export const ThreadApprovalsInChannel: StoryObj = {
+  ...screen(`/org/${ORG_ID}/c/${ENG_ID}`, {
+    state: threadApprovalsInChannel,
+    prepare: nameApprovalThread,
+    play: async () => {
+      const link = await within(document.body).findByRole("link", { name: /Fix sign-in after the release/ });
+      await expect(link).toBeVisible();
+    },
+  }),
+  tags: ["long-text", "phone-widths"],
 };
 
 /**
@@ -490,25 +528,35 @@ function checkTurn(ids: string[], count: number) {
     );
 }
 
-/** Standalone notices share the date divider's centre, with an action row inside each outline. */
+/** Standalone notices share the date divider's centre. Only a reply request needs a row of buttons. */
 function checkEvents() {
   checkTurn(["merge"], 2);
   const list = document.querySelector(".channel__messages");
   const events = list?.querySelectorAll<HTMLElement>(":scope > .cn-pill > .cn-github");
-  if (!list || events?.length !== 2) throw new Error("Missing the two GitHub events");
+  if (!list || events?.length !== 3) throw new Error("Missing the GitHub comments or merge");
   const centre = list.getBoundingClientRect().left + list.clientLeft + list.clientWidth / 2;
   let bottom: number | undefined;
   for (const event of events) {
     const frame = event.getBoundingClientRect();
     const main = event.querySelector(".cn-github__main")?.getBoundingClientRect();
-    const actions = event.querySelector(".cn-github__actions")?.getBoundingClientRect();
-    const buttons = event.querySelectorAll(".cn-github__actions button");
-    if (!main || !actions || buttons.length !== 2) throw new Error("Missing the event or its actions");
+    const buttons = event.querySelectorAll("button");
+    if (!main) throw new Error("Missing the event summary");
     if (bottom !== undefined && frame.top - bottom < 8) throw new Error("The GitHub cards are too close");
     bottom = frame.bottom;
     if (Math.abs(frame.left + frame.width / 2 - centre) > 1) throw new Error("Off-centre event");
-    if (actions.top < main.bottom || Math.abs(actions.left + actions.width / 2 - centre) > 1)
-      throw new Error("Off-centre or overlapping actions");
+    if (event.parentElement?.dataset.messageId === "pr-merged") {
+      const show = buttons[0]?.getBoundingClientRect();
+      if (!show || buttons.length !== 1 || show.width >= frame.width / 2)
+        throw new Error("The merge needs one small disclosure");
+      if (show.top < main.top || show.bottom > main.bottom) throw new Error("The disclosure left the merge summary");
+      if (main.height <= show.height + 1 && main.right - show.right > 1)
+        throw new Error("The single-line merge card extends past its disclosure");
+    } else {
+      const actions = event.querySelector(".cn-github__actions")?.getBoundingClientRect();
+      if (!actions || buttons.length !== 2) throw new Error("Missing the comment's actions");
+      if (actions.top < main.bottom || Math.abs(actions.left + actions.width / 2 - centre) > 1)
+        throw new Error("Off-centre or overlapping actions");
+    }
     for (const button of buttons) {
       const box = button.getBoundingClientRect();
       if (box.left < frame.left || box.right > frame.right || box.bottom > frame.bottom)

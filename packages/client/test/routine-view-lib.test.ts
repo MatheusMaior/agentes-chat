@@ -434,7 +434,8 @@ describe("routine notifications open where they belong", () => {
   });
 
   test("its trouble: the routine in Rotinas, even when it names a conversation", () => {
-    for (const kind of ["routine_failed", "routine_paused", "routine_stalled"] as const) {
+    // And one that now runs as a script (ADR 0317): its page says it, with "Voltar ao agente".
+    for (const kind of ["routine_failed", "routine_paused", "routine_stalled", "routine_script"] as const) {
       expect(openTarget(n({ kind, source: { routineId: "rt1", channelId: "c1", machineId: "mac" } }))).toEqual({
         to: "/org/$orgId/routines",
         search: { open: "rt1" },

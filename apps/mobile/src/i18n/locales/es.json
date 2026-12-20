@@ -18,7 +18,7 @@
     "social": {
       "failed": "No pudimos iniciar tu sesión ahora. Inténtalo de nuevo.",
       "unfinished": "El inicio de sesión no terminó. Inténtalo de nuevo o usa tu correo.",
-      "scanLead": "En una computadora donde ya iniciaste sesión, abre Tu cuenta › Abrir en otro dispositivo › Teléfono."
+      "scanLead": "En una computadora donde ya iniciaste sesión, haz clic en tu nombre y elige Abrir en otro dispositivo › Teléfono."
     },
     "errors": {
       "network": "Sin conexión. Revisa internet e inténtalo de nuevo.",
@@ -27,8 +27,8 @@
     },
     "flow": {
       "email": "¿Cuál es tu correo?",
-      "ownerElsewhere": "¿Instalaste este servidor en tu computadora? Abre agentes.chat allí, ve a Tu cuenta › Abrir en otro dispositivo › Teléfono y escanea el código.",
-      "noPasswordScan": "En un dispositivo donde ya iniciaste sesión, abre Tu cuenta › Abrir en otro dispositivo › Teléfono y escanea el código.",
+      "ownerElsewhere": "¿Instalaste este servidor en tu computadora? Allí, haz clic en tu nombre, elige Abrir en otro dispositivo › Teléfono y escanea el código.",
+      "noPasswordScan": "En una computadora donde ya iniciaste sesión, haz clic en tu nombre, elige Abrir en otro dispositivo › Teléfono y escanea el código.",
       "emailUp": "Crea tu cuenta",
       "emailUpLead": "Empieza con tu correo.",
       "signUp": "¿Cómo te llama el equipo?"

@@ -3,6 +3,7 @@ import { fn } from "storybook/test";
 import { Avatar } from "../src/components/Avatar";
 import { Button } from "../src/components/Button";
 import { Switch } from "../src/components/Checkbox";
+import { MenuItem, MoreMenu } from "../src/components/Menu";
 import { ProviderLogo } from "../src/components/ProviderLogo";
 import { Section, SettingNote, SettingRow, SettingRows } from "../src/components/Settings";
 import { Card } from "../src/components/Surfaces";
@@ -118,6 +119,35 @@ export const AddressTitle: Story = {
         onOpen={fn()}
       />
     </div>
+  ),
+};
+export const AlignedActions: Story = {
+  name: "Actions with and without switches",
+  render: () => (
+    <Section title="Programs" alignRows>
+      <SettingRow title="Claude Code" lead={<ProviderLogo id="claude_code" size="xs" />} value="Allowed">
+        <MoreMenu label="More for Claude Code">
+          <MenuItem icon="copy" onSelect={fn()}>
+            Copy install command
+          </MenuItem>
+        </MoreMenu>
+        <Button size="sm" icon="download">
+          Install
+        </Button>
+        <Switch checked onCheckedChange={fn()} />
+      </SettingRow>
+      <SettingRow title="Codex" lead={<ProviderLogo id="codex" size="xs" />} value="All workspaces">
+        <Button size="sm" icon="download">
+          Install
+        </Button>
+      </SettingRow>
+      <SettingRow title="Cursor" lead={<ProviderLogo id="cursor" size="xs" />} value="Blocked">
+        <Button disabled size="sm" icon="check">
+          Installed
+        </Button>
+        <Switch checked={false} onCheckedChange={fn()} />
+      </SettingRow>
+    </Section>
   ),
 };
 export const InACard: Story = {

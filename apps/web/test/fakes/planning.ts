@@ -112,6 +112,8 @@ const routineDefaults = (): Pick<
   | "lastRun"
   | "recentRuns"
   | "usage"
+  | "scriptsAllowed"
+  | "scriptable"
 > => ({
   access: "read",
   report: "when_new",
@@ -126,6 +128,9 @@ const routineDefaults = (): Pick<
   lastRun: null,
   recentRuns: [],
   usage: { runs: 0, tokens: 0, costNanoUsd: 0, billedTo: "api" },
+  // Habits off, as by default while they are tried out (ADR 0317); only a routine that fires most days has room for one.
+  scriptsAllowed: false,
+  scriptable: false,
 });
 
 /** A finished run of the new shape. */
@@ -211,6 +216,20 @@ const defaultColumns = (): IssueColumn[] =>
 /** Board order: by stage, then position. */
 const boardOrder = (cols: IssueColumn[]) =>
   [...cols].sort((a, b) => STAGES.indexOf(a.stage) - STAGES.indexOf(b.stage) || a.position - b.position);
+
+/**
+ * A routine's script as the fake keeps it (ADR 0317): the code its agent wrote, for every routine that has one, and
+ * the reads it names. Code, so its words are English in the pictures too.
+ */
+export const FAKE_ROUTINE_SCRIPT = `export default async function ({ tools, state, report, silent }) {
+  const { issues } = (await tools.sentry_list_issues({ query: "is:unresolved age:-24h" })).json();
+  const seen = new Set(state.seen ?? []);
+  const fresh = issues.filter((issue) => !seen.has(issue.id));
+  state.seen = issues.map((issue) => issue.id);
+  if (fresh.length === 0) return silent(issues.length + " open, none new");
+  return report("New errors today:\\n" + fresh.map((issue) => "- " + issue.title).join("\\n"));
+}`;
+export const FAKE_ROUTINE_SCRIPT_TOOLS = ["sentry_list_issues"];
 
 interface Store {
   issues: Issue[];
@@ -412,6 +431,8 @@ export function createMockPlanning(
       name: "Erros do Sentry do dia",
       agentId: agent(1).id,
       trigger: sched("dias úteis às 18h"),
+      // Every weekday: a habit fits it.
+      scriptable: true,
     });
     const pr = routine({
       name: "Revisar PR aberto",
@@ -926,6 +947,11 @@ export function createMockPlanning(
         if (patch.target !== undefined) r.target = patch.target;
         if (patch.report !== undefined) r.report = patch.report;
         if (patch.ownActions !== undefined) r.ownActions = patch.ownActions;
+        if (patch.scriptsAllowed !== undefined) {
+          r.scriptsAllowed = patch.scriptsAllowed;
+          // Off, its habit stops at once and is shown no more: the switch says it (ADR 0317).
+          if (!patch.scriptsAllowed) r.script = null;
+        }
         if (patch.active !== undefined) setActive(r, patch.active);
         if (patch.trigger?.type === "schedule") r.trigger = scheduleOf(patch.trigger);
         else if (patch.trigger?.type === "once")
@@ -1020,6 +1046,21 @@ export function createMockPlanning(
       runs: async (orgId, id) => {
         await findRoutine(orgId, id);
         return clone((await store(orgId)).runs.get(id) ?? []);
+      },
+      script: async (orgId, id) => {
+        const r = await findRoutine(orgId, id);
+        return r.script ? clone({ ...r.script, code: FAKE_ROUTINE_SCRIPT, tools: FAKE_ROUTINE_SCRIPT_TOOLS }) : null;
+      },
+      undoScript: async (orgId, id) => {
+        record("routines.undoScript", id);
+        const r = await findRoutine(orgId, id);
+        if (r.script && r.script.status !== "retired")
+          r.script = {
+            ...r.script,
+            status: "retired",
+            retired: { reason: "undone", at: ctx.now().toISOString(), byUserId: (await me()).id },
+          };
+        return clone(r);
       },
       runCalls: async (orgId, id, runId) => {
         await findRoutine(orgId, id);

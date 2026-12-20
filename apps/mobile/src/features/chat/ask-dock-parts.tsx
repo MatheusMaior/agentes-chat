@@ -3,6 +3,7 @@ import { createContext, useContext, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { Icon, IconButton, type IconName, PressScale, Text } from "@/ui";
+import type { AppColors, Scheme } from "@/ui/palette";
 import { BUBBLE_X, SPACE } from "@/ui/rhythm";
 import { os } from "@/ui/Text";
 import { typeStyle, weightOn, weights } from "@/ui/type-scale";
@@ -10,6 +11,13 @@ import { useBubblePart } from "../shared/bubble-part";
 import { useColors } from "../shared/hooks";
 import { tapHaptic } from "../shared/parts";
 import type { AskKind, AskStore, DockState } from "./ask-store";
+
+/**
+ * The dock's tray's fill (`AskDock`): in light a step under the composer field's, in dark the field's own. Dark's sunken
+ * tone is darker than the page, where the tray read as a hole and its card was hard to tell apart.
+ */
+export const dockFill = (colors: Pick<AppColors, "raised" | "sunken">, scheme: Scheme) =>
+  scheme === "dark" ? colors.raised : colors.sunken;
 
 /**
  * The parts of the request dock (ADR 0273's cards over the composer, the web's `RequestDock`) that the request card

@@ -12,6 +12,7 @@ import {
 } from "../src/lib/call-card";
 import { applyFaceEvent, FACE_IDLE, gazeToward, parseCaption, parseFaceEvent, rmsOfBytes } from "../src/lib/call-faces";
 import {
+  agentKeepsCallAwake,
   CALL_IDLE_LEAVE_MS,
   CALL_IDLE_PROMPT_MS,
   callIdleActivity,
@@ -44,6 +45,14 @@ describe("call idle", () => {
     const company = callIdlePeople(callIdleStart(0), 2, 0);
     expect(callIdleStage(company, 60 * 60_000)).toBe("active");
     expect(callIdleNextCheck(company, 0)).toBeNull();
+  });
+
+  test("an agent speaking, thinking or at work for the call keeps it awake; one listening doesn't", () => {
+    expect(agentKeepsCallAwake({ activity: "working", speaking: false })).toBe(true);
+    expect(agentKeepsCallAwake({ activity: "thinking", speaking: false })).toBe(true);
+    expect(agentKeepsCallAwake({ activity: "listening", speaking: true })).toBe(true);
+    expect(agentKeepsCallAwake({ activity: "listening", speaking: false })).toBe(false);
+    expect(agentKeepsCallAwake({ activity: null, speaking: false })).toBe(false);
   });
 
   test("being left alone counts from then, not from my last word", () => {

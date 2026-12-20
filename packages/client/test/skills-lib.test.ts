@@ -257,5 +257,9 @@ describe("a skill's text under its name", () => {
     expect(skillBodyToRead("# Steps\n\nRead it.", "PR review")).toBe("# Steps\n\nRead it.");
     expect(skillBodyToRead("Intro\n# PR review", "PR review")).toBe("Intro\n# PR review");
     expect(skillBodyToRead("# PR review", "PR review")).toBe("");
+    const long = `# a${"\t".repeat(100_000)}a\nRead it.`;
+    const started = performance.now();
+    expect(skillBodyToRead(long, "PR review")).toBe(long);
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 });

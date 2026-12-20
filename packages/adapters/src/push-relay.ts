@@ -1,3 +1,4 @@
+import { withoutTrailingSlashes } from "./product-analytics";
 import {
   type ApnsTarget,
   type LiveActivityChannelResult,
@@ -48,7 +49,7 @@ export function createRelayPushSender(options: {
   timeoutMs?: number;
 }): PushSender {
   const http = options.fetch ?? fetch;
-  const base = options.url.replace(/\/+$/, "");
+  const base = withoutTrailingSlashes(options.url);
   const userAgent = `agentes.chat/${options.version ?? "dev"}`;
   const timeoutMs = options.timeoutMs ?? 15_000;
   let registering: Promise<{ instanceId: string; secret: string }> | null = null;

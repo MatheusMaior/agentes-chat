@@ -6,11 +6,13 @@ import { modelInfo } from "@agenteschat/providers";
 import { CAMERA_SCENES } from "@agenteschat/ui/camera/catalog";
 import { plainLine } from "@agenteschat/ui/markdown";
 import { type ArtifactDeps, createFileArtifact } from "../artifacts";
+import { findMember, plainName } from "../chat-tools";
 import { isConfidential, stubOf } from "../confidential";
+import { nowLine, zoneOf } from "../context";
 import { deliverNotice, publishDelivery } from "../delivery";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import { type CallMediaEvent, type CallRoomPushEvent, publishMessageCreated, publishUserEvent } from "../events";
-import { clockOf } from "../format";
+import { clockOf, firstName } from "../format";
 import type { ModelGateway, ServerModel } from "../gateway";
 import type { Judge } from "../judge";
 import { readableBody } from "../message-preview";
@@ -26,12 +28,14 @@ import {
   type CallsDeps,
   callRoomTitle,
   endCall,
+  inviteAgent,
+  invitePerson,
   personLeft,
   publishCall,
   setCallMedia,
 } from "./calls";
-import { agentCamera } from "./camera";
-import { applyRecordingEvent, liveRecordingOf } from "./recordings";
+import { agentCamera, officeLinks } from "./camera";
+import { applyRecordingEvent, liveRecordingOf, startRecording, stopRecording } from "./recordings";
 import type { CallRoomEvent, VoiceEvent } from "./types";
 import {
   parseWho,
@@ -51,6 +55,7 @@ const {
   callParticipants,
   callUtterances,
   channels,
+  channelMembers,
   artifacts,
   agents,
   agentQuestions,
@@ -411,6 +416,10 @@ export async function voiceContext(deps: BridgeDeps, callId: string, agentId: st
     .map((n) => n.trim().slice(0, 200))
     .filter(Boolean);
   const camera = await agentCamera(db, call.orgId, agentId);
+  const [inChannel] = await db
+    .select({ id: channelMembers.id })
+    .from(channelMembers)
+    .where(and(eq(channelMembers.channelId, call.channelId), eq(channelMembers.agentId, agentId)));
   return {
     call: {
       orgId: call.orgId,
@@ -428,10 +437,12 @@ export async function voiceContext(deps: BridgeDeps, callId: string, agentId: st
       computer: (await toolMachineId(db, agent)) !== null,
       // The room its camera shows, so it knows where people see it.
       ...(camera ? { camera } : {}),
+      // Another agent in the call with a link in common sits in its shared office, when both rooms are offices.
+      officeWith: officeLinks(agent, Boolean(inChannel)),
     },
     org: { name: (org?.name ?? "").slice(0, 200), context: (org?.context ?? "").slice(0, CONTEXT_TEXT) },
     // Every room it may move to in the call when someone asks.
-    cameraRooms: CAMERA_SCENES.map(({ id, name, line }) => ({ id, name, line })),
+    cameraRooms: CAMERA_SCENES.map(({ id, name, line, kind }) => ({ id, name, line, office: kind === "offices" })),
     roster: present.map((p) => ({
       identity: p.kind === "person" ? `u:${p.userId}` : `a:${p.agentId}`,
       name: (p.person ?? p.agent ?? "").slice(0, 200),
@@ -464,6 +475,8 @@ export async function voiceReply(
     notes?: string;
     maxTokens: number;
     screen?: VoiceScreen;
+    /** The person whose turn this answers (`u:<userId>`): "now" is in their zone, else the workspace's. */
+    speaker?: string;
     signal?: AbortSignal;
   },
   onDelta: (text: string) => void,
@@ -471,7 +484,10 @@ export async function voiceReply(
   const { call } = await liveCallWith(deps, input.callId, input.agentId);
   const screen = input.screen ? await screenSeen(deps, call, input.screen) : null;
   const stage = await stageNote(deps, call, input.agentId);
-  const notes = [input.notes, stage].filter(Boolean).join("\n\n");
+  const speaker = input.speaker?.startsWith("u:") ? input.speaker.slice(2) : null;
+  // Every turn, after the cached conversation: the date, weekday and time stay right however long the call runs.
+  const now = nowLine(await zoneOf(deps.db, call.orgId, speaker), null, null);
+  const notes = [input.notes, stage, now].filter(Boolean).join("\n\n");
   // Next turn sends this same conversation with the reply and new words after it: a cache point on its end.
   const spoken: ModelMessage[] = input.messages.map((m, i, all) =>
     i < all.length - 1
@@ -743,6 +759,71 @@ export async function voiceHandoff(
   );
   await publishDelivery(deps.pubsub, delivered);
   return { messageId: delivered.message.id };
+}
+
+export type VoiceControlAction = "record" | "stop_recording" | "invite";
+
+/**
+ * A call control an agent moves when someone in the call asks it to: start or stop the recording, or ring someone into
+ * the call. It acts as the person who asked (`speaker`), with that person's permissions, so an agent never does in a
+ * call what the person couldn't do there themselves; everyone is told the agent did it. Starting a recording that is
+ * already on, or stopping one that is off, is done already.
+ */
+export async function voiceControl(
+  deps: BridgeDeps,
+  input: { callId: string; agentId: string; speaker: string; action: VoiceControlAction; name?: string | undefined },
+) {
+  const { call } = await liveCallWith(deps, input.callId, input.agentId);
+  const who = identityOf(input.speaker);
+  if (who?.kind !== "person") throw new ForbiddenError("Only a person's ask moves the call's controls", "call.speaker");
+  if (input.action === "record") {
+    const options = { captions: true, theme: "dark", agentId: input.agentId } as const;
+    await startRecording(deps, who.id, call.orgId, call.id, options).catch((error) => {
+      if (!(error instanceof ConflictError && error.code === "recording.already")) throw error;
+    });
+    return;
+  }
+  if (input.action === "stop_recording") {
+    const live = await liveRecordingOf(deps.db, call.id);
+    if (live) await stopRecording(deps, who.id, call.orgId, call.id, live.id, input.agentId);
+    return;
+  }
+  const target = await callInvitee(deps.db, call.orgId, input.name ?? "");
+  if (target.kind === "agent") await inviteAgent(deps, who.id, call.orgId, call.id, target.id);
+  else await invitePerson(deps, who.id, call.orgId, call.id, target.id);
+}
+
+/**
+ * Whom a name said aloud stands for in the workspace: a person as `findMember` finds them (other spellings of a heard
+ * name too), or an agent by its name, @handle or first name. A whole name or handle wins over a first name; nobody, or
+ * more than one, is said back as such.
+ */
+export async function callInvitee(db: BridgeDeps["db"], orgId: string, said: string) {
+  const name = plainName(said);
+  if (!name) throw new NotFoundError("Say whom to invite", "call.invitee_not_found");
+  const [people, team] = await Promise.all([
+    findMember({ db, orgId }, said),
+    db
+      .select({ id: agents.id, name: agents.name, handle: agents.handle })
+      .from(agents)
+      .where(and(eq(agents.orgId, orgId), isNull(agents.archivedAt), isNull(agents.deletedAt))),
+  ]);
+  const all = [
+    ...people.map((p) => ({ kind: "person" as const, id: p.userId, name: p.name, handle: p.handle })),
+    ...team
+      .filter((a) => [a.name, a.handle, firstName(a.name)].some((n) => plainName(n) === name))
+      .map((a) => ({ kind: "agent" as const, id: a.id, name: a.name, handle: a.handle })),
+  ];
+  const whole = all.filter((x) => plainName(x.name) === name || (x.handle && plainName(x.handle) === name));
+  const found = whole.length ? whole : all;
+  const [only] = found;
+  if (found.length === 1 && only) return only;
+  if (found.length > 1)
+    throw new ConflictError(
+      `More than one here is called ${said.trim()}: say their full name`,
+      "call.invitee_ambiguous",
+    );
+  throw new NotFoundError(`Nobody here is called ${said.trim()}`, "call.invitee_not_found");
 }
 
 /** The name of a shared screen's picture handed over with work said out loud. */

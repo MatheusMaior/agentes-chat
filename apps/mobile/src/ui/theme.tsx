@@ -12,7 +12,7 @@ import {
   useState,
 } from "react";
 import { AccessibilityInfo, Appearance, Platform, useColorScheme } from "react-native";
-import { Easing } from "react-native-reanimated";
+import { Easing, useReducedMotion as useInitialReducedMotion } from "react-native-reanimated";
 import { readValueSync, STORED, writeValue } from "@/lib/storage";
 import { type FieldEdges, fieldEdges } from "./field-surface";
 import { type AppColors, appColors, appShadows, paintSky, type Scheme, skyAccent, withAccent } from "./palette";
@@ -219,8 +219,9 @@ export function useTheme(): Theme {
 function useAccessibilitySetting(
   event: "reduceMotionChanged" | "highTextContrastChanged" | "darkerSystemColorsChanged",
   read: () => Promise<boolean>,
+  initialValue = false,
 ): boolean {
-  const [enabled, setEnabled] = useState(false);
+  const [enabled, setEnabled] = useState(initialValue);
   useEffect(() => {
     let initial = true;
     read()
@@ -241,7 +242,10 @@ function useAccessibilitySetting(
 }
 
 export function useReducedMotionSetting(): boolean {
-  return useAccessibilitySetting("reduceMotionChanged", AccessibilityInfo.isReduceMotionEnabled);
+  // A dock can mount before AccessibilityInfo answers. Starting a fade and then disabling it can leave
+  // the tray transparent. Reanimated has the startup setting synchronously, and the listener keeps it live.
+  const initial = useInitialReducedMotion();
+  return useAccessibilitySetting("reduceMotionChanged", AccessibilityInfo.isReduceMotionEnabled, initial);
 }
 
 /** Whether to keep things still (reads the theme's setting). */

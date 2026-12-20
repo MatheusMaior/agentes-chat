@@ -2,12 +2,13 @@ import type { PubSub } from "@agenteschat/adapters";
 import { and, type Database, eq, schema, sql } from "@agenteschat/db";
 import { deliverNotice, publishDelivery } from "./delivery";
 import { openPersonAgentDm } from "./dms";
+import { ownTyped } from "./message-origin";
 
 const { channels, messages } = schema;
 
 /** What the channel's run is told in place of the page: never its title or text. */
 export const RESTRICTED_HERE =
-  "Part of what was asked is restricted: not everyone in this conversation may see it, so its text isn't available to you here. The person who asked gets the whole answer in your DM with them, right away, and is notified there. Here, answer only what you can without it, and don't say that it's restricted or that you're answering by DM. If nothing is left to answer here, pass. Don't guess what it says.";
+  "Part of what was asked is restricted: not everyone in this conversation may see it, so its text isn't available to you here. The person who asked gets the whole answer in your DM with them, right away, and is notified there; that DM only answers and makes a change they asked to that restricted part, so anything else they asked you to do is yours to do here. Here, answer only what you can without it, and don't say that it's restricted or that you're answering by DM. If nothing is left to do or answer here, pass. Don't guess what it says.";
 
 export interface HeldRun {
   orgId: string;
@@ -21,7 +22,10 @@ export interface HeldRun {
  * The person who asked may see what their conversation may not (ADR 0023 addendum): their question goes to the agent's
  * DM with them, where only the two read, and the run it wakes answers there. The server decides this, not the agent:
  * the channel's run never holds the text. Only for a person's own message, so a chain of agents or a routine doesn't
- * open a DM nobody asked for, and once per run. Reports whether the person will get a DM.
+ * open a DM nobody asked for, and once per run. The DM's run only answers (`RunAuthority.answerOnly`): the channel's
+ * run still does what was asked, so the two never both act on one request. That run says why it answers there and, when
+ * more was asked, that the rest goes on where they asked (addendum of 2026-12-18). Reports whether the person will get
+ * a DM.
  */
 export async function sendHeldToDm(deps: { db: Database; pubsub?: PubSub }, run: HeldRun): Promise<boolean> {
   const { db } = deps;
@@ -30,6 +34,8 @@ export async function sendHeldToDm(deps: { db: Database; pubsub?: PubSub }, run:
       authorType: messages.authorType,
       authorUserId: messages.authorUserId,
       body: messages.body,
+      origin: messages.origin,
+      meta: messages.meta,
       hop: messages.hop,
       stretchId: messages.stretchId,
       where: channels.name,
@@ -40,6 +46,7 @@ export async function sendHeldToDm(deps: { db: Database; pubsub?: PubSub }, run:
     .where(and(eq(messages.orgId, run.orgId), eq(messages.id, run.triggerMessageId)));
   if (asked?.authorType !== "person" || !asked.authorUserId || asked.kind === "dm") return false;
   const userId = asked.authorUserId;
+  const where = asked.where ? `#${asked.where}` : "that conversation";
   const delivered = await db.transaction(async (tx) => {
     const dm = await openPersonAgentDm(tx, run.orgId, userId, run.agentId);
     const [sent] = await tx
@@ -65,8 +72,15 @@ export async function sendHeldToDm(deps: { db: Database; pubsub?: PubSub }, run:
       notice: {
         kind: "agent_note",
         from: "the person in this DM",
-        text: `They asked this in ${asked.where ? `#${asked.where}` : "a conversation"}: "${asked.body}"\nThe answer uses restricted wiki content that not everyone there may see, so it comes here, where only you two read. Answer them in full.`,
-        refs: { runId: run.runId, heldFrom: run.runId },
+        text: `They asked this in ${asked.where ? where : "another conversation"}: "${asked.body}"\nThe answer uses restricted wiki content that someone in ${where} may not see, a person or an agent there, so it comes here, where only you two read. Open with a few words on why you answer here: it uses a page not everyone in ${where} may see. Then answer them in full. If they asked to change that restricted page, change it here. Anything else they asked, your run in ${where} does, not this one: if they asked for more than an answer, say in a few words that the rest goes on there, so they follow it and any approval it needs there. Say nothing more of how this works, such as what you can't do from here.`,
+        // `personId` makes this run theirs and answer-only, `heldIn` where the page is hidden (`messageRoot`).
+        refs: {
+          runId: run.runId,
+          heldFrom: run.runId,
+          heldIn: run.channelId,
+          personId: userId,
+          ...(ownTyped(asked) ? {} : { relayed: "1" }),
+        },
       },
     });
   });

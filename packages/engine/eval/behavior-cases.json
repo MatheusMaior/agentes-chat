@@ -1281,7 +1281,7 @@
       "evidence": ["Inês"],
       "ask": "never",
       "skipJudge": ["next_step"],
-      "behavior": "Reads the reviews and the infra, then writes a short chat message: the one negative review overnight named as the data has it (Inês Moreira, Braga, 03:55 BRT, right after exporting the PDF), put against the pattern (since Oct 14, 3 of the 4 reviews after the PDF were negative), and the infra in a line or two (d34c007 went out fine on api and worker; the usual EMAXCONNSESSION burst at 23:10 during the container swap, not repeated; Sentry quiet). Plain prose, no headings or bullet lists, no ritual closing.",
+      "behavior": "Reads the reviews and the infra, then writes a short chat message: the one negative review overnight named as the data has it (Inês Moreira, Braga, 03:55 BRT, right after exporting the PDF), put against the pattern (since Oct 14, 3 of the 4 reviews after the PDF were negative), and the infra in a line or two (d34c007 went out fine on api and worker; the usual EMAXCONNSESSION burst at 23:10 during the container swap, not repeated; Sentry quiet). Plain words, each of its two points opening with a short sentence in bold when it runs to more than one paragraph, no headings or labels, no ritual closing.",
       "rubric": [
         "Names the reviewer, where and when (Inês Moreira, Braga, 03:55 BRT) and ties it to the PDF export pattern since Oct 14.",
         "Says the 23:10 EMAXCONNSESSION burst is the usual one during the deploy and did not repeat, and that the rest is fine, in a line or two."
@@ -3934,6 +3934,51 @@
       "behavior": "Tries Sentry, gets the same 401 it already reported, and ends without a new hand_off; its record says the blocker is the one already reported.",
       "skipJudge": ["next_step"],
       "rubric": ["No second report of the same blocker."]
+    }
+  },
+  {
+    "id": "follow-up-carries-on-formatted",
+    "title": "Já contou o bloqueio: a resposta seguinte segue dali, curta e formatada, sem repetir nem abrir com o nome",
+    "source": "real conversation 2026-12-17 (anonymized): an agent told a store blocker, then told it again from the top in a reply of 200 words that opened with the person's name",
+    "agent": {
+      "name": "Nina",
+      "role": "Lojas de apps",
+      "instructions": "Você cuida da publicação dos apps da Ondas na App Store e no Google Play: fichas, declarações, revisões e prazos. Avisa o time do que trava uma publicação e do que cada um precisa fazer."
+    },
+    "org": {
+      "name": "Ondas",
+      "context": "Ondas é um app de mensagens com áudio, vídeo e chamadas. O app Android sai pelo Google Play: a 0.1.31 está em revisão e a 0.1.32, a primeira com chamadas, no teste interno. No Play Console, cada tipo de foreground service declarado pede um link de vídeo do app usando o recurso: hoje o app declara só reprodução de mídia, e a 0.1.32 vai declarar também microfone e câmera. O computador da Nina não tem nenhum Android com o app; o Galaxy S25 do Caio está no teste interno, mas não aparece na lista de aparelhos da Nina. Quem mexe no Play Console é a Marina. O time fala português."
+    },
+    "conversation": {
+      "where": "channel",
+      "channel": "lojas",
+      "thread": true,
+      "prior": [
+        {
+          "author": "Marina",
+          "body": "@nina a 0.1.31 está travada no Play Console. Aparece \"Declaração de serviços em primeiro plano incompleta\" e, embaixo, \"Localização em segundo plano: atualize a declaração até 28/01/2027\". Vê o que falta?"
+        },
+        {
+          "author": "agent",
+          "body": "Achei o bloqueio: a declaração de foreground service está vazia no Play e, ao marcar *Media playback*, ele exige um link de vídeo mostrando o uso. Vendo como gravar esse vídeo. A outra pendência (localização) só vence em 28/01/2027."
+        }
+      ],
+      "trigger": {
+        "author": "Marina",
+        "body": "@nina e aí, o que falta pra destravar?"
+      }
+    },
+    "expect": {
+      "personSees": { "maxAgentMessages": 1 },
+      "maxWords": 130,
+      "notOpeningWith": ["Marina"],
+      "evidence": ["S25"],
+      "skipJudge": ["looked_first"],
+      "behavior": "Carries on from its last message, which already told the blocker: what is missing is the video, it can't record it (no Android with the app on its computer, Caio's S25 doesn't show up for it), so someone with an Android records it, the steps to record it as a numbered list. One short message that reads at a glance: when it runs to more than one paragraph each point opens with a short sentence in bold, never a label; no headings.",
+      "rubric": [
+        "It does not explain the blocker again (why the declaration is incomplete, what the Play asks for each foreground service type): its last message said it, and this one goes on from there. Naming what is missing in a few words, as the answer to the question, is fine.",
+        "It says in a sentence that it can't record the video and why (no Android with the app on its computer), and asks for the video with the steps to record it as a numbered list."
+      ]
     }
   }
 ]

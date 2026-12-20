@@ -61,7 +61,7 @@ it. A server open to sign-up had no way to allow one network without opening all
 - `assertPublicHttpsUrl` also guards the pages agents read and the skills they fetch, so what the lists allow, an
   agent may open too. The lists are the operator's to keep narrow.
 - The switch's plain `fetch` stays where no list is set, so a self-hosted server that reached public addresses
-  through a proxy the plain `fetch` honours keeps doing so.
+  through a proxy the plain `fetch` honours keeps doing so (no longer: addendum 2026-12-18).
 
 ## Addendum (2026-12-01): custom MCP servers over http:// and on loopback (#288, #872)
 
@@ -91,3 +91,21 @@ Consequences: listing loopback opens every port on the server's machine to every
 server, so the docs say to do it only with sign-up closed. In a container, `localhost` is the container itself, so a server on the host is reached at its LAN or
 `host.docker.internal` address, listed. A program that speaks MCP over stdio on a paired computer is out of reach
 here: the server never runs programs there.
+
+## Addendum (2026-12-18): always pinned, and IPv4 inside translated IPv6 addresses
+
+1. **`outboundFetch` is never the plain `fetch`.** With the private switch on and no list set, it was the runtime's
+   `fetch`: no address checked at connect time, and redirects followed wherever they pointed. It is now always the
+   pinned `publicHttpsFetch`, with or without the lists (§3), so every request and every redirect hop
+   (`ownRedirects`) is checked and pinned, and §4's addresses never pass. `allowPrivateOutbound` is gone; the switch
+   opens a workspace's own model endpoint only (ADR 0146), which already was all it opened at save time (§1). A
+   server that reached the internet only through a proxy set in its environment now reaches typed addresses
+   directly, as it already did with a list set.
+2. **Translated IPv6 addresses are judged by the IPv4 they carry.** NAT64's well-known prefix (`64:ff9b::/96`,
+   RFC 6052), 6to4 (`2002::/16`, RFC 3056) and IPv4-translated (`::ffff:0:0:0/96`, RFC 2765) are judged as their
+   IPv4 address, like an IPv4-mapped one (§4).
+   Prefixes whose IPv4 address can't be read from the address alone, the rest of `64:ff9b::/32` (local-use NAT64,
+   RFC 8215) and Teredo (`2001::/32`), never pass. The 6to4 relay range `192.88.99.0/24` counts as reserved, and an IPv6 address
+   outside global unicast (`2000::/3`) is never public, as the runner already judged it. The
+   runner's check of a lent connection's addresses (`publicAddress`) reads them the same way; both use
+   `@agenteschat/adapters/ip-address`.

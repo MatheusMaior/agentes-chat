@@ -10,8 +10,7 @@ import {
   widgetCloses,
   widgetToken,
 } from "@agenteschat/client/lib/support-chat";
-import { Button, type ButtonProps, CloseButton, EmptyState, Icon, PixelSpinner } from "@agenteschat/ui";
-import { Link } from "@tanstack/react-router";
+import { Button, type ButtonProps, CloseButton, EmptyState, PixelSpinner } from "@agenteschat/ui";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useEscClose } from "@/hooks/useEscClose";
@@ -21,7 +20,6 @@ import { useOpenParam } from "@/lib/open-param";
 import { STORAGE_KEYS, storage } from "@/lib/storage";
 import { useTheme } from "@/lib/theme";
 import { useOrg } from "./org-context";
-import { RowLabel } from "./SidebarLines";
 import { SidePanel } from "./SidePanel";
 import { SupportLine } from "./Standing";
 
@@ -37,26 +35,6 @@ export function useSupportChat() {
     open: open === "chat",
     show: (on: boolean) => setOpen(on ? "chat" : null),
   };
-}
-
-/** Chat with us: a quiet row at the sidebar's bottom, over Send feedback's, a link to this page with the chat open. */
-export function SupportChatRow() {
-  const { t } = useTranslation();
-  const { chat } = useSupportChat();
-  if (!chat) return null;
-  return (
-    <div className="sidebar__feedback">
-      <Link
-        to="."
-        replace
-        search={((prev: Record<string, unknown>) => ({ ...prev, support: "chat" })) as never}
-        className="sidebar__item"
-      >
-        <Icon name="comment" />
-        <RowLabel>{t("supportChat.open")}</RowLabel>
-      </Link>
-    </div>
-  );
 }
 
 /**

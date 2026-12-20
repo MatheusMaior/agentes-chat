@@ -6,6 +6,7 @@
  */
 export {
   agentTones,
+  callTones,
   EYE,
   glowTones,
   mix,

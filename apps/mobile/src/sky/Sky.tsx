@@ -5,7 +5,7 @@ import type { StyleProp, ViewStyle } from "react-native";
 import { useServer } from "@/lib/server";
 import { useTheme } from "@/ui/theme";
 import { Dither } from "./Dither";
-import { fromSurface, softTones } from "./math";
+import { callTones, fromSurface } from "./math";
 
 export interface SkyProps {
   color?: AgentColorName;
@@ -30,7 +30,7 @@ export function Sky({ color = "sky", depth = 0.9, fade = 0.55, surface = "bg", s
 const RIPPLE_MODES: readonly RippleMode[] = ["quiet", "listening", "speaking", "thinking"];
 
 /**
- * An agent's call tile sky, "voice ripples" (`@agenteschat/ui` sky/ripples, the web's `CallTileSky`): a soft sky in its
+ * An agent's call tile sky, "voice ripples" (`@agenteschat/ui` sky/ripples, the web's `CallTileSky`): a quiet sky in its
  * color from the sunken surface, rings travelling out from behind the face while it speaks, three pixel motes circling
  * it while it thinks. The phone hears no voice level, so a speaking agent's rings keep one middle strength.
  */
@@ -44,7 +44,7 @@ export function RippleSky({
   style?: StyleProp<ViewStyle>;
 }) {
   const { colors } = useTheme();
-  const tones = softTones(color, colors.sunken);
+  const tones = callTones(color, colors.sunken);
   return (
     <Dither
       kind="ripples"

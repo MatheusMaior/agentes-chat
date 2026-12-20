@@ -204,6 +204,7 @@
     "view": {
       "title": "显示对话",
       "sections": "分区",
+      "sectors": "部门",
       "dms": "私信",
       "channels": "频道"
     },
@@ -889,6 +890,7 @@
       "admin_ask_voice": "{{names}} 请你开启语音消息",
       "admin_ask_connector": "{{names}} 请你连接 {{service}}",
       "routine_paused_other": "例行工作已暂停",
+      "routine_script_other": "例行工作已成为习惯",
       "routine_stalled_other": "例行工作正在等待电脑",
       "agent_unreached_other": "一项例行工作无法呼叫智能体",
       "routine_waiting_plan_other": "例行工作正在等待套餐额度重置",
@@ -1021,7 +1023,8 @@
       "computers": "设备, 机器, 电脑, 手机",
       "storage": "文件, S3, 存储",
       "import": "导出, 导入, 迁移",
-      "audit": "日志, 历史"
+      "audit": "日志, 历史",
+      "captcha": "captcha, 验证, 浏览器, HTTPS, 额度"
     }
   },
   "homeLayout": {
@@ -3262,6 +3265,7 @@
       "title": "通话纪要",
       "meta_other": "{{count}} 分钟 · 通话中 {{people}} 人",
       "minutes_other": "{{count}} 分钟",
+      "seconds_other": "{{count}} 秒",
       "actionItems": "待办事项",
       "decisions": "决定",
       "summary": "摘要",

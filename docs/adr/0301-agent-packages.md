@@ -69,3 +69,31 @@ install from the card, it turns on Run code (`sandbox:run`) for that agent alone
 with the plugin, and only for a plugin with a program. Whoever may install a plugin on the agent may already widen its access, so the
 grant gives no new right, and it happens only on the sender's own click, said on the card before it. A sender who
 may not install it is told who does. An install made from the app store instead grants nothing.
+
+## Addendum (2026-12-17): choosing and editing what a package installs
+
+The review showed the package as text, and its sender could install all of it or nothing. A handle already used in the
+workspace stopped the whole install, and the sender had to change the archive and send it again.
+
+The review now lists each agent, skill, wiki page, the board, each task and each routine with a box and its whole
+text. An agent can be edited where it stands: its name, its role and its instructions. Its handle follows its name as
+a new agent's does. Install sends the decision with `choices` (`POST …/agent-packages/{messageId}`), only what differs
+from the package: the handles of the agents left out (`skip`), each edited agent's fields by its package handle
+(`edits`), the positions of the skills, pages, tasks and routines left out, and `noBoard`. Without `choices` the package
+installs as it came, so an app that sends none still works.
+
+The server checks the choices against the package and builds what they keep in the same transaction, with the
+permissions of what it creates: managing agents only when a skill comes, editing the wiki only when a page comes. At
+least one agent comes (`agent_package.choices` otherwise). An agent left out takes its routines with it and leaves its
+tasks with no one assigned. The board left out takes its tasks. A skill left out leaves the agents that listed it.
+
+A handle already in use, by an agent now or before, by a person or by an earlier agent of the same package, becomes the
+next free one (`luma-2`). The review shows it, and the server works it out again under the install's lock, in case
+someone took it since. When an agent's handle changes, its mentions in the package's own texts move with it:
+instructions, skills, wiki pages, tasks and routine prompts, in one pass that leaves code, links and email addresses
+alone (`renameMentions`). What the sender typed in the review is kept as typed.
+
+The installed card is a receipt of what was installed: its agents as made, in the package's order with `agentIds`, and
+only the connections, plugins and routines asked for by agents that came, under their new handles. The steps after
+installation read it as before, and the audit entry records its totals. A skill or column whose name is taken still
+stops the install, and the sender can now leave it out and install the rest without sending the file again.

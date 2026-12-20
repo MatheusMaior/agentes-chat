@@ -12,6 +12,7 @@ import {
   existsSync,
   openSync,
   readFileSync,
+  readlinkSync,
   readSync,
   rmSync,
   statSync,
@@ -49,15 +50,18 @@ import {
   emailFromProblem,
   envName,
   envValue,
+  failedRequirements,
   GUIDE_URL,
   HOST_LAUNCHD_LABEL,
   HOST_SERVICE,
   HOST_TOKEN_FILE,
   hostState,
+  hostUsesNode,
   httpUrlProblem,
   IMAGE,
   ISSUES_URL,
   installedCommands,
+  installSteps,
   isComposeFile,
   isTailnetUrl,
   type JevChoice,
@@ -65,6 +69,7 @@ import {
   lastLine,
   MIN_COMPOSE,
   memoryEntries,
+  missingRequirements,
   type Network,
   networkOf,
   normalizeDomain,
@@ -109,6 +114,7 @@ import {
   wayIn,
   withNetworkProfile,
 } from "./lib";
+import { NO_TERMINAL, REQUIREMENTS_INCOMPLETE } from "./programs";
 import { createTerm, type ListStyle, type Spinner } from "./term";
 
 const HELP = `agentes.chat setup: a self-hosted agentes.chat with Docker, in the current directory.
@@ -132,14 +138,16 @@ It asks only for what it needs and fills in only what's missing, so running it a
   --email-api-url <url>               That API's address (default ${DEFAULT_EMAIL_API_URL})
   --email-from <sender>               "${senderAt("example.com")}"
   --computer <yes|no>                 This machine as your agents' computer. Default yes on a Mac, and
-                                      on Linux as root with systemd (built with BPF_FRAMEWORK), apt-get
-                                      and 4 GB of memory or more.
+                                      on Linux as root with systemd, apt-get and 4 GB of memory or more.
   --computer-commands <yes|no>        Whether agents may run commands there (default yes. On a Mac
                                       they work as you, on Linux each agent is its own user).
                                       Linux without BPF_FRAMEWORK (Ubuntu) offers simple mode instead:
                                       every agent as the user ${SIMPLE_USER}, without sudo
-  --requirements <all|none|list>      What to install there for the agents when missing, without
-                                      asking: ${REQUIREMENTS.join(", ")} (default: asked, yes each)
+  --requirements <all|none|list>      Install all missing programs (default), none or a selection
+                                      of ${REQUIREMENTS.join(", ")}.
+                                      tools includes Git, ripgrep, Python 3 and Node.js on Linux.
+                                      desktop-use requires a separate user per agent.
+                                      A new system-mode computer includes the browser and screen.
   --telemetry <on|off>                Send anonymous usage statistics to agentes.chat (default on)
   --typesafe-key <key>                TypeSafe key for Jev, or an OpenRouter key (sk-or-…), optional (${TYPESAFE_KEYS})
   --no-start                          Write .env and docker-compose.yml, start nothing
@@ -734,27 +742,19 @@ async function run(opts: Options, ui: Ui, image: boolean): Promise<Result> {
   const email = await emailEntries(opts, ui, preset, content, network, domain, entries);
 
   const files = computerFiles(mac, homedir(), RUNNER_HOME, !("problem" in offer) && offer.simple);
+  const service = readOrNull(files.service);
   const asked = listQuestions ? questions : null;
   const computer = await chooseComputer(opts, ui, {
     offer,
     content,
-    installed: installedCommands(readOrNull(files.service)),
+    installed: installedCommands(service),
     server: appOnThisMachine(content),
     tokenFile: join(dir, HOST_TOKEN_FILE),
     questions: asked,
     entries,
   });
-  const checks =
-    computer.state === "on"
-      ? checkRequirements({
-          mac: computer.mac,
-          simple: computer.simple,
-          arch: process.arch,
-          exists: existsSync,
-          home: homedir(),
-        })
-      : [];
-  const requirements = await chooseRequirements(opts, ui, checks, asked);
+  const checks = computer.state === "on" ? requirementsHere(computer, computer.simple && hostUsesNode(service)) : [];
+  const requirements = computer.state === "on" ? await chooseRequirements(opts, ui, checks, asked, computer) : [];
   const telemetry = await chooseTelemetry(opts, ui, content, asked, entries);
   // Checked with TypeSafe before anything is written: a key it refuses stops the setup here.
   const jev = await jevStep({ flag: opts.typesafeKey, content, dryRun: opts.dryRun, check: (key) => checkJevKey(key) });
@@ -840,6 +840,7 @@ interface Choices {
 
 const results = (c: Choices) => ({
   computer: c.computer.state,
+  ...(c.computer.state === "skipped" ? { computerSkipped: c.computer.why } : {}),
   requirements: c.requirements,
   telemetry: c.telemetry,
   jev: c.jev,
@@ -885,6 +886,10 @@ async function chooseComputer(
     if ("plan" in next) {
       Object.assign(c.entries, next.entries);
       if (next.plan.state === "skipped") ui.note(`Agents' computer: skipped. ${next.plan.why}`);
+      if (next.plan.state === "off" && !opts.computer && !c.questions)
+        ui.note(
+          "This setup will skip the agents' programs. To use this machine later, run the setup here with --computer yes.",
+        );
       return next.plan;
     }
     const mac = !("problem" in c.offer) && c.offer.mac;
@@ -925,24 +930,82 @@ async function chooseComputer(
   }
 }
 
-/**
- * What the agents need here (`checkRequirements`): what's there is said, and each missing one the computer's own
- * installer doesn't bring is asked about, yes by default (`--requirements` answers all; without a terminal, yes).
- */
+type OnComputer = Extract<ComputerPlan, { state: "on" }>;
+const programName = (check: RequirementCheck) => check.label.split(" (")[0];
+
+/** Look again after installation. A file root alone can run doesn't count for the agents' users. */
+function requirementsHere(computer: OnComputer, needsBun = false) {
+  return checkRequirements({
+    mac: computer.mac,
+    simple: computer.simple,
+    commands: computer.commands,
+    needsBun,
+    arch: process.arch,
+    home: homedir(),
+    exists(file) {
+      try {
+        const stat = statSync(file, { throwIfNoEntry: false });
+        return Boolean(stat?.isFile() && stat.mode & (computer.mac ? 0o111 : 0o001));
+      } catch {
+        return false;
+      }
+    },
+    linkTarget(file) {
+      try {
+        return readlinkSync(file);
+      } catch {
+        return null;
+      }
+    },
+    installed: (pkg) =>
+      spawnSync("dpkg-query", ["-W", `-f=\${db:Status-Status}`, pkg], { encoding: "utf8" }).stdout === "installed",
+  });
+}
+
+/** One choice for a fresh server. Keep individual choices for a custom install and for piped answers. */
 async function chooseRequirements(
   opts: Options,
   ui: Ui,
   checks: RequirementCheck[],
   questions: string[] | null,
+  computer: OnComputer,
 ): Promise<Requirement[]> {
-  if (checks.length === 0) return [];
-  const askable = askableRequirements(checks);
+  const askable = askableRequirements(checks, computer.kept);
+  const bundled = checks.filter((c) => !c.present && c.withComputer && !computer.kept);
+  if (bundled.length && !questions)
+    ui.note(`Included with the agents' computer: ${bundled.map(programName).join(", ")}`);
   if (opts.requirements) return askable.filter((c) => opts.requirements?.includes(c.id)).map((c) => c.id);
   const present = checks.filter((c) => c.present);
-  if (present.length && !questions)
-    ui.ok(`Already here for the agents: ${present.map((c) => c.label.split(" (")[0]).join(", ")}`);
+  if (present.length && askable.length && !questions)
+    ui.ok(`Already here for the agents: ${present.map(programName).join(", ")}`);
+  if (!computer.mac && askable.length > 1 && (questions || ui.interactive)) {
+    const all = askable.map((c) => c.id);
+    if (questions) {
+      questions.push(`install ${all.join(", ")} for the agents (all unless you choose otherwise)`);
+      return all;
+    }
+    ui.list(
+      "Missing on this machine",
+      askable.map((c) => c.label),
+    );
+    const choice = await ui.choose(
+      "What should we install for the agents?",
+      [
+        { value: "all", label: "Install everything listed above" },
+        { value: "some", label: "Choose one by one" },
+        { value: "none", label: "Skip these for now" },
+      ],
+      "all",
+    );
+    if (choice !== "some") return choice === "all" ? all : [];
+  }
   const chosen: Requirement[] = [];
   for (const c of askable) {
+    // The new Linux packages mustn't consume a piped answer meant for the usage statistics question.
+    if ((c.packages || c.withComputer) && !ui.interactive && !questions) {
+      chosen.push(c.id);
+      continue;
+    }
     const yes = await yesOrNo(ui, questions, `install ${c.label}`, true, () =>
       ui.confirm("For the agents", `Install ${c.label}?`, true),
     );
@@ -1421,11 +1484,6 @@ const succeeds = (command: string, args: string[]) =>
   spawnSync(command, args, { stdio: "ignore", timeout: 10_000 }).status === 0;
 
 /**
- * The agents' computer, once agentes.chat answers: the server's installer for it, then up to
- * `COMPUTER_WAIT_S` for its first answer to the server, read from its own log. Not answering yet is a
- * warning: it keeps trying on its own. One kept from an earlier run is left alone while it's up to date.
- */
-/**
  * Simple mode's user (`SIMPLE_USER`): made when missing (no sudo, no password), its services kept running without a
  * login (`loginctl enable-linger`), and given its own copy of the token. Returns its uid.
  */
@@ -1459,11 +1517,38 @@ async function prepareSimpleUser(): Promise<number> {
   return uid;
 }
 
-async function setUpComputer(
-  ui: Ui,
-  computer: Extract<ComputerPlan, { state: "on" }>,
-  requirements: Requirement[] = [],
-) {
+/** A partial install leaves the runner free to connect. Its programs are checked again before declaring success. */
+async function installMissing(ui: Ui, computer: OnComputer, script: string, missing: RequirementCheck[]) {
+  ui.wait("Installing the agents' programs", "A few minutes the first time.");
+  const { packages, requirements } = installSteps(script, missing);
+  if (packages.length) {
+    // An older server can still prepare a new VPS. Only package names from the setup's own lists reach apt.
+    const apt = ["DEBIAN_FRONTEND=noninteractive", "apt-get", "-qq", "-o", "DPkg::Lock::Timeout=600"];
+    await streamed(ui, "env", [...apt, "update"]);
+    const run = await streamed(ui, "env", [
+      ...apt,
+      "install",
+      "-y",
+      "--no-remove",
+      "--no-install-recommends",
+      ...packages,
+    ]);
+    if (run.code !== 0) showTail(ui, run.output);
+  }
+  if (!requirements.length) return [];
+  const run = await streamed(ui, "sh", ["-s", "--", "--requirements", requirements.join(",")], script);
+  if (run.code === 0) return [];
+  showTail(ui, run.output);
+  if (run.code === REQUIREMENTS_INCOMPLETE) return failedRequirements(run.output, requirements);
+  throw new SetupError({
+    check: "computer.requirements",
+    error: `Installing what the agents need failed: ${lastLine(run.output)}`,
+    fix: `Fix what the output above says, then run the setup again (or ${requirementsCommand(computer.install, requirements)}): agentes.chat itself is up.`,
+  });
+}
+
+/** Install and wait for the first sync, or just fill in missing programs while a current runner keeps working. */
+async function setUpComputer(ui: Ui, computer: OnComputer, requirements: Requirement[]) {
   const what = computer.mac ? "this Mac" : "this machine";
   const files = computerFiles(computer.mac, homedir(), RUNNER_HOME, computer.simple);
   // Its unit's journal on Linux (the user unit's in simple mode), its log file on a Mac: since a time or an offset,
@@ -1495,21 +1580,9 @@ async function setUpComputer(
       });
     }
   };
-  // What the agents need, first: as root on Linux, whatever mode they run in; for this user on a Mac.
-  if (requirements.length) {
-    ui.wait(`Installing for the agents: ${requirements.join(", ")}`, "A few minutes the first time.");
-    const run = await streamed(ui, "sh", ["-s", "--", "--requirements", requirements.join(",")], await installer());
-    if (run.code !== 0) {
-      showTail(ui, run.output);
-      throw new SetupError({
-        check: "computer.requirements",
-        error: `Installing what the agents need failed: ${lastLine(run.output)}`,
-        fix: `Fix what the output above says, then run the setup again (or ${requirementsCommand(computer.install, requirements)}): agentes.chat itself is up.`,
-      });
-    }
-    ui.ok(`Installed for the agents: ${requirements.join(", ")}`);
-  }
-  if (computer.kept) {
+  let current = false;
+  const repairRuntime = computer.simple && requirements.includes("desktop") && hostUsesNode(readOrNull(files.service));
+  if (computer.kept && !repairRuntime) {
     ui.wait(`Checking ${what} as your agents' computer`);
     const served = await fetch(`${computer.install.server}/runner/agentes-runner.mjs`, {
       signal: AbortSignal.timeout(30_000),
@@ -1522,10 +1595,39 @@ async function setUpComputer(
         ? succeeds("systemctl", ["--user", "-M", `${SIMPLE_USER}@`, "is-active", "--quiet", HOST_SERVICE])
         : succeeds("systemctl", ["is-active", "--quiet", HOST_SERVICE]);
     const state = hostState(await log(null));
-    if (computerUpToDate({ kept: true, running, state, installed: readOrNull(files.bundle), served })) {
-      ui.ok(`Agents' computer: ${what}`);
-      return;
+    current = computerUpToDate({ kept: true, running, state, installed: readOrNull(files.bundle), served });
+  }
+  const missing = askableRequirements(requirementsHere(computer), current).filter((c) => requirements.includes(c.id));
+  const failed = missing.length ? await installMissing(ui, computer, await installer(), missing) : [];
+  const verify = (output = "") => {
+    const needsBun = computer.simple && (output.includes(NO_TERMINAL) || hostUsesNode(readOrNull(files.service)));
+    const checks = requirementsHere(computer, needsBun);
+    const pending = missingRequirements(checks, requirements, !current);
+    const incomplete = [...new Set([...failed, ...pending.map((c) => c.id)])];
+    if (needsBun && !incomplete.includes("desktop"))
+      ui.warn(
+        "Screens and terminals need Bun 1.3.5 or newer. Run the setup with --computer yes --requirements desktop to retry.",
+      );
+    const ready = checks.filter((c) => c.present && !incomplete.includes(c.id));
+    if (ready.length) ui.ok(`Verified for the agents: ${ready.map(programName).join(", ")}`);
+    if (incomplete.length) {
+      const names = checks
+        .filter((c) => incomplete.includes(c.id))
+        .map((c) => (c.packages?.length ? c.packages.join(", ") : programName(c)));
+      const retryBun = needsBun && incomplete.includes("desktop");
+      throw new SetupError({
+        check: "computer.requirements",
+        missingRequirements: incomplete,
+        error: `Still missing for the agents: ${names.join(", ")}.`,
+        fix: retryBun
+          ? `agentes.chat is up. Make Bun 1.3.5 or newer available to ${SIMPLE_USER}, then run the setup here with --computer yes --requirements ${incomplete.join(",")}.`
+          : `agentes.chat is up. Run the setup again in this folder with --requirements ${incomplete.join(",")}.`,
+      });
     }
+  };
+  if (current) {
+    ui.ok(`Agents' computer: ${what}`);
+    return verify();
   }
   ui.wait(
     `Setting up ${what} for your agents`,
@@ -1578,13 +1680,13 @@ async function setUpComputer(
     const state = hostState(await log(since));
     if (state === "on") {
       ui.ok(`Agents' computer: ${what}${computer.simple ? ` (simple mode, as ${SIMPLE_USER})` : ""}`);
-      return;
+      return verify(run.output);
     }
     if (state === "off" || state === "refused" || state === "no_token") throw new SetupError(COMPUTER_PROBLEMS[state]);
     if (Date.now() > deadline) {
       const where = files.log ?? `journalctl ${unit.join(" ")}`;
       ui.warn(`Agents' computer: set up, but it hasn't answered agentes.chat yet. It keeps trying. Its log: ${where}`);
-      return;
+      return verify(run.output);
     }
     await sleep(2000);
   }

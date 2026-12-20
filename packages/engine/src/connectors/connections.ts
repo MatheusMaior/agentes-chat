@@ -421,6 +421,20 @@ async function storeConnection(
       await tx.update(agentScopes).set({ connectionId: row.id }).where(eq(agentScopes.connectionId, previous.id));
       // "Aprovar sempre" (and the git proxy's grants through it) moves with them: Reconectar never asks again.
       await tx.update(approvalRules).set({ connectionId: row.id }).where(eq(approvalRules.connectionId, previous.id));
+      // A team credential refresh keeps file history. Never redirect an existing sync to a different server.
+      if (!owner && previous.serverUrl === row.serverUrl) {
+        const { wikiGitSyncs } = schema;
+        await tx
+          .update(wikiGitSyncs)
+          .set({ connectionId: row.id })
+          .where(
+            and(
+              eq(wikiGitSyncs.orgId, input.orgId),
+              eq(wikiGitSyncs.host, input.connector),
+              eq(wikiGitSyncs.connectionId, previous.id),
+            ),
+          );
+      }
     }
     // A custom server writes its own rows (`connector.custom_connected`, custom.ts).
     if (!input.connector.startsWith("custom:")) {

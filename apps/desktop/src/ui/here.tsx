@@ -9,7 +9,6 @@ import { useTranslation } from "react-i18next";
 import { useHost } from "../app";
 import { addressWords, REASON_TEXT, type ReachStage, type ServeProblem, tailscaleFrom } from "../control/local-server";
 import type { ServerKind } from "../control/server";
-import { useOpenPrefs } from "../hooks";
 import { CommandCopy, MenuRow } from "./bits";
 import { useToast } from "./Toast";
 import { TAILSCALE_MARK } from "./tailscale-mark";
@@ -87,8 +86,7 @@ export function ReachProgress({ stage }: { stage: ReachStage }) {
  * command to connect it) when Tailscale isn't connected here, the command to copy where the terminal does, "Copy
  * details" when the server didn't answer again, and where to get Tailscale when it can't share. Turning it off that
  * failed, and an address of the person's own that doesn't lead here (`port`: where its tunnel should point), say so
- * in their own words. Under the setup's step its mark already says it (the alert icon is Settings' only), and where to
- * try again comes last, after the fix.
+ * in their own words. Under the setup's step its mark already says it (the alert icon is Settings' only). Run here offers a retry in its footer.
  */
 export function ReachProblem({
   problem,
@@ -101,7 +99,6 @@ export function ReachProblem({
 }) {
   const { t } = useTranslation();
   const host = useHost();
-  const openPrefs = useOpenPrefs();
   const address = problem.reason === "address" ? addressWords(problem.why, problem.status, port) : null;
   const reason = t(REASON_TEXT[problem.reason]);
   const connectFrom =
@@ -161,14 +158,6 @@ export function ReachProblem({
           <>
             {" "}
             <CopyDetails as="link" />
-          </>
-        )}
-        {text === "fail" && (
-          <>
-            {" "}
-            <button type="button" className="ac-link dk-link dk-fr__retry" onClick={() => openPrefs("servers")}>
-              {t("desktop.here.fail.retry")}
-            </button>
           </>
         )}
       </span>

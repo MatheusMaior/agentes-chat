@@ -38,6 +38,7 @@
     "copied": "已复制",
     "code": "代码",
     "fullScreen": "全屏",
+    "exitFullScreen": "退出全屏",
     "wrapLines": "自动换行",
     "resizeHint": "拖动调整大小 · 双击恢复默认",
     "raw": "原始数据",
@@ -544,7 +545,7 @@
     "code": {
       "ask": "有登录码吗？",
       "title": "输入登录码",
-      "lead": "在已登录的设备上，打开 你的账号 › 在其他设备上打开 › 电脑。",
+      "lead": "在已登录的设备上，点击你的名字，然后选择“在其他设备上打开 › 电脑”。",
       "label": "登录码",
       "invalid": "这个登录码已过期或已被使用。请在你的另一台设备上重新生成。",
       "tries_other": "登录码尝试次数过多。请在 {{count}} 分钟后重试。"
@@ -624,7 +625,7 @@
       "ownerWaits": "这个服务器正在等待它的所有者。",
       "ownerWaitsLead": "在这台电脑或你的手机上，打开这个服务器的所有者链接（以 /owner#claim=… 结尾）。",
       "noPassword": "这个账号通过 agentes.chat 应用登录。",
-      "ownerElsewhere": "这个服务器装在你的电脑上？在那台电脑上打开 agentes.chat，进入 你的账号 › 在其他设备上打开 › 电脑，然后在这里输入登录码。",
+      "ownerElsewhere": "这个服务器装在你的电脑上？在那台电脑上点击你的名字，选择“在其他设备上打开 › 电脑”，然后在这里输入登录码。",
       "noPasswordEmail": "这个账号还没有密码。",
       "noPasswordEmailLead": "我会通过邮件发给你一个登录验证码。",
       "sendCode": "发送验证码",
@@ -2226,16 +2227,18 @@
     "newPasswordSaved": "新密码已保存。",
     "newPasswordReauth": "请重新登录以设置新密码。",
     "yourWorkspaces": "你的工作区",
-    "youAreHere": "你在这里",
     "createdOn": "创建于 {{date}}",
     "newWorkspace": "新建工作区",
     "addWorkspace": "添加工作区",
+    "createWorkspace": "创建工作区",
+    "otherServer": "登录其他服务器",
+    "otherServerAny": "agentes.chat 或你团队的服务器",
+    "otherServerTeam": "通过地址登录你团队的服务器",
     "addAccount": "添加另一个账户",
     "yourServer": "你的服务器",
     "serverHere": "这台 {{device}} 上的 agentes.chat",
     "serverStopped": "已停止",
     "serverOffline": "自 {{time}} 起离线",
-    "serverSignedOut": "未登录",
     "serverSignIn": "登录",
     "wiki": "Wiki",
     "settings": "设置",
@@ -4350,6 +4353,11 @@
     "skill": {
       "created": "把学到的内容整理成了技能 <b>{{name}}</b>",
       "created_asked": "创建了技能 <b>{{name}}</b>",
+      "created_personal": "创建了个人技能 <b>{{name}}</b>",
+      "created_team": "为团队创建了技能 <b>{{name}}</b>",
+      "scope_changed": "更改了 <b>{{name}}</b> 的使用权限",
+      "scope_changed_personal": "已将 <b>{{name}}</b> 设为个人使用",
+      "scope_changed_team": "已将 <b>{{name}}</b> 分享给团队",
       "updated": "修正了技能 <b>{{name}}</b>"
     },
     "agent": {
@@ -4549,6 +4557,11 @@
       "skill": {
         "created": "把学到的内容整理成了技能 {{refs}}",
         "created_asked": "创建了技能 {{refs}}",
+        "created_personal": "创建了个人技能 {{refs}}",
+        "created_team": "为团队创建了技能 {{refs}}",
+        "scope_changed": "更改了 {{refs}} 的使用权限",
+        "scope_changed_personal": "已将 {{refs}} 设为个人使用",
+        "scope_changed_team": "已将 {{refs}} 分享给团队",
         "updated": "修正了技能 {{refs}}"
       },
       "pr": {
@@ -5492,6 +5505,12 @@
     }
   },
   "approval": {
+    "planAsk": {
+      "once": "仅这一次回复 {{person}}",
+      "always": "始终回复 {{person}}",
+      "everyone": "所有人",
+      "no": "不"
+    },
     "expiredChip": "已过期 · {{when}}",
     "canceledChip": "已取消 · {{when}}",
     "line": {
@@ -5723,7 +5742,9 @@
         "pull_request_review_write": "审查 {{repo}} 的 PR #{{number}}",
         "actions_run_trigger": "在 {{repo}} 中运行 {{method}}",
         "delete_repository": "删除仓库 {{repo}}"
-      }
+      },
+      "answer_with_plan": "用 {{owner}} 的套餐回复 {{person}}",
+      "answer_with_plan_routine": "用 {{owner}} 的套餐为 {{person}} 运行例行工作“{{routine}}”"
     }
   },
   "home": {
@@ -5827,6 +5848,19 @@
     "summaryWaiting_other": "{{count}} 件事等你处理",
     "summaryUnread_other": "{{count}} 条未读",
     "summaryNothing": "这里没有新内容。",
+    "brief": {
+      "title": "今日摘要",
+      "attention": "需要你处理",
+      "follow": "值得关注",
+      "changed": "最新变化",
+      "reply": "回复",
+      "access": "访问",
+      "check": "审核",
+      "workspace": "工作区访问权限",
+      "pending_other": "{{count}} 项待办",
+      "updates_other": "{{count}} 条更新",
+      "review_other": "查看 {{count}} 项待办"
+    },
     "readAll": "全部标为已读",
     "doneAll": "全部完成",
     "filters": "筛选通知",
@@ -5914,6 +5948,7 @@
       "runFailedMany_other": "<b>{{count}} 个智能体</b>没能继续：{{cause}}",
       "runFailedManyAny_other": "<b>{{count}} 个智能体</b>没能继续",
       "routinePaused": "<b>{{name}}</b> 的一个例行工作已暂停",
+      "routineScript": "<b>{{name}}</b> 的一个例行工作已成为习惯",
       "routineStalled": "<b>{{name}}</b> 正在等待电脑来运行例行工作",
       "agentUnreached": "一个例行工作无法叫到 <b>{{name}}</b>",
       "browserProfileRequest": "<b>{{name}}</b> 申请为 <b>{{agent}}</b> 再添加一个浏览器配置文件",
@@ -6292,6 +6327,14 @@
     "camera": {
       "title": "摄像头",
       "sub": "{{name}}在通话中出现在摄像头里的房间。",
+      "use": "使用此房间",
+      "inUse": "使用中",
+      "position": "{{n}} / {{total}}",
+      "kind": "房间类型",
+      "previous": "上一个房间",
+      "next": "下一个房间",
+      "shareOffice": "与团队共用办公室",
+      "shareOfficeSub": "房间是办公室时，{{name}} 会和同样在办公室的队友坐在一起，在镜头里互相看得见。",
       "kinds": {
         "home": "家",
         "offices": "办公室",
@@ -6300,7 +6343,14 @@
         "moving": "在路上",
         "outside": "户外",
         "far": "远方",
-        "weather": "天气与时间"
+        "weather": "天气与时间",
+        "home-gear": "居家：屏幕与装备",
+        "home-bright": "居家：明亮简约",
+        "home-cosy": "居家：温馨",
+        "home-small": "居家：小空间",
+        "home-family": "居家：家人与宠物",
+        "home-craft": "居家：创作者与艺术家",
+        "home-world": "居家：世界各地"
       },
       "scenes": {
         "office": "家庭办公室",
@@ -6358,7 +6408,42 @@
         "library-night": "夜晚的图书馆",
         "corner-night": "夜晚的转角办公室",
         "train-night": "夜晚的火车",
-        "beach-dawn": "日出时的海滩小屋"
+        "beach-dawn": "日出时的海滩小屋",
+        "h-rgb": "三屏 RGB 工作台",
+        "h-dark": "程序员的暗房间",
+        "h-trader": "黎明时的交易桌",
+        "h-lab": "空房间里的家庭实验室",
+        "h-stream": "主播角落",
+        "h-ultra": "超宽屏与分体键盘",
+        "h-scandi": "北欧风桦木书桌",
+        "h-stand": "窗边的站立办公桌",
+        "h-loft": "水泥风阁楼",
+        "h-white": "白桌上的笔记本电脑",
+        "h-sunlit": "带天窗的阳光阁楼",
+        "h-nook": "扶手椅阅读角",
+        "h-fire": "有壁炉的客厅",
+        "h-window": "雨中的窗边座位",
+        "h-vintage": "复古书房",
+        "h-cabin": "小屋书桌，窗外极光",
+        "h-student": "凌乱的学生书桌",
+        "h-studio": "小公寓的一角",
+        "h-cloffice": "衣柜里的书桌",
+        "h-stairs": "楼梯下的书桌",
+        "h-dorm": "有上下铺的宿舍",
+        "h-sofa": "沙发上的笔记本电脑",
+        "h-parent": "放着玩具的家长书桌",
+        "h-dog": "有狗窝的书桌",
+        "h-cat": "书桌上的猫",
+        "h-shed": "花园尽头的小屋",
+        "h-music": "音乐人的家庭录音室",
+        "h-artist": "艺术家的桌子",
+        "h-maker": "创客工作台",
+        "h-tatami": "榻榻米房间，矮桌",
+        "h-riad": "庭院旁的瓷砖房间",
+        "h-greek": "海边的白墙房间",
+        "h-veranda": "挂着吊床的露台",
+        "h-highrise": "夜晚的高层公寓",
+        "h-van": "房车里的书桌"
       }
     },
     "work": {
@@ -6987,6 +7072,14 @@
       "done": "完成",
       "hidden": "只有管理员和 {{owner}} 能看到运行记录。",
       "errors": {
+        "captcha_budget_mismatch": "CAPTCHA 预算发生了意外变化。未产生进一步费用，需要审核此次尝试。",
+        "captcha_cancellation_unsupported": "此 CAPTCHA 提供商无法取消其正在进行的工作。你可以接管浏览器。",
+        "captcha_fallback_not_allowed": "此次尝试不能使用另一个 CAPTCHA 提供商。",
+        "captcha_no_fallback": "没有 CAPTCHA 提供商能够解决此挑战。请接管浏览器。",
+        "captcha_provider_unavailable": "CAPTCHA 提供商不可用。请接管浏览器或稍后重试。",
+        "captcha_reconciliation_required": "在再次尝试之前，需要核对 CAPTCHA 提供商的费用。",
+        "captcha_submission_in_flight": "CAPTCHA 提供商的提交仍在检查中。请等待结果，不要开始另一次提交。",
+        "invalid_captcha_charge": "CAPTCHA 提供商返回了无效费用。此次尝试未被视为已接受。",
         "budget_exceeded": "每月预算已用完。",
         "too_many_tool_calls": "单次运行超出了工具调用上限。",
         "stuck": "因卡住而停止。",
@@ -9890,7 +9983,52 @@
     },
     "pausedRunningToast": "例行工作已暂停。正在进行的运行也已停止。",
     "deleteBodyRunning": "它将停止运行并从列表中移除，正在进行的运行也会停止。过去的运行记录会保留在历史中。",
-    "detailsHidden": "只有创建者、智能体的负责人、能编辑该智能体的人、管理员和对话中的成员能看到这些。"
+    "detailsHidden": "只有创建者、智能体的负责人、能编辑该智能体的人、管理员和对话中的成员能看到这些。",
+    "script": {
+      "title": "习惯",
+      "hint": "习惯会运行智能体编写的代码。结果一致达到 {{needed}} 次后，习惯会接手例行工作，并可根据需要咨询 AI 或将任务交还给智能体。",
+      "shadowTitle": "正在测试习惯",
+      "shadowLine": "在 {{needed}} 次运行中，习惯与 {{name}} 的结果有 {{agreed}} 次一致",
+      "activeTitle": "已成为习惯",
+      "activeLine": "自 {{date}} 起，已完成 {{finished}} 次，交给 {{name}} {{escalated}} 次",
+      "activeLineAlone": "自 {{date}} 起，已完成 {{finished}} 次",
+      "activeLineHanded": "自 {{date}} 起，已交给 {{name}} {{escalated}} 次",
+      "activeLineSince": "自 {{date}} 起生效",
+      "retiredTitle": "已交回 {{name}}",
+      "retired": {
+        "failing": "习惯失败了，因此已停止",
+        "disagreed": "习惯没有像 {{name}} 那样完成一次运行，因此已停止",
+        "edited": "例行工作有变动，因此习惯已停止",
+        "agent_changed": "例行工作换了智能体，因此习惯已停止",
+        "replaced": "一个更新的习惯取代了它",
+        "undone": "有人把它交回给了智能体",
+        "off": "此例行工作的习惯已关闭",
+        "other": "习惯已停止"
+      },
+      "run": {
+        "alone": "按习惯完成，无需 AI",
+        "mixed": "习惯在 AI 的帮助下完成",
+        "failed": "习惯失败，由智能体完成",
+        "handed": "习惯把它交给了智能体",
+        "agreed": "习惯与智能体并行运行，结果一致",
+        "disagreed": "习惯与智能体并行运行，结果不一致",
+        "tested": "习惯与智能体并行运行",
+        "testFailed": "习惯与智能体并行运行时失败"
+      },
+      "see": "查看代码",
+      "codeTitle": "“{{name}}”的习惯",
+      "reads": "读取：{{tools}}",
+      "undo": "交回智能体",
+      "undoTitle": "把“{{name}}”交回给它的智能体？",
+      "undoBody": "{{agent}} 会重新用 AI 完成每次运行，并在 30 天内不再养成习惯。",
+      "undone": "例行工作已交回给智能体。",
+      "stopTest": "停止测试",
+      "stopTestTitle": "停止测试“{{name}}”的习惯？",
+      "stopTestBody": "{{agent}} 会继续用 AI 完成每次运行，并在 30 天内不再养成习惯。",
+      "testStopped": "已停止测试习惯。",
+      "allow": "可以成为习惯",
+      "allowLine": "当工作以相同方式重复时，{{name}} 可以编写代码来自动执行这项例行工作。"
+    }
   },
   "missions": {
     "chip": "专项任务 · {{done}}/{{count}}",
@@ -11123,7 +11261,8 @@
       "others": "其他人的个人技能",
       "of": "{{name}} 的个人技能",
       "forWhom": "适用对象",
-      "teamLocked": "只有管理智能体的人才能添加团队技能。"
+      "askScope": "谁可以查看和使用技能 {{name}}？",
+      "teamLocked": "在这里，只有管理智能体的人才能为团队安装技能。在聊天中，任何人都可以让智能体为团队创建技能。"
     },
     "agentChange": "{{agent}} {{when}}修改了它",
     "undoAgentChange": "撤销修改",
@@ -12708,6 +12847,10 @@
     "change": "更换形象",
     "parts": "形象部件",
     "use": "使用这个形象",
+    "inUse": "使用中",
+    "position": "{{n}} / {{total}}",
+    "previousOne": "上一个",
+    "nextOne": "下一个",
     "color": "颜色",
     "eyes": "眼睛",
     "accessory": "配饰",
@@ -12773,6 +12916,9 @@
       "edited": "{{agent}} 编辑了 {{page}}",
       "pause": "暂停动画",
       "play": "继续动画",
+      "reset": "回到初始视图",
+      "keys": "拖动或用方向键移动，用滚轮或 + 和 − 缩放，按 0 回到初始",
+      "keysBrain": "拖动或用方向键旋转，按住 Shift 或滚轮拖动来移动，用滚轮或 + 和 − 缩放，按 0 回到初始",
       "linked_other": "{{count}} 个关联页面",
       "open": "打开页面",
       "capped": "显示 {{total}} 个页面中关联最多的 {{shown}} 个",
@@ -13198,6 +13344,61 @@
       "saved_message": "保存了一条消息",
       "created_from_message": "从一条消息创建",
       "imported": "从“{{source}}”导入"
+    },
+    "gitSync": {
+      "open": "Git 同步",
+      "title": "将 Wiki 与 Git 同步",
+      "description": "此文件夹中的 Markdown 文件将导入维基。所有未受限制且未锁定的页面都将发布到仓库。",
+      "noConnection": "请先在连接器中连接团队 Git 账号，再设置同步。",
+      "connection": "Git 账号",
+      "chooseConnection": "选择团队账号",
+      "repository": "仓库",
+      "repositoryExample": "输入仓库路径，例如 acme/handbook。",
+      "enterManually": "手动输入仓库路径",
+      "chooseFromList": "从仓库列表中选择",
+      "branch": "分支",
+      "directory": "文件夹",
+      "directoryExample": "输入 . 表示仓库根目录。",
+      "interval": "自动同步",
+      "minutes": "每 {{count}} 分钟",
+      "active": "同步已开启",
+      "paused": "同步已暂停",
+      "lastSync": "上次同步：{{date}}",
+      "syncFailed": "上次同步失败。请修复连接或仓库设置后重试。",
+      "saved": "已保存同步设置。",
+      "finished": "同步完成。拉取 {{pulled}}，推送 {{pushed}}，冲突 {{conflicts}}。",
+      "conflicts": "需要审核",
+      "conflictDescription": "请比较两个版本。其他文件将继续同步。",
+      "keepWiki": "保留 Wiki 版本",
+      "keepGit": "保留仓库版本",
+      "acceptDeletion": "将页面移至回收站",
+      "pause": "暂停同步",
+      "resume": "恢复同步",
+      "syncNow": "立即同步",
+      "disconnect": "断开仓库",
+      "wikiVersion": "Wiki 版本",
+      "gitVersion": "仓库版本",
+      "gitDeletedPreview": "此文件已从仓库中删除。",
+      "manual": "仅手动",
+      "running": "正在同步",
+      "connect": "连接并同步",
+      "pending": "待发送（{{count}}）",
+      "noChanges": "没有本地更改",
+      "disconnectHint": "维基页面和仓库文件将保留。待审核的冲突将被清除。",
+      "resolution": "解决方式",
+      "merge": "合并并编辑",
+      "base": "上一个共同版本",
+      "resolve": "解决冲突",
+      "branchError": "请检查分支名称并确认分支存在。",
+      "folderError": "请检查文件夹和文件名。隐藏路径不包含在内。",
+      "sizeError": "最多支持 2,000 个文件，每个文件不超过 200 KB，总计不超过 20 MB。",
+      "changed": "页面或文件已更改。请检查最新版本后重试。",
+      "pushError": "Git 拒绝了推送。请检查写入权限和分支保护设置，然后重新同步。",
+      "invalidRepository": "请输入此 Git 服务器上的仓库路径。",
+      "invalidMarkdown": "请使用不含二进制内容的 UTF-8 Markdown 文件。",
+      "frequency": "更改频率",
+      "chooseVersion": "选择版本",
+      "finalVersion": "最终 Markdown 文本"
     }
   },
   "run": {
@@ -14343,7 +14544,11 @@
       "appMissing": "尚未创建",
       "appEvents": "应用缺少事件",
       "appLine": "这个服务器的应用",
-      "eventsLine": "事件"
+      "eventsLine": "事件",
+      "suggestions": "建议",
+      "apps": "应用",
+      "seeResults_other": "查看全部 {{count}} 个结果",
+      "results_other": "“{{q}}”的 {{count}} 个结果"
     },
     "howShort": {
       "oneClick": "一键",
@@ -16964,6 +17169,12 @@
       "unavailable": "此工作区目前未开启通话。请重新加载以查看当前状态。",
       "agentNotHere": "只有此对话自己的智能体能加入它的通话。请在其他智能体各自的对话中呼叫它们。",
       "agentNotMember": "{{agentName}} 不在此频道中，只有其所有者或管理员可以添加它。请先让其中一位添加它。",
+      "removeForbidden": "只有所有者和管理员可以把人移出通话。",
+      "removeSelf": "要自己离开通话，请点按“离开”。",
+      "muteForbidden": "只有所有者和管理员可以关闭别人的麦克风。",
+      "personNotHere": "只有这个对话里的人能加入它的通话。其他人请从你们共同所在的频道呼叫。",
+      "personNotMember": "{{personName}} 不在这个频道里，只有频道创建者或管理员能添加成员。请让他们先添加 {{personName}}。",
+      "personSelf": "你已经在这个通话中了。",
       "notIn": "请先加入通话再录制。",
       "recording": {
         "forbidden": "你的角色不能录制通话。管理员可以在角色中允许。",
@@ -16971,13 +17182,7 @@
         "storageUnsupported": "录制需要支持直接上传的文件存储。管理员可以在设置的存储中更改。",
         "storageFull": "这个工作区的文件已没有空间保存录制。请在 Drive 中腾出空间。",
         "off": "此处未开启通话录制。"
-      },
-      "removeForbidden": "只有所有者和管理员可以把人移出通话。",
-      "removeSelf": "要自己离开通话，请点按“离开”。",
-      "muteForbidden": "只有所有者和管理员可以关闭别人的麦克风。",
-      "personNotHere": "只有这个对话里的人能加入它的通话。其他人请从你们共同所在的频道呼叫。",
-      "personNotMember": "{{personName}} 不在这个频道里，只有频道创建者或管理员能添加成员。请让他们先添加 {{personName}}。",
-      "personSelf": "你已经在这个通话中了。"
+      }
     },
     "surface": {
       "off": "聊天应用关联已关闭。刷新页面即可查看当前设置。",
@@ -17857,13 +18062,9 @@
       "title": "浏览器",
       "line": "在 Chrome 或其他 Chromium 浏览器中与智能体共享选定的标签页。",
       "connect": "连接浏览器",
-      "download": "下载扩展程序",
+      "store": "添加至 Chrome",
       "copyLink": "复制扩展程序链接",
       "installed": "已安装",
-      "extract": "解压 ZIP 文件并保留文件夹。",
-      "address": "将此地址粘贴到新标签页。",
-      "developerMode": "开启开发者模式。",
-      "load": "点击“加载已解压的扩展程序”，然后选择解压后的文件夹。",
       "confirm": "打开 agentes.chat 扩展程序",
       "toolbar": "在浏览器的扩展程序菜单中选择 agentes.chat，然后点击“连接”。",
       "useCode": "使用连接码",
@@ -19048,6 +19249,7 @@
     "change": {
       "mergedWithoutAsking": "未经询问在 {{repo}} 中合并",
       "accentChanged": "更改了工作区的强调色",
+      "routineScriptUndone": "把一个例行工作交回给了它的智能体",
       "pattern": "{{verb}}{{area}}",
       "approval": {
         "approved": "批准了一个请求",
@@ -19216,7 +19418,7 @@
         "messages": "消息和提醒",
         "ringing": "来电铃声",
         "calls": "通话开始和结束",
-        "people": "有人加入或离开通话",
+        "people": "有人加入、离开通话或举手",
         "mic": "静音和取消静音"
       }
     },
@@ -19263,7 +19465,8 @@
       "about": "关于 agentes.chat",
       "generalPersonal": "关于你",
       "keysPersonal": "AI 和应用",
-      "membersPersonal": "成员"
+      "membersPersonal": "成员",
+      "captcha": "挑战恢复"
     },
     "advanced": "高级",
     "tab": {
@@ -19298,7 +19501,8 @@
       "usagePersonal": "你的智能体用了多少 AI，以及你的套餐。",
       "connectorsPersonal": "你的应用和 MCP 服务器，连接一次即可供智能体使用。",
       "membersPersonal": "谁和你一起在这里。",
-      "rolesPersonal": "这里每个人可以做什么。所有者可以做任何事。"
+      "rolesPersonal": "这里每个人可以做什么。所有者可以做任何事。",
+      "captcha": "HTTPS 网站浏览器验证的自动恢复、月度额度和共享的数据。"
     },
     "about": {
       "basedOn": "基于 AGENTESCHAT, LLC 的 <site>agentes.chat</site>",
@@ -19622,6 +19826,11 @@
         "jev": "只有使用 Jev 时，智能体才会主动发送贴纸。",
         "jevLink": "设置 Jev"
       }
+    },
+    "captcha": {
+      "enabled": "自动解决 CAPTCHA",
+      "disclosureText": "尝试可能会共享页面 URL、网站的公开验证密钥和验证操作。必要时，还会共享提供商返回的用户代理。提供商凭据和响应绝不会显示在这里。",
+      "saveFailed": "无法保存自动验证设置。请重试。"
     }
   },
   "personalMode": {
@@ -21158,7 +21367,11 @@
     },
     "create_skill": {
       "label": "创建技能",
-      "description": "有人要求时，把做过的事变成自己的技能。显示在技能中，可撤销。"
+      "description": "为提出请求的人或整个团队创建技能。"
+    },
+    "change_skill_scope": {
+      "label": "更改技能的可见范围",
+      "description": "根据创建者的要求，在个人技能和团队技能之间切换。"
     },
     "schedule_reminder": {
       "label": "创建提醒",
@@ -21399,6 +21612,10 @@
     "browser_profile": {
       "label": "切换浏览器配置文件",
       "description": "在智能体自己的浏览器和它可以使用的共享配置文件之间切换。"
+    },
+    "browser_solve": {
+      "label": "自动验证",
+      "description": "检查目标页面上的答案。提供商解决的 CAPTCHA 不等于被接受。"
     },
     "desktop_ask_person": {
       "label": "在桌面上求助",
@@ -21808,8 +22025,12 @@
         "browser_ask_person": "请求了帮助",
         "browser_close": "关闭了浏览器",
         "browser_profile": "切换到配置文件 {{detail}}",
-        "other": "使用了浏览器"
-      }
+        "other": "使用了浏览器",
+        "browser_solve": "自动验证"
+      },
+      "captchaPending": "自动验证进行中",
+      "captchaCancelFailed": "无法取消自动验证。",
+      "captchaCancelRefused": "提供商未取消此次尝试。你可以接管浏览器。"
     }
   },
   "standing": {
@@ -23292,6 +23513,7 @@
     "title": "智能体包",
     "install": "安装此包",
     "review": "查看内容",
+    "reviewHint": "取消勾选不需要的内容，并在安装前编辑智能体。",
     "decline": "忽略",
     "installed": "已安装 {{name}}",
     "declined": "已忽略此包，未安装任何内容。",
@@ -23308,7 +23530,19 @@
     "multiple": "每条消息请只发送一个 .agentes 包。",
     "conflict": "名称“{{name}}”已被占用。未安装任何内容。",
     "changed": "包已更改，请重新发送给 Lodi。",
-    "closed": "此包已确认或已忽略。"
+    "closed": "此包已确认或已忽略。",
+    "agents": "智能体",
+    "bring": "包含 {{name}}",
+    "showText": "查看 {{name}} 的文本",
+    "edit": "编辑",
+    "done": "完成",
+    "name": "名称",
+    "role": "角色",
+    "instructions": "指令",
+    "skillsOf": "技能：{{names}}",
+    "withBoard": "随看板一起添加",
+    "nobody": "无负责人",
+    "onlyWith": "仅随 {{name}} 一起添加"
   },
   "publicLink": {
     "title": "公开链接",
@@ -23807,7 +24041,7 @@
         "word": "BETA",
         "left_other": "还剩 {{count}} 件事。",
         "noAi": "{{name}} 还没有可以用来思考的 AI。连接一个，第一项成果就会开始。",
-        "feedback": "在侧边栏底部的{{where}}告诉我们还缺什么。",
+        "feedback": "在点击你的名字打开的菜单中，通过{{where}}告诉我们还缺什么。",
         "delivery": {
           "done": "{{name}} 的第一项成果已完成",
           "working": "{{name}} 还在工作",
@@ -23856,7 +24090,6 @@
     "failed": "聊天未能打开"
   },
   "feedback": {
-    "mark": "Beta",
     "open": "发送反馈",
     "ask": "缺了什么、哪里坏了，或者哪里让你不顺手？",
     "goesCloud": "你写的内容会通过邮件发给 agentes.chat 团队，团队可能会使用 AI 助手来查看。",
@@ -25700,9 +25933,7 @@
   },
   "call": {
     "background": {
-      "button": "背景",
       "title": "背景",
-      "cameraOff": "摄像头开启时显示。",
       "failed": "此浏览器无法更换背景，摄像头将保持原样。最新版浏览器可以。",
       "choice": {
         "off": "无",
@@ -25715,6 +25946,14 @@
         "agents": "智能体",
         "agents-night": "夜晚的智能体"
       }
+    },
+    "camera": {
+      "settings": "摄像头设置",
+      "preview": "你的摄像头预览",
+      "onlyYou": "只有你能看到",
+      "failed": "摄像头无法启动",
+      "device": "摄像头",
+      "numbered": "摄像头 {{n}}"
     },
     "work": {
       "label": "{{name}} 正在编辑 {{title}}",
@@ -25749,6 +25988,28 @@
     "stage": "通话",
     "connecting": "正在连接",
     "reconnecting": "正在重新连接",
+    "voice": {
+      "connected": "已连接",
+      "connecting": "正在连接…",
+      "status": "通话中",
+      "deafen": "静音你听到的声音",
+      "undeafen": "重新听到通话",
+      "micOptions": "麦克风选项",
+      "soundOptions": "声音选项",
+      "input": "输入设备",
+      "output": "输出设备",
+      "systemDefault": "系统默认",
+      "micN": "麦克风 {{n}}",
+      "speakerN": "扬声器 {{n}}",
+      "outputSystemOnly": "此浏览器通过电脑自带的扬声器播放通话。",
+      "deviceFailed": "该设备未能启动。通话仍使用之前的设备。",
+      "camera": "摄像头",
+      "quality": {
+        "good": "连接良好，往返 {{ms}} 毫秒",
+        "fair": "连接较慢，往返 {{ms}} 毫秒",
+        "poor": "连接较差，往返 {{ms}} 毫秒"
+      }
+    },
     "drop": {
       "title": "正在重新连接…",
       "body": "你会回到刚才的位置。",
@@ -25777,6 +26038,7 @@
     "tile": {
       "actions": "{{name}} 的操作",
       "handRaised": "{{name}} 举手了",
+      "handPlace": "{{name}} 举手了，排第 {{place}} 位",
       "lowerHand": "放下手",
       "stopSpeaking": "让其停止发言",
       "letSpeak": "允许再次发言",
@@ -25795,6 +26057,7 @@
     "cameraOf": "{{name}}的摄像头：{{scene}}",
     "roster": {
       "hand": "已举手",
+      "handPlace": "已举手，排第 {{place}} 位",
       "screen": "正在共享屏幕",
       "camera": "摄像头已开",
       "silenced": "已为你静音",
@@ -25846,6 +26109,12 @@
       "bold": "有力"
     },
     "voiceNumbered": "{{word}} {{n}}",
+    "spoken": {
+      "question": "{{question}} 你可以在聊天里回答。",
+      "approval": "继续之前，我需要你在聊天里批准。",
+      "input": "继续之前，我需要你在聊天里提供一些东西。",
+      "failed": "我没能完成这件事。请稍后再让我试一次。"
+    },
     "record": "录制",
     "stopRecording": "停止录制",
     "recording": "正在录制",
@@ -25865,12 +26134,6 @@
       "recorder": "录制已停止：录制时出了问题。按录制可以重新开始。",
       "disk": "录制已停止：录制服务器空间不足。请几分钟后再试。",
       "ongoing": "这次通话正在录制"
-    },
-    "spoken": {
-      "question": "{{question}} 你可以在聊天里回答。",
-      "approval": "继续之前，我需要你在聊天里批准。",
-      "input": "继续之前，我需要你在聊天里提供一些东西。",
-      "failed": "我没能完成这件事。请稍后再让我试一次。"
     }
   },
   "callRecording": {
@@ -25891,6 +26154,7 @@
     "title": "{{title}} 已结束",
     "titleDm": "通话已结束",
     "minutes_other": "{{count}} 分钟",
+    "seconds_other": "{{count}} 秒",
     "joined_other": "{{count}} 人参加",
     "actionItems": "待办事项",
     "decisions": "决定",
@@ -25905,12 +26169,12 @@
     "writing": "正在撰写总结",
     "failed": "无法撰写总结",
     "readTranscript": "阅读文字记录",
-    "recorded": "已录制",
-    "watch": "观看",
     "downloadText": "下载文本",
     "downloadCsv": "下载 CSV",
     "csvTime": "时间",
     "csvSpeaker": "发言人",
-    "csvText": "内容"
+    "csvText": "内容",
+    "recorded": "已录制",
+    "watch": "观看"
   }
 }

@@ -29,6 +29,21 @@ const onHemi = (hemi: number, d: V3, f: number): V3 => [
   d[1] * R[1] * f * (d[1] < 0 ? 0.82 : 1),
   d[2] * R[2] * f,
 ];
+/** How near and far the camera goes (brain radii from its centre). */
+const ORBIT = { min: 1.4, max: 14 };
+/** The point the camera turns around stays within this far of the brain's middle, so the brain stays in view. */
+const REACH = 1.2;
+const START = { theta: 0.75, phi: 1.2, target: [0, 0.02, 0] as V3 };
+/** The camera's distance after zooming by `f` (over 1: nearer), kept between ORBIT's bounds. */
+export const orbitZoom = (r: number, f: number) => clamp(r / f, ORBIT.min, ORBIT.max);
+/** A pan's target kept within REACH of the brain's middle on each axis. */
+export const boundTarget = (t: V3): V3 => [
+  clamp(t[0], -REACH, REACH),
+  clamp(t[1], -REACH, REACH),
+  clamp(t[2], -REACH, REACH),
+];
+/** The shortest signed turn from angle `a` to `b`. */
+const turnTo = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 const gauss = (rnd: () => number) => Math.sqrt(-2 * Math.log(rnd() + 1e-9)) * Math.cos(2 * Math.PI * rnd());
 const dist2 = (a: V3, b: V3) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
 
@@ -81,9 +96,11 @@ export function brain(stage: Stage): View {
   const DUST = stage.phone ? 900 : 2400;
   const MAX_LINKS = stage.phone ? 600 : 1800;
   const MAX_PULSES = stage.phone ? 40 : 120;
-  const cam = { theta: 0.75, phi: 1.2, r: 5.2, target: [0, 0.02, 0] as V3 };
-  const want = { r: 5.2, target: [0, 0.02, 0] as V3 };
+  const cam = { theta: START.theta, phi: START.phi, r: 5.2, target: START.target };
+  const want = { r: 5.2, target: START.target };
   const vel = { t: 0, p: 0 };
+  /** Turning back to the start angle (reset), until the person moves it again. */
+  let homing = false;
   let lastInput = -1e9;
   let pos = new Map<Node, V3>();
   let size = new Map<Node, number>();
@@ -276,14 +293,43 @@ export function brain(stage: Stage): View {
     travel: (a) => fire(a),
     drag(dx, dy) {
       lastInput = performance.now();
+      homing = false;
       vel.t = -dx * 0.0055;
       vel.p = -dy * 0.0045;
       cam.theta += vel.t;
       cam.phi = clamp(cam.phi + vel.p, 0.3, Math.PI - 0.3);
     },
-    zoom(f) {
+    pan(dx, dy) {
       lastInput = performance.now();
-      want.r = clamp(want.r / f, 1.4, 14);
+      const s = cam.r / focal;
+      const t = cam.target;
+      cam.target = want.target = boundTarget([
+        t[0] + (-right[0] * dx + up[0] * dy) * s,
+        t[1] + (-right[1] * dx + up[1] * dy) * s,
+        t[2] + (-right[2] * dx + up[2] * dy) * s,
+      ]);
+    },
+    zoom(f, x, y) {
+      lastInput = performance.now();
+      const r = orbitZoom(want.r, f);
+      // Toward the pointer: the point under it, on the plane through the target, stays under it.
+      const k = (1 - r / want.r) * (cam.r / focal);
+      const ox = (x - stage.vw / 2) * k;
+      const oy = (stage.vh / 2 - y) * k;
+      const t = want.target;
+      want.target = boundTarget([
+        t[0] + right[0] * ox + up[0] * oy,
+        t[1] + right[1] * ox + up[1] * oy,
+        t[2] + right[2] * ox + up[2] * oy,
+      ]);
+      want.r = r;
+    },
+    reset() {
+      lastInput = performance.now();
+      vel.t = vel.p = 0;
+      homing = true;
+      want.target = START.target;
+      want.r = homeR();
     },
     focusOn(n) {
       lastInput = performance.now();
@@ -292,12 +338,13 @@ export function brain(stage: Stage): View {
         want.target = [...p];
         want.r = Math.min(want.r, stage.phone ? 4.2 : 3.5);
       } else {
-        want.target = [0, 0.02, 0];
+        want.target = START.target;
         want.r = homeR();
       }
     },
     moving: () =>
       pulses.length > 0 ||
+      homing ||
       Math.abs(vel.t) + Math.abs(vel.p) > 1e-4 ||
       Math.abs(cam.r - want.r) > 0.001 ||
       dist2(cam.target, want.target) > 1e-6,
@@ -324,12 +371,19 @@ export function brain(stage: Stage): View {
         homed = true;
         cam.r = want.r = homeR();
       }
+      const k = stage.reduced ? 1 : 1 - 0.002 ** dt;
+      // A drag glides on a little after the hand lets go (not with reduced motion).
+      if (stage.reduced) vel.t = vel.p = 0;
       cam.theta += vel.t;
       cam.phi = clamp(cam.phi + vel.p, 0.3, Math.PI - 0.3);
       vel.t *= 0.92;
       vel.p *= 0.92;
-      if (moving && !stage.focus && performance.now() - lastInput > 2500) cam.theta += dt * 0.09;
-      const k = stage.reduced ? 1 : 1 - 0.002 ** dt;
+      if (homing) {
+        const dt0 = turnTo(cam.theta, START.theta);
+        cam.theta += dt0 * k;
+        cam.phi += (START.phi - cam.phi) * k;
+        homing = Math.abs(dt0) + Math.abs(START.phi - cam.phi) > 1e-3;
+      } else if (moving && !stage.focus && performance.now() - lastInput > 2500) cam.theta += dt * 0.09;
       cam.r += (want.r - cam.r) * k;
       cam.target = [
         cam.target[0] + (want.target[0] - cam.target[0]) * k,

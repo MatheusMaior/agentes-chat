@@ -1,5 +1,6 @@
 import type { PubSub } from "@agenteschat/adapters";
 import { and, type Database, desc, eq, inArray, isNull, lt, ne, schema, sql } from "@agenteschat/db";
+import { asksPlanOwner } from "./ai-accounts/plan-ask";
 import { stopRun } from "./cancel";
 import { widgetRoutineHeld } from "./dashboards/refresh-ledger";
 import { notifyRoutineStalled, notifyRoutineWaitingPlan } from "./notification-producers";
@@ -182,7 +183,8 @@ export async function routineRunWaitingForComputer(
  * - waiting for the agent's computer: it gives way (`superseded`, `waiting_computer`), the freshest
  *   slot is the one that runs when the computer is back, and the routine's people hear it once;
  * - waiting for a person (an approval, an answer) since before the previous slot: it gives way
- *   (`superseded`; its approvals expire); a newer wait keeps it and the slot is `previous_waiting`;
+ *   (`superseded`; its approvals expire); a newer wait keeps it and the slot is `previous_waiting`,
+ *   as does a wait on its plan's owner (`insertPlanAsk`) however old: that ask expires on its own;
  * - handed off already: its report is out, so the turn left of it holds nothing, and neither does a
  *   run that stopped moving (`ROUTINE_STALL_MS`: it is let go as `stalled`).
  * An event run never replaces another: it waits for the one working to end (gathered again). It only
@@ -258,6 +260,9 @@ export async function makeWayForRun(
       await stalled(deps, routine.id, routine.orgId, ar.waitingMachineId);
       continue;
     }
+    // Waiting on its plan's owner (`insertPlanAsk`): it keeps its place until they answer or the ask expires, else a
+    // frequent routine would post that owner a new card every other slot.
+    if (ar.status === "waiting_approval" && (await asksPlanOwner(db, ar.id))) return blocked("previous_waiting");
     // Waiting for a person: since before the slot before this one, it gives way.
     const [previousSlot] = await db
       .select({ at: routineRuns.at })

@@ -21,7 +21,7 @@ import {
 } from "@agenteschat/db";
 import { agentsOnlyIn, waitSinceIn } from "./agent-work";
 import { currentHandles } from "./agents";
-import { planOnlyOwnerNameSql, replyAllowsSql } from "./ai-accounts/reply";
+import { planOnlyOwnerNameSql } from "./ai-accounts/reply";
 import { type AiStatusDeps, agentAiState } from "./ai-status";
 import { canTalkTo, isPrivateAgent, knowsPrivateAgent, speakerFor, viaAgent } from "./audience";
 import { messagePrincipal, runAuthorityById, runChain, runPrincipal } from "./authority";
@@ -151,11 +151,14 @@ export type ConsultationCloseReason =
 
 const refuse = (content: string): ToolOutput => ({ content, isError: true });
 
-/** An agent whose plan doesn't answer the person behind the call, in words the asking agent passes on. */
+/**
+ * An agent whose plan doesn't answer the person behind the call, and whose plan's owner didn't let it this time (the
+ * card `insertPlanAsk` posted was refused or ran out), in words the asking agent passes on.
+ */
 const planNotSharedText = (handle: string, owner: string | null) =>
   owner
-    ? `@${handle} thinks with ${owner}'s AI plan, which answers only ${owner}. Calling @${handle} directly won't work either. ${owner} or an admin can turn on "Answers other people" on @${handle}'s page.`
-    : `@${handle} thinks with an AI plan that doesn't answer the person you are helping. Calling @${handle} directly won't work either. The plan's owner or an admin can change whom it answers.`;
+    ? `@${handle} thinks with ${owner}'s AI plan, which answers only ${owner}, and ${owner} didn't let it answer this time. ${owner} or an admin can turn on "Answers other people" on @${handle}'s page.`
+    : `@${handle} thinks with an AI plan that doesn't answer the person you are helping, and its owner didn't let it answer this time. The plan's owner or an admin can change whom it answers.`;
 
 /**
  * A consulted run's error the asking agent reads as a sentence, never as its code. A function: an import cycle
@@ -165,14 +168,10 @@ const runErrorWhy = (): Record<string, (handle: string, owner: string | null) =>
   [PLAN_NOT_SHARED]: planNotSharedText,
 });
 
-/** An agent's handle, whom its plan answers alone (`planOnlyOwnerNameSql`), and whether it answers `person`. */
-async function handleAndOwner(db: Executor, orgId: string, agentId: string, person?: string) {
+/** An agent's handle, and whom its plan answers alone (`planOnlyOwnerNameSql`). */
+async function handleAndOwner(db: Executor, orgId: string, agentId: string) {
   const [row] = await db
-    .select({
-      handle: agents.handle,
-      owner: planOnlyOwnerNameSql("agents"),
-      answers: person ? replyAllowsSql("agents", sql`${person}::text`) : sql<boolean>`true`,
-    })
+    .select({ handle: agents.handle, owner: planOnlyOwnerNameSql("agents") })
     .from(agents)
     .where(and(eq(agents.orgId, orgId), eq(agents.id, agentId)));
   return row ?? null;
@@ -241,11 +240,6 @@ async function reachableAgent(ctx: ToolContext, input: unknown, ai?: AiCheck, pu
         data: { reach: { agentId: target.id, reason: "routine_creator_reach" } },
       },
     };
-  }
-  // Its plan's "Answers other people" off for the person behind this: its run would fail at once (`replyRefusal`).
-  if (behind && behind !== target.ownerUserId) {
-    const plan = await handleAndOwner(db, ctx.orgId, target.id, behind);
-    if (plan && !plan.answers) return { refused: refuse(planNotSharedText(handle, plan.owner)) };
   }
   if (ai && (await agentAiState({ ...ai, db }, target)).state === "no_ai") {
     return {

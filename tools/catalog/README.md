@@ -345,7 +345,6 @@ hold still. What it has been so far:
 - A 4×4 box in a sky (a star, a cloud's edge): the sky draws it from `performance.now()`. A screen's picture is held at
   one instant (`holdStill` in `apps/web/stories/app.tsx`, which also asks every sky to draw again there): a sky that
   ignores that redraw keeps an older frame.
-- A whole sky a shade apart behind a full-screen menu: the same, a sky that did not draw again under the menu.
 - The whole page a few pixels up or down: a smooth scroll still under way. Under reduced motion, which the capture
   asks for, a scroll goes at once (`scrollMotion()` from `@agenteschat/ui`).
 - Another state altogether (a drawer open in one take, closed in the other): the story's `play` looked for something

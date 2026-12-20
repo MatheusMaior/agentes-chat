@@ -115,6 +115,21 @@ export const Board: StoryObj = {
   parameters: { layout: "fullscreen", covers: { route: "/org/$orgId/dashboards/$dashboardId" } },
 };
 
+/**
+ * A board while it is organized: Done is its header's main action, on the main action's own face (its hover and press
+ * are the kit's Button stories, "Toggles on, hovered and held").
+ */
+export const BoardOrganizing: StoryObj = {
+  ...withBoards(`/org/${ORG_ID}/dashboards/${BOARD}`, {
+    prepare: prepareBoards,
+    play: async () => {
+      await press("Organize");
+      await within(document.body).findByRole("button", { name: "Done" }, { timeout: 5000 });
+    },
+  }),
+  parameters: { layout: "fullscreen", covers: { route: "/org/$orgId/dashboards/$dashboardId" } },
+};
+
 /** A board still to be filled. */
 export const BoardEmpty: StoryObj = withBoards(`/org/${ORG_ID}/dashboards/dash-empty`, { prepare: prepareBoards });
 

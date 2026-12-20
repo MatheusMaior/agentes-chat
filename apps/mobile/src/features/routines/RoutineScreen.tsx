@@ -100,6 +100,7 @@ import {
   zoneOf,
 } from "./logic";
 import { RoutineRunBars } from "./parts";
+import { RoutineScriptSection, RunScriptLine } from "./RoutineScript";
 import { nextLabel } from "./rule";
 import { WebhookCard } from "./WebhookCard";
 
@@ -112,7 +113,7 @@ const SUBHEAD_LINE = 20;
 /**
  * One routine (`/routines/<id>`), the web's details on a screen of its own: the agent, the title and its state;
  * Rodar agora or Parar (and the one-tap fix, "Trocar computador" while its run waits for an offline computer on a
- * self-host) for whoever may change it; then the week, what it does, when, where it
+ * self-host) for whoever may change it; then the week, what it does and its script (ADR 0317), when, where it
  * delivers, where it runs (only where the workspace has more than one computer, by its name), what it may do on its
  * own, when it posts, and its runs, each opening the agent's message
  * (or the approval it waits for); a webhook routine's address card for who manages it. Retomar while it is paused.
@@ -370,6 +371,9 @@ function Details({ routine: r, refetch }: { routine: Routine; refetch: () => Pro
             ) : null}
           </Section>
           {r.canSeeDetails && r.prompt !== null ? null : <GroupedFooter>{t("routines.detailsHidden")}</GroupedFooter>}
+
+          {/* Its script (ADR 0317), right under what it does: whether code does it without AI now. */}
+          <RoutineScriptSection routine={r} title={title} agent={agentName} />
 
           <Section title={t("routines.panel.when")}>
             <Block>
@@ -638,8 +642,8 @@ function useNode(run: RoutineRun): { bg: string; ink: string; icon: IconName | n
 
 /**
  * One run: its outcome in plain words ("Contou o que achou", "Pulada: a anterior ainda estava rodando", "Parada
- * por Ana"), the agent's words when the viewer may read them, and where it goes: the approval it waits for, or
- * the agent's message ("Abrir na conversa").
+ * por Ana"), what its script did when it had one (ADR 0317), the agent's words when the viewer may read them, and
+ * where it goes: the approval it waits for, or the agent's message ("Abrir na conversa").
  */
 function RunItem({ run: x, routine: r, last }: { run: RoutineRun; routine: Routine; last: boolean }) {
   const { t, i18n } = useTranslation();
@@ -679,6 +683,7 @@ function RunItem({ run: x, routine: r, last }: { run: RoutineRun; routine: Routi
             {outcome}
           </Text>
         </Pressable>
+        <RunScriptLine mark={x.script} />
         {words ? <FoldedBody body={words} muted /> : null}
         {link && !approval ? (
           // Nothing added above: that is where its words' "Mostrar mais" is.

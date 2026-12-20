@@ -63,6 +63,8 @@ export const isChromeForTesting = (exe: string) => exe.split(/[\\/]/).some((part
 export interface ChromeForTestingOptions {
   /** The runner's home. */
   home: string;
+  /** A copy prepared by the desktop app. Browser profiles still belong to this home. */
+  preparedHome?: string;
   log: (line: string) => void;
   fetch?: typeof fetch;
   target?: ChromeForTestingTarget | null;
@@ -86,14 +88,17 @@ export class ChromeForTesting {
     return this.target !== null;
   }
 
-  private folder() {
-    return path.join(this.opts.home, "browser", `${FOLDER}-${CHROME_FOR_TESTING_VERSION}`);
+  private folder(home = this.opts.home) {
+    return path.join(home, "browser", `${FOLDER}-${CHROME_FOR_TESTING_VERSION}`);
   }
 
   /** The program, when it is here. */
   file(): string | null {
     if (!this.target) return null;
-    const exe = path.join(this.folder(), chromeForTestingProgram(this.target));
+    const program = chromeForTestingProgram(this.target);
+    const prepared = this.opts.preparedHome && path.join(this.folder(this.opts.preparedHome), program);
+    if (prepared && existsSync(prepared)) return prepared;
+    const exe = path.join(this.folder(), program);
     return existsSync(exe) ? exe : null;
   }
 
@@ -109,9 +114,9 @@ export class ChromeForTesting {
   }
 
   /** The program, fetched now when it isn't here; null when it can't be (`recentFailure` says why). Never throws. */
-  ensure(): Promise<string | null> {
+  ensure(repair = false): Promise<string | null> {
     const here = this.file();
-    if (here || !this.target) return Promise.resolve(here);
+    if ((here && !repair) || !this.target) return Promise.resolve(here);
     if (this.recentFailure()) return Promise.resolve(null);
     const target = this.target;
     this.running ??= this.download(target)

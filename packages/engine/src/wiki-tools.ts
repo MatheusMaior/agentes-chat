@@ -1,19 +1,21 @@
 import { type ActionRecord, actWithUndo } from "./agent-actions";
 import { getAgentCached } from "./agents";
 import { agentRoom } from "./artifacts";
+import { runAuthorityById } from "./authority";
 import { NotFoundError } from "./errors";
 import { cutText } from "./format";
 import { can, getMembership } from "./organizations";
 import { chosenAudience, personBehindCall, routineCreatorOfCall, visibleToField, wikiActorOfCall } from "./requester";
 import { isRightHand } from "./right-hand";
 import { audienceOfConversation } from "./task-access";
+import { REFUSALS } from "./tools/run-policy";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "./tools/types";
 import {
   appendToWikiPage,
   createWikiPage,
   getWikiPage,
   recordWikiReads,
-  searchWikiForRun,
+  searchWiki,
   updateWikiPage,
   type WikiActor,
   type WikiDeps,
@@ -87,7 +89,7 @@ export function createWikiToolSource(deps: Omit<WikiDeps, "db">): ToolSource {
   const wiki = (ctx: ToolContext): WikiDeps => ({ ...deps, db: ctx.db });
   const pageRef = { type: "string", minLength: 1, maxLength: 200, description: "Page title or slug" };
 
-  async function writer(ctx: ToolContext): Promise<WikiActor | null> {
+  async function writer(ctx: ToolContext): Promise<Extract<WikiActor, { type: "agent" }> | null> {
     // A routine's instructions are its creator's request, in a room no person reads: a run its report woke sits in a
     // conversation, whose private text is no routine's to publish. An agent's own message is nobody's.
     const inRoom = await agentRoom(ctx.db, ctx.orgId, ctx.channelId);
@@ -146,19 +148,15 @@ export function createWikiToolSource(deps: Omit<WikiDeps, "db">): ToolSource {
       async execute(input, ctx) {
         try {
           const actor = await wikiActorOfCall(ctx);
-          const { pages, held } = await searchWikiForRun(wiki(ctx), actor, ctx.orgId, str(input.query), 8);
-          const note =
-            held && (await sendHeldToDm({ db: ctx.db, pubsub: deps.pubsub }, heldRun(ctx))) ? RESTRICTED_HERE : "";
-          if (pages.length === 0) return { content: note || "No wiki pages match." };
+          // A page this conversation may not read is simply not a match; only naming or opening it goes by DM.
+          const pages = await searchWiki(wiki(ctx), actor, ctx.orgId, str(input.query), 8);
+          if (pages.length === 0) return { content: "No wiki pages match." };
           return {
-            content: [
-              note,
-              ...pages.map(
+            content: pages
+              .map(
                 (p) =>
                   `- [[${p.title}]] (${p.folder ? `${p.folder}/` : ""}${p.slug}, v${p.version}): ${cutText(p.body.replace(/\s+/g, " "), 200)}`,
-              ),
-            ]
-              .filter(Boolean)
+              )
               .join("\n"),
           };
         } catch (error) {
@@ -297,6 +295,14 @@ export function createWikiToolSource(deps: Omit<WikiDeps, "db">): ToolSource {
         try {
           const mode = str(input.mode);
           const page = str(input.page);
+          // A DM copy that only answers changes only a page hidden where they asked: anything else is the run there's.
+          const authority = ctx.runId ? await runAuthorityById(ctx.db, ctx.orgId, ctx.runId) : null;
+          const answerOnly = authority?.kind === "person" ? authority.answerOnly : undefined;
+          if (
+            answerOnly &&
+            !(await wikiPageHeld(ctx.db, { ...actor, channelId: answerOnly.channelId }, ctx.orgId, page))
+          )
+            return { content: REFUSALS.answerOnly, isError: true };
           if (mode === "replace" && typeof input.base_version !== "number") {
             return { content: "Read the page first and pass its version as base_version.", isError: true };
           }

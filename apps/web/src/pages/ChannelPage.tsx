@@ -85,7 +85,6 @@ import {
   useThreadRange,
   useUpdateChannel,
   useWaiting,
-  useWaitingOnMe,
   useWikiTree,
   type WaitingItem,
 } from "@agenteschat/client";
@@ -127,6 +126,7 @@ import { choiceReplyLine, choiceReplyRows } from "@agenteschat/client/lib/choice
 import { draftKeyOf } from "@agenteschat/client/lib/composer-drafts";
 import { type ConsultPairItem, consultsForLine } from "@agenteschat/client/lib/consult-group";
 import { consultationsOf } from "@agenteschat/client/lib/consultations";
+import { useConversationWaits } from "@agenteschat/client/lib/conversation-waits";
 import { deviceWaitOf, spilledText } from "@agenteschat/client/lib/devices";
 import { clearDraft, peekDraft } from "@agenteschat/client/lib/drafts";
 import { ErrorBoundary } from "@agenteschat/client/lib/error-boundary";
@@ -199,7 +199,7 @@ import { buildTimeline, lastPostedId, mergeTimeline, type TimelineItem } from "@
 import { usageWaitOf } from "@agenteschat/client/lib/usage-pause";
 import { appAuthor, appVia, askedBy, surfaceVia } from "@agenteschat/client/lib/via";
 import { listedText, micShown, voiceOf } from "@agenteschat/client/lib/voice";
-import { waitingAway, waitingBarOf, waitingOpen } from "@agenteschat/client/lib/waiting";
+import { type ConversationWait, waitingOpen } from "@agenteschat/client/lib/waiting";
 import { barApp, barStep, makingImage, splitCanceled, type ToolLine } from "@agenteschat/client/lib/work";
 import { CodeConversation, useShowsWork } from "@agenteschat/client/lib/work-context";
 import { isPersonal, modeKey } from "@agenteschat/client/lib/workspace-mode";
@@ -483,6 +483,7 @@ import {
 } from "@/components/threads/ThreadLines";
 import { UsageWaitCancel, UsageWaitClosed } from "@/components/UsagePauseCard";
 import { useVoiceSetup } from "@/components/VoiceSetupDialog";
+import { ApprovalSource, WaitingLine } from "@/components/WaitingLine";
 import { PushAskContext, PushAskInline, usePushAsk } from "@/components/WebPush";
 import { renderWikiLink } from "@/components/WikiLinks";
 import { BarPhrase, BarStep, ConsultClock, TypingMark, WorkingStack } from "@/components/WorkingLine";
@@ -700,14 +701,6 @@ function highlightMessage(scroller: HTMLElement | null, messageId: string) {
   // before that frame (a page of rows just landed), and a tab in the background lost it before it was ever seen.
   requestAnimationFrame(() => setTimeout(() => el.removeAttribute("data-message-focus"), HIGHLIGHT_MS));
   return true;
-}
-
-/**
- * With requests over the composer, the box the dock pulls up over the tray's last corner (request-dock.css). A data
- * attribute, no class of its own: the composer keeps being named by the conversation's own box.
- */
-function DockedField({ on, children }: { on: boolean; children: ReactNode }) {
-  return on ? <div data-docked-field="">{children}</div> : children;
 }
 
 /**
@@ -1887,6 +1880,9 @@ function ChannelView({
   // Opened at a message: not pinned to the bottom until the person scrolls down.
   const [opensAtEnd] = useState(() => !focusMessageId && !readFrom);
   const stick = useRef(opensAtEnd);
+  // The person moved the list away from its end themselves since it last reached there (a wheel, a finger, the
+  // scrollbar, a key; up, or down through what they had not read yet).
+  const movedByPerson = useRef(false);
   const lastScrollTop = useRef<number | null>(null);
   // A smooth scroll in progress: its intermediate positions don't mean "the person scrolled up".
   const autoScrollUntil = useRef(0);
@@ -1960,6 +1956,7 @@ function ChannelView({
   // Scrolling up always lets go at once: no waiting to leave the "near bottom" band or for a glide to end.
   const letGo = () => {
     stick.current = false;
+    movedByPerson.current = true;
     autoScrollUntil.current = 0;
     trimPending.current?.();
     // The rows drawn stay while the person reads up there: new messages below take none away above.
@@ -2098,16 +2095,41 @@ function ChannelView({
   };
   const followRef = useRef(follow);
   followRef.current = follow;
-  // Preserve scroll position across React `<Activity mode="hidden" | "visible">` transitions (setting `display: none`
-  // resets `scrollTop` to 0 in browsers/WKWebView).
-  const savedActivityScroll = useRef<number | null>(null);
+  /** The newest line of this conversation the client knows of, the sidebar's included (it hears every message). */
+  const newestLine = () =>
+    (
+      qc.getQueryData<Channel[]>(keys.channels(org.id))?.find((c) => c.id === channel.id) ??
+      qc.getQueryData<DirectMessage[]>(keys.dms(org.id))?.find((d) => d.channelId === channel.id)
+    )?.lastMessage?.id ?? qc.getQueryData<MessageType[]>(keys.messages(org.id, channel.id))?.at(-1)?.id;
+  // Back in a conversation the pool kept (`<Activity>`, whose `display: none` resets `scrollTop` to 0): where the
+  // person left it only when they scrolled there themselves (or a long answer is held at its start) and nothing came
+  // since. A place a landing chose (the "Novas" line, a thread's root) was read, and all above it: back at the end
+  // then, or at the new "Novas" line. `null` on mounting. Kept a microtask after the cleanup: StrictMode's second run
+  // of a mount comes in the same task, and isn't a return.
+  const savedActivityScroll = useRef<{ top: number; newest: string | undefined } | "end" | null>(null);
+  const toBottomRef = useRef<() => void>(() => {});
+  // biome-ignore lint/correctness/useExhaustiveDependencies: on mounting and on every reveal, with what refs hold then
   useLayoutEffect(() => {
     const el = scroller.current;
-    // The rows' layout effect below already pins the end on every reveal.
-    if (el && !stick.current && savedActivityScroll.current !== null) el.scrollTop = savedActivityScroll.current;
+    const saved = savedActivityScroll.current;
+    savedActivityScroll.current = null;
+    // The rows' layout effect below pins the end on every reveal of a list pinned to it.
+    if (el && saved && !stick.current) {
+      if (saved !== "end" && saved.newest === newestLine()) el.scrollTop = saved.top;
+      else {
+        movedByPerson.current = false;
+        toBottomRef.current();
+      }
+    }
     return () => {
-      savedActivityScroll.current = el && !stick.current ? el.scrollTop : null;
+      const left =
+        el && (movedByPerson.current || holdingRef.current) && !stick.current
+          ? { top: el.scrollTop, newest: newestLine() }
+          : "end";
       autoScrollUntil.current = 0;
+      queueMicrotask(() => {
+        savedActivityScroll.current = left;
+      });
     };
   }, []);
   // Listening before the first paint: it draws the rows then on screen.
@@ -2226,9 +2248,11 @@ function ChannelView({
       } else el.scrollTop = el.scrollHeight;
     }
     stick.current = true;
+    movedByPerson.current = false;
     setHold(false);
     clearUnseen();
   };
+  toBottomRef.current = toBottom;
   const previousSlots = useRef(slotsKey);
   const previousKeys = useRef<ReadonlySet<string>>(new Set());
   // biome-ignore lint/correctness/useExhaustiveDependencies: scroll whenever rows or agents' blocks come
@@ -2297,23 +2321,25 @@ function ChannelView({
     letGo();
     showRequest(scroller.current, id, !reducedMotion);
   };
-  // …and what waits on me here with its card not loaded (older, or in a thread): the line counts it and goes to the
-  // oldest (ADR 0172).
-  const waitingOnMe = useWaitingOnMe(org.id).data?.items;
+  // Requests without a loaded card, here or from an agent in this conversation (ADR 0172).
   const loadedIds = useMemo(
     () => new Set(timeline.flatMap((i) => (i.kind === "message" ? [i.message.id] : []))),
     [timeline],
   );
-  const waitingHere = useMemo(
-    () => (isMember ? waitingAway(waitingOnMe, channel.id, thread?.id ?? null, loadedIds) : []),
-    [isMember, waitingOnMe, channel.id, thread?.id, loadedIds],
-  );
+  const { waitingHere, waitingOnMe, approvalsAway } = useConversationWaits(org.id, {
+    channelId: channel.id,
+    threadId: thread?.id ?? null,
+    thread,
+    members: members.data,
+    dmAgentId: chrome?.dmAgentId ?? (dmRead?.with.type === "agent" ? dmRead.with.id : undefined),
+    loaded: loadedIds,
+  });
   const openNotification = useNotificationOpener();
   const seeWaiting = (item: WaitingItem) => {
-    const { messageId, threadId } = item.source;
-    if (messageId && (!threadId || threadId === thread?.id)) jumpTo(messageId);
+    const { messageId, threadId, channelId } = item.source;
+    if (messageId && channelId === channel.id && threadId === thread?.id) jumpTo(messageId);
     // In one of this conversation's threads: that thread beside it, at the request, as a reply's "Ver" opens it.
-    else if (messageId && threadId && !thread && item.source.channelId === channel.id) {
+    else if (messageId && threadId && !thread && channelId === channel.id) {
       setSearchOpen(false);
       setPanel({ id: threadId, reply: false, focus: messageId });
     } else openNotification(waitingOpen(item), org.id);
@@ -3467,7 +3493,10 @@ function ChannelView({
                               const movedDown = previousTop !== null && e.currentTarget.scrollTop > previousTop;
                               if (near && !stick.current && !(byPerson && movedDown)) return;
                               stick.current = near;
-                              if (near) clearUnseen();
+                              if (near) {
+                                movedByPerson.current = false;
+                                clearUnseen();
+                              } else movedByPerson.current = true;
                               // The person reached the end by themselves: the answer was read, the hold is over.
                               if (near && byPerson) {
                                 markRead();
@@ -3658,7 +3687,23 @@ function ChannelView({
                             handoffsInView={handoffsInView}
                             member={isMember}
                           />
-                          {dockOn ? <RequestDockHost dock={requestDock} /> : null}
+                          {/* Requests from elsewhere have no row to leave a stub in. They share the local dock. */}
+                          <RequestDockProvider value={requestDock}>
+                            {isMember &&
+                              approvalsAway.map((item) => (
+                                <ApprovalAsk
+                                  key={item.review.id}
+                                  approval={item.review}
+                                  agent={dir.anyAgent(item.review.agentId)}
+                                  members={dir.memberById}
+                                  neutral={item.neutral}
+                                  origin={<ApprovalSource item={item} onSee={seeWaiting} />}
+                                />
+                              ))}
+                          </RequestDockProvider>
+                          {dockOn || (isMember && approvalsAway.length > 0) ? (
+                            <RequestDockHost dock={requestDock} />
+                          ) : null}
                           {adjustThreadId ? (
                             <RangeBar adjust={adjust} />
                           ) : org.deletion ? (
@@ -3699,7 +3744,7 @@ function ChannelView({
                                   onQuote={(text, messageId) => actions.quote?.(text, { kind: "message", messageId })}
                                 />
                               )}
-                              <DockedField on={dockOn}>
+                              <div data-docked-field="">
                                 <DraftComposer
                                   draft={draft}
                                   handed={handed}
@@ -3805,7 +3850,7 @@ function ChannelView({
                                     },
                                   }}
                                 />
-                              </DockedField>
+                              </div>
                               {offer && (
                                 <AddToChannelOffer
                                   channelId={channel.id}
@@ -4984,9 +5029,9 @@ function ActivityBar({
   asks: PendingAsk[];
   /** "Ver" on a request: scrolls to it and lights it up. */
   onSeeAsk: (id: string) => void;
-  /** What waits on the viewer here with no card loaded, oldest first: counted when no request above speaks. */
-  waiting: WaitingItem[];
-  /** "Ver" on that count: goes to the oldest one. */
+  /** Requests whose card is outside the loaded messages. */
+  waiting: ConversationWait[];
+  /** Open the selected card in its own conversation. */
   onSeeWaiting: (item: WaitingItem) => void;
   /** The reader is in this conversation (may answer here). */
   member: boolean;
@@ -5001,22 +5046,19 @@ function ActivityBar({
   // A request waiting for you, out of view: the bar says that instead (waiting beats working).
   const ask = asks[0];
   const askName = ask ? (dir.anyAgent(ask.agentId)?.name ?? t("channel.unknownAgent")) : "";
-  const away = ask ? undefined : waiting[0];
-  const awayAgent = away?.asker?.type === "agent" ? dir.anyAgent(away.asker.id) : undefined;
-  // Who asks it and for what, as for a card out of view; counted only when nothing says it.
-  const awayBar = away && awayAgent ? waitingBarOf(away) : null;
+  if (member && !ask && waiting.length) return <WaitingLine items={waiting} onSee={onSeeWaiting} />;
   // People typing or recording: their words and marks, no faces (the agents' working row is the agents' own).
-  const typing = !ask && !away && people.length > 0;
+  const typing = !ask && people.length > 0;
   // Nobody at work and nothing waiting on the reader: the soonest return rests in the same box (ADR 0037 addendum).
-  const rest = !ask && !away && !typing && entries.length === 0 && returns.length > 0;
+  const rest = !ask && !typing && entries.length === 0 && returns.length > 0;
   return (
     <div
       className="ac-typing"
       aria-live="polite"
-      data-active={Boolean(ask) || Boolean(away)}
+      data-active={Boolean(ask)}
       data-typing={typing || undefined}
       data-rest={rest || undefined}
-      data-ask={ask || away ? true : undefined}
+      data-ask={ask ? true : undefined}
     >
       {ask && (
         <>
@@ -5035,51 +5077,13 @@ function ActivityBar({
               {...TYPED_VALUES}
             />
           </span>
-          {asks.length > 1 && <span className="ac-typing__more">{t("ask.bar.more", { count: asks.length - 1 })}</span>}
-          <span className="ac-typing__sep" aria-hidden="true" />
-          <button type="button" className="ac-typing__see" onClick={() => onSeeAsk(ask.id)}>
-            {t("ask.bar.see")}
-          </button>
-        </>
-      )}
-      {away && (
-        <>
-          {awayAgent && (
-            <span className="ac-typing__avatars" aria-hidden="true">
-              <span className="ac-typing__tok">
-                <AgentAvatar agentId={awayAgent.id} size="xs" name={awayAgent.name} state="waiting" />
-              </span>
-            </span>
-          )}
-          <WaitMark />
-          <span className="ac-typing__text">
-            {awayBar && awayAgent ? (
-              <>
-                {/* What it asks is the agent's own text: shown as written, never read as markup. */}
-                <Trans
-                  i18nKey={`ask.bar.${awayBar.kind}` as const}
-                  values={{ name: awayAgent.name, what: awayBar.what }}
-                  components={{ b: <b /> }}
-                  {...TYPED_VALUES}
-                />
-                {awayBar.what && (
-                  <>
-                    <span className="ac-typing__about-dot"> · </span>
-                    {awayBar.what}
-                  </>
-                )}
-              </>
-            ) : (
-              <b>{t("ask.bar.here", { count: waiting.length })}</b>
-            )}
-          </span>
-          {awayBar && waiting.length > 1 && (
-            <span className="ac-typing__more">{t("ask.bar.more", { count: waiting.length - 1 })}</span>
+          {asks.length + waiting.length > 1 && (
+            <span className="ac-typing__more">{t("ask.bar.more", { count: asks.length + waiting.length - 1 })}</span>
           )}
           <span className="ac-typing__sep" aria-hidden="true" />
-          <button type="button" className="ac-typing__see" onClick={() => onSeeWaiting(away)}>
+          <Button variant="bare" className="ac-typing__see" onClick={() => onSeeAsk(ask.id)}>
             {t("ask.bar.see")}
-          </button>
+          </Button>
         </>
       )}
       {typing && (
@@ -5106,6 +5110,7 @@ function ActivityBar({
  */
 function WorkingTail({ onSeeAsk, ...here }: WorkHere & { onSeeAsk: (id: string) => void }) {
   const { t, i18n } = useTranslation();
+  const look = useContext(MessageLookContext);
   const { runs, entries, now } = useWorkHere(here);
   const agents = entries.filter((e) => e.type === "agent");
   const lead = agents[0];
@@ -5143,6 +5148,8 @@ function WorkingTail({ onSeeAsk, ...here }: WorkHere & { onSeeAsk: (id: string) 
   const worker = consult ? { id: consult.to, name: consult.toName } : lead;
   const atWork = consult ? !consult.yours && !consult.wait : Boolean(lead);
   const faces = barFaces(entries).filter((e) => e !== lead);
+  // Compacta's rows have small faces (18): its faces take that size, on the rows' columns (`chat/looks.css`).
+  const small = look?.style === "compact";
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the globe button inside is the keyboard way; the row is a bigger target
     // biome-ignore lint/a11y/useKeyWithClickEvents: same
@@ -5165,6 +5172,7 @@ function WorkingTail({ onSeeAsk, ...here }: WorkHere & { onSeeAsk: (id: string) 
             <AgentAvatar
               agentId={worker.id}
               name={worker.name}
+              size={small ? "xs" : undefined}
               state={atWork ? (consult ? "thinking" : "writing") : consult?.yours ? "waiting" : "idle"}
             />
             {app && <WorkingApp key={app.service ?? app.app} app={app} />}
@@ -5181,7 +5189,7 @@ function WorkingTail({ onSeeAsk, ...here }: WorkHere & { onSeeAsk: (id: string) 
           {/* What it says, wrapping whole pieces when short of room; its globe and "Ver" end the line, never wrapped
               away alone. */}
           <span className="working-tail__words">
-            <WorkingStack entries={entries} faces={faces} />
+            <WorkingStack entries={entries} faces={faces} small={small} />
             {/* The phrase turns: the old one leaves upward, the new one comes from below. Names in ink. */}
             <span className="ac-typing__text" title={consultTip}>
               {step !== null && lead ? <BarStep name={lead.name} step={step} /> : <BarPhrase entries={entries} />}
@@ -5509,7 +5517,7 @@ export const TimelineMessage = memo(function TimelineMessage({
   const issueWork = issueWorkOf(meta);
   // Mount the actions and their channel, account and machine queries only on replies that carry them.
   const savedAgent = m.author.type === "agent" && !m.local;
-  const changes = savedAgent && !live && m.actions?.length ? shownReceipts(m) : [];
+  const changes = savedAgent && !live && m.actions?.length ? shownReceipts(m, me.user.id) : [];
   // The face follows the last bubble, above files and reactions. A request or work update comes after the changes.
   const laterBubble = Boolean(!live && (approvalId || question || secretRequest || m.longWork || m.meta?.routineRuns));
   const reach = savedAgent ? reachOf(meta) : [];

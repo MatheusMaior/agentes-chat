@@ -38,6 +38,7 @@
     "copied": "Copié",
     "code": "Code source",
     "fullScreen": "Plein écran",
+    "exitFullScreen": "Quitter le plein écran",
     "wrapLines": "Retour à la ligne",
     "resizeHint": "Faites glisser pour redimensionner · double-cliquez pour rétablir",
     "raw": "Brut",
@@ -570,7 +571,7 @@
     "code": {
       "ask": "Vous avez un code ?",
       "title": "Saisissez le code",
-      "lead": "Sur un appareil où vous êtes connecté, ouvrez Votre compte › Ouvrir sur un autre appareil › Ordinateur.",
+      "lead": "Sur un appareil où vous êtes connecté, cliquez sur votre nom et choisissez Ouvrir sur un autre appareil › Ordinateur.",
       "label": "Code de connexion",
       "invalid": "Ce code a expiré ou a déjà servi. Créez-en un autre sur votre autre appareil.",
       "tries_one": "Trop d'essais de code de connexion. Réessayez dans {{count}} minute.",
@@ -656,7 +657,7 @@
       "ownerWaits": "Ce serveur attend son propriétaire.",
       "ownerWaitsLead": "Ouvrez le lien propriétaire de ce serveur (il se termine par /owner#claim=…), sur cet ordinateur ou sur votre téléphone.",
       "noPassword": "Ce compte se connecte depuis l'app agentes.chat.",
-      "ownerElsewhere": "Vous avez installé ce serveur sur votre ordinateur ? Ouvrez-y agentes.chat, allez dans Votre compte › Ouvrir sur un autre appareil › Ordinateur, puis saisissez le code ici.",
+      "ownerElsewhere": "Vous avez installé ce serveur sur votre ordinateur ? Là-bas, cliquez sur votre nom, choisissez Ouvrir sur un autre appareil › Ordinateur, puis saisissez le code ici.",
       "noPasswordEmail": "Ce compte n'a pas encore de mot de passe.",
       "noPasswordEmailLead": "Je t'envoie un code par e-mail pour te connecter.",
       "sendCode": "Envoyer un code",
@@ -2371,16 +2372,18 @@
     "newPasswordSaved": "Nouveau mot de passe enregistré.",
     "newPasswordReauth": "Reconnectez-vous pour créer un nouveau mot de passe.",
     "yourWorkspaces": "Vos espaces de travail",
-    "youAreHere": "Vous êtes ici",
     "createdOn": "Créé le {{date}}",
     "newWorkspace": "Nouvel espace de travail",
     "addWorkspace": "Ajouter un espace de travail",
+    "createWorkspace": "Créer un espace de travail",
+    "otherServer": "Se connecter à un autre serveur",
+    "otherServerAny": "agentes.chat ou celui de votre équipe",
+    "otherServerTeam": "Celui de votre équipe, par son adresse",
     "addAccount": "Ajouter un autre compte",
     "yourServer": "Votre serveur",
     "serverHere": "L’agentes.chat de ce {{device}}",
     "serverStopped": "arrêté",
     "serverOffline": "hors ligne depuis {{time}}",
-    "serverSignedOut": "non connecté",
     "serverSignIn": "Se connecter",
     "wiki": "Wiki",
     "settings": "Paramètres",
@@ -4699,6 +4702,11 @@
     "skill": {
       "created": "J'ai fait de ce que j'ai appris la compétence <b>{{name}}</b>",
       "created_asked": "J'ai créé la compétence <b>{{name}}</b>",
+      "created_personal": "J’ai créé la compétence personnelle <b>{{name}}</b>",
+      "created_team": "J’ai créé la compétence <b>{{name}}</b> pour l’équipe",
+      "scope_changed": "J’ai modifié les droits d’utilisation de <b>{{name}}</b>",
+      "scope_changed_personal": "J’ai réservé <b>{{name}}</b> à son auteur",
+      "scope_changed_team": "J’ai partagé <b>{{name}}</b> avec l’équipe",
       "updated": "J'ai corrigé la compétence <b>{{name}}</b>"
     },
     "agent": {
@@ -4900,6 +4908,11 @@
       "skill": {
         "created": "J'ai fait de ce que j'ai appris les compétences {{refs}}",
         "created_asked": "J'ai créé les compétences {{refs}}",
+        "created_personal": "J’ai créé les compétences personnelles {{refs}}",
+        "created_team": "J’ai créé les compétences {{refs}} pour l’équipe",
+        "scope_changed": "J’ai modifié les droits d’utilisation de {{refs}}",
+        "scope_changed_personal": "J’ai réservé {{refs}} à leur auteur",
+        "scope_changed_team": "J’ai partagé {{refs}} avec l’équipe",
         "updated": "J'ai corrigé les compétences {{refs}}"
       },
       "pr": {
@@ -5893,6 +5906,12 @@
     }
   },
   "approval": {
+    "planAsk": {
+      "once": "Répondre à {{person}} une fois",
+      "always": "Toujours pour {{person}}",
+      "everyone": "Tout le monde",
+      "no": "Non"
+    },
     "expiredChip": "Expirée · {{when}}",
     "canceledChip": "Annulée · {{when}}",
     "line": {
@@ -6145,7 +6164,9 @@
         "pull_request_review_write": "Relire la PR #{{number}} dans {{repo}}",
         "actions_run_trigger": "Lancer {{method}} dans {{repo}}",
         "delete_repository": "Supprimer le dépôt {{repo}}"
-      }
+      },
+      "answer_with_plan": "Répondre à {{person}} avec le forfait de {{owner}}",
+      "answer_with_plan_routine": "Lancer la routine « {{routine}} » pour {{person}} avec le forfait de {{owner}}"
     }
   },
   "home": {
@@ -6281,6 +6302,25 @@
     "summaryUnread_many": "{{count}} non lues",
     "summaryUnread_other": "{{count}} non lues",
     "summaryNothing": "Rien de nouveau ici.",
+    "brief": {
+      "title": "Résumé du jour",
+      "attention": "À traiter",
+      "follow": "À suivre",
+      "changed": "Ce qui a changé",
+      "reply": "Réponse",
+      "access": "Accès",
+      "check": "À vérifier",
+      "workspace": "Accès à l’espace de travail",
+      "pending_one": "{{count}} demande en attente",
+      "pending_many": "{{count}} demandes en attente",
+      "pending_other": "{{count}} demandes en attente",
+      "updates_one": "{{count}} nouveauté",
+      "updates_many": "{{count}} nouveautés",
+      "updates_other": "{{count}} nouveautés",
+      "review_one": "Examiner {{count}} demande",
+      "review_many": "Examiner {{count}} demandes",
+      "review_other": "Examiner {{count}} demandes"
+    },
     "readAll": "Tout marquer comme lu",
     "doneAll": "Tout terminer",
     "filters": "Filtrer les notifications",
@@ -6382,6 +6422,7 @@
       "runFailedManyAny_many": "<b>{{count}} d'agents</b> n'ont pas pu continuer",
       "runFailedManyAny_other": "<b>{{count}} agents</b> n'ont pas pu continuer",
       "routinePaused": "Une routine de <b>{{name}}</b> a été mise en pause",
+      "routineScript": "Une routine de <b>{{name}}</b> est devenue une habitude",
       "routineStalled": "<b>{{name}}</b> attend l'ordinateur pour exécuter une routine",
       "agentUnreached": "Une routine n'a pas pu appeler <b>{{name}}</b>",
       "browserProfileRequest": "<b>{{name}}</b> demande un profil de navigateur de plus pour <b>{{agent}}</b>",
@@ -6782,6 +6823,14 @@
     "camera": {
       "title": "Caméra",
       "sub": "Le décor où {{name}} apparaît à la caméra pendant les appels.",
+      "use": "Utiliser ce décor",
+      "inUse": "Utilisé",
+      "position": "{{n}} sur {{total}}",
+      "kind": "Type de décor",
+      "previous": "Décor précédent",
+      "next": "Décor suivant",
+      "shareOffice": "Partager un bureau avec l'équipe",
+      "shareOfficeSub": "Quand la pièce est un bureau, {{name}} s'installe avec les coéquipiers qui sont aussi dans des bureaux, et ils se voient à la caméra.",
       "kinds": {
         "home": "Maison",
         "offices": "Bureaux",
@@ -6790,7 +6839,14 @@
         "moving": "En route",
         "outside": "Dehors",
         "far": "Très loin",
-        "weather": "Météo et heure"
+        "weather": "Météo et heure",
+        "home-gear": "Maison : écrans et matériel",
+        "home-bright": "Maison : claire et minimaliste",
+        "home-cosy": "Maison : cosy",
+        "home-small": "Maison : petits espaces",
+        "home-family": "Maison : famille et animaux",
+        "home-craft": "Maison : artistes et créateurs",
+        "home-world": "Maison : autour du monde"
       },
       "scenes": {
         "office": "Bureau à la maison",
@@ -6848,7 +6904,42 @@
         "library-night": "Bibliothèque la nuit",
         "corner-night": "Bureau d'angle la nuit",
         "train-night": "Train de nuit",
-        "beach-dawn": "Cabane de plage au lever du soleil"
+        "beach-dawn": "Cabane de plage au lever du soleil",
+        "h-rgb": "Setup RGB à trois écrans",
+        "h-dark": "Chambre sombre de développeur",
+        "h-trader": "Bureau de trader à l'aube",
+        "h-lab": "Homelab dans la chambre d'amis",
+        "h-stream": "Coin de streamer",
+        "h-ultra": "Écran ultra-large et clavier séparé",
+        "h-scandi": "Bureau scandinave en bouleau",
+        "h-stand": "Bureau debout près de la fenêtre",
+        "h-loft": "Loft en béton",
+        "h-white": "Portable sur une table blanche",
+        "h-sunlit": "Loft ensoleillé sous un puits de lumière",
+        "h-nook": "Coin lecture avec fauteuil",
+        "h-fire": "Salon avec cheminée",
+        "h-window": "Banquette de fenêtre sous la pluie",
+        "h-vintage": "Bureau vintage",
+        "h-cabin": "Bureau de chalet, aurore dehors",
+        "h-student": "Bureau d'étudiant en désordre",
+        "h-studio": "Coin d'un petit appartement",
+        "h-cloffice": "Bureau dans un placard",
+        "h-stairs": "Bureau sous l'escalier",
+        "h-dorm": "Chambre de résidence avec lits superposés",
+        "h-sofa": "Portable sur le canapé",
+        "h-parent": "Bureau de parent avec des jouets",
+        "h-dog": "Bureau avec le panier du chien",
+        "h-cat": "Chat sur le bureau",
+        "h-shed": "Cabane au fond du jardin",
+        "h-music": "Home studio de musicien",
+        "h-artist": "Table d'artiste",
+        "h-maker": "Établi de maker",
+        "h-tatami": "Pièce à tatamis, table basse",
+        "h-riad": "Pièce carrelée sur un patio",
+        "h-greek": "Chambre blanchie à la chaux au bord de la mer",
+        "h-veranda": "Véranda avec un hamac",
+        "h-highrise": "Appartement en hauteur la nuit",
+        "h-van": "Bureau dans un van aménagé"
       }
     },
     "work": {
@@ -7523,6 +7614,14 @@
       "done": "Terminée",
       "hidden": "Seuls les admins et {{owner}} voient les exécutions.",
       "errors": {
+        "captcha_budget_mismatch": "Le plafond CAPTCHA a changé de façon inattendue. Aucun autre frais n’a été facturé. La tentative doit être examinée.",
+        "captcha_cancellation_unsupported": "Ce fournisseur CAPTCHA ne peut pas annuler son travail en cours. Vous pouvez prendre le contrôle du navigateur.",
+        "captcha_fallback_not_allowed": "L’autre fournisseur CAPTCHA ne peut pas être utilisé pour cette tentative.",
+        "captcha_no_fallback": "Aucun fournisseur CAPTCHA ne peut plus résoudre ce défi. Prenez le contrôle du navigateur.",
+        "captcha_provider_unavailable": "Le fournisseur CAPTCHA est indisponible. Prenez le contrôle du navigateur ou réessayez plus tard.",
+        "captcha_reconciliation_required": "Les frais du fournisseur CAPTCHA doivent être rapprochés avant une autre tentative.",
+        "captcha_submission_in_flight": "La demande au fournisseur CAPTCHA est encore en cours de vérification. Attendez son résultat au lieu d’en lancer une autre.",
+        "invalid_captcha_charge": "Le fournisseur CAPTCHA a indiqué des frais non valides. La tentative n’a pas été considérée comme acceptée.",
         "budget_exceeded": "Le budget mensuel est épuisé.",
         "too_many_tool_calls": "A dépassé la limite d'outils pour une exécution.",
         "stuck": "Arrêtée car bloquée.",
@@ -10564,7 +10663,52 @@
     },
     "pausedRunningToast": "Routine en pause. L'exécution en cours s'est aussi arrêtée.",
     "deleteBodyRunning": "Elle ne s'exécute plus et quitte la liste, et l'exécution en cours s'arrête aussi. Les exécutions passées restent dans l'historique.",
-    "detailsHidden": "Seuls la personne qui l'a créée, le propriétaire de l'agent, les personnes qui peuvent modifier l'agent, les admins et les personnes de la conversation voient ceci."
+    "detailsHidden": "Seuls la personne qui l'a créée, le propriétaire de l'agent, les personnes qui peuvent modifier l'agent, les admins et les personnes de la conversation voient ceci.",
+    "script": {
+      "title": "Habitude",
+      "hint": "L’habitude exécute le code écrit par l’agent. Elle prend le relais après {{needed}} résultats identiques et peut consulter l’IA ou rendre la main à l’agent.",
+      "shadowTitle": "Habitude à l'essai",
+      "shadowLine": "L’habitude a obtenu le même résultat que {{name}} dans {{agreed}} exécutions sur {{needed}}",
+      "activeTitle": "Devenue une habitude",
+      "activeLine": "Depuis le {{date}}, elle en a terminé {{finished}} et en a confié {{escalated}} à {{name}}",
+      "activeLineAlone": "Depuis le {{date}}, elle en a terminé {{finished}}",
+      "activeLineHanded": "Depuis le {{date}}, elle en a confié {{escalated}} à {{name}}",
+      "activeLineSince": "Active depuis le {{date}}",
+      "retiredTitle": "De retour chez {{name}}",
+      "retired": {
+        "failing": "L'habitude a échoué, elle s'est donc arrêtée",
+        "disagreed": "L'habitude n'a pas fait une exécution comme {{name}}, elle s'est donc arrêtée",
+        "edited": "La routine a changé, l'habitude s'est donc arrêtée",
+        "agent_changed": "La routine a changé d'agent, l'habitude s'est donc arrêtée",
+        "replaced": "Une habitude plus récente a pris sa place",
+        "undone": "Quelqu'un l'a rendue à son agent",
+        "off": "Les habitudes ont été désactivées pour cette routine",
+        "other": "L'habitude s'est arrêtée"
+      },
+      "run": {
+        "alone": "Faite par habitude, sans IA",
+        "mixed": "Exécutée par l’habitude avec l’aide de l’IA",
+        "failed": "L'habitude a échoué et l'agent l'a faite",
+        "handed": "L'habitude l'a passée à l'agent",
+        "agreed": "L'habitude a tourné à côté de l'agent et a concordé",
+        "disagreed": "L'habitude a tourné à côté de l'agent et n'a pas concordé",
+        "tested": "L'habitude a tourné à côté de l'agent",
+        "testFailed": "L'habitude a échoué à côté de l'agent"
+      },
+      "see": "Voir son code",
+      "codeTitle": "Habitude de « {{name}} »",
+      "reads": "Lit : {{tools}}",
+      "undo": "Rendre à l'agent",
+      "undoTitle": "Rendre « {{name}} » à son agent ?",
+      "undoBody": "{{agent}} refait chaque exécution, avec l'IA, et n'en fait pas une habitude pendant 30 jours.",
+      "undone": "La routine est revenue à son agent.",
+      "stopTest": "Arrêter l'essai",
+      "stopTestTitle": "Arrêter l'essai de l'habitude de « {{name}} » ?",
+      "stopTestBody": "{{agent}} continue de faire chaque exécution, avec l'IA, et n'en fait pas une habitude pendant 30 jours.",
+      "testStopped": "Essai de l'habitude arrêté.",
+      "allow": "Peut devenir une habitude",
+      "allowLine": "Quand le travail se répète de la même façon, {{name}} peut écrire du code pour automatiser la routine."
+    }
   },
   "missions": {
     "chip": "Mission · {{done}} sur {{count}}",
@@ -11977,7 +12121,8 @@
       "others": "Compétences personnelles des autres",
       "of": "Personnel de {{name}}",
       "forWhom": "Pour qui",
-      "teamLocked": "Seules les personnes qui gèrent les agents ajoutent des compétences d’équipe."
+      "askScope": "Qui peut voir et utiliser la compétence {{name}} ?",
+      "teamLocked": "Ici, seules les personnes qui gèrent les agents peuvent installer des compétences pour l’équipe. Dans le chat, tout le monde peut en demander une pour l’équipe."
     },
     "agentChange": "{{agent}} l'a modifiée {{when}}",
     "undoAgentChange": "Annuler la modification",
@@ -13628,6 +13773,10 @@
     "change": "Changer de look",
     "parts": "Éléments du look",
     "use": "Choisir ce look",
+    "inUse": "Utilisée",
+    "position": "{{n}} sur {{total}}",
+    "previousOne": "Précédent",
+    "nextOne": "Suivant",
     "color": "Couleur",
     "eyes": "Yeux",
     "accessory": "Accessoire",
@@ -13697,6 +13846,9 @@
       "edited": "{{agent}} a modifié {{page}}",
       "pause": "Mettre le mouvement en pause",
       "play": "Reprendre le mouvement",
+      "reset": "Revenir à la vue initiale",
+      "keys": "Faites glisser ou utilisez les flèches pour déplacer, la molette ou + et − pour zoomer, 0 pour revenir au début",
+      "keysBrain": "Faites glisser ou utilisez les flèches pour tourner, Maj ou la molette enfoncée pour déplacer, la molette ou + et − pour zoomer, 0 pour revenir au début",
       "linked_one": "{{count}} page liée",
       "linked_many": "{{count}} pages liées",
       "linked_other": "{{count}} pages liées",
@@ -14190,6 +14342,61 @@
       "saved_message": "a enregistré un message",
       "created_from_message": "créée à partir d'un message",
       "imported": "importée depuis « {{source}} »"
+    },
+    "gitSync": {
+      "open": "Synchronisation Git",
+      "title": "Synchroniser le wiki avec Git",
+      "description": "Les fichiers Markdown de ce dossier seront importés dans le wiki. Toutes les pages sans restriction et déverrouillées seront publiées dans le dépôt.",
+      "noConnection": "Connectez un compte Git d’équipe dans Connecteurs avant de configurer la synchronisation.",
+      "connection": "Compte Git",
+      "chooseConnection": "Choisir un compte d’équipe",
+      "repository": "Dépôt",
+      "repositoryExample": "Saisissez le chemin du dépôt, par exemple acme/manuel.",
+      "enterManually": "Saisir le chemin du dépôt manuellement",
+      "chooseFromList": "Choisir dans la liste des dépôts",
+      "branch": "Branche",
+      "directory": "Dossier",
+      "directoryExample": "Utilisez . pour la racine du dépôt.",
+      "interval": "Synchronisation automatique",
+      "minutes": "Toutes les {{count}} min",
+      "active": "Synchronisation active",
+      "paused": "Synchronisation en pause",
+      "lastSync": "Dernière synchronisation : {{date}}",
+      "syncFailed": "La dernière synchronisation a échoué. Corrigez la connexion ou les paramètres du dépôt, puis réessayez.",
+      "saved": "Paramètres de synchronisation enregistrés.",
+      "finished": "Synchronisation terminée. Reçus {{pulled}}, envoyés {{pushed}}, conflits {{conflicts}}.",
+      "conflicts": "À vérifier",
+      "conflictDescription": "Comparez les deux versions. Les autres fichiers restent synchronisés.",
+      "keepWiki": "Garder la version du wiki",
+      "keepGit": "Garder la version du dépôt",
+      "acceptDeletion": "Mettre la page à la corbeille",
+      "pause": "Mettre en pause",
+      "resume": "Reprendre",
+      "syncNow": "Synchroniser maintenant",
+      "disconnect": "Déconnecter le dépôt",
+      "wikiVersion": "Version du wiki",
+      "gitVersion": "Version du dépôt",
+      "gitDeletedPreview": "Ce fichier a été supprimé du dépôt.",
+      "manual": "Manuelle uniquement",
+      "running": "Synchronisation en cours",
+      "connect": "Connecter et synchroniser",
+      "pending": "À envoyer ({{count}})",
+      "noChanges": "Aucune modification locale",
+      "disconnectHint": "Les pages du wiki et les fichiers du dépôt seront conservés. Les conflits en attente de vérification seront effacés.",
+      "resolution": "Résolution",
+      "merge": "Fusionner et modifier",
+      "base": "Dernière version commune",
+      "resolve": "Résoudre le conflit",
+      "branchError": "Vérifiez le nom et l’existence de la branche.",
+      "folderError": "Vérifiez les noms des fichiers et du dossier. Les chemins masqués sont exclus.",
+      "sizeError": "La limite est de 2 000 fichiers, 200 Ko par fichier et 20 Mo au total.",
+      "changed": "La page ou le fichier a changé. Vérifiez la dernière version et réessayez.",
+      "pushError": "Git a refusé l’envoi. Vérifiez vos droits d’écriture et la protection de la branche, puis synchronisez à nouveau.",
+      "invalidRepository": "Saisissez le chemin du dépôt sur ce serveur Git.",
+      "invalidMarkdown": "Utilisez des fichiers Markdown UTF-8 sans contenu binaire.",
+      "frequency": "Modifier la fréquence",
+      "chooseVersion": "Choisir une version",
+      "finalVersion": "Texte Markdown final"
     }
   },
   "run": {
@@ -15421,7 +15628,15 @@
       "appMissing": "Pas encore créée",
       "appEvents": "Il manque des événements à l'application",
       "appLine": "Application de ce serveur",
-      "eventsLine": "Événements"
+      "eventsLine": "Événements",
+      "suggestions": "Suggestions",
+      "apps": "Applications",
+      "seeResults_one": "Voir {{count}} résultat",
+      "seeResults_many": "Voir les {{count}} résultats",
+      "seeResults_other": "Voir les {{count}} résultats",
+      "results_one": "{{count}} résultat pour « {{q}} »",
+      "results_many": "{{count}} résultats pour « {{q}} »",
+      "results_other": "{{count}} résultats pour « {{q}} »"
     },
     "howShort": {
       "oneClick": "Un clic",
@@ -18128,6 +18343,12 @@
       "unavailable": "Les appels ne sont pas activés dans cet espace de travail pour le moment. Rechargez pour le voir tel qu'il est maintenant.",
       "agentNotHere": "Seul l'agent de cette conversation rejoint son appel. Appelez les autres agents depuis leurs propres conversations.",
       "agentNotMember": "{{agentName}} n'est pas dans ce canal, et seul son propriétaire ou un admin peut l'ajouter. Demandez à l'un d'eux de l'ajouter d'abord.",
+      "removeForbidden": "Seuls les propriétaires et les admins peuvent retirer quelqu'un d'un appel.",
+      "removeSelf": "Pour quitter l'appel vous-même, appuyez sur Quitter.",
+      "muteForbidden": "Seuls les propriétaires et les admins peuvent couper le micro de quelqu'un d'autre.",
+      "personNotHere": "Seules les personnes de cette conversation rejoignent son appel. Appelez les autres depuis un canal que vous partagez.",
+      "personNotMember": "{{personName}} n'est pas dans ce canal, et seuls son créateur ou un admin peuvent y ajouter des personnes. Demandez à l'un d'eux d'ajouter {{personName}} d'abord.",
+      "personSelf": "Vous êtes déjà dans cet appel.",
       "notIn": "Rejoins d'abord l'appel pour l'enregistrer.",
       "recording": {
         "forbidden": "Ton rôle ne peut pas enregistrer les appels. Un admin peut l'autoriser dans Rôles.",
@@ -18135,13 +18356,7 @@
         "storageUnsupported": "L'enregistrement a besoin d'un stockage de fichiers qui accepte les envois directs. Un admin peut le changer dans Paramètres, Stockage.",
         "storageFull": "Il n'y a plus de place dans les fichiers de ce workspace pour un enregistrement. Libère de l'espace dans le Drive.",
         "off": "L'enregistrement des appels n'est pas activé ici."
-      },
-      "removeForbidden": "Seuls les propriétaires et les admins peuvent retirer quelqu'un d'un appel.",
-      "removeSelf": "Pour quitter l'appel vous-même, appuyez sur Quitter.",
-      "muteForbidden": "Seuls les propriétaires et les admins peuvent couper le micro de quelqu'un d'autre.",
-      "personNotHere": "Seules les personnes de cette conversation rejoignent son appel. Appelez les autres depuis un canal que vous partagez.",
-      "personNotMember": "{{personName}} n'est pas dans ce canal, et seuls son créateur ou un admin peuvent y ajouter des personnes. Demandez à l'un d'eux d'ajouter {{personName}} d'abord.",
-      "personSelf": "Vous êtes déjà dans cet appel."
+      }
     },
     "surface": {
       "off": "La liaison des apps de chat a été désactivée. Rechargez pour voir vos paramètres tels qu'ils sont maintenant.",
@@ -19027,13 +19242,9 @@
       "title": "Navigateur",
       "line": "Partagez des onglets avec vos agents dans Chrome ou un autre navigateur Chromium.",
       "connect": "Connecter un navigateur",
-      "download": "Télécharger l’extension",
+      "store": "Ajouter à Chrome",
       "copyLink": "Copier le lien de l’extension",
       "installed": "Déjà installée",
-      "extract": "Décompressez le fichier ZIP et gardez le dossier.",
-      "address": "Collez cette adresse dans un nouvel onglet.",
-      "developerMode": "Activez le mode développeur.",
-      "load": "Cliquez sur Charger l’extension non empaquetée et sélectionnez le dossier extrait.",
       "confirm": "Ouvrez l’extension agentes.chat",
       "toolbar": "Dans le menu des extensions du navigateur, choisissez agentes.chat et cliquez sur Connecter.",
       "useCode": "Utiliser un code",
@@ -20260,6 +20471,7 @@
     "change": {
       "mergedWithoutAsking": "A mergé dans {{repo}} sans demander",
       "accentChanged": "A changé la couleur d’accent de l’espace de travail",
+      "routineScriptUndone": "A rendu une routine à son agent",
       "pattern": "{{verb}} {{area}}",
       "approval": {
         "approved": "A approuvé une demande",
@@ -20432,7 +20644,7 @@
         "messages": "Messages et alertes",
         "ringing": "Sonnerie",
         "calls": "Début et fin d’appel",
-        "people": "Quelqu’un rejoint ou quitte un appel",
+        "people": "Quelqu’un rejoint ou quitte un appel, ou lève la main",
         "mic": "Micro coupé et rétabli"
       }
     },
@@ -20481,7 +20693,8 @@
       "about": "À propos d’agentes.chat",
       "generalPersonal": "À propos de vous",
       "keysPersonal": "IA et applications",
-      "membersPersonal": "Personnes"
+      "membersPersonal": "Personnes",
+      "captcha": "Récupération des défis"
     },
     "advanced": "Avancé",
     "tab": {
@@ -20516,7 +20729,8 @@
       "usagePersonal": "Combien d'IA vos agents utilisent, et votre abonnement.",
       "connectorsPersonal": "Vos applications et serveurs MCP, connectés une fois pour vos agents.",
       "membersPersonal": "Qui est ici avec vous.",
-      "rolesPersonal": "Ce que chaque personne ici peut faire. Les propriétaires peuvent tout faire."
+      "rolesPersonal": "Ce que chaque personne ici peut faire. Les propriétaires peuvent tout faire.",
+      "captcha": "Récupération automatique des vérifications du navigateur sur les sites HTTPS, quota et données partagées."
     },
     "about": {
       "basedOn": "Basé sur <site>agentes.chat</site> de AGENTESCHAT, LLC",
@@ -20854,6 +21068,11 @@
         "jev": "Les agents n'envoient de stickers d'eux-mêmes qu'avec Jev.",
         "jevLink": "Configurer Jev"
       }
+    },
+    "captcha": {
+      "enabled": "Résolution automatique des CAPTCHA",
+      "disclosureText": "Les tentatives peuvent partager l’URL de la page, la clé publique de vérification du site et l’action de vérification. Si nécessaire, elles partagent aussi l’user agent renvoyé par le fournisseur. Les identifiants et les réponses du fournisseur n’apparaissent jamais ici.",
+      "saveFailed": "Impossible d’enregistrer la vérification automatique. Réessayez."
     }
   },
   "personalMode": {
@@ -22446,7 +22665,11 @@
     },
     "create_skill": {
       "label": "Créer une compétence",
-      "description": "Fait de ce qu'il a fait une compétence à lui quand une personne le demande. Apparaît dans Compétences, avec Annuler."
+      "description": "Crée une compétence pour la personne qui la demande ou pour toute l’équipe."
+    },
+    "change_skill_scope": {
+      "label": "Modifier la visibilité d’une compétence",
+      "description": "Passe une compétence du mode personnel au mode équipe ou inversement à la demande de son auteur."
     },
     "schedule_reminder": {
       "label": "Créer un rappel",
@@ -22687,6 +22910,10 @@
     "browser_profile": {
       "label": "Changer de profil de navigateur",
       "description": "Passe du navigateur propre à l'agent aux profils partagés qu'il peut utiliser, et inversement."
+    },
+    "browser_solve": {
+      "label": "Vérification automatique",
+      "description": "Vérifie la réponse sur la page cible. Un CAPTCHA résolu par le fournisseur ne vaut pas acceptation."
     },
     "desktop_ask_person": {
       "label": "Demander de l'aide sur le bureau",
@@ -23104,8 +23331,12 @@
         "browser_ask_person": "A demandé de l'aide",
         "browser_close": "A fermé le navigateur",
         "browser_profile": "Est passé au profil {{detail}}",
-        "other": "A utilisé le navigateur"
-      }
+        "other": "A utilisé le navigateur",
+        "browser_solve": "Vérification automatique"
+      },
+      "captchaPending": "Vérification automatique en cours",
+      "captchaCancelFailed": "Impossible d’annuler la vérification automatique.",
+      "captchaCancelRefused": "Le fournisseur n’a pas annulé cette tentative. Vous pouvez prendre le contrôle du navigateur."
     }
   },
   "standing": {
@@ -24665,6 +24896,7 @@
     "title": "Pack d’agents",
     "install": "Installer le pack",
     "review": "Vérifier le contenu",
+    "reviewHint": "Décochez ce que vous ne voulez pas et modifiez les agents avant d’installer.",
     "decline": "Ignorer",
     "installed": "Installation de {{name}} terminée",
     "declined": "Pack ignoré. Rien n’a été installé.",
@@ -24681,7 +24913,19 @@
     "multiple": "Envoyez un seul pack .agentes par message.",
     "conflict": "Le nom « {{name}} » est déjà utilisé. Rien n’a été installé.",
     "changed": "Le pack a changé. Renvoyez-le à Lodi.",
-    "closed": "Ce pack a déjà été confirmé ou ignoré."
+    "closed": "Ce pack a déjà été confirmé ou ignoré.",
+    "agents": "Agents",
+    "bring": "Inclure {{name}}",
+    "showText": "Voir le texte de {{name}}",
+    "edit": "Modifier",
+    "done": "Terminé",
+    "name": "Nom",
+    "role": "Rôle",
+    "instructions": "Instructions",
+    "skillsOf": "Compétences : {{names}}",
+    "withBoard": "Vient avec le tableau",
+    "nobody": "Sans responsable",
+    "onlyWith": "Uniquement avec {{name}}"
   },
   "publicLink": {
     "title": "Lien public",
@@ -25185,7 +25429,7 @@
         "left_one": "Plus qu'une chose.",
         "left_other": "Encore {{count}} choses.",
         "noAi": "{{name}} n'a pas encore d'IA pour réfléchir. Connectez-en une pour que le premier livrable commence.",
-        "feedback": "Dites-nous ce qui manque dans {{where}}, en bas de la barre latérale.",
+        "feedback": "Dites-nous ce qui manque dans {{where}}, dans le menu qui s'ouvre depuis votre nom.",
         "delivery": {
           "done": "Le premier livrable de {{name}} est prêt",
           "working": "{{name}} travaille encore",
@@ -25238,7 +25482,6 @@
     "failed": "Le chat ne s'est pas ouvert"
   },
   "feedback": {
-    "mark": "Beta",
     "open": "Envoyer un retour",
     "ask": "Qu'est-ce qui a manqué, cassé ou gêné ?",
     "goesCloud": "Ce que vous écrivez part par e-mail à l'équipe d'agentes.chat, qui peut utiliser un assistant IA pour l'examiner.",
@@ -27131,9 +27374,7 @@
   },
   "call": {
     "background": {
-      "button": "Arrière-plan",
       "title": "Arrière-plan",
-      "cameraOff": "Il s'affiche quand votre caméra est allumée.",
       "failed": "Ce navigateur ne peut pas changer votre arrière-plan, votre caméra reste donc telle quelle. Un navigateur à jour le peut.",
       "choice": {
         "off": "Aucun",
@@ -27146,6 +27387,14 @@
         "agents": "Agents",
         "agents-night": "Agents de nuit"
       }
+    },
+    "camera": {
+      "settings": "Réglages de la caméra",
+      "preview": "Aperçu de ta caméra",
+      "onlyYou": "Toi seul vois ceci",
+      "failed": "Ta caméra n'a pas pu démarrer",
+      "device": "Caméra",
+      "numbered": "Caméra {{n}}"
     },
     "work": {
       "label": "{{name}} travaille dans {{title}}",
@@ -27182,6 +27431,28 @@
     "stage": "L'appel",
     "connecting": "Connexion",
     "reconnecting": "Reconnexion",
+    "voice": {
+      "connected": "Connecté",
+      "connecting": "Connexion…",
+      "status": "En appel",
+      "deafen": "Couper ce que vous entendez",
+      "undeafen": "Réentendre l'appel",
+      "micOptions": "Options du micro",
+      "soundOptions": "Options du son",
+      "input": "Périphérique d'entrée",
+      "output": "Périphérique de sortie",
+      "systemDefault": "Par défaut du système",
+      "micN": "Micro {{n}}",
+      "speakerN": "Haut-parleur {{n}}",
+      "outputSystemOnly": "Ce navigateur joue les appels sur le haut-parleur de l'ordinateur.",
+      "deviceFailed": "Cet appareil n'a pas démarré. L'appel reste sur le précédent.",
+      "camera": "Caméra",
+      "quality": {
+        "good": "Bonne connexion, {{ms}} ms aller-retour",
+        "fair": "Connexion lente, {{ms}} ms aller-retour",
+        "poor": "Mauvaise connexion, {{ms}} ms aller-retour"
+      }
+    },
     "drop": {
       "title": "Reconnexion…",
       "body": "Vous reprendrez là où vous en étiez.",
@@ -27212,6 +27483,7 @@
     "tile": {
       "actions": "Actions pour {{name}}",
       "handRaised": "{{name}} a levé la main",
+      "handPlace": "{{name}} a levé la main, numéro {{place}} dans la file",
       "lowerHand": "Baisser la main",
       "stopSpeaking": "Ne plus laisser parler",
       "letSpeak": "Laisser parler à nouveau",
@@ -27230,6 +27502,7 @@
     "cameraOf": "Caméra de {{name}} : {{scene}}",
     "roster": {
       "hand": "Main levée",
+      "handPlace": "Main levée, numéro {{place}} dans la file",
       "screen": "Partage son écran",
       "camera": "Caméra allumée",
       "silenced": "Coupé pour vous",
@@ -27281,6 +27554,12 @@
       "bold": "Affirmée"
     },
     "voiceNumbered": "{{word}} {{n}}",
+    "spoken": {
+      "question": "{{question}} Tu peux répondre dans le chat.",
+      "approval": "J'ai besoin de ton accord dans le chat avant de continuer.",
+      "input": "J'ai besoin de quelque chose de ta part dans le chat avant de continuer.",
+      "failed": "Je n'ai pas pu terminer. Redemande-moi dans un instant."
+    },
     "record": "Enregistrer",
     "stopRecording": "Arrêter l'enregistrement",
     "recording": "Enregistrement",
@@ -27300,12 +27579,6 @@
       "recorder": "Enregistrement arrêté : l'enregistreur a eu un problème. Appuie sur Enregistrer pour en lancer un autre.",
       "disk": "Enregistrement arrêté : le serveur d'enregistrement n'a plus de place. Réessaie dans quelques minutes.",
       "ongoing": "Cet appel est enregistré"
-    },
-    "spoken": {
-      "question": "{{question}} Tu peux répondre dans le chat.",
-      "approval": "J'ai besoin de ton accord dans le chat avant de continuer.",
-      "input": "J'ai besoin de quelque chose de ta part dans le chat avant de continuer.",
-      "failed": "Je n'ai pas pu terminer. Redemande-moi dans un instant."
     }
   },
   "callRecording": {
@@ -27328,6 +27601,9 @@
     "minutes_one": "{{count}} minute",
     "minutes_many": "{{count}} minutes",
     "minutes_other": "{{count}} minutes",
+    "seconds_one": "{{count}} seconde",
+    "seconds_many": "{{count}} secondes",
+    "seconds_other": "{{count}} secondes",
     "joined_one": "{{count}} participant",
     "joined_many": "{{count}} participants",
     "joined_other": "{{count}} participants",
@@ -27344,12 +27620,12 @@
     "writing": "Rédaction du résumé",
     "failed": "Le résumé n'a pas pu être rédigé",
     "readTranscript": "Lire la transcription",
-    "recorded": "Enregistré",
-    "watch": "Regarder",
     "downloadText": "Télécharger le texte",
     "downloadCsv": "Télécharger le CSV",
     "csvTime": "Heure",
     "csvSpeaker": "Qui parle",
-    "csvText": "Propos"
+    "csvText": "Propos",
+    "recorded": "Enregistré",
+    "watch": "Regarder"
   }
 }

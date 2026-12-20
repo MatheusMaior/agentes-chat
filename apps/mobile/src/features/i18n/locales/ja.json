@@ -204,6 +204,7 @@
     "view": {
       "title": "会話の表示",
       "sections": "セクション",
+      "sectors": "部署",
       "dms": "ダイレクトメッセージ",
       "channels": "チャンネル"
     },
@@ -889,6 +890,7 @@
       "admin_ask_voice": "{{names}} がボイスメッセージをオンにするよう求めています",
       "admin_ask_connector": "{{names}}さんが {{service}} の接続を依頼しています",
       "routine_paused_other": "ルーティンが一時停止しました",
+      "routine_script_other": "ルーティンが習慣になりました",
       "routine_stalled_other": "ルーティンがコンピューターを待っています",
       "agent_unreached_other": "ルーティンがエージェントを呼び出せませんでした",
       "routine_waiting_plan_other": "ルーティンがプランのリセットを待っています",
@@ -1021,7 +1023,8 @@
       "computers": "デバイス, マシン, コンピュータ, スマホ",
       "storage": "ファイル, S3, ストレージ",
       "import": "エクスポート, インポート, 移行",
-      "audit": "ログ, 履歴"
+      "audit": "ログ, 履歴",
+      "captcha": "captcha, 検証, ブラウザ, HTTPS, 利用枠"
     }
   },
   "homeLayout": {
@@ -3262,6 +3265,7 @@
       "title": "通話のまとめ",
       "meta_other": "{{count}}分 · 通話に{{people}}人",
       "minutes_other": "{{count}}分",
+      "seconds_other": "{{count}}秒",
       "actionItems": "次のアクション",
       "decisions": "決定事項",
       "summary": "概要",

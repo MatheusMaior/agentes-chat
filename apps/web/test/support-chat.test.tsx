@@ -23,6 +23,28 @@ const open = async (state = seedState({ authConfig: { supportChat: CHAT } }), se
   await settle(6);
   return { ...r, state };
 };
+/** Chat with us in the person's menu, or null where there is none (Radix menus open from the keyboard here). */
+const chatItem = async () => {
+  const account = screen().getByRole("button", { name: /^Conta: / });
+  account.focus();
+  await act(async () => {
+    fireEvent.keyDown(account, { key: "Enter" });
+    fireEvent.keyUp(account, { key: "Enter" });
+  });
+  await settle(2);
+  const item = screen().queryByRole("menuitem", { name: ROW });
+  if (!item) await act(async () => fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" }));
+  return item;
+};
+const openChat = async () => {
+  const item = (await chatItem()) as HTMLElement;
+  item.focus();
+  await act(async () => {
+    fireEvent.keyDown(item, { key: "Enter" });
+    fireEvent.keyUp(item, { key: "Enter" });
+  });
+  await settle(6);
+};
 const frame = () => document.querySelector<HTMLIFrameElement>(".support-chat iframe");
 /** A message from the chat's page, as it posts them. */
 const fromPage = (data: object, origin = CHAT.url) =>
@@ -37,19 +59,18 @@ const fromPage = (data: object, origin = CHAT.url) =>
   });
 
 describe("Chat with us", () => {
-  test("no row where the server has no support chat, nor in the desktop app", async () => {
+  test("not in the person's menu where the server has no support chat, nor in the desktop app", async () => {
     await open(seedState());
-    expect(screen().queryByRole("link", { name: ROW })).toBeNull();
+    expect(await chatItem()).toBeNull();
     cleanup();
     (window as { __agentesDesktop?: unknown }).__agentesDesktop = {};
     await open();
-    expect(screen().queryByRole("link", { name: ROW })).toBeNull();
+    expect(await chatItem()).toBeNull();
   });
 
-  test("the row opens the chat's page in a panel, told who I am once it loads; its token is kept for next time", async () => {
+  test("the menu's Chat with us opens the chat's page in a panel, told who I am once it loads; its token is kept for next time", async () => {
     const { router, state } = await open();
-    await click(screen().getByRole("link", { name: ROW }));
-    await settle(4);
+    await openChat();
     expect(router.state.location.search).toMatchObject({ support: "chat" });
     expect(screen().getByRole("complementary", { name: ROW })).toBeTruthy();
     const iframe = frame();
@@ -90,8 +111,7 @@ describe("Chat with us", () => {
     expect(screen().queryByRole("complementary", { name: ROW })).toBeNull();
 
     // Opened again, the page opens the same conversation.
-    await click(screen().getByRole("link", { name: ROW }));
-    await settle(4);
+    await openChat();
     expect(frame()?.getAttribute("src")).toContain("&cw_conversation=tok-1");
   });
 

@@ -1,4 +1,5 @@
 import type { CallRecapCard, CallRecordingCard, CallView, Message } from "@agenteschat/client";
+import { CALL_AUDIO_KEY } from "@agenteschat/client/lib/call-audio";
 import { RECORD_CONFIRMED_KEY } from "@agenteschat/client/lib/call-store";
 import {
   agentClientId,
@@ -27,7 +28,6 @@ const meta = {
       files: [
         "calls/CallOverlays.tsx",
         "calls/CallPage.tsx",
-        "calls/CallDock.tsx",
         "calls/CallStage.tsx",
         "calls/CallWork.tsx",
         "calls/ConversationCall.tsx",
@@ -38,8 +38,10 @@ const meta = {
         "calls/CameraCard.tsx",
         "calls/VoiceRoster.tsx",
         "calls/CallTile.tsx",
+        "calls/CameraPanel.tsx",
         "calls/CallButton.tsx",
         "calls/presence.tsx",
+        "calls/VoicePanel.tsx",
       ],
     },
   },
@@ -121,6 +123,52 @@ export const Stage: StoryObj = screen(ENG, {
   play: async () => press("Join"),
 });
 
+/**
+ * The camera's chevron open over the controls: my preview for me alone while the camera is off, which camera, then
+ * the backgrounds (none, blurred, the product's pictures).
+ */
+export const CameraPanel: StoryObj = screen(ENG, {
+  state: standup(),
+  play: async () => {
+    await press("Join");
+    await press("Camera settings");
+    await dialogOpen("Camera settings");
+  },
+});
+
+/**
+ * A DM call on its page, Ada in it, beside the chat on a wide screen: the stage is taller than wide there and on a
+ * phone-wide page, so the two tiles stack one under the other.
+ */
+export const DmCallBesideChat: StoryObj = screen(`/org/${ORG_ID}/dm/agent/${ADA_ID}`, {
+  state: (s) => {
+    const dm = seedDm(
+      s,
+      { type: "agent", id: ADA_ID },
+      { ago: 3, body: "The 10:15 deploy failed at the migration step." },
+    );
+    s.voiceCalls = fakeVoiceCalls({
+      live: [{ ...call(dm, []), participants: [{ kind: "agent", id: ADA_ID, state: "in", voice: "on" }] }],
+    });
+    return s;
+  },
+  play: async () => {
+    await press("Call Ada");
+    await waitFor(
+      () => {
+        if (document.querySelectorAll("main.call-page .ac-call-tile").length !== 2)
+          throw new Error("not two tiles yet");
+      },
+      { timeout: 5000 },
+    );
+  },
+});
+
+/** A person's uploaded photo, wider than tall like most: its tile still shows it whole in the middle. */
+const PHOTO = `data:image/svg+xml;base64,${btoa(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="#9bb7c9"/><circle cx="200" cy="120" r="56" fill="#e8b58f"/><path d="M96 300c8-70 52-104 104-104s96 34 104 104z" fill="#3d5a73"/></svg>',
+)}`;
+
 /** The call's view the live-work story gives its file to, once the fake server has the file. */
 let workCall: CallView | null = null;
 
@@ -132,9 +180,12 @@ export const LiveWork: StoryObj = screen(ENG, {
   state: (s: FakeState) => {
     const eng = s.channels.find((c) => c.id === ENG_ID);
     if (eng) eng.voice = true;
+    const joao = s.members.find((m) => m.userId === "u-joao");
+    if (joao) joao.image = PHOTO;
     workCall = call(ENG_ID, [ADA_ID, ATLAS_ID], [{ kind: "person", id: "u-joao", state: "in", voice: null }]);
     s.voiceCalls = fakeVoiceCalls({
       room: {
+        micOff: ["u:u-joao"],
         speaking: [`a:${ADA_ID}`],
         activity: { [`a:${ADA_ID}`]: "working" },
         captions: [
@@ -260,6 +311,53 @@ export const AgentCameraOff: StoryObj = screen(ENG, {
   play: async () => press("Join"),
 });
 
+/**
+ * Raised hands, the pixel hand: Ada raised hers on camera (her hand beside her head, first in line), Atlas with its
+ * camera off raised its own on its sky tile (second), João third. Each tile's corner and the sidebar carry the hand in
+ * its owner's tones with the place in line.
+ */
+export const RaisedHands: StoryObj = screen(ENG, {
+  state: (s) =>
+    rooms(
+      standup(
+        {
+          hands: { [`a:${ADA_ID}`]: 1, [`a:${ATLAS_ID}`]: 2, "u:u-joao": 3 },
+          cameraOff: [`a:${ATLAS_ID}`],
+          speaking: ["u:u-maya"],
+        },
+        [{ kind: "person", id: "u-joao", state: "in", voice: null }],
+      )(s),
+    ),
+  play: async () => press("Join"),
+});
+
+/** Ada and Atlas share the channel and both work from office rooms: one office, each camera from its own desk. */
+const sharedOffice = (room: FakeRoom) => (s: FakeState) => {
+  standup(room)(s);
+  for (const a of s.agents) {
+    if (a.id === ADA_ID) a.cameraScene = "open";
+    if (a.id === ATLAS_ID) a.cameraScene = "tidy";
+  }
+  for (const c of s.voiceCalls?.live ?? []) for (const p of c.participants) if (p.kind === "agent") p.office = ADA_ID;
+  return s;
+};
+
+/** The shared office: Ada at her desk with Atlas behind at his, typing; in Atlas's camera, Ada behind him. */
+export const SharedOffice: StoryObj = screen(ENG, {
+  state: sharedOffice({}),
+  play: async () => press("Join"),
+});
+
+/** Ada asked Atlas something: she walked over and stands at his desk, her own chair empty; he turns to her. */
+export const SharedOfficeWalk: StoryObj = screen(ENG, {
+  state: sharedOffice({
+    walks: { [`a:${ADA_ID}`]: { to: `a:${ATLAS_ID}`, ago: 6000 } },
+    speaking: [`a:${ATLAS_ID}`],
+    activity: { [`a:${ATLAS_ID}`]: "speaking" },
+  }),
+  play: async () => press("Join"),
+});
+
 /** An agent tile's right click: its menu, with its camera off for everyone among what can be done to it. */
 export const AgentCameraMenu: StoryObj = screen(ENG, {
   state: (s) => rooms(standup()(s)),
@@ -348,6 +446,29 @@ const joinWithDrawer = async () => {
 export const VoiceRosterMarks: StoryObj = screen(ENG, {
   state: standup({ ...speaking, micOff: ["u:u-walter"], screens: ["u:u-walter"], camera: ["u:u-joao"] }, joao),
   play: joinWithDrawer,
+});
+
+/**
+ * In the call with a long list of channels above #eng, at a laptop's 800 px tall window: the list scrolls so the
+ * call's tree shows whole above the call's panel at the sidebar's foot.
+ */
+export const VoiceRosterInSight: StoryObj = screen(ENG, {
+  state: (s) => {
+    for (let i = 1; i <= 14; i++) {
+      const id = `00000000-0000-4000-8000-00000000f${String(i).padStart(3, "0")}`;
+      s.channels.push({
+        id,
+        name: `design-${String(i).padStart(2, "0")}`,
+        topic: "",
+        visibility: "public",
+        isMember: true,
+        createdAt: "2026-09-01T10:00:00Z",
+      });
+      s.channelMembers[id] = [{ type: "person", id: "u-walter" }];
+    }
+    return standup(speaking, joao)(s);
+  },
+  play: async () => press("Join"),
 });
 
 /**
@@ -882,12 +1003,12 @@ const recorded =
     return s;
   };
 
-/** Recording: the red mark over the tiles' top left, with its clock, and the bar's Record pressed (Stop recording). */
+/** Recording: the red mark in the call's header with its clock, and the bar's Record pressed (Stop recording). */
 export const Recording: StoryObj = screen(ENG, {
   state: recorded(speaking),
   play: async () => {
     await press("Join");
-    await onPage(".call-stage .ac-rec-mark");
+    await onPage(".call-page__facts .ac-rec-mark");
   },
 });
 
@@ -1003,4 +1124,58 @@ export const RecapRecorded: StoryObj = screen(ENG, {
     return s;
   },
   play: recapShown,
+});
+
+/**
+ * The voice panel at the sidebar's foot, out of a call: the person, then the microphone (muted here, in red) and the
+ * sound, each with its chevron, then Settings. On a phone, with the drawer open.
+ */
+export const VoicePanel: StoryObj = screen(ENG, {
+  state: (s) => {
+    localStorage.setItem(CALL_AUDIO_KEY, JSON.stringify({ mic: false }));
+    return standup()(s);
+  },
+  play: openNav,
+});
+
+/** In the call, the microphone's chevron: its devices, the system's first. */
+export const VoicePanelDevices: StoryObj = screen(ENG, {
+  state: standup(),
+  play: async () => {
+    await joinWithDrawer();
+    await openMenu("Microphone options");
+  },
+});
+
+/** Joining: Connecting… over the person, its bars unlit, the camera and the screen waiting. */
+export const VoicePanelConnecting: StoryObj = screen(ENG, {
+  state: standup({ hang: true }),
+  play: joinWithDrawer,
+});
+
+/** In the call: Connected with three bars (42 ms round trip), the channel's name that opens it, Leave, the camera and the
+ * screen; "In a call" under the person's name. */
+export const VoicePanelConnected: StoryObj = screen(ENG, {
+  state: standup(speaking),
+  play: joinWithDrawer,
+});
+
+/** Deafened in the call: the headphones and the microphone struck through in red; a slow connection's two bars. */
+export const VoicePanelDeafened: StoryObj = screen(ENG, {
+  state: standup({ ...speaking, rtt: 220 }),
+  play: async () => {
+    await joinWithDrawer();
+    await press("Mute what you hear");
+  },
+});
+
+/** Worst case: a long name beside the controls (cut, said whole in its tip) and a long channel name, wrapped in the call's card. */
+export const VoicePanelLongNames: StoryObj = screen(ENG, {
+  state: (s) => {
+    if (s.me) s.me.user = { ...s.me.user, name: "Maximiliana Bartholomew-Featherstonehaugh dos Santos" };
+    const eng = s.channels.find((c) => c.id === ENG_ID);
+    if (eng) eng.name = "engineering-platform-reliability-and-incident-review";
+    return standup(speaking)(s);
+  },
+  play: joinWithDrawer,
 });

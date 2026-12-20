@@ -198,6 +198,10 @@ const ConversationReadRequest = z
     to: Instant.openapi({ description: "Written before: at most 48 hours after `from`." }),
     limit: z.number().int().min(1).max(CONTENT_READ_MAX_ITEMS).default(100),
     cursor: z.string().optional().openapi({ description: "The previous page's `next`." }),
+    readableBy: z.string().min(1).max(200).optional().openapi({
+      description:
+        "An account the read is held to: the conversation must be one it reads in the app and is in (a channel it joined, a public channel, its own direct conversation, a task or file it reads), never a private channel it reads only as an administrator (403 `reveal.not_readable`). Kept in the `content.viewed` event and the audit entry.",
+    }),
     ...investigation,
   })
   .openapi("OperatorConversationReadRequest");

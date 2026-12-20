@@ -121,3 +121,36 @@ The same thing had three names on screen: "Conectores" in the sidebar and the ag
 - **The phone** has the same two: Aplicativos (`/connectors`, what is connected, with a row to the store) and the Loja de apps (`/connectors/store`, the catalog with its search, featured apps and shelves, and "Gerenciar aplicativos" unless it was opened from Aplicativos). The iPhone's places menu lists the store right after the inbox (`SHEET_SECTIONS`' `store`), with its icon (`square.grid.2x2`, the kit's `apps` on iOS), Android lands on it pushed over the tabs (`sectionLanding`), and You › Work has its row.
 
 In Portuguese "Aplicativos" is also the Mac's Applications folder: the words check for one system's phrases (`packages/i18n/test/setups.ts`) reads the folder only where it is dragged to or named a folder.
+
+## Addendum (2026-12-17): the store's search suggests and ranks
+
+The store's search was its own row across the whole dialog, over the categories and the page, and it matched only the
+exact letters typed, anywhere in a service's English text: "automacao" found nothing for "Automação", "gihtub" nothing,
+"banco de dados" nothing for a database, "twitter" nothing for X, and every match came in the catalog's order.
+
+- **Where it is.** On top of the list of categories, as wide as that list (the kit's `DialogSections` takes a `search`;
+  on a phone the search is over the sections, which slide under it). The dialog's head has only its title, Manage apps
+  and its ×.
+- **It suggests as it is typed** (the kit's `SearchSuggest`, a combobox with `aria-activedescendant`, the focus kept in
+  the field): under the field, the six services that match best (the mark, the name with the typed part heavier, its
+  category or its state at the end), then up to two categories, each group under its heading when both show, and a last
+  row "See all N results". Down and Up move through the rows; Enter takes the row in focus, a service opening its page
+  and a category its shelf (the search left); Enter with no row in focus, or the last row, shows every result as the
+  page, best first, under how many there are and for what. Typing alone leaves the page as it was. A typed server
+  address is offered first as connecting by it; nothing found says so, with connecting by address under it. A service
+  coming soon is shown but can't be taken. Esc closes the suggestions, then leaves the search, then the store.
+- **One ranking for the web and the phone** (`rankStore` in `packages/client/src/lib/store-search.ts`). A service is
+  read as its name, the names it goes by (its key, the brands' short and old names in `storeAliases`: gh, gcal, twitter,
+  zap, crm, postgres, seo…, which no language translates), its category, what it does, and lighter words (what agents
+  can do there, its tools, its English description), all in the person's language. Accents and case are folded, the
+  words count in any order, a plural or a longer form counts, a slip of the keys counts in a name of four letters or
+  more (two in one of eight or more) and in a long word of what it does, words that only join others ("de", "for") are
+  left out unless it is the one still being typed, and a long query may miss a word or two. A word is found at the
+  start of another, inside one only from four letters ("git" is not in "DigitalOcean"), and a brand's name run
+  together by either part ("pay" finds AbacatePay). The name weighs most, then the other names, the category, what it
+  does and the lighter words; what opens comes before what is coming soon, unless its whole name is what was typed, as
+  on the store's shelves, and the catalog's order breaks ties. Chinese, Japanese and Korean words are found inside a
+  run. Mailboxes, the database and plugins (`pluginSearchDoc`) are read the same way.
+
+The phone's store ranks its search with the same function, services and plugins in one list; its search stays the
+system's field, so it has no suggestions under it: its results are the page as soon as something is typed.

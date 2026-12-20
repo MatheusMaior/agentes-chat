@@ -151,6 +151,19 @@ export function gmailQueryFromFilter(filter: { from?: string[]; subject?: string
   return parts.length ? parts.join(" ") : null;
 }
 
+/**
+ * The Gmail trigger's config for a watched folder. Composio's `query` wins over `labelIds`, so the folder must ride
+ * in the query whenever there is one: `INBOX` as `in:inbox`, `ALL` as no `in:` at all (Gmail's search then covers
+ * All Mail, never Spam or Trash). A user label's search name isn't its id, so with a filter it is watched by
+ * `labelIds` alone and the filter applies on our side (`matchesMailFilter`), as for Outlook.
+ */
+function gmailTriggerConfig(folder: string, query: string | null): Record<string, string> {
+  if (folder === GMAIL_ALL) return { query: query ?? "-in:spam -in:trash" };
+  if (folder === "INBOX") return query ? { query: `in:inbox ${query}` } : { labelIds: "INBOX" };
+  // ponytail: unrelated mail under the label is a billed event; resolve the label's name into `label:` if that costs.
+  return { labelIds: folder };
+}
+
 /** A `MailQuery` as a Gmail search (folder goes in `label_ids`). Dates use epoch seconds, so they are exact. */
 export function gmailSearchQuery(query: MailQuery): string {
   const parts: string[] = [];
@@ -436,12 +449,7 @@ export function createComposioClient(options: ComposioClientOptions): ComposioCl
 
     async createMailTrigger(input) {
       let triggerConfig: Obj = {};
-      if (input.toolkit === "gmail") {
-        const query = input.query?.trim();
-        triggerConfig = query
-          ? { query: /\b(in|label):/i.test(query) ? query : `in:inbox ${query}` }
-          : { labelIds: "INBOX" };
-      }
+      if (input.toolkit === "gmail") triggerConfig = gmailTriggerConfig(input.folder, input.query?.trim() || null);
       const result = await request("POST", `/trigger_instances/${COMPOSIO_MAIL_TRIGGERS[input.toolkit]}/upsert`, {
         connected_account_id: input.connectedAccountId,
         // Checked against the connected account's owner on projects with 2FA on.
@@ -605,11 +613,14 @@ export function gmailMessage(raw: Obj): MailMessage {
   const snippetSource = str(raw.snippet) ?? str(preview.body) ?? text;
   const attachments = gmailAttachments(raw, payload);
   const folder = labels.find((label) => label in GMAIL_ROLES);
+  // A user label (`Label_12`) is a folder too, and everything outside Spam and Trash is in All Mail.
+  const folders = labels.includes("SPAM") || labels.includes("TRASH") ? labels : [...labels, GMAIL_ALL];
   const deliveredTo = gmailDeliveredTo(payload);
   return {
     id: str(raw.messageId ?? raw.id ?? raw.message_id) ?? "",
     threadId: str(raw.threadId ?? raw.thread_id),
     ...(folder ? { folder } : {}),
+    folders,
     from: parseAddressList(headers.from ?? raw.sender ?? raw.from)[0] ?? null,
     to: parseAddressList(headers.to ?? raw.to),
     cc: parseAddressList(headers.cc ?? raw.cc),

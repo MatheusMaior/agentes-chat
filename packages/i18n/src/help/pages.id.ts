@@ -322,7 +322,7 @@ export const helpId: Partial<Record<HelpSlug, HelpDocument>> = {
     archive:
       "Kompres isi team dengan manifest.json di akar dan simpan sebagai `team.agentes`. Anda juga bisa menjalankan kode ini dengan Python 3 dari folder induk team.",
     review:
-      "Lampirkan satu file per pesan ke Lodi atau sebut @lodi di kanal. Pilih **Periksa isi** untuk memeriksa instruksi, skrip, koneksi, dan jadwal. Hanya pengirim yang bisa memilih **Instal paket**. Rutinitas akan aktif. Jika nama sudah dipakai, tidak ada yang diinstal. Perbaiki lalu kirim lagi.",
+      "Lampirkan satu file per pesan ke Lodi atau sebut @lodi di kanal. Pilih **Periksa isi** untuk melihat setiap item beserta teksnya, menghapus centang yang tidak diperlukan, dan mengedit agen. Hanya pengirim yang bisa memilih **Instal paket**. Rutinitas akan aktif. Agen yang @-nya sudah dipakai mendapat @ bebas berikutnya, misalnya @luma-2. Jika nama skill atau kolom sudah dipakai, tidak ada yang diinstal. Kecualikan item itu atau perbaiki paket lalu kirim lagi.",
   }),
   import: {
     title: "Bawa agen-agenmu",
@@ -669,7 +669,7 @@ export const helpId: Partial<Record<HelpSlug, HelpDocument>> = {
               "Halaman atau layar yang sedang dipakai agen, termasuk tangkapan layar",
             ],
           },
-          "TypeSafe menjalankan Jev di Amerika Serikat dan tidak melatih modelnya dengan apa yang kamu kirim. TypeSafe menyimpan data selama dibutuhkan untuk menjalankan layanannya. Retensi nol tersedia di paket enterprise-nya.",
+          "TypeSafe menjalankan Jev di Amerika Serikat dan di wilayah lain tempatnya beroperasi, dan tidak melatih modelnya dengan apa yang kamu kirim. TypeSafe menyimpan data selama dibutuhkan untuk menjalankan layanannya. Retensi nol tersedia di paket enterprise-nya.",
           "Kebijakan privasi TypeSafe: https://typesafe.ai/legal/privacy-policy. Perjanjian pemrosesan datanya: https://typesafe.ai/legal/data-processing.",
           "Dengan kunci OpenRouter, permintaan yang sama lewat OpenRouter sebelum sampai ke TypeSafe, di bawah ketentuan OpenRouter dan pengaturan privasimu di sana: https://openrouter.ai/privacy.",
         ],
@@ -1080,6 +1080,15 @@ export const helpId: Partial<Record<HelpSlug, HelpDocument>> = {
         blocks: [
           "**Buat agen** di bilah samping membuat agen baru, atau kamu bisa [membawa agen dari aplikasi lain](/help/import). Setiap agen punya halaman sendiri, dibuka dari namanya: instruksinya, AI yang dipakainya berpikir, siapa yang boleh bicara dengannya dan siapa yang boleh mengeditnya, aplikasinya, komputernya, anggarannya, dan memorinya.",
           "Agen hanya memakai yang diizinkan aksesnya (**Pengaturan\u00a0›\u00a0Agen dan akses**), dan di [komputer](/help/computers) hanya yang diizinkan orang di komputer itu.",
+        ],
+      },
+      {
+        id: "skills",
+        heading: "Skill pribadi dan skill tim",
+        blocks: [
+          "Siapa pun bisa meminta agen, “Jadikan ini skill untuk tim” atau “Simpan skill ini untukku saja”. Jika ada beberapa orang di ruang kerja dan kamu tidak menyebutkannya, agen akan memintamu memilih **Hanya aku** atau **Seluruh tim** sebelum menyimpan.",
+          "Untuk berbagi skill pribadi, minta “Bagikan skill laporan-mingguan milikku ke tim”. Kamu juga bisa menjadikan skill tim buatanmu sebagai skill pribadi. Tautan dan file saat ini tetap sama. Versi sebelumnya dan riwayat penggunaan tidak ikut dibagikan.",
+          "Semua orang bisa melihat skill tim di **Skill**. Hanya orang yang bisa mengedit agen yang dapat mengaktifkan skill untuk agen itu. Agen memakai skill pribadi hanya untuk pemiliknya.",
         ],
       },
       {

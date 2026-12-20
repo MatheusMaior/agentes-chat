@@ -153,6 +153,8 @@ export const LONG_JOB_KINDS = [
   "right_hand.instruction_conflicts",
   // Pictures for a canvas (ADR 0197): up to four provider calls of a minute or so each.
   "live.image",
+  "captcha.advance",
+  "captcha.poll",
 ];
 
 const longJobSql = inArray(outbox.kind, LONG_JOB_KINDS);

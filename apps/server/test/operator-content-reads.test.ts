@@ -447,3 +447,55 @@ test("a direct conversation's run: results of tools that read conversations are 
   expect(audit.map((a) => [a.targetType, a.targetId])).toEqual([["run_step", null]]);
   expect(JSON.stringify(audit)).not.toContain(w.dmRunId);
 });
+
+test("a read held to an account opens only what it reads in the app and is in, and keeps confidential threads out", async () => {
+  const conversation = async (
+    name: string,
+    kind: "channel" | "dm",
+    visibility: "public" | "private",
+    joined: boolean,
+  ) => {
+    const [c] = await db
+      .insert(schema.channels)
+      .values({ orgId: w.orgId, name, kind, visibility, ...(kind === "dm" ? { dmKey: name } : {}) })
+      .returning({ id: schema.channels.id });
+    const id = c?.id ?? "";
+    if (joined) await db.insert(schema.channelMembers).values({ orgId: w.orgId, channelId: id, userId: w.ownerId });
+    await db
+      .insert(schema.messages)
+      .values({ orgId: w.orgId, channelId: id, authorType: "agent", authorAgentId: w.agentId, body: `in ${name}` });
+    return id;
+  };
+  const ownDm = await conversation("dm-owner-agent", "dm", "private", true);
+  const joinedPrivate = await conversation("private-joined", "channel", "private", true);
+  const otherPrivate = await conversation("private-not-joined", "channel", "private", false);
+  const openChannel = await conversation("public-not-joined", "channel", "public", false);
+  const held = (channelId: string, readableBy = w.ownerId) =>
+    post(`/conversations/${channelId}/messages`, { ...window(), readableBy });
+
+  // What the account reads in the app: a channel it is in, its own direct conversation, a public channel.
+  for (const channelId of [w.generalId, ownDm, joinedPrivate, openChannel]) {
+    expect([channelId, (await held(channelId)).status]).toEqual([channelId, 200]);
+  }
+  const general = (await (await held(w.generalId)).json()) as { messages: { withheld: string | null }[] };
+  expect(general.messages.map((m) => m.withheld)).toContain("confidential");
+  const [first] = await events();
+  expect(first?.data).toMatchObject({ readableBy: w.ownerId });
+
+  // Someone else's direct conversation, a private channel it reads only as an administrator, an account that is no
+  // member: refused, and nothing on record.
+  const before = (await events()).length;
+  for (const [channelId, user] of [
+    [w.dmId, w.ownerId],
+    [otherPrivate, w.ownerId],
+    [w.generalId, "no-such-account"],
+  ] as const) {
+    const res = await held(channelId, user);
+    expect([channelId, res.status, ((await res.json()) as { error: { code: string } }).error.code]).toEqual([
+      channelId,
+      403,
+      "reveal.not_readable",
+    ]);
+  }
+  expect(await events()).toHaveLength(before);
+});

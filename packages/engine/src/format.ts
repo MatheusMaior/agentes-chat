@@ -87,6 +87,15 @@ export const genderLine = (name: string) =>
     ? `In languages with grammatical gender you are feminine ("a ${name}", "ela", "pronta").`
     : `In languages with grammatical gender you are masculine ("o ${name}", "ele", "pronto").`;
 
+/** "13 min ago", "2 h ago", "3 days ago". */
+export function ago(at: Date, now = Date.now()) {
+  const minutes = Math.max(0, Math.round((now - at.getTime()) / 60_000));
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return `${hours} h ago`;
+  return `${Math.round(hours / 24)} days ago`;
+}
+
 /** "in 3 h", "in 2 days": how soon `at` comes, for the English the agents read. */
 export function fromNow(at: Date, now = Date.now()) {
   const minutes = Math.max(1, Math.round((at.getTime() - now) / 60_000));

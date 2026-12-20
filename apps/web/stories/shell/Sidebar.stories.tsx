@@ -2,10 +2,10 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import { type FakeState, fakeMachinesOf, meWithRole } from "../../test/fake-api";
 import { account, MAC } from "../ai-accounts/shared";
-import { ATLAS_ID, ENG_ID, ORG_ID, screen } from "../app";
+import { ATLAS_ID, ENG_ID, NOW, ORG_ID, screen, storyI18n } from "../app";
 import { groupFaces } from "../chat/group-faces";
 import { keyFocus, rightClick } from "../plays";
-import { edited, openNav } from "./shell";
+import { edited, openAccountMenu, openNav, openWorkspaceMenu, showMenuButtons } from "./shell";
 
 const meta = {
   title: "Web/Shell/Sidebar",
@@ -94,33 +94,104 @@ const crowded = edited((s) => {
 export const ManyChannels: StoryObj = { ...screen(path, { state: crowded, play: openNav }), tags: ["long-text"] };
 ManyChannels.name = "Many channels";
 
-/** The workspace menu: workspaces, options. */
-export const WorkspaceMenuOpen: StoryObj = screen(path, {
-  play: async () => {
-    await openNav();
-    const [button] = await page().findAllByRole("button", { name: "Acme workspace menu" }, { timeout: 5000 });
-    await userEvent.click(button as HTMLElement);
-    await expect(await page().findByRole("dialog", {}, { timeout: 5000 })).toBeVisible();
-  },
-});
+/** With just one workspace, the header names it once and the options end with Add workspace. */
+export const WorkspaceMenuOpen: StoryObj = screen(path, { play: openWorkspaceMenu });
 WorkspaceMenuOpen.name = "Workspace menu open";
+
+const manyWorkspaces = edited((s: FakeState) => {
+  const me = s.me;
+  if (!me) return;
+  const day = 86_400_000;
+  me.organizations.push(
+    { id: "org-mine", name: "Walter", role: "owner", mode: "personal" },
+    {
+      id: "org-long",
+      name: "The Acme Corporation Customer Success and Support Workspace for Every Region",
+      role: "member",
+      accent: "#f97316",
+    },
+    {
+      id: "org-closing",
+      name: "Old Projects",
+      role: "owner",
+      deletion: {
+        dueAt: new Date(NOW.getTime() + 5 * day).toISOString(),
+        requestedAt: NOW.toISOString(),
+        requestedBy: null,
+      },
+    },
+    { id: "org-north", name: "North Studio", role: "member", accent: "#22c55e" },
+  );
+  // The browser's one account, as the server lists it (ADR 0183): its workspaces' counts come with it.
+  s.deviceAccounts = [
+    {
+      current: true,
+      user: { id: me.user.id, name: me.user.name, email: me.user.email, image: null },
+      organizations: me.organizations,
+      unread: [
+        { orgId: "org-long", unread: 12, waiting: 0 },
+        { orgId: "org-north", unread: 1280, waiting: 0 },
+      ],
+    },
+  ];
+});
+
+/**
+ * Many workspaces: your own one (your face), a name too long for one line, one being deleted with its date under it,
+ * and the counts of others at their ends.
+ */
+export const WorkspaceMenuManyWorkspaces: StoryObj = {
+  ...screen(path, { state: manyWorkspaces, play: openWorkspaceMenu }),
+  tags: ["long-text"],
+};
+WorkspaceMenuManyWorkspaces.name = "Workspace menu with many workspaces";
+
+const LONG_NAME = "The Northwind Customer Success and Support Workspace";
+const longNamed = edited((s: FakeState) => {
+  const org = s.me?.organizations[0];
+  if (org) org.name = LONG_NAME;
+});
+
+/** The menu of a workspace whose name fills its head: the workspace's sky over the menu keeps clear of the words. */
+export const WorkspaceMenuLongName: StoryObj = {
+  ...screen(path, {
+    state: longNamed,
+    play: (context) => openWorkspaceMenu(context, LONG_NAME),
+  }),
+  tags: ["long-text"],
+};
+WorkspaceMenuLongName.name = "Workspace menu of a long-named workspace";
+
+const openAddWorkspace = async (context: { loaded: Record<string, unknown> }) => {
+  await openWorkspaceMenu(context);
+  const { t } = storyI18n(context);
+  const add = await page().findByRole("menuitem", { name: t("shell.addWorkspace") }, { timeout: 5000 });
+  add.scrollIntoView({ block: "nearest" });
+  await userEvent.click(add);
+  await waitFor(() => expect(page().getByRole("menuitem", { name: t("shell.addAccount") })).toBeVisible());
+};
+
+/** Add workspace's ways, in a menu beside it (under it on a phone): create one here, another account. */
+export const WorkspaceMenuAddWays: StoryObj = screen(path, { play: openAddWorkspace });
+WorkspaceMenuAddWays.name = "Workspace menu, Add workspace open";
+
+/** In a short drawer, both ways into another workspace come into view while the header stays put. */
+export const WorkspaceMenuAddAfterList: StoryObj = {
+  ...screen(path, { state: manyWorkspaces, play: openAddWorkspace }),
+  tags: ["long-text", "narrow"],
+};
+WorkspaceMenuAddAfterList.name = "Add workspace after a long list";
 
 /** The workspace's header reached by Tab: its button's ring whole, never cut by the header around it. */
 export const WorkspaceButtonFocused: StoryObj = screen(path, {
-  play: async () => {
-    await openNav();
-    const [button] = await page().findAllByRole("button", { name: "Acme workspace menu" }, { timeout: 5000 });
+  play: async (context) => {
+    await showMenuButtons();
+    const name = storyI18n(context).t("shell.workspaceMenuOf", { name: "Acme" });
+    const [button] = await page().findAllByRole("button", { name }, { timeout: 5000 });
     await keyFocus(button as HTMLElement);
   },
 });
 WorkspaceButtonFocused.name = "Workspace button focused";
-
-const openAccountMenu = async () => {
-  await openNav();
-  const [button] = await page().findAllByRole("button", { name: /^Account: / }, { timeout: 5000 });
-  await userEvent.click(button as HTMLElement);
-  await expect(await page().findByRole("menuitem", { name: "Edit profile" }, { timeout: 5000 })).toBeVisible();
-};
 
 /**
  * The account menu at the foot of the sidebar, one line a row. An AI account at its limit is Settings › Usage's, never
@@ -150,18 +221,52 @@ export const AccountMenuOpen: StoryObj = {
 };
 AccountMenuOpen.name = "Account menu open";
 
+/** A long name is shortened on the account card but readable when it opens. */
+export const AccountMenuLongName: StoryObj = {
+  ...screen(path, {
+    state: edited((s) => {
+      if (s.me) s.me.user.name = "Maria Eduarda Albuquerque de Vasconcelos Figueiredo";
+    }),
+    play: openAccountMenu,
+  }),
+  tags: ["long-text", "narrow"],
+};
+AccountMenuLongName.name = "Account menu with a long name";
+
 /** The account menu of a personal workspace, opened from the person on top. */
 export const PersonalAccountMenuOpen: StoryObj = screen(path, { state: personal, play: openAccountMenu });
 PersonalAccountMenuOpen.name = "Personal account menu open";
 
-/** Set status, from the account menu (a submenu on a wide screen, inline on a phone). */
+/** In someone else's personal workspace, the account row names the person and the workspace row names the place. */
+export const SharedPersonalAccountMenu: StoryObj = screen(path, {
+  state: edited((s) => {
+    const org = personal(s).me?.organizations[0];
+    if (org) org.role = "member";
+  }),
+  play: openAccountMenu,
+});
+SharedPersonalAccountMenu.name = "Account in a shared personal workspace";
+
+const openStatusChoices = async (context: { loaded: Record<string, unknown> }) => {
+  await openAccountMenu(context);
+  const { t } = storyI18n(context);
+  await userEvent.click(page().getByRole("menuitem", { name: t("presence.setStatus") }));
+  await waitFor(() => expect(page().getByRole("menuitem", { name: t("presence.placeholder") })).toBeVisible());
+};
+
+/** Set status opens beside the account menu on a wide screen and under its label on a phone. */
+export const AccountMenuStatusOpen: StoryObj = {
+  ...screen(path, { play: openStatusChoices }),
+  tags: ["narrow", "long-text"],
+};
+AccountMenuStatusOpen.name = "Account menu, Set status open";
+
 export const StatusDialogOpen: StoryObj = screen(path, {
-  play: async () => {
-    await openAccountMenu();
-    const [sub] = page().queryAllByRole("menuitem", { name: "Set status" });
-    if (sub) await userEvent.click(sub);
-    await userEvent.click(await page().findByRole("menuitem", { name: "What are you up to?" }, { timeout: 5000 }));
-    await expect(await page().findByRole("dialog", { name: "Set status" }, { timeout: 5000 })).toBeVisible();
+  play: async (context) => {
+    await openStatusChoices(context);
+    const { t } = storyI18n(context);
+    await userEvent.click(page().getByRole("menuitem", { name: t("presence.placeholder") }));
+    await waitFor(() => expect(page().getByRole("dialog", { name: t("presence.setStatus") })).toBeVisible());
   },
 });
 StatusDialogOpen.name = "Status dialog open";

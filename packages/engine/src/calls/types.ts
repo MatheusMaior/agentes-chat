@@ -14,6 +14,8 @@ export type CallParticipantView = {
   state: CallParticipantState;
   /** Agents only: `capped` once the workspace's voice time for the month is used up. */
   voice: CallVoice | null;
+  /** Agents only: its office group (`officeGroups`); null keeps its own room. */
+  office?: string | null;
 } & CallMediaView;
 
 /**
@@ -63,7 +65,11 @@ export type CallFace =
   | { k: "gaze"; to: string | null }
   | { k: "nod"; amp: number }
   | { k: "speak"; p: "pre" | "start" | "end" }
-  | { k: "expr"; e: "happy"; ms: number };
+  | { k: "expr"; e: "happy"; ms: number }
+  /** A reaction its camera plays (a smile, a nod yes, a wave hello). */
+  | { k: "react"; r: string }
+  /** It walks to another agent's desk in their shared office from `at` (ms), or back (`to` null). */
+  | { k: "walk"; to: string | null; at: number };
 
 /** A line of live captions. Mirrors `Caption` in packages/client/src/lib/call-faces.ts. */
 export type CallCaption = { id: string; speaker: string; text: string; final: boolean; lang: string | null };
@@ -72,7 +78,7 @@ export type CallCaption = { id: string; speaker: string; text: string; final: bo
 export type CallRoomEvent =
   | { from: string; kind: "face"; face: CallFace }
   | { from: string; kind: "caption"; caption: CallCaption }
-  | { from: string; kind: "activity"; activity: "listening" | "addressed" | "thinking" | "speaking" };
+  | { from: string; kind: "activity"; activity: "listening" | "addressed" | "thinking" | "working" | "speaking" };
 
 export type CallOwner = { kind: "person" | "agent"; id: string };
 
@@ -113,7 +119,7 @@ export type CallRecordingCard = {
   recordingId: string;
   callId: string;
   title: string;
-  by: { kind: "person"; id: string; name: string } | null;
+  by: { kind: "person" | "agent"; id: string; name: string } | null;
   startedAt: string;
   endedAt: string;
   durationMs: number | null;
@@ -142,8 +148,11 @@ export type CallRecordingEvent = {
   callId: string;
   channelId: string;
   change: "started" | "stopped" | "failed";
-  /** Who started or stopped it; null when the call ended, the length limit came, or the recorder failed. */
-  by: { kind: "person"; id: string } | null;
+  /**
+   * Who started or stopped it (the agent, when a person asked one aloud); null when the call ended, the length limit
+   * came, or the recorder failed.
+   */
+  by: { kind: "person" | "agent"; id: string } | null;
   reason: CallRecordingReason | null;
   recording: CallRecordingView;
 };

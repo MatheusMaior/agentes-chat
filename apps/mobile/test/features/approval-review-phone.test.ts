@@ -2,8 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { approvalPhase, PHASE_STATUS } from "@agenteschat/client/lib/approval-card";
+import { askKindWords } from "@agenteschat/client/lib/approval-words";
 import { approvalDoingLine } from "../../src/features/activity/logic";
 import { approvalWrites } from "../../src/features/approvals/logic";
+import { approvalAsksMe } from "../../src/features/chat/logic";
 import { approval, translator } from "./fixtures";
 
 const read = (path: string) => readFileSync(join(import.meta.dir, "../../src/features", path), "utf8");
@@ -64,12 +66,19 @@ describe("the phone's request, read in the order it is decided (ADR 0273)", () =
     expect(row).toContain("approvalDoingLine(t, name, approvalDoing(t, request, i18n.language), i18n.language)");
   });
 
+  test("only an approval addressed to me asks for my approval", async () => {
+    const t = await translator("pt-BR");
+    const request = approval({ id: "merge", canDecide: true });
+    expect(askKindWords(t, "approval", approvalAsksMe(request))).toBe("Pede sua aprovação");
+    expect(askKindWords(t, "approval", approvalAsksMe(request, true))).toBe("Pede aprovação");
+    expect(askKindWords(t, "approval", approvalAsksMe({ canDecide: false }))).toBe("Pede aprovação");
+  });
+
   test("the request shows its reason before the decision and keeps its risk and details on its sheet", () => {
     const cards = read("chat/cards.tsx");
     const ask = fn(cards, "ApprovalAsk");
     expect(cards).not.toContain("ExpiryLine");
     expect(ask).not.toMatch(/\bheadless\b/);
-    expect(ask).toContain("mine={a.canDecide}");
     // The service's mark at the text's size, on the line of where it acts, and only for a connector.
     expect(ask).toContain("mark: where.marked ? <ApprovalMark approval={a} size={WHERE_MARK} bare /> : null,");
     expect(ask).toContain("where: where.card,");

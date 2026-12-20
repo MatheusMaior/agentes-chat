@@ -17,6 +17,7 @@ import os from "node:os";
 import path from "node:path";
 import type { BrowserCaptureMark, DesktopLookReply } from "@agenteschat/adapters";
 import { observationOf } from "../../src/desktop/surface";
+import { DEFAULT_JEV_MODEL } from "../../src/jev-key";
 import {
   checkCondition,
   createTargetCache,
@@ -220,7 +221,7 @@ requireKey("TYPESAFE_API_KEY");
 const log = newJudgeLog();
 const judge = jevJudge(log);
 const report: Record<string, unknown> = {
-  model: process.env.JEV_VISION_MODEL ?? "jev-preview",
+  model: process.env.JEV_VISION_MODEL ?? DEFAULT_JEV_MODEL,
   trials: TRIALS,
   closeUps: CUTTER ?? "none: install ImageMagick (or use macOS) to measure them",
 };

@@ -64,9 +64,9 @@ test("a call in a voice channel: start, the live list, an agent in, the transcri
   expect(list.channels.find((c) => c.id === room.id)?.voice).toBe(true);
   const res = await callIn(owner, orgId, room.id);
   expect(res.status).toBe(200);
-  const { call, join } = (await res.json()) as { call: { id: string; kind: string }; join: { url: string } };
+  const { call, join } = (await res.json()) as { call: { id: string; kind: string }; join: { kind: string } };
   expect(call.kind).toBe("channel");
-  expect(join.url).toStartWith("wss://");
+  expect(join.kind).toBe("sfu");
   const live = (await (await owner(`/api/app/organizations/${orgId}/calls/live`)).json()) as { id: string }[];
   expect(live.map((c) => c.id)).toEqual([call.id]);
   const present = await (await owner(`/api/app/organizations/${orgId}/calls/presence`)).json();
@@ -125,7 +125,15 @@ test("a call in a voice channel: start, the live list, an agent in, the transcri
     method: "PATCH",
     json: { cameraScene: null },
   });
-  expect(((await reset.json()) as { cameraScene: string }).cameraScene).toBe(fallback as string);
+  const back = (await reset.json()) as { cameraScene: string; shareOffice: boolean };
+  expect(back.cameraScene).toBe(fallback as string);
+  // Sharing an office with teammates: on until someone turns it off.
+  expect(back.shareOffice).toBe(true);
+  const alone = await owner(`/api/app/organizations/${orgId}/agents/${agentId}`, {
+    method: "PATCH",
+    json: { shareOffice: false },
+  });
+  expect(((await alone.json()) as { shareOffice: boolean }).shareOffice).toBe(false);
   const left = await owner(`/api/app/organizations/${orgId}/calls/${call.id}/leave`, { json: {} });
   expect(left.status).toBe(204);
   const after = (await (await owner(`/api/app/organizations/${orgId}/calls/${call.id}`)).json()) as { state: string };
@@ -134,7 +142,6 @@ test("a call in a voice channel: start, the live list, an agent in, the transcri
 
 test("an sfu call's media steps: open with the device's offer, bounded SDP, and nothing for an outsider", async () => {
   const voice = createFakeVoiceService();
-  voice.joinKind = "sfu";
   const { server, owner, orgId, channelId } = await start(voice);
   const started = (await (await callIn(owner, orgId, channelId)).json()) as {
     call: { id: string };
@@ -156,6 +163,19 @@ test("an sfu call's media steps: open with the device's offer, bounded SDP, and 
   expect(huge.status).toBe(400);
   const wrongType = await media(owner, { op: "answer", sessionId: body.sessionId, answer: offer });
   expect(wrongType.status).toBe(400);
+  // My raised hand rides my state, and the list everyone follows carries it.
+  const state = { op: "state", sessionId: body.sessionId, mic: true, camera: false, screen: false };
+  const up = await media(owner, { ...state, hand: 1_765_000_000_000 });
+  const upList = (await up.json()) as { marks: Record<string, { hand: number | null }> };
+  expect(Object.values(upList.marks)).toEqual([{ hand: 1_765_000_000_000 }]);
+  const down = (await (await media(owner, { ...state, hand: null })).json()) as typeof upList;
+  expect(Object.values(down.marks)).toEqual([{ hand: null }]);
+  expect((await media(owner, { ...state, hand: -1 })).status).toBe(400);
+  // Anyone in the call may turn an agent's camera off or on.
+  const camera = { op: "agent_camera", sessionId: body.sessionId, agentId: crypto.randomUUID(), on: false };
+  expect(await (await media(owner, camera)).json()).toEqual({ op: "agent_camera" });
+  expect(voice.mediaSteps.at(-1)).toMatchObject({ op: "agent_camera" });
+  expect((await media(owner, { ...camera, agentId: "not-an-id" })).status).toBe(400);
   const gone = await media(owner, { op: "state", sessionId: "lost", mic: true, camera: false, screen: false });
   expect(gone.status).toBe(409);
   expect(await errorCode(gone)).toBe("call.media_gone");

@@ -97,19 +97,26 @@ export function shotsOf(rows: Row[], only?: string) {
  * shot that starts the app cold (a sheet, one marked cold, the one after a sheet, another world) takes about two and a
  * half links into the running app.
  */
-export function shardOf<S extends { world: string; sheet?: true; cold?: true }>(list: S[], k: number, n: number) {
+export function shardOf<S extends { world: string; sheet?: true; cold?: true; after?: true }>(
+  list: S[],
+  k: number,
+  n: number,
+) {
   const weight = list.map((s, i) => {
     const before = list[i - 1];
     return s.sheet || s.cold || before?.sheet || before?.world !== s.world ? 5 : 2;
   });
   const total = weight.reduce((a, b) => a + b, 0);
   let at = 0;
-  return list.filter((_, i) => {
+  const parts: number[] = [];
+  for (const [i, s] of list.entries()) {
     const w = weight[i] as number;
     const middle = at + w / 2;
     at += w;
-    return Math.min(n, Math.floor((middle / total) * n) + 1) === k;
-  });
+    // A shot reached from the one before it goes in that one's part: on its own it would open cold and miss it.
+    parts.push(s.after && i > 0 ? (parts[i - 1] as number) : Math.min(n, Math.floor((middle / total) * n) + 1));
+  }
+  return list.filter((_, i) => parts[i] === k);
 }
 
 /** `k/n` (1 ≤ k ≤ n), or null. */

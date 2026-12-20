@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { ACCESSORIES } from "@agenteschat/ui/agent/engine";
 import { INK_ALPHAS, inkOrbitCells, orbitCells, orbitHead, RING, stopBreath } from "../src/agent/orbit";
-import { agentLayout, framedByDefault, framedLayout, memberLayout, poseFor, seedOf } from "../src/agent/poses";
+import { agentLayout, framedByDefault, framedLayout, memberLayout, nodded, poseFor, seedOf } from "../src/agent/poses";
 
 test("run: writing eyes", () => {
   expect(poseFor("run", 1, 0.5).writing).toBe(true);
@@ -113,4 +113,14 @@ test("the stop square breathes 1 → 0.6 → 1 every 1.6 s, solid when still", (
 test("sleep: rest's closed eyes (the zz are drawn over it)", () => {
   expect(poseFor("sleep", 3, 1, true)).toEqual(poseFor("rest", 3, 1, true));
   expect(poseFor("sleep", 3, 1).expression).toBe("closed");
+});
+
+test("a call's nod: the head dips and comes back, then the pose is as it was; none with reduced motion", () => {
+  const base = poseFor("idle", 3, 1, true);
+  const nod = { at: 10, amp: 0.15 };
+  const dip = nodded(base, 10.15, nod);
+  expect(dip.turn?.[1] ?? 0).toBeGreaterThan(base.turn?.[1] ?? 0);
+  expect(nodded(base, 12, nod)).toEqual(base);
+  expect(nodded(base, 10.15, nod, true)).toBe(base);
+  expect(nodded(base, 10.15, undefined)).toBe(base);
 });

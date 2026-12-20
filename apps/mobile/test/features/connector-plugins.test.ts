@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Agent, ConnectorDef, PluginInstall, PluginRecipe } from "@agenteschat/client";
 import { connectedItems } from "@agenteschat/client/lib/connected";
-import { catalogShelves, suggestionsOf } from "../../src/features/connectors/logic";
+import { catalogShelves, searchStore, suggestionsOf } from "../../src/features/connectors/logic";
 import {
   defaultPluginAgent,
   deviceStage,
@@ -11,9 +11,9 @@ import {
   pluginAgents,
   pluginOfKey,
   pluginTiles,
-  searchPlugins,
   xReturnSearch,
 } from "../../src/features/connectors/plugins";
+import { translator } from "./fixtures";
 
 /*
  * Plugins (ADR 0280) in the phone's Conectores, as on the web: in the store beside the catalog's services, installed
@@ -126,12 +126,15 @@ describe("plugins in the store", () => {
     ]);
   });
 
-  test("search over a plugin's id and its words", () => {
-    const tiles = pluginTiles([recipe("x-api"), recipe("telegram")], []);
-    const shown = (p: (typeof tiles)[number]) => (p.recipe.id === "x-api" ? "X API posts" : "Telegram bot");
-    expect(searchPlugins(tiles, "bot", shown).map((p) => p.id)).toEqual(["plugin:telegram"]);
-    expect(searchPlugins(tiles, "  X-API ", shown).map((p) => p.id)).toEqual(["plugin:x-api"]);
-    expect(searchPlugins(tiles, "", shown)).toHaveLength(2);
+  test("search: the store's ranking over a plugin's name, key and words, and the brand's other names", async () => {
+    const en = await translator("en");
+    const exists = (key: string) => (en as unknown as (k: string) => string)(key) !== key;
+    const rows = pluginTiles([recipe("x-api"), recipe("telegram")], []).map((p) => ({ def: p }));
+    const found = (query: string) => searchStore(en, exists, rows, query).map((r) => r.def.id);
+    expect(found("bot")).toEqual(["plugin:telegram"]);
+    expect(found("  X-API ")).toEqual(["plugin:x-api"]);
+    expect(found("twitter")).toEqual(["plugin:x-api"]);
+    expect(found("")).toEqual([]);
   });
 });
 

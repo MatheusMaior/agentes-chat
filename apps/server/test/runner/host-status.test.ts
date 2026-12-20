@@ -106,6 +106,16 @@ test("tools disable: writes the organization's access.tools, leaving the machine
   expect(after.output).toContain("desktop off");
 });
 
+test("tools disable takes several tools at once; an unknown one among them changes nothing", async () => {
+  const home = hostHome([{ id: "org-a", name: "Acme" }]);
+  const bad = await runner(home, "tools", "disable", "desktop", "nope");
+  expect(bad.exit).toBe(1);
+  expect(readOrg(home, "org-a").access?.tools.desktop).not.toBe(false);
+  const r = await runner(home, "tools", "disable", "desktop", "terminal");
+  expect(r.exit).toBe(0);
+  expect(readOrg(home, "org-a").access.tools).toMatchObject({ desktop: false, terminal: false });
+});
+
 test("two organizations: tools needs --org and lists them; the one it names is the one written", async () => {
   const home = hostHome([
     { id: "org-a", name: "Acme" },

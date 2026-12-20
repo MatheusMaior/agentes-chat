@@ -166,12 +166,15 @@ export function ReachChooser({
   control,
   apply: applyLabel,
   done,
+  cancel = true,
 }: {
   local: LocalServerStatus;
   control: ReachControl;
-  /** The button's words: "Turn on" while reach is off, else "Use this". */
+  /** The button's words: "Turn on access" while reach is off, else "Use this". */
   apply: string;
   done: () => void;
+  /** Cancel beside it: off where the picker is the screen's way on (reach off, nothing else to show there). */
+  cancel?: boolean;
 }) {
   const { t } = useTranslation();
   const host = useHost();
@@ -216,17 +219,19 @@ export function ReachChooser({
         onSubmit={() => void apply(way)}
       />
       <div className="dk-sx__chooseacts">
-        <Button
-          size="sm"
-          disabled={control.reaching}
-          onClick={() => {
-            // What it said about this choice goes with it.
-            control.clear();
-            done();
-          }}
-        >
-          {t("desktop.common.cancel")}
-        </Button>
+        {cancel && (
+          <Button
+            size="sm"
+            disabled={control.reaching}
+            onClick={() => {
+              // What it said about this choice goes with it.
+              control.clear();
+              done();
+            }}
+          >
+            {t("desktop.common.cancel")}
+          </Button>
+        )}
         <Button
           size="sm"
           variant="primary"
@@ -277,7 +282,7 @@ export function fixLabel(t: TFunction, fix: EssentialFix, mac: MacGrants | null,
     case "restartServer":
       return t("desktop.server.restart");
     case "systemSettings":
-      return t("desktop.prepare.openSettings");
+      return t(fix.page === "energy" ? "desktop.server.keepPowerOpen" : "desktop.server.keepAutoLoginOpen");
     default:
       return t("desktop.settings.essentials.turnOn");
   }

@@ -5,7 +5,7 @@ setupDom();
 
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { messageLink } from "@/components/MessageMore";
-import { copyText, type MenuEntry, setMenuLook, tidy, toSystem } from "@/lib/context-menu";
+import { copyText, keepsSystemMenu, type MenuEntry, setMenuLook, tidy, toSystem } from "@/lib/context-menu";
 import { createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
@@ -235,5 +235,19 @@ describe("the Mac's menu bar", () => {
     await act(async () => win().__agentesMenu?.("goTasks"));
     await settle(4);
     expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/issues`);
+  });
+});
+
+describe("where the browser keeps its own menu", () => {
+  test("a picture or a video inside something with its own menu (a call's tile) gets that menu; elsewhere the browser's", () => {
+    document.body.innerHTML =
+      '<div data-own-menu><img alt="" id="face"><video id="camera"></video><input id="field"></div><img alt="" id="photo">';
+    const at = (id: string) => document.getElementById(id);
+    expect(keepsSystemMenu(at("face"))).toBe(false);
+    expect(keepsSystemMenu(at("camera"))).toBe(false);
+    // Typing keeps spelling and paste wherever it is.
+    expect(keepsSystemMenu(at("field"))).toBe(true);
+    expect(keepsSystemMenu(at("photo"))).toBe(true);
+    document.body.innerHTML = "";
   });
 });

@@ -1,7 +1,7 @@
 /**
- * Agents' faces in a call (ADR 0297): the voice service sends small events (topic `face`) and captions (topic
- * `captions`) as data packets from each agent's participant; each device draws the faces itself. This file reads the
- * packets, keeps each agent's face state, and turns "look at that person" into a direction in this device's layout.
+ * Agents' faces in a call (ADR 0297): the voice service sends small events and captions for each agent; each device
+ * draws the faces itself. This file reads the events, keeps each agent's face state, and turns "look at that person"
+ * into a direction in this device's layout.
  */
 import { type CameraReaction, isCameraReaction } from "@agenteschat/ui/camera/catalog";
 
@@ -11,7 +11,12 @@ export type FaceEvent =
   | { k: "speak"; p: "pre" | "start" | "end" }
   | { k: "expr"; e: "happy"; ms: number }
   /** A reaction to what was said, played on the agent's camera (`CAMERA_REACTIONS`). */
-  | { k: "react"; r: CameraReaction };
+  | { k: "react"; r: CameraReaction }
+  /**
+   * It walks over to the desk of `to` (an identity) in their shared office from `at` (ms since the epoch), or, `to`
+   * null, starts back to its own: an agent asking another in the call (`camera/office.ts`).
+   */
+  | { k: "walk"; to: string | null; at: number };
 
 export interface Caption {
   id: string;
@@ -21,11 +26,6 @@ export interface Caption {
   final: boolean;
   lang: string | null;
 }
-
-export const FACE_TOPIC = "face";
-/** A person's ask to turn an agent's camera on or off (`{ agentId, on }`), heard by the voice service. */
-export const CAMERA_TOPIC = "camera";
-export const CAPTIONS_TOPIC = "captions";
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -45,6 +45,12 @@ export function parseFaceEvent(raw: unknown): FaceEvent | null {
         : null;
     case "react":
       return isCameraReaction(raw.r) ? { k: "react", r: raw.r } : null;
+    case "walk":
+      return (raw.to === null || (typeof raw.to === "string" && raw.to.startsWith("a:"))) &&
+        typeof raw.at === "number" &&
+        Number.isFinite(raw.at)
+        ? { k: "walk", to: raw.to, at: raw.at }
+        : null;
     default:
       return null;
   }
@@ -63,15 +69,6 @@ export function parseCaption(raw: unknown): Caption | null {
   };
 }
 
-/** A data packet's bytes as JSON (null when not JSON). */
-export function packetJson(bytes: Uint8Array): unknown {
-  try {
-    return JSON.parse(new TextDecoder().decode(bytes));
-  } catch {
-    return null;
-  }
-}
-
 export interface FaceState {
   /** Whom it looks at (an identity), null when away. */
   gaze: string | null;
@@ -84,9 +81,22 @@ export interface FaceState {
   happyUntil: number;
   /** The last reaction and when it came (ms); `key` grows on each, so the same one twice plays twice. */
   reaction: { id: CameraReaction; key: number; at: number } | null;
+  /** Its walk to another agent's desk in their shared office: when it set off and started back (ms), on this clock. */
+  walk: { to: string; at: number; back: number | null } | null;
 }
 
-export const FACE_IDLE: FaceState = { gaze: null, nodKey: 0, nodAmp: 0, speak: null, happyUntil: 0, reaction: null };
+export const FACE_IDLE: FaceState = {
+  gaze: null,
+  nodKey: 0,
+  nodAmp: 0,
+  speak: null,
+  happyUntil: 0,
+  reaction: null,
+  walk: null,
+};
+
+/** How far the voice service's clock may be from this device's before its time is taken as "now". */
+const CLOCK_SKEW_MS = 5000;
 
 export function applyFaceEvent(state: FaceState, event: FaceEvent, now: number): FaceState {
   switch (event.k) {
@@ -100,6 +110,12 @@ export function applyFaceEvent(state: FaceState, event: FaceEvent, now: number):
       return { ...state, happyUntil: now + event.ms };
     case "react":
       return { ...state, reaction: { id: event.r, key: (state.reaction?.key ?? 0) + 1, at: now } };
+    case "walk": {
+      // Every device draws the walk from the same start; a device whose clock is far off draws it from when it heard.
+      const at = Math.abs(event.at - now) < CLOCK_SKEW_MS ? event.at : now;
+      if (event.to) return { ...state, walk: { to: event.to, at, back: null } };
+      return state.walk && state.walk.back === null ? { ...state, walk: { ...state.walk, back: at } } : state;
+    }
   }
 }
 

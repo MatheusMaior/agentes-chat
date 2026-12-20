@@ -1,6 +1,7 @@
 import type { PubSub } from "@agenteschat/adapters";
 import { planState, planWindows, windowReadAt } from "@agenteschat/ui/plan-state";
-import { ago, zoneOf } from "./context";
+import { zoneOf } from "./context";
+import { ago } from "./format";
 import { defaultAccountLabel } from "./machine-accounts";
 import { place } from "./places";
 import { type AgentPlanUsageView, type ApiAgentUsage, agentUsageFor, type PlanAccountUsage } from "./plan-usage";

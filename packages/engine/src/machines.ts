@@ -1075,6 +1075,14 @@ async function machineViews(db: Database, actorId: string, orgId: string, only?:
             chromeForTesting: m.executors.browser.chromeForTesting === true,
           }
         : null,
+      /** Whether the agents' desktops can run there (protocol 18, ADR 0058); null when its runner doesn't say. */
+      desktop: m.executors?.desktop
+        ? {
+            available: m.executors.desktop.available,
+            reason: m.executors.desktop.reason ?? null,
+            code: m.executors.desktop.code ?? null,
+          }
+        : null,
       /** Whether agents can use their desktops there (protocol 21, ADR 0062); null when its runner doesn't say. */
       desktopUse: m.executors?.desktopUse
         ? {

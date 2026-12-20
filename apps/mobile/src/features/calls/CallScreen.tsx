@@ -1,5 +1,5 @@
 import { useChannelMembers, useChannels, useStageLinger } from "@agenteschat/client";
-import { fitTiles, raisedHands } from "@agenteschat/client/lib/call-grid";
+import { fitSquares, raisedHands } from "@agenteschat/client/lib/call-grid";
 import { callInvitees } from "@agenteschat/client/lib/call-invite";
 import { myCaptionPending } from "@agenteschat/client/lib/call-room";
 import { RING_EVERY_MS } from "@agenteschat/client/lib/call-sounds";
@@ -24,7 +24,6 @@ import {
   Button,
   haptics,
   IconButton,
-  InkOrbit,
   Notice,
   SheetSurface,
   Text,
@@ -35,9 +34,12 @@ import {
 } from "@/ui";
 import { goBack, router } from "@/ui/navigation";
 import { SPACE } from "@/ui/rhythm";
+import { SHEET_TOP } from "@/ui/Sheet";
+import { RecordingBars } from "../chat/LiveRows";
 import { Face } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
 import { useDirectory, useMeId, useOrgId } from "../shared/hooks";
+import { agentLook } from "../shared/logic";
 import { pickOne, showActionSheet } from "../shared/PickerSheet";
 import { CallWorkView, useStageWork } from "./CallWork";
 import { useCallPlace, useJoinCall } from "./entry";
@@ -47,6 +49,7 @@ import {
   callerOf,
   identityOf,
   inCall,
+  officeViewsOf,
   ringsHere,
   stageTiles,
   type Tile,
@@ -54,6 +57,7 @@ import {
   tileActions,
   tilesOf,
   voiceBackOn,
+  walksKey,
 } from "./logic";
 import { CallTile, RoundControl } from "./parts";
 import { useCall, useCalls } from "./queries";
@@ -61,6 +65,7 @@ import { RecordingMark, useRecordingControl, useRecordingJoinNotice } from "./Re
 import { isCapturing, liveRecordingOf } from "./recording";
 import {
   type CallSession,
+  flipCamera,
   forgetCall,
   leaveCall,
   markActive,
@@ -69,6 +74,7 @@ import {
   setAgentCamera,
   setCamera,
   setCaptions,
+  setDeafened,
   setHand,
   setMic,
   setSpeaker,
@@ -306,11 +312,26 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
   const [box, setBox] = useState({ width: 0, height: 0 });
   const [tipFor, setTipFor] = useState<string | null>(null);
   const tiles = useMemo(() => tilesOf(call, session.members, meId), [call, session.members, meId]);
+  // Shared offices on camera: rebuilt only when a walk, a room or who speaks changes, not on every face event.
+  const walks = walksKey(session.faces);
+  const offices = useMemo(
+    () =>
+      officeViewsOf(
+        tiles,
+        (x) => {
+          const agent = dir.anyAgent(x.id);
+          return { scene: x.scene ?? agent?.cameraScene, color: agentLook(agent).color };
+        },
+        JSON.parse(walks),
+        call ? Date.parse(call.startedAt) : 0,
+      ),
+    [tiles, walks, dir, call],
+  );
+  const hands = raisedHands(tiles).map((x) => x.identity);
   const work = useStageWork(useStageLinger(call));
   // The tiles as big as the stage allows, six at most: a "+N" tile stands for the rest.
   const { shown, more } = useMemo(() => stageTiles(tiles), [tiles]);
-  const tileWidth =
-    box.width > 0 ? fitTiles(box, shown.length + (more.length ? 1 : 0), { ratio: 1, gap: SPACE[2] }).width : 0;
+  const tileWidth = box.width > 0 ? fitSquares(box, shown.length + (more.length ? 1 : 0), SPACE[2]).width : 0;
   const hasAgent = tiles.some((x) => x.kind === "agent");
   const { org } = useOrg();
   const captions = session.captions ? session.captionLines : [];
@@ -431,7 +452,12 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
   const people = async () => {
     markActive();
     const row = (tile: Tile, section: string, key: string) => {
-      const sub = [tile.kind === "agent" ? t("call.page.agent") : null, tile.muted ? t("call.micOff") : null]
+      const place = key.startsWith("hand:") ? hands.indexOf(tile.identity) + 1 : 0;
+      const sub = [
+        place ? t("call.roster.handPlace", { place }) : null,
+        tile.kind === "agent" ? t("call.page.agent") : null,
+        tile.muted ? t("call.micOff") : null,
+      ]
         .filter(Boolean)
         .join(", ");
       return {
@@ -469,7 +495,16 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
           label: handUp ? t("call.tile.lowerHand") : t("call.raiseHand"),
           leading: { kind: "icon", name: "hand" },
         },
+        {
+          key: "deafen",
+          label: session.deafened ? t("call.voice.undeafen") : t("call.voice.deafen"),
+          leading: { kind: "icon", name: session.deafened ? "sound" : "mute" },
+        },
         { key: "invite", label: t("mobile.phoneCall.inviteAgent"), leading: { kind: "icon", name: "plus" } },
+        // The phone's side of the web's camera panel: which camera, while it is on (its own tile is the preview).
+        ...(session.camera
+          ? [{ key: "flip", label: t("mobile.plus.flip"), leading: { kind: "icon" as const, name: "replay" as const } }]
+          : []),
         ...(hasAgent
           ? [
               {
@@ -493,8 +528,10 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
       ],
     });
     if (key === "hand") void setHand(!handUp);
+    if (key === "deafen") void setDeafened(!session.deafened);
     if (key === "record") record.toggle();
     if (key === "invite") void invite();
+    if (key === "flip") void flipCamera();
     if (key === "captions") setCaptions(!session.captions);
     if (key === "chat") openChat();
   };
@@ -510,12 +547,15 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
       width={size}
       face={session.faces[tile.identity]}
       viewer={session.me}
+      backCamera={session.facing === "environment"}
       still={reduced}
       dropped={callDropOf(session.status)}
       silenced={session.silenced.includes(tile.identity)}
       onCapped={setTipFor}
       onMenu={() => tileMenu(tile)}
       onWatch={(agentId) => router.push(`/computer/${agentId}`)}
+      handPlace={hands.indexOf(tile.identity) + 1}
+      office={offices.get(tile.identity) ?? null}
     />
   );
   const tipName = tipFor ? (dir.anyAgent(tipFor)?.name ?? "") : "";
@@ -664,7 +704,8 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
                   <Text variant="subhead" style={styles.captionName}>
                     {t("mobile.phoneCall.you")}
                   </Text>
-                  <InkOrbit size={12} />
+                  {/* The voice's bars, not a loader: nothing loads, I am speaking. */}
+                  <RecordingBars color={colors.muted} />
                 </View>
               </View>
             ) : null}
@@ -733,7 +774,8 @@ const styles = StyleSheet.create({
   ringOut: { ...StyleSheet.absoluteFill, borderWidth: 2, borderRadius: RING_FACE * 0.3 },
   ringOutAgent: { borderBottomLeftRadius: RING_FACE * 0.09 },
   ringActions: { flexDirection: "row", justifyContent: "space-around", paddingBottom: SPACE[8] },
-  stage: { flex: 1, paddingHorizontal: SPACE[4], gap: SPACE[3] },
+  // The sheet's grabber (Android's handle band) sits over the top: the title starts below it.
+  stage: { flex: 1, paddingTop: SHEET_TOP, paddingHorizontal: SPACE[4], gap: SPACE[3] },
   head: { flexDirection: "row", alignItems: "center", gap: SPACE[2] },
   title: { flex: 1, minWidth: 0 },
   subline: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", alignItems: "center", gap: SPACE[3] },

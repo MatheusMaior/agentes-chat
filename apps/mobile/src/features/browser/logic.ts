@@ -39,6 +39,7 @@ export function stepText(
   const tool = s.tool.replace(/^mcp__agentes__/, "");
   const words = screen === "desktop" ? "desktop.watch.step" : "browser.watch.step";
   const open = screen === "desktop" ? "desktop_open" : "browser_open";
+  if (tool === "browser_solve") return t("browser.watch.step.browser_solve");
   if (tool === open) return s.detail ? t(`${words}.${open}`, { detail: s.detail }) : t(`${words}.${open}_plain`);
   const key = `${words}.${tool}`;
   const text = t(key);

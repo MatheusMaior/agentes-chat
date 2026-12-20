@@ -132,6 +132,8 @@ export interface BrowserStep {
   tool: string;
   detail: string | null;
   running: boolean;
+  /** Only an automatic verification's attempt id, never its token or provider response. */
+  captchaAttemptId?: string;
   since?: number;
 }
 
@@ -145,6 +147,7 @@ export function browserSteps(work: LiveWork[] | undefined): BrowserStep[] {
             // A computer brain's call carries the bridge's prefix (`mcp__agentes__browser_open`).
             tool: w.tool.replace(/^mcp__agentes__/, ""),
             detail: w.detail,
+            ...(w.captchaAttemptId ? { captchaAttemptId: w.captchaAttemptId } : {}),
             running: w.running,
             ...(w.since ? { since: w.since } : {}),
           },
@@ -194,6 +197,7 @@ export function screenSteps(work: LiveWork[] | undefined): ScreenStep[] {
         tool: w.tool.replace(/^mcp__agentes__/, ""),
         detail: w.detail,
         running: w.running,
+        ...(w.captchaAttemptId ? { captchaAttemptId: w.captchaAttemptId } : {}),
         ...(w.since ? { since: w.since } : {}),
         screen,
       },

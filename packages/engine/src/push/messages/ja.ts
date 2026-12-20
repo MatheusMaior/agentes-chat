@@ -29,6 +29,8 @@ export const strings: Partial<PushStrings> = {
   agentUnreachedBody: "このエージェントと話せるのは、一緒に働く人だけです。タップして許可できます。",
   routineStalledTitle: "ルーティンがコンピューターを待っています",
   routineStalledBody: (c) => `${c} が戻ると実行されます。`,
+  routinesStalledTitle: (n) => `${n}件のルーティンがコンピューターを待っています`,
+  routinesStalledBody: (c) => `${c} が戻ると実行されます。`,
   routineWaitingPlanTitle: "ルーティンがプランのリセットを待っています",
   routineWaitingPlanBody: "プランがリセットされると実行されます。",
   planResetUnknownTitle: (p) => `${p} から上限のリセット時刻が届いていません`,

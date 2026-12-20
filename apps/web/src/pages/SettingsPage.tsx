@@ -89,6 +89,7 @@ import { EndpointForm } from "@/components/ai/EndpointForm";
 import { WhoPicksSection } from "@/components/ai/Jev";
 import { usePlanHold } from "@/components/ai/plan-hold";
 import { BillingLinkButton } from "@/components/BillingLinkButton";
+import { CaptchaRecoverySwitch } from "@/components/CaptchaSettings";
 import { ConnectorsSection } from "@/components/Connectors";
 import type { ConnectStart } from "@/components/devices/ConnectDialog";
 import { DevicePage } from "@/components/devices/DevicePage";
@@ -586,6 +587,7 @@ function GeneralSection() {
         {checkRow}
         <WorkspaceApprovalsRow />
         {modeRow}
+        <CaptchaRecoverySwitch />
       </SettingRows>
     </Card>
   );

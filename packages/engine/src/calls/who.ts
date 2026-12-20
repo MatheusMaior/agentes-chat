@@ -14,7 +14,7 @@ const EVERYONE_KEY = "everyone";
 const NOBODY_KEY = "nobody";
 
 const RULES = `How to decide:
-- The lines come from speech recognition: punctuation is missing and names can be misheard. A word that sounds like an agent's name (a near spelling, a nickname, a wrong first letter) is that agent.
+- The lines come from speech recognition: punctuation is missing and names can be misheard. A word that sounds like an agent's name (a near spelling, a nickname, a wrong first letter, an extra or missing letter, the name split in two) is that agent. "Possibly said" (possiblySaid) names the agent whose name was heard in the line: when the line asks or tells something with that sound at its start or end, it is for that agent.
 - Called by name or by role: when the new line asks or tells an agent something, by its name anywhere in the line or by its role ("finance", "infra", "o financeiro", "soporte"), that agent answers. Being called by role counts as being named.
 - To the room, about one agent's job: a question or problem raised to nobody in particular that one agent's role clearly covers goes to that agent.
 - Follow-up: after an agent speaks, the next lines usually carry on with it. A line that names nobody goes to the agent that just spoke when it doubts, corrects, decides, approves or answers what that agent said ("hold on, that one is paid already?", "you mean next week?", "send the email then", "dale, hazlo", "pode sim"), or gives it a detail to act on. A reaction or a conclusion said aloud ("so the bug was ours all along", "ok at least it is fixed"), a bare backchannel ("aham", "ok", "nossa", "kkk") or a remark to another person gets nobody.
@@ -39,6 +39,8 @@ const EXAMPLES: { recent?: string; from: string; line: string; answer: ("Ada" | 
   { from: "Luísa", line: "bora gente rapidinho cada um fala o que fez ontem", answer: [] },
   { from: "Inés", line: "tom tú revisaste el contrato del proveedor", answer: [] },
   { from: "Inés", line: "oye maks se cayó la web otra vez", answer: ["Max"] },
+  { from: "Luísa", line: "hada quanto falta pra fechar o caixa do mês", answer: ["Ada"] },
+  { from: "Tom", line: "a da did the refund go out", answer: ["Ada"] },
   { from: "Luísa", line: "o pessoal da infra consegue ver por que o site tá lento", answer: ["Max"] },
   { recent: "Max: Subo a correção agora ou espero o fim do dia?", from: "Luísa", line: "sobe agora", answer: ["Max"] },
   {
@@ -116,6 +118,8 @@ export interface WhoInput {
   agents: { agentId: string; name: string; role: string }[];
   /** The people in the call, by name. */
   people: string[];
+  /** The agent whose name the voice service heard in the turn, misheard or not ("hada" for Ada). */
+  possiblySaid?: string;
 }
 
 /**
@@ -130,7 +134,8 @@ export function whoPrompt(input: WhoInput) {
   });
   const call = `Agents in the call:\n${rows.join("\n")}\nPeople in the call: ${input.people.join(", ") || "none"}`;
   const recent = input.recent.map((r) => `${r.from}: ${r.text}`).join("\n") || "(nothing yet: this is the first line)";
-  const turn = `Recent lines, oldest first:\n${recent}\n\nNew line from ${input.speaker}: "${input.turn}"\nWhich agents answer the new line?`;
+  const heard = input.possiblySaid ? `\nPossibly said: ${input.possiblySaid}` : "";
+  const turn = `Recent lines, oldest first:\n${recent}\n\nNew line from ${input.speaker}: "${input.turn}"${heard}\nWhich agents answer the new line?`;
   return { call, turn, keys };
 }
 
@@ -170,6 +175,7 @@ export function whoQuestion(input: WhoInput) {
     recent: input.recent.map((r) => `${r.from}: ${r.text}`),
     agents: input.agents.map((a) => ({ name: a.name, role: a.role || null })),
     people: input.people,
+    ...(input.possiblySaid ? { possiblySaid: input.possiblySaid } : {}),
   };
   const question: JudgeQuestion = { type: "choice", instructions: WHO_INSTRUCTIONS, criteria };
   return { state, questions: { to: question }, keys };

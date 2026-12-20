@@ -3,14 +3,16 @@
  * main_window.rs, which checked the request and added the asking page's own `origin` and whether agents
  * may work here for it, `agentsHere`): which of its organizations this computer works for, pairing it with
  * one, reconnecting it, the access requests (the popover), System Settings on a permission the page was refused,
- * the Local Network permission an Android phone over Wi-Fi needs, and on the server here the folder of its files
- * (Storage's "Show the folder"). Rust answers the rest itself (This computer's settings, ADR 0265). The popover
+ * the Local Network permission an Android phone over Wi-Fi needs, on the server here the folder of its files
+ * (Storage's "Show the folder"), and the language the site shows, which the app's own windows follow. Rust answers
+ * the rest itself (This computer's settings, ADR 0265). The popover
  * answers, since it owns the runners. Pairing starts the device-code sign-in with the page's own server; the site confirms the code with its own session
  * and the machine's token stays with the runner. Rust already asked the person (the system's own dialog)
  * before a `connect` gets here.
  */
 
 import type { RunnerTools } from "@agenteschat/adapters/machine-protocol";
+import { type AppLocale, isAppLocale } from "@agenteschat/i18n/locale";
 import { ControlError } from "./client";
 import { filesFolder } from "./local-server";
 import { homeServer } from "./server";
@@ -38,7 +40,9 @@ export type ThisMacRequest =
   /** The page's one way out where macOS refused it something: that permission's own list in System Settings. */
   | { kind: "privacy"; pane: PrivacyPane }
   /** An Android phone pairs over Wi-Fi: the Local Network permission, asked just in time (ADR 0265 §7). */
-  | { kind: "localNetwork" };
+  | { kind: "localNetwork" }
+  /** The language the site shows (the person's account's): the app's windows follow it until one is picked here. */
+  | { kind: "locale"; locale: string };
 
 export type PrefsTab = "folders" | "tools" | "updates" | "servers";
 /** The microphone (a call or a voice message), the camera (a call), the Local Network list (Wi-Fi pairing of a phone). */
@@ -68,6 +72,8 @@ export interface ThisMacDeps {
   openPrivacy?(pane: PrivacyPane): Promise<void>;
   /** The Local Network permission: the system's prompt the first time, System Settings after; absent: refused. */
   localNetwork?(): Promise<void>;
+  /** Keeps the language the site shows, which the app's windows follow; absent: refused. */
+  siteLocale?(locale: AppLocale): void;
   /** The server here's folder (`~/.agentes`), as the app runs it now. */
   localDir(): Promise<string>;
   /** A folder of this computer in Finder or the file manager; rejects when it isn't one. */
@@ -125,6 +131,11 @@ export async function answerThisMac(deps: ThisMacDeps, request: ThisMacRequest):
   if (request.kind === "localNetwork") {
     if (!deps.localNetwork) throw new Error("not_here");
     await deps.localNetwork();
+    return {};
+  }
+  if (request.kind === "locale") {
+    if (!isAppLocale(request.locale) || !deps.siteLocale) throw new Error("not_here");
+    deps.siteLocale(request.locale);
     return {};
   }
   if (request.kind === "files") {

@@ -21,6 +21,26 @@ describe("callSoundsBetween", () => {
     expect(callSoundsBetween(room("connected", ME, "a:ada"), room("connected", ME), ME)).toEqual(["agentLeave"]);
   });
 
+  test("a hand going up rings for everyone, mine too, on the web's members and the phone's marks; down is silent", () => {
+    const hands = (me: number | null, maya: number | null) => ({
+      status: "connected",
+      members: [
+        { identity: ME, hand: me },
+        { identity: "u:maya", marks: { hand: maya } },
+      ],
+    });
+    expect(callSoundsBetween(hands(null, null), hands(null, 1_000), ME)).toEqual(["handRaise"]);
+    expect(callSoundsBetween(hands(null, null), hands(2_000, null), ME)).toEqual(["handRaise"]);
+    expect(callSoundsBetween(hands(null, 1_000), hands(null, 1_000), ME)).toEqual([]);
+    expect(callSoundsBetween(hands(null, 1_000), hands(null, null), ME)).toEqual([]);
+    expect(callSoundsBetween(hands(null, 1_000), hands(null, 5_000), ME)).toEqual(["handRaise"]);
+    // Someone who arrives with a hand already up only makes their arrival's sound.
+    expect(
+      callSoundsBetween(room("connected", ME), { status: "connected", members: [...hands(null, 9).members] }, ME),
+    ).toEqual(["personJoin"]);
+    expect(soundGroupOf("handRaise")).toBe("people");
+  });
+
   test("leaving or the call ending plays its end; a reconnect is no end", () => {
     expect(callSoundsBetween(room("connected", ME), room("idle"), ME)).toEqual(["callEnd"]);
     expect(callSoundsBetween(room("connected", ME), room("ended", ME), ME)).toEqual(["callEnd"]);

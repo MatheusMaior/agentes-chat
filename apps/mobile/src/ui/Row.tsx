@@ -28,6 +28,8 @@ const TITLE = ANDROID ? "body" : "title";
 export interface RowProps {
   leading?: ReactNode;
   title: string;
+  /** Lines the title may take. Zero lets a full question wrap. */
+  titleLines?: number;
   subtitle?: string;
   /** Lines the subtitle may take (default 1). */
   subtitleLines?: number;
@@ -47,6 +49,7 @@ export interface RowProps {
 export function Row({
   leading,
   title,
+  titleLines = 1,
   subtitle,
   subtitleLines = 1,
   meta,
@@ -58,10 +61,10 @@ export function Row({
 }: RowProps) {
   const { colors } = useTheme();
   const fontScale = useFontScale();
-  // A subtitle that wraps or something under it: the leading sits at the top and the meta and chevron on the
+  // Wrapping text or something under it: the leading sits at the top and the meta and chevron on the
   // title's line (centred on the whole row they floated between lines). A title over a one-line subtitle stays centred,
   // as a two-line row is on both systems: on the title's line the lead stood above the words.
-  const tall = subtitleLines > 1 || Boolean(below);
+  const tall = titleLines !== 1 || subtitleLines !== 1 || Boolean(below);
   const line = tall ? textLineOf(TITLE, fontScale) : null;
   // Android: Material's heights, by the lines under the title (none, one, two).
   const under = (subtitle ? 1 : 0) + (below ? 1 : 0);
@@ -105,7 +108,7 @@ export function Row({
         <View style={{ width: LEAD, alignItems: "center", opacity: faded ? FADED : 1 }}>{leading}</View>
       ) : null}
       <View style={{ flex: 1, minWidth: 0, opacity: faded ? FADED : 1 }}>
-        <Text variant={TITLE} numberOfLines={1}>
+        <Text variant={TITLE} numberOfLines={titleLines}>
           {title}
         </Text>
         {subtitle ? (

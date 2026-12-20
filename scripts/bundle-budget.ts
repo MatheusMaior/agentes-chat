@@ -29,9 +29,10 @@ export const BUDGET = {
    * every language, loaded by `/terms` and `/privacy` alone, with the Privacy Policy's product analytics, ADR 0274; 233:
    * and its websites' icons, ADR 0278 §9; 237: and a consumer's right to withdraw, with what the refund page uses;
    * 247: and the Privacy Policy's WhatsApp lines, what the WhatsApp number receives and keeps, ADR 0187; 248: and
-   * their contents folded on a phone, each number in a column of its own, and a server's missing page with its way back).
+   * their contents folded on a phone, each number in a column of its own, and a server's missing page with its way back;
+   * 250: and the Privacy Policy's processors working outside the US, in the regions they operate in).
    */
-  chunk: 248,
+  chunk: 250,
   /**
    * One language's words (loaded with the app, the person's language only; 365: the widgets' six kinds, ADR 0135; 366:
    * an AI account its provider put on hold, a state of its own, and product analytics' note and switch, ADR 0274; 367:

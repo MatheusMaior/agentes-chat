@@ -1,5 +1,5 @@
 import type { WikiPageSummary } from "@agenteschat/client";
-import { parseWikiToken, type TableAlign, tableAt } from "@agenteschat/client/lib/markdown";
+import { headingOf, parseWikiToken, type TableAlign, tableAt } from "@agenteschat/client/lib/markdown";
 import { type WikiFolder, wikiTree } from "@agenteschat/client/lib/wiki";
 import { latestFirst } from "../chats/logic";
 
@@ -223,8 +223,8 @@ export function continueReading(pages: WikiPageSummary[], slugs: string[], count
 export function withoutTitleHeading(body: string, title: string) {
   const lines = body.split("\n");
   const first = lines.findIndex((l) => l.trim() !== "");
-  const heading = first >= 0 ? /^#{1,2}\s+(.+?)\s*#*\s*$/.exec(lines[first] ?? "") : null;
-  if (!heading?.[1] || heading[1].trim().toLowerCase() !== title.trim().toLowerCase()) return body;
+  const heading = first >= 0 ? headingOf(lines[first] ?? "") : null;
+  if (!heading?.title || heading.level > 2 || heading.title.toLowerCase() !== title.trim().toLowerCase()) return body;
   lines[first] = "";
   return lines.join("\n");
 }

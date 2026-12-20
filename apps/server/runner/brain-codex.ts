@@ -8,6 +8,7 @@ import { type CommandProfile, shellWords } from "@agenteschat/adapters/command-p
 import {
   type AgentScope,
   type BrainEffort,
+  type BrainRefusedBy,
   type BrainSpeed,
   type BrainTurnTimings,
   type CodexSandbox,
@@ -147,7 +148,9 @@ export type CodexBrainEvent =
   | { type: "speed_fallback"; message: string }
   | { type: "session_fresh" }
   /** A file a tool of Codex's own made (an image), kept in the agent's folder: the server shows it with the reply. */
-  | { type: "file"; path: string };
+  | { type: "file"; path: string }
+  /** App-server only: what Codex refused on its own (its automatic review, an MCP call it declined), on the trail. */
+  | { type: "refused"; by: BrainRefusedBy; tool: string; label?: string; why?: string };
 
 /** `brain.turn` with `kind: "codex"` (contract: "Runner"). */
 export interface CodexBrainTurnRequest {

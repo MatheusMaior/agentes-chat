@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { renderSound, SAMPLE_RATE, SOUND_STYLES, SOUNDS, wavBytes } from "../src/sfx/synth";
+import { renderSound, SAMPLE_RATE, SOUND_STYLES, SOUNDS, wavBytes, withLeadIn } from "../src/sfx/synth";
 
 describe("synthesized sounds", () => {
   for (const style of SOUND_STYLES)
@@ -53,6 +53,12 @@ describe("synthesized sounds", () => {
     }
   });
 
+  test("a raised hand has its own sound, unlike anyone coming, a mention or a call starting", () => {
+    for (const style of SOUND_STYLES)
+      for (const other of ["personJoin", "agentJoin", "mention", "callStart", "reconnected"] as const)
+        expect(renderSound(style, "handRaise")).not.toEqual(renderSound(style, other));
+  });
+
   test("a WAV: 16-bit mono PCM at the sample rate, the samples after a 44-byte header", () => {
     const samples = new Float32Array([0, 0.5, -1, 1]);
     const bytes = wavBytes(samples);
@@ -65,5 +71,14 @@ describe("synthesized sounds", () => {
     expect(view.getUint32(40, true)).toBe(8);
     expect(bytes.length).toBe(52);
     expect([0, 1, 2, 3].map((i) => view.getInt16(44 + i * 2, true))).toEqual([0, 16384, -32767, 32767]);
+  });
+
+  test("a lead-in: silence first, then the sound whole", () => {
+    const sound = renderSound("tactile", "approved");
+    const led = withLeadIn(sound, 0.04);
+    const lead = Math.round(0.04 * SAMPLE_RATE);
+    expect(led.length).toBe(lead + sound.length);
+    expect(led.subarray(0, lead).every((v) => v === 0)).toBe(true);
+    expect(led.subarray(lead)).toEqual(sound);
   });
 });

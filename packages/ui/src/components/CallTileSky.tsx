@@ -2,7 +2,7 @@ import { useRef } from "react";
 import type { AgentColorName } from "../agent/engine.js";
 import { gradientOf } from "../agent/engine.js";
 import type { SkyOptions } from "../sky/engine";
-import { pixelOf, softTones } from "../sky/math";
+import { callTones, pixelOf } from "../sky/math";
 import { type RippleMode, ripplesField, ripplesMotes } from "../sky/ripples";
 import type { CallTileState } from "./CallTile";
 import { PixelSky } from "./PixelSky";
@@ -29,7 +29,7 @@ function callTileSkyOptions(
   return {
     pixel: 3,
     surface: "--sunken",
-    palette: (surface) => softTones(color, surface),
+    palette: (surface) => callTones(color, surface),
     light: 0,
     base: (u, v, t) => ripplesField(u, v, t, mode, Math.min(1, Math.max(0, level.current)), ratio),
     after:
@@ -48,8 +48,9 @@ function callTileSkyOptions(
 }
 
 /**
- * An agent's call tile backdrop, "voice ripples": a soft sky in the agent's color that follows the theme, rings
- * travelling out from behind the face with its voice, three pixel motes circling it while it thinks (`sky/ripples`).
+ * An agent's call tile backdrop, "voice ripples": a quiet sky in the agent's color that follows the theme
+ * (`callTones`, so its face reads in front), rings travelling out from behind the face with its voice, three pixel
+ * motes circling it while it thinks (`sky/ripples`).
  * One canvas on the shared sky loop: held off screen and while nobody looks, drawn once with reduced motion.
  */
 export function CallTileSky({

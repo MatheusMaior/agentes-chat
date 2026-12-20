@@ -13,16 +13,16 @@ export const SECTION_ORDER: readonly LayerSection[] = ["overview", "folders", "s
 
 /** What decides which sections show. */
 export interface SectionFacts {
-  /** A workspace's agents use this computer (its folders, tools and activity are there to see). */
+  /** A workspace's agents use this computer, so there is activity to show. */
   works: boolean;
   /** The app runs agentes.chat here, or keeps its data to start it again. */
   server: boolean;
 }
 
-/** The sections this computer has now: Overview and App settings always. */
+/** Programs can be installed in Folders and tools before the first workspace is connected. */
 export function sectionsOf(facts: SectionFacts): LayerSection[] {
   return SECTION_ORDER.filter((s) => {
-    if (s === "folders" || s === "activity") return facts.works;
+    if (s === "activity") return facts.works;
     if (s === "server") return facts.server;
     return true;
   });

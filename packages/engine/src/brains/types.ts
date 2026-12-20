@@ -1,6 +1,7 @@
 import type {
   BrainEffort,
   BrainProgressKind,
+  BrainRefusedBy,
   BrainSpeed,
   BrainStallPhase,
   BrainTurnRequest,
@@ -193,6 +194,12 @@ export interface BrainTurn {
   /** Computer brains: a person waits on this turn (the line's first rank); the runner holds a slot for one. */
   personWaiting?: boolean;
   /**
+   * Computer brains: this turn only answers a routine's question about its script, its firing's work done (ADR 0317
+   * §1). It gets our tools and nothing else, so its shell can't act outside the firing's record either: the gateway
+   * keeps those tools to reads and the script (`scriptAnswerAllows`).
+   */
+  scriptAnswer?: true;
+  /**
    * Computer brains: the IANA zone of "Now" in the context (the person's, else the workspace's, a routine's own), which
    * the CLI's clock reads too, so the date it sees is the one the person lives.
    */
@@ -321,6 +328,8 @@ export type BrainEvent =
    * turn goes on in a resumed session (`resumed`), or ends (`brain_stalled`). Kept on the run's trail.
    */
   | { type: "stalled"; phase: BrainStallPhase; tool?: string; label?: string; silentMs: number; resumed: boolean }
+  /** Its CLI refused a call of its own before it ran or reached the bridge (Codex's automatic review). Kept on the trail. */
+  | { type: "refused"; by: BrainRefusedBy; tool: string; label?: string; why?: string }
   /**
    * A call of the brain's own that runs subagents (Claude Code's `Agent`, `Workflow`, ADR 0215) while they work: the
    * subagent's latest call, how many it made, a workflow's agents, `ended` once over. Shown live only.

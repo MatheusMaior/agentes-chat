@@ -21,6 +21,10 @@ export const CallParticipant = z
     voice: z.enum(["on", "capped"]).nullable().openapi({
       description: "Agents only: `capped` once the workspace's voice time for the month is used up; it still listens.",
     }),
+    office: z.string().max(64).nullable().optional().openapi({
+      description:
+        "Agents only: its office group. Agents of one group whose rooms are offices sit in one office on camera; null keeps its own room.",
+    }),
   })
   .extend(CallMedia.shape)
   .openapi("CallParticipant");
@@ -76,23 +80,13 @@ const IceServer = z.object({
 });
 
 export const CallJoin = z
-  .discriminatedUnion("kind", [
-    z.object({
-      kind: z.literal("room"),
-      url: z.string().max(500).openapi({ description: "The media room's address." }),
-      token: z.string().max(4000),
-      expiresAt: Expires,
-    }),
-    z.object({
-      kind: z.literal("sfu"),
-      iceServers: z.array(IceServer).max(20).openapi({ description: "For the device's `RTCPeerConnection`." }),
-      expiresAt: Expires,
-    }),
-  ])
+  .object({
+    kind: z.literal("sfu"),
+    iceServers: z.array(IceServer).max(20).openapi({ description: "For the device's `RTCPeerConnection`." }),
+    expiresAt: Expires,
+  })
   .openapi("CallJoin", {
-    description:
-      "`room`: connect to the media room with `url` and `token`. `sfu`: standard WebRTC, each offer and answer " +
-      "through `POST /calls/{callId}/media/steps`.",
+    description: "Standard WebRTC, each offer and answer through `POST /calls/{callId}/media/steps`.",
   });
 
 /** The voice service's own cap (48 KiB), so a description core lets through is never refused there. */
@@ -146,6 +140,17 @@ export const CallMediaRequest = z
       mic: z.boolean(),
       camera: z.boolean(),
       screen: z.boolean(),
+      hand: z
+        .number()
+        .int()
+        .positive()
+        .max(Number.MAX_SAFE_INTEGER)
+        .nullable()
+        .optional()
+        .openapi({ description: "My raised hand: when it went up (ms since the epoch), null while down." }),
+    }),
+    z.object({ op: z.literal("agent_camera"), sessionId: SessionId, agentId: z.uuid(), on: z.boolean() }).openapi({
+      description: "Turns an agent's camera on or off for everyone in the call.",
     }),
     z.object({ op: z.literal("close"), sessionId: SessionId.optional() }),
   ])
@@ -158,10 +163,20 @@ const CallTrack = z.object({
   muted: z.boolean(),
   layers: z.array(Layer).max(3),
 });
+export const CallMarks = z
+  .object({
+    hand: z.number().nullable().optional().openapi({ description: "When the hand went up (ms), null while down." }),
+    quiet: z.boolean().optional().openapi({ description: "An agent stopped from speaking." }),
+    screen: z.boolean().optional().openapi({ description: "An agent showing its computer's screen." }),
+    camera: z.boolean().optional().openapi({ description: "An agent's camera: on unless turned off." }),
+    scene: z.string().max(64).nullable().optional().openapi({ description: "The room an agent's camera moved to." }),
+  })
+  .openapi("CallMarks");
 const MediaList = {
   version: z.number().int().openapi({ description: "Keep the list with the highest version." }),
   members: z.array(Identity).max(100),
   tracks: z.array(CallTrack).max(300),
+  marks: z.record(Identity, CallMarks).optional().openapi({ description: "Each one's marks, by identity." }),
 };
 
 export const CallMediaResponse = z
@@ -182,6 +197,7 @@ export const CallMediaResponse = z
     z.object({ op: z.literal("answer") }),
     z.object({ op: z.literal("unsubscribe") }),
     z.object({ op: z.literal("layer") }),
+    z.object({ op: z.literal("agent_camera") }),
     z.object({ op: z.literal("close") }),
   ])
   .openapi("CallMediaResponse");

@@ -380,6 +380,7 @@ describe("Jev through OpenRouter (ADR 0073 §9)", () => {
     expect(openRouterJevModel("jev-latest")).toBe("~typesafe/jev-latest");
     expect(openRouterJevModel("jev-preview")).toBe("~typesafe/jev-latest");
     expect(openRouterJevModel("jev-1.14")).toBe("typesafe/jev-1.14");
+    expect(openRouterJevModel("jev-1.16.0")).toBe("typesafe/jev-1.16");
   });
 
   test("OpenRouter's errors say the same about the key as TypeSafe's", async () => {
@@ -415,7 +416,7 @@ describe("Jev through OpenRouter (ADR 0073 §9)", () => {
       state: "ok",
     });
     expect(or.calls.map((c) => [c.url, c.body.model])).toEqual([
-      ["https://openrouter.ai/api/alpha/decisions", "~typesafe/jev-latest"],
+      ["https://openrouter.ai/api/alpha/decisions", "typesafe/jev-1.16"],
     ]);
 
     const refused = jevKey(recorder(401).fetch);

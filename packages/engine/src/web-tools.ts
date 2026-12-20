@@ -9,7 +9,7 @@ import { fetchWebPicture } from "./live/web-pictures";
 import { assertPublicHttpsUrl, outboundFetch, type ResolveHost } from "./net-guard";
 import { outboundRefusal } from "./outbound";
 import { replyThreadOf } from "./runs";
-import type { ToolContext, ToolDefinition, ToolSource } from "./tools/types";
+import { SCRIPT_RESULT_CHARS, type ToolContext, type ToolDefinition, type ToolSource } from "./tools/types";
 import { withoutTrailingSlashes } from "./url-text";
 
 /** The usage rows of web calls (no tokens, no model): readers of model calls leave them out. */
@@ -547,13 +547,17 @@ export function createWebToolSource(deps: WebToolDeps = {}): ToolSource {
         for (const old of recentPages.keys()) if (recentPages.size > RECENT_PAGES) recentPages.delete(old);
       }
       const line = ctx.background && find && !offset && !page.partial ? uniquePageLine(page.text, find) : null;
+      // A routine's script reads the whole text, a JSON answer whole for its `json()` (ADR 0317); a model an excerpt.
+      const whole = ctx.byScript === true && !offset && !find;
       return {
-        content: `Page: ${page.url}\n${pageExcerpt(page.text, offset, find)}`,
+        content: whole ? page.text : `Page: ${page.url}\n${pageExcerpt(page.text, offset, find)}`,
         data: {
           url: page.url,
           status: page.status,
           urls: [asked, page.url],
-          ...(page.partial || (!find && page.text.length > MAX_PAGE_CHARS) ? { partial: true } : {}),
+          ...(page.partial || (!find && page.text.length > (whole ? SCRIPT_RESULT_CHARS : MAX_PAGE_CHARS))
+            ? { partial: true }
+            : {}),
           ...(line ? { widgetLine: line } : {}),
         },
       };

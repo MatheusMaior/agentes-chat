@@ -153,3 +153,90 @@ test("continue: a routine paused near its plan's limit goes on for its owner; a 
   expect(view.state).not.toBe("usage_paused");
   expect(view.usagePause).toBeNull();
 });
+
+test("script: its readers read the code, and only who may change the routine sends it back to its agent", async () => {
+  const { api, routine, orgId, owner } = await withRoutine();
+  const [me] = await t.db.select().from(schema.users).where(eq(schema.users.email, "owner@example.com"));
+  const code = 'export default async function ({ silent }) { return silent("nada novo"); }';
+  await t.db.insert(schema.routineScripts).values({
+    orgId,
+    routineId: routine.id,
+    agentId: String(routine.agentId),
+    code,
+    summary: "Resume o dia sem IA.",
+    status: "active",
+    agreements: 3,
+    promotedAt: new Date(),
+  });
+  const list = (await (await api("/routines")).json()) as { routines: { id: string; script: unknown }[] };
+  expect(list.routines.find((r) => r.id === routine.id)?.script).toMatchObject({
+    status: "active",
+    summary: "Resume o dia sem IA.",
+    agreements: 3,
+    needed: 3,
+    retired: null,
+  });
+  const read = await api(`/routines/${routine.id}/script`);
+  expect(read.status).toBe(200);
+  expect(await read.json()).toMatchObject({ script: { status: "active", code, tools: [] } });
+
+  const ana = await joinByInvitation(t, owner, orgId, "ana@example.com");
+  const refused = await ana(`/api/app/organizations/${orgId}/routines/${routine.id}/script`, { method: "DELETE" });
+  expect(refused.status).toBe(403);
+  expect(await refused.json()).toMatchObject({ error: { code: "routine.editor_only" } });
+
+  const back = await api(`/routines/${routine.id}/script`, { method: "DELETE" });
+  expect(back.status).toBe(200);
+  expect(await back.json()).toMatchObject({
+    id: routine.id,
+    script: { status: "retired", summary: null, retired: { reason: "undone", byUserId: me?.id } },
+  });
+});
+
+test("run history exposes choices without exposing a habit's private cursor or held-back results", async () => {
+  const { api, routine, orgId } = await withRoutine();
+  const at = new Date();
+  const earlier = new Date(at.getTime() - 60_000);
+  const mark = { mode: "active", outcome: "silent", choices: 2 } as const;
+  await t.db.insert(schema.routineRuns).values({
+    orgId,
+    routineId: routine.id,
+    at,
+    createdAt: at,
+    trigger: "schedule",
+    status: "silent",
+    finishedAt: at,
+    script: {
+      ...mark,
+      scriptId: crypto.randomUUID(),
+      calls: 2,
+      ms: 40,
+      pending: { previous: null, readAt: at.toISOString(), state: { private: "private cursor" } },
+    },
+  });
+  await t.db.insert(schema.routineRuns).values({
+    orgId,
+    routineId: routine.id,
+    at: earlier,
+    createdAt: earlier,
+    trigger: "schedule",
+    status: "reported",
+    finishedAt: earlier,
+    script: {
+      mode: "shadow",
+      outcome: "report",
+      scriptId: crypto.randomUUID(),
+      calls: 1,
+      ms: 40,
+      message: "unconfirmed message",
+      data: { label: "held result" },
+    },
+  });
+  const history = await api(`/routines/${routine.id}/runs`);
+  expect(history.status).toBe(200);
+  const { runs } = (await history.json()) as { runs: { script: unknown }[] };
+  expect(runs.map((r) => r.script)).toEqual([mark, { mode: "shadow", outcome: "report" }]);
+  const list = (await (await api("/routines")).json()) as { routines: { lastRun: { script: unknown } }[] };
+  expect(list.routines[0]?.lastRun.script).toEqual(mark);
+  expect(JSON.stringify(list)).not.toMatch(/private cursor|unconfirmed message|held result/);
+});

@@ -85,10 +85,11 @@ describe("a message's text has room by what each block follows", () => {
     // Semibold on iOS, Material's medium on Android, which has no semibold: bold words and mentions, and the pills in the
     // words (a message's, a file's, an id's, a known site's address), raw text the kit's own text never reaches.
     expect(spans).toContain("bold: { fontWeight: weightOn(os, weights.semibold) },");
-    for (const file of ["IdRefText", "FileRefText", "MessageRefText"])
+    for (const file of ["IdRefText", "FileRefText"])
       expect(src(`features/chat/${file}.tsx`)).toContain(
         "ref: { fontWeight: weightOn(os, weights.semibold), borderRadius: 4 },",
       );
+    expect(src("ui/InlineChip.tsx")).toContain("fontWeight: weightOn(os, weights.semibold),");
     expect(src("features/chat/LinkPillText.tsx")).toContain(
       "pill: { fontWeight: weightOn(os, weights.semibold), borderRadius: 4 },",
     );

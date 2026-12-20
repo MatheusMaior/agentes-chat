@@ -176,7 +176,7 @@ export const legalId: Partial<Record<LegalKind, LegalDocument>> = {
       "Apa yang kami kumpulkan, apa yang dikirim agen dan ke mana, siapa yang dapat melihat ruang kerja Anda, dan hak-hak yang Anda miliki.",
     courtesy:
       "Dokumen ini adalah terjemahan yang disediakan semata-mata untuk kemudahan. Apabila terdapat perbedaan dengan versi bahasa Inggris, versi bahasa Inggris yang berlaku.",
-    updated: "2026-12-09",
+    updated: "2026-12-17",
     sections: [
       {
         id: "overview",
@@ -311,7 +311,7 @@ export const legalId: Partial<Record<LegalKind, LegalDocument>> = {
         id: "transfers",
         heading: "9. Transfer internasional",
         blocks: [
-          "Aplikasi kami dan basis datanya berjalan di Amerika Serikat, dan penyedia yang disebutkan dalam kebijakan ini memproses data di Amerika Serikat, kecuali penyedia model dan layanan yang terhubung yang dipilih oleh ruang kerja, serta perusahaan tempat mereka meneruskan pemanggilan, yang dapat memproses data di negara lain berdasarkan ketentuannya sendiri, dan kecuali DuckDuckGo, GIPHY, DeepInfra, Inc., Meta, Team Cymru, registri domain suatu email, penyedia proksi kami, layanan push dari pembuat peramban Anda, dan penyedia penyimpanan kami, yang lokasinya tidak kami nyatakan. Penyedia model asisten AI kami (Bagian 5) memproses data di Amerika Serikat, dan di negara lain ketika penyedia tersebut merutekan suatu permintaan ke sana. Komputer ruang kerja berjalan di Amerika Serikat dan Uni Eropa. Penyedia jaringan kami menangani lalu lintas di pusat datanya yang terdekat dengan setiap perangkat, di Amerika Serikat atau di tempat lain. Himetrica adalah layanan asal Brasil yang memproses data terutama di Amerika Serikat.",
+          "Aplikasi kami dan basis datanya berjalan di Amerika Serikat, dan penyedia yang disebutkan dalam kebijakan ini memproses data di Amerika Serikat, kecuali penyedia model dan layanan yang terhubung yang dipilih oleh ruang kerja, serta perusahaan tempat mereka meneruskan pemanggilan, yang dapat memproses data di negara lain berdasarkan ketentuannya sendiri, dan kecuali DuckDuckGo, GIPHY, DeepInfra, Inc., Meta, Team Cymru, registri domain suatu email, penyedia proksi kami, layanan push dari pembuat peramban Anda, dan penyedia penyimpanan kami, yang lokasinya tidak kami nyatakan. Penyedia model asisten AI kami (Bagian 5) memproses data di Amerika Serikat, dan di negara lain ketika penyedia tersebut merutekan suatu permintaan ke sana. Komputer ruang kerja berjalan di Amerika Serikat dan Uni Eropa. Penyedia jaringan kami menangani lalu lintas di pusat datanya yang terdekat dengan setiap perangkat, di Amerika Serikat atau di tempat lain. Himetrica adalah layanan asal Brasil yang memproses data terutama di Amerika Serikat. TypeSafe memproses data di Amerika Serikat dan di wilayah lain tempatnya beroperasi. Apabila suatu penyedia memproses data di luar Amerika Serikat, berlaku perlindungan yang dijelaskan di bawah ini.",
           "**Subprosesor.** Perusahaan-perusahaan berikut memproses Konten Ruang Kerja untuk kami:",
           {
             list: [
@@ -319,7 +319,7 @@ export const legalId: Partial<Record<LegalKind, LegalDocument>> = {
               "**Penyedia hosting kami:** hosting aplikasi dan basis datanya, serta hosting komputer ruang kerja. Lokasi: Amerika Serikat untuk aplikasi dan basis datanya, Amerika Serikat dan Uni Eropa untuk komputer ruang kerja.",
               "**Penyedia penyimpanan berkas dan penyimpanan cadangan kami:** penyimpanan berkas yang diunggah dan cadangan basis data, serta cadangan terenkripsi komputer ruang kerja.",
               "**MillionSend, layanan dari CODARI GLOBAL, LLC:** pengiriman dan penerimaan email, serta kotak surat tim kami, tempat permintaan dukungan tiba. Lokasi: Amerika Serikat.",
-              "**TypeSafe:** layanan AI yang kami sediakan: memilih agen mana yang menjawab, menilai memori dan tindakan, membaca layar, pemeriksaan penyalahgunaan. Lokasi: Amerika Serikat.",
+              "**TypeSafe:** layanan AI yang kami sediakan: memilih agen mana yang menjawab, menilai memori dan tindakan, membaca layar, pemeriksaan penyalahgunaan. Lokasi: Amerika Serikat dan wilayah lain tempatnya beroperasi.",
               "**DeepInfra, Inc.:** pencarian (embedding teks).",
               "**Composio:** sambungan ke layanan yang tercantum dalam Bagian 5. Lokasi: Amerika Serikat.",
               "**Apple Inc., Google LLC, dan layanan push dari pembuat peramban Anda:** pengiriman notifikasi. Lokasi: Amerika Serikat untuk Apple dan Google.",

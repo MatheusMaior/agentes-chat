@@ -1068,7 +1068,7 @@ async function appliedToSkill(deps: { db: Database; blobs?: BlobStoreResolver },
     .from(schema.skills)
     .where(and(eq(schema.skills.id, id), eq(schema.skills.orgId, p.orgId), isNull(schema.skills.deletedAt)))
     .for("update");
-  if (!skill) return false;
+  if (!skill || (skill.scopeChangedAt && p.createdAt <= skill.scopeChangedAt)) return false;
   if (!p.skillPath) {
     if (sha256(skill.body) !== p.baseHash) return false;
     await writeSkillBody(db, skill, p.proposedText);
@@ -1720,7 +1720,7 @@ async function revertedSkill(deps: { db: Database; blobs?: BlobStoreResolver }, 
     .from(schema.skills)
     .where(and(eq(schema.skills.id, id), eq(schema.skills.orgId, p.orgId), isNull(schema.skills.deletedAt)))
     .for("update");
-  if (!skill) return false;
+  if (!skill || (skill.scopeChangedAt && p.createdAt <= skill.scopeChangedAt)) return false;
   if (!p.skillPath) {
     if (skill.body !== p.proposedText) return false;
     await writeSkillBody(db, skill, before);

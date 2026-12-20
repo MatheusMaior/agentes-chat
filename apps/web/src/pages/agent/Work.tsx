@@ -24,6 +24,7 @@ import {
   computerKind,
   computerState,
   machineReasonText,
+  screensLack,
   toolOnCommand,
 } from "@agenteschat/client/lib/machines";
 import {
@@ -248,16 +249,16 @@ export function WorkNotes() {
 }
 
 /**
- * The agent may use apps on its desktop, and its Linux computer says what that still lacks there (ADR 0062):
- * the computer's own words, with the command in them to copy. Mac and Windows computers never have it.
+ * The agent may use apps on its desktop, and its Linux computer says what that still lacks there (ADR 0062), its
+ * desktops' packages first: the computer's own words, with the command in them to copy. Mac and Windows computers never have it.
  */
 function DesktopUseNote({ machine: m }: { machine: Machine }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const { g } = useAgentEdit();
-  const use = m.desktopUse;
-  if (m.os !== "linux" || !use || use.available || !use.reason) return null;
-  const command = commandInReason(use.reason);
+  const lack = m.os === "linux" ? screensLack(m) : null;
+  if (!lack?.info.reason) return null;
+  const command = commandInReason(lack.info.reason);
   return (
     <div className="brw-note ac-iconline">
       <Icon name="computer" size={16} />
@@ -265,7 +266,7 @@ function DesktopUseNote({ machine: m }: { machine: Machine }) {
         <span style={{ display: "block" }}>
           {t("desktop.use.agent", { ...g, computer: computerNameOf(t, org.name, m.name, isPersonal(org)) })}
         </span>
-        <span className="small muted">{machineReasonText(t, use, "desktop_use_install")}</span>
+        <span className="small muted">{machineReasonText(t, lack.info, lack.install)}</span>
         {command && <CommandBlock command={command} />}
       </div>
     </div>

@@ -2,7 +2,7 @@ import type { Agent } from "@agenteschat/client";
 import { managesAgent } from "@agenteschat/client/lib/audience";
 import { listedVoiceId } from "@agenteschat/client/lib/call-card";
 import { cameraSceneName } from "@agenteschat/client/lib/camera";
-import { CAMERA_KINDS, CAMERA_SCENES, cameraSceneMeta } from "@agenteschat/ui/camera/catalog";
+import { CAMERA_KINDS, cameraRoomIndex, cameraRooms, cameraSceneMeta } from "@agenteschat/ui/camera/catalog";
 import { type AudioPlayer, createAudioPlayer } from "expo-audio";
 import type { TFunction } from "i18next";
 import { useEffect, useRef, useState } from "react";
@@ -10,8 +10,20 @@ import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { inCall, releaseVoiceAudio, voiceAudio } from "@/lib/audio-mode";
 import { appHeaders, lastCookie } from "@/lib/auth";
-import { EmptyState, GroupedFooter, GroupedHeader, GroupedList, GroupedRow, SkeletonList, useToast } from "@/ui";
+import {
+  Button,
+  EmptyState,
+  GroupedFooter,
+  GroupedHeader,
+  GroupedList,
+  GroupedRow,
+  PictureCarousel,
+  SkeletonList,
+  Text,
+  useToast,
+} from "@/ui";
 import { router } from "@/ui/navigation";
+import { firstArrival } from "@/ui/picture-carousel";
 import { SPACE } from "@/ui/rhythm";
 import { useFailed } from "../routines/hooks";
 import { SettingsPage } from "../settings/parts";
@@ -181,12 +193,10 @@ export function VoicePickScreen({ agentId }: { agentId: string }) {
   );
 }
 
-/** Preview height over width: the room's own 16:9. */
-const PREVIEW = 9 / 16;
-
 /**
- * The room an agent's camera shows in calls: the one in use on top with the agent in it, then every room by kind, the
- * one in use checked; a tap saves it at once. The phone draws the room still and the face live (`AgentCamera`).
+ * The room an agent's camera shows in calls: one room at a time with the agent in it (`PictureCarousel`), starting at
+ * the one in use, its name and place among them under it, and "Use this room"; a kind's row jumps to its first room.
+ * Then whether it shares an office with teammates. The phone draws the room still and the face live (`AgentCamera`).
  */
 export function CameraPickScreen({ agentId }: { agentId: string }) {
   const { t } = useTranslation();
@@ -194,51 +204,98 @@ export function CameraPickScreen({ agentId }: { agentId: string }) {
   const failed = useFailed();
   const agent = dir.agentById.get(agentId);
   const set = useSetAgentVoice(agentId);
-  const [width, setWidth] = useState(0);
-  const chosen = set.isPending ? (set.variables?.cameraScene ?? null) : agent ? voiceOf(agent).scene : null;
+  const rooms = cameraRooms();
+  const current = set.isPending ? (set.variables?.cameraScene ?? null) : agent ? voiceOf(agent).scene : null;
+  const [index, setIndex] = useState(() => cameraRoomIndex(current));
+  const [arrived, setArrived] = useState(current);
+  if (firstArrival(arrived, current)) {
+    setArrived(current);
+    setIndex(cameraRoomIndex(current));
+  }
+  const sharing = (set.isPending ? set.variables?.shareOffice : undefined) ?? agent?.shareOffice !== false;
+  const shown = rooms[index] ?? (rooms[0] as (typeof rooms)[number]);
+  const inUse = shown.id === current;
+  const pickKind = () =>
+    void pickOne({
+      title: t("agentPage.camera.kind"),
+      value: shown.kind,
+      options: CAMERA_KINDS.map((key) => ({ key, label: t(`agentPage.camera.kinds.${key}`) })),
+    }).then((kind) => {
+      if (kind) setIndex(rooms.findIndex((s) => s.kind === kind));
+    });
   return (
     <SettingsPage title={t("agentPage.camera.title")}>
-      <View
-        style={styles.preview}
-        onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
-        accessible
-        accessibilityLabel={t("call.cameraOf", { name: agent?.name ?? "", scene: cameraSceneName(t, chosen) })}
-      >
-        {chosen && width > 0 ? (
-          <AgentCamera
-            agentId={agentId}
-            scene={chosen}
-            width={width}
-            height={Math.round(width * PREVIEW)}
-            thinking={false}
-            gaze={undefined}
-            expression={undefined}
-          />
-        ) : null}
-      </View>
-      <GroupedFooter>{t("agentPage.camera.sub", { name: agent?.name ?? "" })}</GroupedFooter>
-      {CAMERA_KINDS.map((kind) => (
-        <View key={kind}>
-          <GroupedHeader>{t(`agentPage.camera.kinds.${kind}`)}</GroupedHeader>
-          <GroupedList>
-            {CAMERA_SCENES.filter((s) => s.kind === kind).map((s) => (
-              <GroupedRow
-                key={s.id}
-                label={cameraSceneName(t, s.id)}
-                checked={chosen === s.id}
-                disabled={set.isPending}
-                onPress={() => {
-                  if (chosen !== s.id) set.mutate({ cameraScene: s.id }, { onError: failed });
-                }}
+      <View style={styles.pick}>
+        <PictureCarousel
+          label={t("agentPage.camera.title")}
+          previousLabel={t("agentPage.camera.previous")}
+          nextLabel={t("agentPage.camera.next")}
+          count={rooms.length}
+          index={index}
+          onIndex={setIndex}
+          slide={(i, near, width, height) => {
+            const s = rooms[i];
+            return s && near ? (
+              <AgentCamera
+                agentId={agentId}
+                scene={s.id}
+                width={width}
+                height={height}
+                thinking={false}
+                gaze={undefined}
+                expression={undefined}
               />
-            ))}
-          </GroupedList>
+            ) : null;
+          }}
+        />
+        <View
+          style={styles.about}
+          accessible
+          accessibilityLiveRegion="polite"
+          accessibilityLabel={t("call.cameraOf", { name: agent?.name ?? "", scene: cameraSceneName(t, shown.id) })}
+        >
+          <Text variant="title" style={styles.center}>
+            {cameraSceneName(t, shown.id)}
+          </Text>
+          <Text variant="footnote" tone="muted" style={styles.center}>
+            {t("agentPage.camera.position", { n: index + 1, total: rooms.length })}
+          </Text>
         </View>
-      ))}
+        <Button
+          variant="primary"
+          wide
+          label={inUse ? t("agentPage.camera.inUse") : t("agentPage.camera.use")}
+          disabled={inUse || set.isPending}
+          loading={set.isPending && set.variables?.cameraScene === shown.id}
+          onPress={() => set.mutate({ cameraScene: shown.id }, { onError: failed })}
+        />
+      </View>
+      <GroupedList>
+        <GroupedRow
+          icon="image"
+          label={t("agentPage.camera.kind")}
+          value={t(`agentPage.camera.kinds.${shown.kind}`)}
+          menu
+          onPress={pickKind}
+        />
+      </GroupedList>
+      <GroupedFooter>{t("agentPage.camera.sub", { name: agent?.name ?? "" })}</GroupedFooter>
+      <GroupedList>
+        <GroupedRow
+          label={t("agentPage.camera.shareOffice")}
+          labelLines={2}
+          toggle={sharing}
+          disabled={set.isPending}
+          onPress={() => set.mutate({ shareOffice: !sharing }, { onError: failed })}
+        />
+      </GroupedList>
+      <GroupedFooter>{t("agentPage.camera.shareOfficeSub", { name: agent?.name ?? "" })}</GroupedFooter>
     </SettingsPage>
   );
 }
 
 const styles = StyleSheet.create({
-  preview: { aspectRatio: 16 / 9, borderRadius: SPACE[4], overflow: "hidden", marginHorizontal: SPACE[4] },
+  pick: { gap: SPACE[3], marginBottom: SPACE[6] },
+  about: { gap: SPACE[1] },
+  center: { textAlign: "center" },
 });

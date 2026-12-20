@@ -4,7 +4,7 @@ import { errorText } from "@agenteschat/client/lib/errors";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
-import { Button, FacePile, PixelOrbit, Text, textLineOf, useTheme, useToast } from "@/ui";
+import { Button, FacePile, ItemRows, PixelOrbit, Text, textLineOf, useTheme, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
 import { SPACE } from "@/ui/rhythm";
 import { AskButtons } from "../chat/asks";
@@ -17,9 +17,10 @@ import type { CallRecapCard } from "./types";
 /** Action items the card lists before "and N more" (the full recap has them all). */
 const ITEMS_ON_CARD = 3;
 /**
- * An action item: its words (its task and due date under them, muted), and whose it is at the end of its first line,
- * never on a line of its own under the words (the web's `.ac-itemrow`). On the card and on the full recap. On the card,
- * as narrow as a phone, the owner is a face alone, centred on that first line, its name said to VoiceOver.
+ * An action item: its words (its task and due date under them, muted), and whose it is in a column at the row's end,
+ * on the words' first line, never on a line of its own under them (the web's `.ac-itemrow`). On the card and on the full
+ * recap. On the card, as narrow as a phone, the owner is a face alone, its name said to VoiceOver; on the full recap the
+ * face and the name start one column every row shares, so the faces line up.
  */
 export function ActionItemRow({
   card,
@@ -33,7 +34,7 @@ export function ActionItemRow({
   const { t } = useTranslation();
   const dir = useDirectory();
   const { fontScale } = useWindowDimensions();
-  const variant = big ? "body" : "subhead";
+  const variant = "subhead";
   const owner = ownerName(t, dir.nameOf, card, item);
   const facts = [
     item.taskNumber !== null ? t("mobile.phoneCall.recap.task", { number: item.taskNumber }) : null,
@@ -52,7 +53,7 @@ export function ActionItemRow({
         ) : null}
       </View>
       <View
-        style={[styles.by, { height: textLineOf(variant, fontScale).height }]}
+        style={[styles.by, big && styles.byColumn, { minHeight: textLineOf(variant, fontScale).height }]}
         accessible={!big && Boolean(item.owner)}
         accessibilityLabel={owner}
       >
@@ -161,9 +162,11 @@ export function RecapCard({ message, time }: { message: Message; time?: string }
           <Text variant="label" tone="muted">
             {t("mobile.phoneCall.recap.actionItems")}
           </Text>
-          {items.map((item) => (
-            <ActionItemRow key={item.id} card={card} item={item} />
-          ))}
+          <ItemRows>
+            {items.map((item) => (
+              <ActionItemRow key={item.id} card={card} item={item} />
+            ))}
+          </ItemRows>
           {rest > 0 ? (
             <Text variant="footnote" tone="muted">
               {t("mobile.phoneCall.recap.more", { count: rest })}
@@ -218,5 +221,6 @@ const styles = StyleSheet.create({
   item: { flexDirection: "row", gap: SPACE[3], alignItems: "flex-start" },
   itemText: { flex: 1, minWidth: 0, gap: SPACE[1] },
   by: { flexDirection: "row", alignItems: "center", gap: SPACE[1], maxWidth: "45%" },
+  byColumn: { width: "35%" },
   byName: { flexShrink: 1 },
 });

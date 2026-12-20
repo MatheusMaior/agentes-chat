@@ -107,6 +107,15 @@ export function softTones(color: AgentColorName, surface: string): string[] {
   ];
 }
 
+/**
+ * An agent's call tile with its camera off: the soft version, quieter still, so its face reads in front of it. Each
+ * step is near its neighbour (a faint dither) and the deepest is about half way into the color.
+ */
+export function callTones(color: AgentColorName, surface: string): string[] {
+  const [top] = gradientOf(color);
+  return [0, 0.06, 0.12, 0.2, 0.3, 0.42, 0.55].map((k) => (k ? mix(surface, top, k) : surface));
+}
+
 /** Eyes are white on every agent, everywhere (the agent engine). */
 export const EYE = EYE_COLOR;
 

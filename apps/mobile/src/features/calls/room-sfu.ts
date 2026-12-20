@@ -6,30 +6,62 @@ import {
   callIsOver,
   callMediaListOf,
   LEVEL_EVERY_MS,
+  type RoomMember,
   roomSignalsOf,
   sfuMembers,
   speakingFrom,
   videoLayerFor,
 } from "./logic";
-import type { RoomControl, RoomHandlers } from "./room";
 import { type OpenSfu, openSfu } from "./sfu";
-import {
-  type CallJoin,
-  type CallMediaList,
-  isSfuJoin,
-  type Layer,
-  type MediaRequest,
-  type MediaResponse,
-  type SfuJoin,
-} from "./types";
+import type { CallJoin, CallMediaList, Layer, MediaRequest, MediaResponse, SfuJoin } from "./types";
 
 /**
  * The call's media over plain WebRTC and our own signaling (ADR 0297): one peer connection to the media server, the
  * call's media list and room events from the person's own realtime events. Loaded only when such a call starts
- * (`session.ts` requires it then). Hands the screens the same `RoomMember`s and controls as the room in `room.ts`.
+ * (`session.ts` requires it then). Everything the screens need leaves here as plain values (`RoomMember`) and
+ * video streams.
  */
 
 registerGlobals();
+
+export interface RoomHandlers {
+  onMembers: (members: RoomMember[]) => void;
+  onLocalSpeech: () => void;
+  onData: (topic: string, from: string, text: string) => void;
+  /**
+   * Past the library's own retries the room is `lost` (worth a rejoin) or `gone` (deleted or closed: the call may have
+   * ended). `removed`: the media server let this device go (taken out, or for this person's newer device); `moved`: the
+   * newer device took the seat. `ended`: the call is over for this device.
+   */
+  onStatus: (status: "connected" | "reconnecting" | "lost" | "gone" | "ended" | "removed" | "moved") => void;
+  /** My microphone went off: I turned it off, or an owner or admin did for everyone. */
+  onMicOff: () => void;
+}
+
+/** A camera to draw: a stream's address for a video view. */
+export type VideoSource = { streamURL: string };
+
+/** Which of the phone's cameras: the front (selfie) one or the back one. */
+export type CameraFacing = "user" | "environment";
+
+export interface RoomControl {
+  setMic(on: boolean): Promise<void>;
+  setCamera(on: boolean): Promise<void>;
+  /** The camera it uses: switched at once while it is on, and the one it turns on with next. */
+  setFacing(facing: CameraFacing): Promise<void>;
+  setSpeaker(on: boolean): Promise<void>;
+  /** A person's camera, or this phone's own. */
+  videoOf(identity: string): VideoSource | null;
+  /** A tile shows this person's camera at `width`; the returned function says it no longer does. */
+  watch(identity: string, width: number): () => void;
+  /** How loud someone plays on this phone only (0: "Mute for me"). */
+  setVolume(identity: string, volume: number): void;
+  /** Raises or lowers my hand for everyone in the call. */
+  setHand(up: boolean): Promise<void>;
+  /** Turns an agent's camera on or off for everyone in the call (the voice service turns it). */
+  setAgentCamera(agentId: string, on: boolean): Promise<void>;
+  disconnect(): Promise<void>;
+}
 
 /** The parts of the realtime connection a call reads. */
 export interface CallRealtime {
@@ -57,7 +89,7 @@ const CAMERA_LAYERS: { rid: Layer; scaleResolutionDownBy: number }[] = [
   { rid: "h", scaleResolutionDownBy: 2 },
   { rid: "q", scaleResolutionDownBy: 4 },
 ];
-const CAMERA = { facingMode: "user", width: 1280, height: 720, frameRate: 30 };
+const CAMERA = { width: 1280, height: 720, frameRate: 30 };
 
 type Track = MediaStreamTrack;
 
@@ -95,7 +127,6 @@ export async function connectSfuRoom(o: SfuRoomInput, h: RoomHandlers): Promise<
           ? {
               refresh: async () => {
                 const next = await refresh();
-                if (!isSfuJoin(next)) throw new Error("the call's join changed kind");
                 return { iceServers: next.iceServers, expiresAt: next.expiresAt };
               },
             }
@@ -112,6 +143,8 @@ export async function connectSfuRoom(o: SfuRoomInput, h: RoomHandlers): Promise<
   let list: CallMediaList = { version: 0, members: [], tracks: [] };
   let mic = micTrack !== null;
   let camera: Track | null = null;
+  let facing: CameraFacing = "user";
+  let hand: number | null = null;
   let speaking = new Set<string>();
   let activity: Record<string, string> = {};
   const loudAt = new Map<string, number>();
@@ -142,9 +175,9 @@ export async function connectSfuRoom(o: SfuRoomInput, h: RoomHandlers): Promise<
   };
 
   const members = () => {
-    if (!closed) h.onMembers(sfuMembers({ list, me: o.me, mic, camera: camera !== null, speaking, activity }));
+    if (!closed) h.onMembers(sfuMembers({ list, me: o.me, mic, camera: camera !== null, hand, speaking, activity }));
   };
-  const state = () => sfu.setState({ mic, camera: camera !== null, screen: false });
+  const state = () => sfu.setState({ mic, camera: camera !== null, screen: false, hand });
 
   const offs: (() => void)[] = [
     sfu.onList((next) => {
@@ -227,7 +260,7 @@ export async function connectSfuRoom(o: SfuRoomInput, h: RoomHandlers): Promise<
     },
     setCamera: async (on) => {
       if (on && !camera) {
-        const stream = await mediaDevices.getUserMedia({ video: CAMERA });
+        const stream = await mediaDevices.getUserMedia({ video: { ...CAMERA, facingMode: facing } });
         const track = stream.getVideoTracks()[0] as unknown as Track | undefined;
         if (!track) return;
         camera = track;
@@ -253,6 +286,10 @@ export async function connectSfuRoom(o: SfuRoomInput, h: RoomHandlers): Promise<
       }
       state();
     },
+    setFacing: async (next) => {
+      facing = next;
+      await camera?.applyConstraints({ facingMode: next });
+    },
     setSpeaker: routeToSpeaker,
     videoOf: (identity) => {
       const track = identity === o.me ? camera : (remote.get(`${identity}/camera`) ?? null);
@@ -263,10 +300,14 @@ export async function connectSfuRoom(o: SfuRoomInput, h: RoomHandlers): Promise<
       const track = remote.get(`${identity}/mic`);
       if (track) playAt(track, volume);
     },
-    // ponytail: this signaling carries no raised hands yet; add them to the media list when an `sfu` call needs them.
-    setHand: async () => {},
-    // ponytail: no data packets here either, so an agent's camera stays as it is; carry it in the media list when needed.
-    send: async () => {},
+    setHand: async (up) => {
+      hand = up ? Math.round(Date.now()) : null;
+      state();
+      members();
+    },
+    setAgentCamera: async (agentId, on) => {
+      await media({ op: "agent_camera", sessionId: sfu.sessionId, agentId, on });
+    },
     watch: (identity, width) => {
       if (identity === o.me) return () => undefined;
       // Several tiles may show one camera (the grid and full screen): it plays at the largest, until the last goes.

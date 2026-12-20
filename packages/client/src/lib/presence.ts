@@ -207,33 +207,41 @@ type FaceStatus = Pick<AgentStatus, "presence" | "working" | "work">;
  * An agent's face as the apps draw it (ADR 0084, addendum of 2026-11-13), first match: held by the server's operators
  * (offline), out of office, no AI to think with (offline, §3), waiting on you (its work for this person, `work`), at
  * work, else idle when the server says `away`, else free. At work it has an AI whatever this person reads of it, which for the right hand is their own, and
- * before the list says it: `working` is a run of its this app hears.
+ * before the list says it: `working` is a run of its this app hears. In a call (`inCall`) it is there, talking with the
+ * server's voice: never out, idle or off for want of this person's AI.
  */
-export function agentPresenceShown(status: FaceStatus | undefined, hasAi: boolean, working = false): AgentFace {
+export function agentPresenceShown(
+  status: FaceStatus | undefined,
+  hasAi: boolean,
+  working = false,
+  inCall = false,
+): AgentFace {
   const presence = status?.presence ?? "away";
   if (presence === "offline") return "offline";
-  if (presence === "out" && !working) return "out";
+  if (presence === "out" && !working && !inCall) return "out";
   // The server's `busy` is also long work that waits and a run in line: it stands for work only from an older server,
   // which sends no `working`.
   const atWork = working || (status?.working ?? presence === "busy");
-  if (!hasAi && !atWork) return "offline";
+  if (!hasAi && !atWork && !inCall) return "offline";
   if (status?.work?.state === "you") return "waiting";
-  return atWork ? "working" : status?.presence === "away" ? "away" : "online";
+  return atWork ? "working" : status?.presence === "away" && !inCall ? "away" : "online";
 }
 
 /**
  * An agent's face and whether it has no AI, from the shared lists: the one rule every row that draws the face and
- * every list that groups by it follow. `ai` is its state in `…/ai-status`; `working`, a run of its this app hears. A
- * run keeps it at work, so off no list, unless the operators hold it: the hold stops that run at its next call.
+ * every list that groups by it follow. `ai` is its state in `…/ai-status`; `working`, a run of its this app hears;
+ * `inCall`, in a live call now (the calls' presence list). A run keeps it at work, so off no list, unless the operators
+ * hold it: the hold stops that run at its next call.
  */
 export function agentFaceOf(
   status: FaceStatus | undefined,
   ai: AiStatus["agents"][number]["state"] | null | undefined,
   working = false,
+  inCall = false,
 ): { presence: AgentFace; noAi: boolean } {
   // At work it has an AI, whatever the AIs' list reads for this person (the right hand's is each person's own).
-  const noAi = ai === "no_ai" && !working && status?.working !== true;
-  return { presence: agentPresenceShown(status, !noAi, working), noAi };
+  const noAi = ai === "no_ai" && !working && !inCall && status?.working !== true;
+  return { presence: agentPresenceShown(status, !noAi, working, inCall), noAi };
 }
 
 /** Off for now: out of office, held, or with no AI. A members list puts it under Offline with the people there. */

@@ -1,17 +1,19 @@
 import { gradientOf } from "@agenteschat/ui/agent/engine";
 import { cameraSceneMeta } from "@agenteschat/ui/camera/catalog";
+import type { OfficeView } from "@agenteschat/ui/camera/office";
 import type { TFunction } from "i18next";
 import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { RippleSky } from "@/sky/Sky";
-import { Icon, type IconName, InkOrbit, PressScale, Text, useTheme } from "@/ui";
+import { Icon, type IconName, InkOrbit, InlineIcon, PressScale, Text, useTheme } from "@/ui";
 import { withAlpha } from "@/ui/palette";
 import { SPACE } from "@/ui/rhythm";
 import { AgentFace, Face } from "../shared/Face";
 import { useDirectory } from "../shared/hooks";
 import { agentLook } from "../shared/logic";
 import { AgentCamera, reactionFace } from "./AgentCamera";
-import { gazeOf, rippleModeOf, type Tile } from "./logic";
+import { HandChip, HandFace } from "./hand";
+import { faceGaze, gazeOf, nameMarks, rippleModeOf, type Tile } from "./logic";
 import { type FaceState, videoOf, watchVideo } from "./session";
 
 /** A round call control: 56 across, its words under it; on while `on` (it keeps its plate), red for leaving. */
@@ -62,12 +64,8 @@ function CallVideo({ identity, mirror, width }: { identity: string; mirror: bool
   useEffect(() => watchVideo(identity, width), [identity, width]);
   const source = videoOf(identity);
   if (!source) return null;
-  if ("streamURL" in source) {
-    const { RTCView } = require("@livekit/react-native-webrtc") as typeof import("@livekit/react-native-webrtc");
-    return <RTCView streamURL={source.streamURL} style={StyleSheet.absoluteFill} objectFit="cover" mirror={mirror} />;
-  }
-  const { VideoView } = require("@livekit/react-native") as typeof import("@livekit/react-native");
-  return <VideoView videoTrack={source.track} style={StyleSheet.absoluteFill} objectFit="cover" mirror={mirror} />;
+  const { RTCView } = require("@livekit/react-native-webrtc") as typeof import("@livekit/react-native-webrtc");
+  return <RTCView streamURL={source.streamURL} style={StyleSheet.absoluteFill} objectFit="cover" mirror={mirror} />;
 }
 
 /** What a tile says under the name: an agent's state, someone ringing or still joining. */
@@ -94,9 +92,18 @@ export function CallTile({
   onCapped,
   onMenu,
   onWatch,
+  handPlace = 0,
+  office = null,
+  backCamera = false,
 }: {
   t: TFunction;
   tile: Tile;
+  /** This phone films with its back camera: its own tile isn't mirrored as a selfie view is. */
+  backCamera?: boolean;
+  /** Its raised hand's place in the line of hands (0: none). */
+  handPlace?: number;
+  /** Its desk in a shared office, when it sits in one. */
+  office?: OfficeView | null;
   width: number;
   face: FaceState | undefined;
   viewer: string;
@@ -125,9 +132,15 @@ export function CallTile({
   const size = Math.round(width * 0.4);
   const now = Date.now();
   const gaze = face ? gazeOf(face.gaze, viewer, tile.identity) : undefined;
-  const hand = tile.hand !== null ? t("call.tile.handRaised", { name }) : null;
+  const hand =
+    tile.hand !== null
+      ? handPlace
+        ? t("call.tile.handPlace", { name, place: handPlace })
+        : t("call.tile.handRaised", { name })
+      : null;
   const [box, setBox] = useState({ width: 0, height: 0 });
   const onCamera = tile.agentCamera && tile.chip !== "joining";
+  const { micOff, cameraOn } = nameMarks(tile);
   const scene = cameraSceneMeta(tile.scene) ?? cameraSceneMeta(agent?.cameraScene);
   const reacting = !still && face?.reaction && now - face.reaction.at < REACTION_MS ? face.reaction.id : undefined;
   const expression = reactionFace(reacting) ?? (!still && face && face.happyUntil > now ? "happy" : undefined);
@@ -136,6 +149,9 @@ export function CallTile({
       accessible={!tile.screen}
       accessibilityLabel={[
         name,
+        silenced && t("call.tile.mutedForYou"),
+        micOff && t("call.micOff"),
+        cameraOn && t("call.roster.camera"),
         hand,
         chip,
         dropped && t(dropped === "trying" ? "call.reconnecting" : "call.drop.lost"),
@@ -157,22 +173,29 @@ export function CallTile({
           thinking={tile.chip === "thinking"}
           gaze={gaze}
           expression={expression}
+          handUp={tile.hand !== null}
+          color={look?.color}
+          office={office}
+          nodKey={still ? undefined : face?.nodAt}
         />
       ) : look && !tile.camera ? (
         <RippleSky color={look.color} mode={rippleModeOf(tile)} style={StyleSheet.absoluteFill} />
       ) : null}
       <View style={[styles.faceRoom, (tile.chip === "joining" || dropped) && styles.joining]}>
         {tile.camera ? (
-          <CallVideo identity={tile.identity} mirror={tile.me} width={width} />
+          <CallVideo identity={tile.identity} mirror={tile.me && !backCamera} width={width} />
         ) : onCamera ? null : tile.kind === "agent" ? (
-          <AgentFace
-            agentId={tile.id}
-            size={size}
-            mode={tile.atWork ? "think" : "idle"}
-            aura={tile.atWork}
-            gaze={gaze}
-            expression={expression}
-          />
+          <HandFace up={tile.hand !== null} color={look?.color} size={size}>
+            <AgentFace
+              agentId={tile.id}
+              size={size}
+              mode={tile.atWork ? "think" : "idle"}
+              aura={tile.atWork}
+              gaze={faceGaze(tile.hand !== null, tile.speaking, gaze)}
+              expression={expression}
+              nodKey={still ? undefined : face?.nodAt}
+            />
+          </HandFace>
         ) : (
           <Face who={{ type: "person", id: tile.id }} size={size} />
         )}
@@ -184,6 +207,9 @@ export function CallTile({
       ) : null}
       <View style={[styles.words, onCamera && [styles.wordsOnCamera, { backgroundColor: withAlpha(colors.bg, 0.86) }]]}>
         <Text variant="label" numberOfLines={2}>
+          {silenced ? <InlineIcon name="mute" variant="label" color={colors.muted} /> : null}
+          {micOff ? <InlineIcon name="micOff" variant="label" color={colors.muted} /> : null}
+          {cameraOn ? <InlineIcon name="video" variant="label" color={colors.muted} /> : null}
           {name}
         </Text>
         {chip ? (
@@ -197,20 +223,15 @@ export function CallTile({
         ) : null}
       </View>
       {hand ? (
-        <View style={[styles.hand, styles.center, { backgroundColor: colors.amber }]}>
-          <Icon name="hand" size={16} color={colors.bg} />
+        <View style={styles.hand}>
+          <HandChip
+            place={handPlace || undefined}
+            color={tile.kind === "agent" ? look?.color : undefined}
+            label={hand}
+          />
         </View>
       ) : null}
-      {silenced ? (
-        <View style={[styles.mark, styles.markSecond, styles.center, { backgroundColor: colors.bg }]}>
-          <Icon name="mute" size={16} color={colors.muted} />
-        </View>
-      ) : null}
-      {tile.muted || tile.quiet ? (
-        <View style={[styles.mark, styles.center, { backgroundColor: colors.bg }]}>
-          <Icon name="micOff" size={16} color={colors.muted} />
-        </View>
-      ) : tile.capped ? (
+      {tile.capped && !micOff ? (
         <PressScale
           onPress={() => onCapped(tile.id)}
           accessibilityRole="button"
@@ -274,14 +295,5 @@ const styles = StyleSheet.create({
     height: SPACE[8],
     borderRadius: SPACE[4],
   },
-  // Beside the first mark, toward the middle.
-  markSecond: { right: SPACE[2] + SPACE[8] + SPACE[1] },
-  hand: {
-    position: "absolute",
-    top: SPACE[2],
-    left: SPACE[2],
-    width: SPACE[8],
-    height: SPACE[8],
-    borderRadius: SPACE[4],
-  },
+  hand: { position: "absolute", top: SPACE[2], left: SPACE[2] },
 });

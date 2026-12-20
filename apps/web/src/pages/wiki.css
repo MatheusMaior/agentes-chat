@@ -1791,6 +1791,27 @@ html:not([data-pointer]) .wiki-graph__node:focus-visible {
   }
 }
 
+/* Full screen: the map takes every pixel the window has under its header. */
+.window-focus[data-on] > .wiki-graph {
+  flex: 1;
+  min-height: 0;
+}
+.window-focus[data-on] .wiki-graph__box,
+.window-focus[data-on] .wiki-scene {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+}
+.window-focus[data-on] .wiki-graph__box {
+  display: flex;
+  flex-direction: column;
+}
+.window-focus[data-on] .wiki-graph__svg {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+}
+
 /* ── Map views (brain, town, lines, shelves): a canvas on the night, dark in both themes ─────────────────────── */
 .wiki-scene {
   position: relative;
@@ -1818,11 +1839,23 @@ html:not([data-pointer]) .wiki-graph__node:focus-visible {
   left: var(--space-3);
   max-width: calc(100% - var(--control-h-sm) - var(--space-3) * 3);
 }
-.wiki-scene__pause {
+.wiki-scene:has(.wiki-scene__pause) .wiki-scene__folders {
+  max-width: calc(100% - var(--control-h-sm) * 2 - var(--space-3) * 3 - var(--space-2));
+}
+html:not([data-pointer]) .wiki-scene__canvas:focus-visible {
+  border-radius: inherit;
+  outline: 2px solid var(--focus-color);
+  outline-offset: -2px;
+}
+.wiki-scene__pause,
+.wiki-scene__reset {
   position: absolute;
   z-index: 1;
   top: var(--space-3);
   right: var(--space-3);
+}
+.wiki-scene__pause + .wiki-scene__reset {
+  right: calc(var(--space-3) + var(--control-h-sm) + var(--space-2));
 }
 .wiki-scene__dot {
   flex: none;

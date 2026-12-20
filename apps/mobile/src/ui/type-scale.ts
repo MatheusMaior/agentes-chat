@@ -377,6 +377,19 @@ export const readingMiddle = (fontSize: number, lineHeight: number) => lineHeigh
  */
 export const capsMiddle = (lineHeight: number) => lineHeight / 2;
 
+/** How far over the baseline the capitals' middle stands, of the font's size (SF Pro and Roboto: 0.70–0.71 caps). */
+export const CAPS_MIDDLE = 0.355;
+
+/**
+ * A chip in a line of words (`InlineChip`), at the system's text size `k` in a column `columnWidth` wide: the room it
+ * takes in the line (the capitals' height, so its middle is theirs and it never reaches over the font's ascent), the
+ * height of the plate it draws over that room (the line's), and its widest (half the column's, so it fits a line of
+ * any message: a chip wider than what's left of a line moved to the next on Android, but was drawn where it was).
+ */
+export function inlineChipBox(line: { fontSize: number; lineHeight: number }, k: number, columnWidth: number) {
+  return { room: 2 * CAPS_MIDDLE * line.fontSize * k, height: line.lineHeight * k, maxWidth: columnWidth / 2 };
+}
+
 /** The box that sets a lead `size` tall (an icon, a maker's mark) on a line's reading middle, never above its top. */
 export function leadBox(line: { height: number; middle: number }, size: number) {
   const paddingTop = Math.max(0, line.middle - size / 2);

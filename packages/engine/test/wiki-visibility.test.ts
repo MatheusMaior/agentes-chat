@@ -19,12 +19,14 @@ import {
   resolveWikiTargets,
   restoreWikiPage,
   retrieveWikiForRun,
+  runAuthorityById,
   searchForUser,
   searchWiki,
   setWikiFolderAudience,
   setWikiPageAudience,
   suggestWikiPages,
   type ToolContext,
+  toolPolicy,
   topWikiReads,
   updateWikiPage,
   ValidationError,
@@ -36,6 +38,7 @@ import {
 } from "../src";
 import { personBehindCall, wikiPersonOf } from "../src/requester";
 import type { RoutineBrief } from "../src/routine-brief";
+import { REFUSALS } from "../src/tools/run-policy";
 import { addMember, adminRoleId, type Fixture, setup } from "./fixtures";
 
 let f: Fixture;
@@ -221,6 +224,80 @@ describe("agents with a restricted page", () => {
       }),
     });
 
+  const askIn = async (userId: string): Promise<ToolContext> => {
+    const trigger = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "person", userId },
+      body: "@dev qual é a margem mínima?",
+    });
+    const [run] = await f.db
+      .insert(schema.agentRuns)
+      .values({
+        orgId: f.org.id,
+        agentId: f.agent.id,
+        channelId: f.general.id,
+        threadRootId: trigger.id,
+        triggerMessageId: trigger.id,
+        trigger: "mention",
+        hop: 0,
+      })
+      .returning();
+    return {
+      db: f.db,
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      runId: (run as { id: string }).id,
+      channelId: f.general.id,
+      threadRootId: trigger.id,
+      triggerMessageId: trigger.id,
+    };
+  };
+
+  test("a search match the channel may not read stays out and the answer stays here; naming or opening it goes by DM", async () => {
+    f = await setup({ wikiTools: true });
+    const deps = wikiDeps();
+    const ana = await addMember(f.db, f.org.id, "member", "ana");
+    await addMember(f.db, f.org.id, "member", "bia");
+    const secret = await createWikiPage(deps, person(f.owner.id), f.org.id, {
+      title: "Margens",
+      body: "Margem mínima de 40% nos contratos.",
+    });
+    const open = await createWikiPage(deps, person(f.owner.id), f.org.id, {
+      title: "Acordos",
+      body: "Como fechamos um acordo; a margem combinada fica com o financeiro.",
+    });
+    await setWikiPageAudience(deps, f.owner.id, f.org.id, "margens", { roleIds: [], userIds: [ana.id] });
+    await drainOutbox(f.db, f.handlers);
+    const dmNotes = async () => {
+      const dm = await openPersonAgentDm(f.db, f.org.id, ana.id, f.agent.id);
+      return f.db.select().from(schema.messages).where(eq(schema.messages.channelId, dm.id));
+    };
+    // Retrieval: the hidden page is the best match, yet it just stays out of the channel's context.
+    const question = "qual a margem mínima dos contratos?";
+    expect((await ask(question, { channelId: null, person: ana.id })).pageIds[0]).toBe(secret.id);
+    const inChannel = (text: string) => ask(text, { channelId: f.general.id, person: ana.id });
+    const retrieved = await inChannel(question);
+    expect(retrieved.held).toBe(false);
+    expect(retrieved.pageIds).not.toContain(secret.id);
+    expect(retrieved.text).not.toContain("40%");
+    expect((await inChannel("resuma [[Margens]]")).held).toBe(true);
+    // search_wiki: no line, no DM, only what the channel reads.
+    const ctx = await askIn(ana.id);
+    const tools = await createWikiToolSource({ pubsub: f.pubsub, search: f.context }).tools(ctx);
+    const search = tools.find((t) => t.name === "search_wiki");
+    const read = tools.find((t) => t.name === "read_wiki_page");
+    if (!search || !read) throw new Error("wiki tools missing");
+    const found = await search.execute({ query: "margem mínima contratos" }, ctx);
+    expect(found.content).not.toContain(RESTRICTED_HERE);
+    expect(found.content).not.toContain("Margens");
+    expect(found.content).toContain(`[[${open.title}]]`);
+    expect(await dmNotes()).toEqual([]);
+    // Opening it by name still moves the answer.
+    expect((await read.execute({ page: "margens" }, ctx)).content).toBe(RESTRICTED_HERE);
+    expect(await dmNotes()).toHaveLength(1);
+  });
+
   test("a run for someone outside gets nothing at all, naming it or searching for it", async () => {
     const { ana, bia, secret } = await restricted();
     for (const text of ["resuma [[Margens]]", "qual a margem mínima dos contratos?"]) {
@@ -255,35 +332,6 @@ describe("agents with a restricted page", () => {
     const bia = await addMember(f.db, f.org.id, "member", "bia");
     await createWikiPage(deps, person(f.owner.id), f.org.id, { title: "Margens", body: "Margem mínima de 40%." });
     await setWikiPageAudience(deps, f.owner.id, f.org.id, "margens", { roleIds: [], userIds: [ana.id] });
-    const askIn = async (userId: string): Promise<ToolContext> => {
-      const trigger = await insertMessage(f.db, {
-        orgId: f.org.id,
-        channelId: f.general.id,
-        author: { type: "person", userId },
-        body: "@dev qual é a margem mínima?",
-      });
-      const [run] = await f.db
-        .insert(schema.agentRuns)
-        .values({
-          orgId: f.org.id,
-          agentId: f.agent.id,
-          channelId: f.general.id,
-          threadRootId: trigger.id,
-          triggerMessageId: trigger.id,
-          trigger: "mention",
-          hop: 0,
-        })
-        .returning();
-      return {
-        db: f.db,
-        orgId: f.org.id,
-        agentId: f.agent.id,
-        runId: (run as { id: string }).id,
-        channelId: f.general.id,
-        threadRootId: trigger.id,
-        triggerMessageId: trigger.id,
-      };
-    };
     const ctx = await askIn(ana.id);
     const tools = await createWikiToolSource({ pubsub: f.pubsub, search: f.context }).tools(ctx);
     const read = tools.find((t) => t.name === "read_wiki_page");
@@ -298,11 +346,40 @@ describe("agents with a restricted page", () => {
     expect(notes).toHaveLength(1);
     expect(notes[0]?.body).toContain("qual é a margem mínima?");
     expect(notes[0]?.body).not.toContain("40%");
+    // The answer there says why it came there, and that the rest goes on where they asked (addendum of 2026-12-18).
+    expect(notes[0]?.body).toContain("why you answer here");
+    expect(notes[0]?.body).toContain("your run in #general does");
     const [woken] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.channelId, dm.id));
     expect(woken).toBeTruthy();
     // That run acts for Ana, and there the page is there.
     const inDm = { ...ctx, channelId: dm.id, runId: (woken as { id: string }).id };
     expect(await personBehindCall(inDm)).toBe(ana.id);
+    // It only answers: the channel's run does what was asked, so the two never both act on one request.
+    const write = tools.find((t) => t.name === "update_wiki_page");
+    const create = tools.find((t) => t.name === "create_wiki_page");
+    if (!write || !create) throw new Error("wiki write tools missing");
+    const dmRun = await runAuthorityById(f.db, f.org.id, inDm.runId);
+    expect(dmRun).toMatchObject({ kind: "person", personId: ana.id, answerOnly: { channelId: f.general.id } });
+    expect(toolPolicy(dmRun, create).action).toBe("refuse");
+    expect(toolPolicy(dmRun, write).action).toBe("allow");
+    expect(toolPolicy(dmRun, read).action).toBe("allow");
+    const channelRun = await runAuthorityById(f.db, f.org.id, ctx.runId as string);
+    expect(channelRun).toEqual({ kind: "person", personId: ana.id });
+    expect(toolPolicy(channelRun, write).action).toBe("allow");
+    // A change to the hidden page itself: the channel's run can't open it there, so the DM copy makes it.
+    const edit = { page: "margens", mode: "append", content: "Vale para 2027." };
+    expect((await write.execute(edit, ctx)).isError).toBe(true);
+    expect((await write.execute(edit, inDm)).content).toContain("version 2");
+    // A page the channel sees is the channel run's to change, never the DM copy's too.
+    await createWikiPage(deps, person(f.owner.id), f.org.id, { title: "Processos", body: "Passo a passo." });
+    const open = await write.execute({ page: "processos", mode: "append", content: "Mais um." }, inDm);
+    expect(open).toMatchObject({ isError: true, content: REFUSALS.answerOnly });
+    // Once Ana writes into the DM run, it is hers to act in.
+    await f.db
+      .update(schema.agentRuns)
+      .set({ transcript: { steeredBy: ana.id } })
+      .where(eq(schema.agentRuns.id, inDm.runId));
+    expect(await runAuthorityById(f.db, f.org.id, inDm.runId)).toEqual({ kind: "person", personId: ana.id });
     expect((await read.execute({ page: "margens" }, inDm)).content).toContain("40%");
     // Bia: no line, no DM, the page isn't there.
     const hers = await askIn(bia.id);

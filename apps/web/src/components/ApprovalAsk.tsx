@@ -6,6 +6,7 @@ import {
   useApprovals,
   useApprovalsDeciding,
   useApprovalTrigger,
+  useDecideApproval,
   useRoles,
   useRoutineZone,
 } from "@agenteschat/client";
@@ -18,7 +19,7 @@ import {
   decidedRuns,
   type LinePlace,
 } from "@agenteschat/client/lib/approval-card";
-import { aheadPhase, approvalEndedAt } from "@agenteschat/client/lib/approval-kind";
+import { aheadPhase, approvalEndedAt, type PlanAsk, planAskOf } from "@agenteschat/client/lib/approval-kind";
 import { approvalOriginShort, approvalWhy, approvalWords } from "@agenteschat/client/lib/approval-origin";
 import {
   type ApprovalWarning,
@@ -42,7 +43,8 @@ import {
   decisionOutcome,
   requesterDecidesLine,
 } from "@agenteschat/client/lib/approval-words";
-import { daysBetween, formatTime, nextLabel, whenAt } from "@agenteschat/client/lib/format";
+import { errorText } from "@agenteschat/client/lib/errors";
+import { daysBetween, firstName, formatTime, nextLabel, whenAt } from "@agenteschat/client/lib/format";
 import { messagePath } from "@agenteschat/client/lib/message-links";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import { Button, cx, Icon, type IconName } from "@agenteschat/ui";
@@ -52,9 +54,11 @@ import { useTranslation } from "react-i18next";
 import { AppLink } from "@/chat/AppLink";
 import { AheadLine, ApprovalGroupMore, ApprovalMore, CancelAhead } from "@/components/ApprovalItem";
 import { hasOwnMark } from "@/components/ConnectorIcon";
+import { DetailsLink } from "@/components/details-link";
 import { useOrg } from "@/components/org-context";
 import { inlineWords, Markdown } from "@/lib/markdown";
 import { softBreaks } from "@/lib/soft-breaks";
+import { useToast } from "@/lib/toast";
 import {
   ApproveAll,
   ApproveButton,
@@ -176,6 +180,8 @@ export function ApprovalAsk({
   members,
   who,
   tail,
+  neutral,
+  origin,
   summary = false,
 }: {
   approval: Approval;
@@ -185,6 +191,10 @@ export function ApprovalAsk({
   who?: ReactNode;
   /** After the fuse at the footer's end (the notifications' Remind me later and Done). */
   tail?: ReactNode;
+  /** A docked request from outside the loaded messages. Its link returns to the original card. */
+  origin?: ReactNode;
+  /** I may decide it, but the agent asked someone else. */
+  neutral?: boolean;
   /** One of a summary's cards: the line over them says what they are, so it has no header and no asking line. */
   summary?: boolean;
 }) {
@@ -200,8 +210,11 @@ export function ApprovalAsk({
   const ownerName = useOwnerName(approval, agent, members);
   const waits = approvalWaitsFor(approval, ownerName);
   const glance = useApprovalGlance(approval);
+  if (!pending && origin) return null;
   if (!pending) return <ApprovalDecided approval={approval} agent={agent} members={members} summary={summary} />;
+  const item = { kind: "approval" as const, id: approval.id };
   const details = <ApprovalDetails approval={approval} glance={glance} why={why} members={members} face={!summary} />;
+  const ask = planAskOf(approval);
   return (
     <RequestCard
       id={approval.id}
@@ -213,17 +226,40 @@ export function ApprovalAsk({
       mine={approval.canDecide}
       waitingFor={waits ? t("ask.waitingFor", { name: waits }) : t("approval.waitingAdmin")}
       heading={{
-        title: glance.title,
+        title: origin ? (
+          <DetailsLink className="wait-review__open" item={item} aria-haspopup="dialog">
+            {glance.title}
+          </DetailsLink>
+        ) : (
+          glance.title
+        ),
         where: glance.card.card ?? undefined,
         mark: glance.card.marked ? <ConnectorMark approval={approval} /> : undefined,
       }}
       // The reason expands in place; its one warning is in the details and on the approve button's tip.
       lead={summary ? undefined : (why ?? undefined)}
       headless={summary}
-      details={details}
+      elsewhere={
+        origin
+          ? {
+              neutral,
+              links: (
+                <div className="wait-review__links">
+                  <DetailsLink className="rq__more" item={item} aria-haspopup="dialog">
+                    {t("approval.seeDetails")} <Icon name="chevronRight" size={14} />
+                  </DetailsLink>
+                  {origin}
+                </div>
+              ),
+            }
+          : undefined
+      }
+      details={origin ? undefined : details}
       body={<AheadLine approval={approval} className="ap-ask__ahead" />}
       actions={
-        !approval.canDecide ? undefined : refusing ? (
+        !approval.canDecide ? undefined : ask ? (
+          <PlanAskActions approval={approval} ask={ask} />
+        ) : refusing ? (
           <RefuseBox approval={approval} agent={agent} onCancel={() => setRefusing(false)} />
         ) : (
           <>
@@ -240,6 +276,41 @@ export function ApprovalAsk({
       what={glance.title}
       locked={deciding}
     />
+  );
+}
+
+/**
+ * A plan ask's answers (`planAskOf`), in the plan owner's words: answer this person once, always (where the plan's
+ * audience can take one more person: `approveAlways`), everyone, or no.
+ */
+function PlanAskActions({ approval, ask }: { approval: Approval; ask: PlanAsk }) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const toast = useToast();
+  const decide = useDecideApproval(org.id);
+  const person = firstName(ask.personName);
+  const go = (decision: "approve" | "refuse", always?: true | "everyone") =>
+    decide.mutate(
+      { id: approval.id, decision, ...(always ? { always } : {}) },
+      { onError: (error) => toast.show(errorText(t, error), "error") },
+    );
+  return (
+    <>
+      <Button size="sm" variant="primary" disabled={decide.isPending} onClick={() => go("approve")}>
+        {t("approval.planAsk.once", { person })}
+      </Button>
+      {approval.approveAlways && (
+        <Button size="sm" disabled={decide.isPending} onClick={() => go("approve", true)}>
+          {t("approval.planAsk.always", { person })}
+        </Button>
+      )}
+      <Button size="sm" disabled={decide.isPending} onClick={() => go("approve", "everyone")}>
+        {t("approval.planAsk.everyone")}
+      </Button>
+      <Button size="sm" variant="ghost" disabled={decide.isPending} onClick={() => go("refuse")}>
+        {t("approval.planAsk.no")}
+      </Button>
+    </>
   );
 }
 

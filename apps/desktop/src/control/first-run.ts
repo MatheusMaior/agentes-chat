@@ -11,11 +11,13 @@ import {
   type ServerProblem,
   serverHost,
 } from "@agenteschat/client/lib/server";
+import { type ReachWay, type Tailnet, tailscaleFrom } from "./local-server";
+import type { Platform } from "./platform";
 import { appServer, serverName } from "./server";
 
 /**
  * The first run's screens (ADR 0265 §2): sign in first (`welcome`), a company's server by its address (`company`) and
- * how to install one (`install`), running agentes.chat here in three steps (`here`), and a connect link in large type.
+ * how to install one (`install`), running agentes.chat here (`here`), and a connect link in large type.
  */
 export type FirstScreen = "welcome" | "company" | "install" | "here" | "link";
 
@@ -236,34 +238,15 @@ export function linkView(link: ConnectLink | null, check: ServerCheck | "checkin
 }
 
 /**
- * Run here's own steps before the setup (ADR 0265 §3): who owns it, where it will be used, and how the phone and the
- * team get here (`net`: Tailscale or an address of the person's own, ADR 0265 §4).
+ * The next action on Run here's access screen. Detection can change the button, never start a setup.
+ * Windows' tray and a terminal have no app button: the person can check again while the picker polls.
  */
-export type HereStep = "owner" | "where" | "net";
-
-/**
- * The steps Run here shows, in order: the owner only while there is none (`ask`), how people get here only when it will
- * be used beyond this computer and the system's Tailscale isn't on already (`needsNet`).
- */
-export const hereSteps = (ask: boolean, needsNet: boolean): HereStep[] => [
-  ...(ask ? (["owner"] as const) : []),
-  "where",
-  ...(needsNet ? (["net"] as const) : []),
-];
-
-/**
- * Whether "How do the phone and the team get here?" shows: used beyond this computer, with the system's Tailscale not
- * on (on, it is used as it is: the step is skipped, ADR 0265 §4). `system` null: not read yet, so asked.
- */
-export const needsPrivateNetwork = (place: "everywhere" | "here", system: { state: string } | null): boolean =>
-  place === "everywhere" && system?.state !== "on";
-
-/**
- * "Where will you use it?" chosen at first: everywhere when the system's Tailscale is on already (nothing left to do
- * for it), else only on this computer (ADR 0265 §4). `system` null: not read yet, so only here.
- */
-export const defaultPlace = (system: { state: string } | null): "everywhere" | "here" =>
-  system?.state === "on" ? "everywhere" : "here";
+export function accessAction(way: ReachWay, tailnet: Tailnet | null, platform: Platform) {
+  if (way.kind === "address" || tailnet?.state === "on") return "confirm";
+  if (tailnet?.state === "missing") return "download";
+  if (tailnet?.state === "off" && tailscaleFrom(platform, tailnet) === "app") return "app";
+  return "check";
+}
 
 /**
  * The phone's code is a one-time sign-in that lasts a few minutes (`phoneLink`): asked again every 150 s while it shows,

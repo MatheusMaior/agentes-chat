@@ -3,6 +3,7 @@ import type { Config } from "@agenteschat/config";
 import type { Database } from "@agenteschat/db";
 import {
   type CallsEngine,
+  type JevKey,
   type MachineHub,
   type SessionScreening,
   SURFACE_PREFIX,
@@ -19,6 +20,7 @@ import { createSurfaceApp } from "../surface/app";
 import { createVoiceBridgeApp, VOICE_PREFIX } from "../voice-bridge/app";
 import { registerOperatorAccess } from "./access";
 import { registerOperatorAnalytics } from "./analytics";
+import { registerOperatorCaptcha } from "./captcha";
 import { registerOperatorClaudeAuth } from "./claude-auth";
 import { registerOperatorDbHealth } from "./db-health";
 import { registerOperatorEvents } from "./events";
@@ -67,6 +69,8 @@ export interface OperatorDeps {
   surface?: AppDeps;
   /** Calls (ADR 0298): what the voice bridge works with; served only with `VOICE_BRIDGE_TOKEN`. */
   calls?: CallsEngine;
+  /** The installation's Jev key, checked by `POST /jev/check`; absent: `off`. */
+  jev?: Pick<JevKey, "check">;
 }
 
 /**
@@ -119,6 +123,7 @@ export function createOperatorApp(deps: OperatorDeps, token: string, readToken?:
   registerOperatorMachines(api, deps);
   registerOperatorAccess(api, deps);
   registerOperatorAnalytics(api, deps);
+  registerOperatorCaptcha(api, deps);
   registerOperatorClaudeAuth(api, deps);
   registerOperatorLookups(api, deps);
   registerOperatorRuns(api, deps);

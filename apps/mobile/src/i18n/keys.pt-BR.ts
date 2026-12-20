@@ -29,7 +29,8 @@ export const mobilePtBR = {
       failed: "Não deu para entrar agora. Tente de novo.",
       /** The browser's sign-in closed without a session (cancelled, or refused there). */
       unfinished: "O login não terminou. Tente de novo ou use seu email.",
-      scanLead: "Num computador em que você já entrou, abra Sua conta › Abrir em outro dispositivo › Celular.",
+      scanLead:
+        "Num computador em que você já entrou, clique no seu nome e escolha Abrir em outro dispositivo\u00a0›\u00a0Celular.",
     },
     errors: {
       network: "Sem conexão. Confira a internet e tente de novo.",
@@ -41,9 +42,9 @@ export const mobilePtBR = {
       /** The first question, alone: the keyboard is open under it from the start. */
       email: "Qual é o seu e-mail?",
       ownerElsewhere:
-        "Instalou este servidor no seu computador? Abra o agentes.chat lá, vá em Sua conta\u00a0›\u00a0Abrir em outro dispositivo\u00a0›\u00a0Celular e escaneie o código.",
+        "Instalou este servidor no seu computador? Lá, clique no seu nome e escolha Abrir em outro dispositivo\u00a0›\u00a0Celular, e escaneie o código.",
       noPasswordScan:
-        "Num dispositivo em que você já entrou, abra Sua conta\u00a0›\u00a0Abrir em outro dispositivo\u00a0›\u00a0Celular e escaneie o código.",
+        "Num computador em que você já entrou, clique no seu nome e escolha Abrir em outro dispositivo\u00a0›\u00a0Celular, e escaneie o código.",
       /** Criar conta: a mesma pergunta, para uma conta nova. */
       emailUp: "Crie sua conta",
       emailUpLead: "Comece pelo seu e-mail.",

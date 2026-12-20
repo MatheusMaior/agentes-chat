@@ -3,7 +3,6 @@ import { resources } from "@agenteschat/i18n";
 import i18next, { type TFunction } from "i18next";
 import { ApiError } from "../src/api/http";
 import type { ComputerDevice, DeviceAudience, PhoneDevice } from "../src/api/types";
-import { browserExtensionUrl } from "../src/lib/browser-extension";
 import {
   ANDROID_USB_DRIVERS,
   androidNotShowing,
@@ -330,11 +329,6 @@ describe("the list", () => {
     expect(browserStatus({ ...b, online: false })).toEqual({ kind: "offline", lastSeenAt: null });
     expect(browserPairingText({ id: "b", server: "https://example.com", code: "sample", expiresAt: "" })).toBe(
       "https://example.com sample",
-    );
-  });
-  test("the installer link keeps the server and port, without any account or pairing data", () => {
-    expect(browserExtensionUrl("https://guest@example.com:8443/org/team?code=private#session")).toBe(
-      "https://example.com:8443/downloads/agentes-chat-chromium.zip",
     );
   });
   test("a search keeps a matching phone under its host", () => {

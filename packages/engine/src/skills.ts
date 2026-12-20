@@ -410,6 +410,10 @@ export async function skillFilesOf(db: Database, s: SkillRow) {
   return rows.map((f) => ({ path: f.path, size: f.size, mime: f.mime, status: f.status as SkillFileStatus }));
 }
 
+/** A write prepared from a previous audience must not cross the move, even if it moves back. */
+export const sameSkillScope = (s: Pick<SkillRow, "id" | "orgId" | "scopeVersion">) =>
+  and(eq(skills.id, s.id), eq(skills.orgId, s.orgId), eq(skills.scopeVersion, s.scopeVersion));
+
 /** The agents' changes to its text, newest first (`SKILL_CHANGES_SHOWN`). */
 async function skillChanges(db: Database, s: SkillRow): Promise<SkillAgentChange[]> {
   const rows = await db
@@ -420,6 +424,7 @@ async function skillChanges(db: Database, s: SkillRow): Promise<SkillAgentChange
         eq(schema.agentActions.orgId, s.orgId),
         eq(schema.agentActions.kind, "skill.updated"),
         eq(schema.agentActions.targetId, s.id),
+        s.scopeChangedAt ? gt(schema.agentActions.createdAt, s.scopeChangedAt) : undefined,
       ),
     )
     .orderBy(sql`${schema.agentActions.createdAt} desc`)
@@ -622,6 +627,8 @@ export async function saveSkill(
   orgId: string,
   input: ParsedSkill & {
     source: "upload" | "url" | "manual";
+    /** An edit or fetch of an existing skill must still find it in the same library. */
+    expected?: Pick<SkillRow, "id" | "scopeVersion">;
     /** A package adds new skills only, including where the old one is in the trash. */
     createOnly?: boolean;
     sourceUrl?: string | null;
@@ -645,6 +652,8 @@ export async function saveSkill(
     .select()
     .from(skills)
     .where(and(eq(skills.orgId, orgId), eq(skills.slug, input.name), skillsOf(owner)));
+  if (input.expected && (existing?.id !== input.expected.id || existing.scopeVersion !== input.expected.scopeVersion))
+    throw new ConflictError("The skill changed meanwhile.", "skill.changed_meanwhile");
   let row: SkillRow;
   if (existing) {
     if (input.createOnly)
@@ -673,9 +682,9 @@ export async function saveSkill(
         linkBase: null,
         updatedAt: new Date(),
       })
-      .where(eq(skills.id, existing.id))
+      .where(sameSkillScope(existing))
       .returning();
-    if (!updated) throw new Error("skill update returned nothing");
+    if (!updated) throw new ConflictError("The skill changed meanwhile.", "skill.changed_meanwhile");
     row = updated;
     if (existing.deletedAt && input.source === "url")
       await deps.db.update(agentSkills).set({ enabled: false }).where(eq(agentSkills.skillId, existing.id));
@@ -1668,6 +1677,7 @@ export async function importSkillFromUrl(
   options: {
     list?: boolean;
     through?: SkillVia | null;
+    expected?: Pick<SkillRow, "id" | "scopeVersion">;
     byFolder?: boolean;
     forAgentId?: string;
     personal?: boolean;
@@ -1678,7 +1688,11 @@ export async function importSkillFromUrl(
   const link = await readGithubLink(githubFor(deps, membership), orgId, url, options.through, options.byFolder);
   const [only, ...more] = link.found.keys();
   if (!options.list && only !== undefined && more.length === 0) {
-    const skill = await saveSkill(deps, actorId, orgId, { ...(await link.skillAt(only)), owner });
+    const skill = await saveSkill(deps, actorId, orgId, {
+      ...(await link.skillAt(only)),
+      owner,
+      expected: options.expected,
+    });
     await turnOnFor(deps, actorId, orgId, options.forAgentId, [skill.id]);
     return skill;
   }
@@ -1889,6 +1903,7 @@ export async function reimportSkill(deps: SkillDeps, actorId: string, orgId: str
   const through = s.sourceVia as SkillVia | null;
   const again = await importSkillFromUrl(deps, actorId, orgId, s.sourceUrl, {
     through,
+    expected: s,
     byFolder: s.sourceByFolder,
     personal: s.ownerUserId !== null,
   });
@@ -1970,10 +1985,11 @@ export async function updateSkill(
     await deps.db
       .update(skills)
       .set({ defaultForNewAgents: input.defaultForNewAgents, updatedAt: new Date() })
-      .where(eq(skills.id, s.id));
+      .where(sameSkillScope(s));
     return getSkill(deps.db, actorId, orgId, id);
   }
   return saveSkill(deps, actorId, orgId, {
+    expected: s,
     name: s.name,
     description: input.description ?? s.description,
     body: input.body ?? s.body,
@@ -1989,7 +2005,7 @@ export async function deleteSkill(db: Database, actorId: string, orgId: string, 
   const s = await skillFor(db, actorId, orgId, id, "remove");
   // Soft delete: agents stop seeing it at once. Their assignments come back when it is restored or saved again under
   // its name, except by an install from a link (`saveSkill`).
-  await db.update(skills).set({ deletedAt: new Date() }).where(eq(skills.id, s.id));
+  await db.update(skills).set({ deletedAt: new Date() }).where(sameSkillScope(s));
   await recordAudit(db, {
     orgId,
     actor: { type: "person", id: actorId },
@@ -2015,15 +2031,16 @@ export async function writeSkillVersion(
   text: { body: string; description?: string; metadata?: Record<string, unknown> },
   filesOf = s.version,
 ): Promise<SkillRow> {
+  if (filesOf < s.scopeVersion) throw new NotFoundError("Skill version not found");
   const [row] = await db
     .update(skills)
     .set({ ...text, version: sql`${skills.version} + 1`, updatedAt: new Date() })
-    .where(eq(skills.id, s.id))
+    .where(sameSkillScope(s))
     .returning();
   if (!row) throw new NotFoundError("Skill not found");
   await db.execute(sql`insert into skill_files (org_id, skill_id, version, path, size, mime, status, storage_config_id, blob_key)
     select org_id, skill_id, ${row.version}, path, size, mime, status, storage_config_id, blob_key
-    from skill_files where skill_id = ${s.id}::uuid and version = ${filesOf}`);
+    from skill_files where org_id = ${s.orgId}::uuid and skill_id = ${s.id}::uuid and version = ${filesOf}`);
   return row;
 }
 
@@ -2117,7 +2134,7 @@ export async function setSkillAgentsImprove(
   on: boolean | null,
 ) {
   const s = await skillFor(db, actorId, orgId, id, "change");
-  const [row] = await db.update(skills).set({ agentsImprove: on }).where(eq(skills.id, s.id)).returning();
+  const [row] = await db.update(skills).set({ agentsImprove: on }).where(sameSkillScope(s)).returning();
   await recordAudit(db, {
     orgId,
     actor: { type: "person", id: actorId },
@@ -2156,7 +2173,7 @@ export async function requireAgentSkillChange(db: Database, actorId: string, org
 export async function setSkillLocked(db: Database, actorId: string, orgId: string, id: string, locked: boolean) {
   const s = await loadSkill(db, orgId, id);
   await requireAgentSkillChange(db, actorId, orgId, s);
-  await db.update(skills).set({ locked, updatedAt: new Date() }).where(eq(skills.id, s.id));
+  await db.update(skills).set({ locked, updatedAt: new Date() }).where(sameSkillScope(s));
   await recordAudit(db, {
     orgId,
     actor: { type: "person", id: actorId },
@@ -2181,7 +2198,7 @@ export async function restoreSkill(db: Database, actorId: string, orgId: string,
   const [s] = await db
     .update(skills)
     .set({ deletedAt: null, lastUsedAt: new Date(), updatedAt: new Date() })
-    .where(and(eq(skills.id, id), eq(skills.orgId, orgId)))
+    .where(sameSkillScope(found))
     .returning();
   if (!s) throw new NotFoundError("Skill not found");
   await recordAudit(db, {
@@ -2214,6 +2231,7 @@ export async function agentMadeSkills(db: Database, actorId: string, orgId: stri
     ? await db
         .selectDistinctOn([schema.agentActions.targetId], {
           targetId: schema.agentActions.targetId,
+          createdAt: schema.agentActions.createdAt,
           before: schema.agentActions.before,
           after: schema.agentActions.after,
         })
@@ -2236,6 +2254,7 @@ export async function agentMadeSkills(db: Database, actorId: string, orgId: stri
       .filter((c) => {
         const row = rows.find((r) => r.id === c.targetId);
         return (
+          (!row?.scopeChangedAt || c.createdAt > row.scopeChangedAt) &&
           typeof (c.before as { body?: unknown } | null)?.body === "string" &&
           (c.after as { body?: unknown } | null)?.body === row?.body
         );
@@ -2458,10 +2477,18 @@ export function notKeptReason(
 
 /** A kept file of the skill's version with its bytes: `text` when the model reads it as text. */
 export async function skillFile(deps: SkillDeps, s: SkillRow, path: string, version = s.version) {
+  if (version < s.scopeVersion || version > s.version) throw new NotFoundError("Skill version not found");
   const [f] = await deps.db
     .select()
     .from(skillFiles)
-    .where(and(eq(skillFiles.skillId, s.id), eq(skillFiles.version, version), eq(skillFiles.path, path)));
+    .where(
+      and(
+        eq(skillFiles.orgId, s.orgId),
+        eq(skillFiles.skillId, s.id),
+        eq(skillFiles.version, version),
+        eq(skillFiles.path, path),
+      ),
+    );
   if (!f) throw new NotFoundError(`No file ${path} in this skill`);
   if (f.status === "script") {
     throw new NotFoundError(`${path} is a script: it is never shown, only run on your computer with run_skill_script`);

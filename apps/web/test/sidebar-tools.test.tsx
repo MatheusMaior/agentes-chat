@@ -4,7 +4,7 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 setupDom();
 
 import { ApiError } from "@agenteschat/client";
-import { icons } from "@agenteschat/ui";
+import { icons, installTitleTips, TITLE_TIP_ID, TITLE_TIP_OPEN_MS } from "@agenteschat/ui";
 import { act, cleanup, createEvent, fireEvent, within } from "@testing-library/react";
 import { createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
@@ -108,6 +108,30 @@ describe("the tools on top", () => {
     expect(threads().getAttribute("data-mark")).toBe("you");
     expect(threads().querySelector(".sidebar__tile-count")?.textContent).toBe("2");
     expect(threads().getAttribute("aria-label")).toContain("2 para você");
+  });
+
+  test("every entry of the column shows the kit's tip on hover, a tile with a count on it too", async () => {
+    const state = seedState({ unreadThreads: 3, waitingThreads: 2 });
+    state.unreadTasks = [{ issueId: "issue-1", unread: 1, mentions: 1 }];
+    await go(state);
+    const column = within(nav()).getByRole("toolbar", { name: "Ferramentas" });
+    const entries = [...column.querySelectorAll<HTMLElement>(":scope > a, :scope > button, .sidebar__tile")];
+    expect(entries.some((e) => e.querySelector(".ac-count"))).toBe(true);
+    const off = installTitleTips();
+    try {
+      for (const entry of entries) {
+        await act(async () => fireEvent.pointerOver(entry, { pointerType: "mouse" }));
+        await act(() => new Promise((r) => setTimeout(r, TITLE_TIP_OPEN_MS + 20)));
+        const tip = document.getElementById(TITLE_TIP_ID)?.textContent;
+        expect({ entry: entry.getAttribute("aria-label") ?? entry.className, tip: Boolean(tip?.trim()) }).toEqual({
+          entry: entry.getAttribute("aria-label") ?? entry.className,
+          tip: true,
+        });
+        await act(async () => fireEvent.pointerOut(entry, { pointerType: "mouse", relatedTarget: null }));
+      }
+    } finally {
+      off();
+    }
   });
 
   test("↑ and ↓ move between the column's tiles, Home and End to its ends", async () => {

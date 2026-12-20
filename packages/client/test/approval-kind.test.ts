@@ -13,6 +13,8 @@ import {
   approvalTraits,
   approveAlwaysOffered,
   emailTitleWords,
+  PLAN_ANSWER_TOOL,
+  planAskOf,
 } from "../src/lib/approval-kind";
 import { approvalOriginShort } from "../src/lib/approval-origin";
 import {
@@ -242,6 +244,30 @@ describe("an approval's title", () => {
   const pt = lang("pt-BR");
   const en = lang("en");
   const comment = { tool: "add_issue_comment", params: {}, email: null, connector: "github" };
+
+  test("a plan ask names whom it would answer and whose plan, in the reader's language", () => {
+    const ask = {
+      tool: PLAN_ANSWER_TOOL,
+      title: "Answer Bia Example with Nora Example's plan",
+      email: null,
+      params: { accountId: "a1", personId: "u1", personName: "Bia Example", ownerName: "Nora Example", plan: "Claude" },
+    };
+    expect(planAskOf(ask)).toEqual({
+      personId: "u1",
+      personName: "Bia Example",
+      ownerName: "Nora Example",
+      plan: "Claude",
+    });
+    expect(planAskOf(comment as never)).toBeNull();
+    expect(approvalTitle(en, ask)).toBe("Answer Bia Example with Nora Example's plan");
+    expect(approvalTitle(pt, ask)).toBe("Responder Bia Example com o plano de Nora Example");
+    // A routine's run asks for its creator, and its title names the routine.
+    const routine = { ...ask, origin: { kind: "routine" as const, routineId: "r1", routineName: "Weekly digest" } };
+    expect(approvalTitle(en, routine)).toBe("Run the routine “Weekly digest” for Bia Example with Nora Example's plan");
+    expect(approvalTitle(pt, routine)).toBe(
+      "Rodar a rotina «Weekly digest» para Bia Example com o plano de Nora Example",
+    );
+  });
 
   test("a server title that is only the tool's name reads as the tool in words, bare or after the connector", () => {
     // A tool the catalog knows, by its words (`tool-labels.ts`).
@@ -652,6 +678,7 @@ describe('"Sempre nesta rotina" on a routine\'s card', () => {
   test("a send counts: it is a routine's job, and the server already left out what never is", () => {
     expect(approveAlwaysOffered(card)).toBe(true);
     expect(approveAlwaysOffered({ ...card, canDecide: false })).toBe(false);
+    expect(approveAlwaysOffered({ ...card, tool: PLAN_ANSWER_TOOL })).toBe(false);
     expect(approveAlwaysOffered({ ...card, status: "approved" })).toBe(false);
     // Plain "Aprovar sempre" shows wherever the server offers it, on a send too.
     expect(approveAlwaysOffered({ ...card, approveAlways: { tool: "t", actions: [] } })).toBe(true);

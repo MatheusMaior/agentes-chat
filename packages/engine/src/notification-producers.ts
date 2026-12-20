@@ -1221,6 +1221,28 @@ export async function notifyRoutineFinished(
   });
 }
 
+/**
+ * A routine's script, written and proved by its agent (ADR 0317 §3), now does its scheduled firings: its creator (else
+ * the agent's owner) hears it once per script, with what it does (`latest.text`); the routine's page says it with
+ * "Voltar ao agente". Inbox only.
+ */
+export async function notifyRoutineScriptActive(
+  deps: NotificationDeps,
+  input: { orgId: string; routineId: string; scriptId: string; summary: string },
+) {
+  const r = await routineAudience(deps, input.orgId, input.routineId);
+  if (!r) return;
+  await notify(deps, {
+    orgId: input.orgId,
+    userIds: r.creator ? [r.creator] : r.owners,
+    kind: "routine_script",
+    groupKey: `routine_script:${input.routineId}:${input.scriptId}`,
+    actor: agent(r.agentId),
+    source: { routineId: input.routineId, label: r.name },
+    latest: { title: r.name, text: notificationSnippet(input.summary) },
+  });
+}
+
 // ── Runs (ADR 0097) ─────────────────────────────────────────────────────────────
 
 const runFailedGroup = (run: { agentId: string; channelId: string; threadRootId: string }) =>

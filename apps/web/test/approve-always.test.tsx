@@ -288,6 +288,7 @@ describe("Aprovar sempre on a request", () => {
     );
     await renderApp(`/org/${ORG_ID}/notifications`, { api: createFakeApi(state) });
     await settle(4);
+    await click(document.querySelector('.ib-row[data-n="n-ap-c1"]') as HTMLElement);
     // On the first request's line, beside the one through another connection.
     const [item] = document.querySelectorAll<HTMLElement>(".ib-read .rq .rq__items > .rq__item");
     if (!item) throw new Error("no request on the card");

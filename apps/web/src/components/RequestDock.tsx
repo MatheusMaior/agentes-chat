@@ -95,7 +95,8 @@ export function createRequestDock() {
     },
     /** Its stub among the messages, which orders the stack. */
     setStub(id: string, el: HTMLElement | null) {
-      const e = byId.get(id);
+      // Refs attach before the card's layout effect. Keep its place even if put() hasn't run yet.
+      const e = el ? entry(id) : byId.get(id);
       if (!e || e.stub === el) return;
       e.stub = el;
       publish();

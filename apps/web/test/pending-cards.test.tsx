@@ -112,7 +112,7 @@ describe("a form whose action is on its way", () => {
       });
       return approve(...args);
     };
-    await renderApp(`/org/${ORG_ID}/notifications`, { api });
+    await renderApp(`/org/${ORG_ID}/notifications?approval=ap-merge`, { api });
     await settle(4);
     const card = document.querySelector(".ib-read .rq") as HTMLElement;
     // Each request's own decision is in its details.

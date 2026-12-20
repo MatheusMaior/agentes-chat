@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { userEvent, within } from "storybook/test";
-import { desktopWindow, quiet, routeAt, type WindowOptions, words } from "./window";
+import { desktopWindow, press, quiet, routeAt, type WindowOptions, words } from "./window";
 
 // The main window's first run (`src/layer/first-run`), each state on its card over the team's sky, as `?first=`
 // opens it (`src/dev/first-run-start.ts`).
@@ -28,14 +28,35 @@ export const Company: StoryObj = first("company", "", { covers: ["first-run/comp
 /** Installing for the team on a server. */
 export const Install: StoryObj = first("install", "", { covers: ["first-run/install"] });
 
-/** Run here: the owner's account. */
+/** Run here: the owner and where the server can be used. */
 export const Owner: StoryObj = {
   ...first("owner", "", { covers: ["first-run/owner"] }),
   tags: ["long-text"],
 };
 
-/** Run here: who reaches it. */
-export const Where: StoryObj = first("where", "", { covers: ["first-run/where"] });
+export const OwnerInvalid: StoryObj = first("owner", "", {
+  play: async () => {
+    await userEvent.type(await within(document.body).findByLabelText(words().here.email), "ana{Enter}");
+  },
+});
+
+export const StatusUnavailable: StoryObj = first("owner", "", {
+  setup: (host) => {
+    host.localServer = async () => {
+      throw new Error("Local status unavailable");
+    };
+  },
+});
+
+/** A stopped server with an owner needs only its access choice. */
+export const Where: StoryObj = desktopWindow(
+  `window=app&scenario=here&first=where&run=0&${routeAt({ screen: "firstRun" })}`,
+  { covers: ["first-run/where"] },
+);
+
+export const TerminalStopped: StoryObj = first("owner", "&installed=terminal&serving=0");
+
+export const TerminalRunning: StoryObj = first("owner", "&installed=terminal");
 
 /** Run here: how the phone and the team get here, through Tailscale. */
 export const Network: StoryObj = first("net", "", { covers: ["first-run/net"] });
@@ -44,8 +65,33 @@ export const NetworkTailscaleMissing: StoryObj = first("net", "&tailscale=missin
 
 export const NetworkTailscaleOff: StoryObj = first("net", "&tailscale=off");
 
+export const NetworkUnavailable: StoryObj = first("net", "", {
+  setup: (host) => {
+    host.tailscale = async () => {
+      throw new Error("Tailscale unavailable");
+    };
+  },
+});
+
+export const NetworkOnLinux: StoryObj = desktopWindow("window=app&scenario=linux&first=net&tailscale=off");
+
 /** Run here: through an address of the person's own. */
 export const Address: StoryObj = first("address", "", { covers: ["first-run/address"] });
+
+export const Programs: StoryObj = {
+  ...first("programs", "&programs=missing", { covers: ["first-run/programs"] }),
+  tags: ["long-text"],
+};
+
+export const ProgramsLinux: StoryObj = desktopWindow("window=app&scenario=linux&first=programs&programs=missing");
+export const ProgramsLinuxManual: StoryObj = desktopWindow("window=app&scenario=linux&first=programs&programs=manual");
+export const ProgramsManual: StoryObj = first("programs", "&programs=manual");
+export const ProgramFailed: StoryObj = first("programs", "&programs=failed", {
+  play: async () => {
+    await press(words().programs.install);
+    await quiet(4000);
+  },
+});
 
 /** Its first step takes a second and a half before the step held or failed shows. */
 const stepped = { play: () => quiet(2500) };
@@ -54,12 +100,25 @@ const stepped = { play: () => quiet(2500) };
 export const SettingUp: StoryObj = first("setup", "&hold=start", { ...stepped, covers: ["first-run/setup"] });
 
 export const SetupFailed: StoryObj = first("setup", "&fail=database", stepped);
+export const ComputerFailed: StoryObj = first("setup", "&fail=computer", { play: () => quiet(5000) });
 
 /** The phone's code, once the server here is reached. */
 export const Done: StoryObj = desktopWindow(
   `window=app&scenario=here&reach=1&first=done&${routeAt({ screen: "firstRun" })}`,
   {
     covers: ["first-run/done"],
+  },
+);
+
+/** The desktop is ready even if the one-time sign-in code could not be issued. */
+export const CodeUnavailable: StoryObj = desktopWindow(
+  `window=app&scenario=here&reach=1&first=done&${routeAt({ screen: "firstRun" })}`,
+  {
+    setup: (host) => {
+      host.phoneLink = async () => {
+        throw new Error("Phone link unavailable");
+      };
+    },
   },
 );
 
@@ -87,6 +146,10 @@ const typed = (label: () => string, text: string) => async () => {
 
 const ADDRESS = () => words().reach.addressLabel;
 const COMPANY = () => words().connect.label;
+
+export const AddressInvalid: StoryObj = first("address", "", {
+  play: typed(ADDRESS, "https://agentes.example.com/path"),
+});
 
 /** Run here through an address of the person's own that doesn't answer: the setup ends on it. */
 export const AddressUnreachable: StoryObj = first("address", "&addr=unreachable", {

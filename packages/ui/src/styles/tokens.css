@@ -134,12 +134,16 @@
   --drawer: cubic-bezier(0.32, 0.72, 0, 1);
   /* What moves or resizes while it stays on screen (a card's height, the page gliding under a notice). */
   --move: cubic-bezier(0.65, 0, 0.35, 1);
+  /* A place opening out of what stands for it (a menu that grows out of its trigger): a spring settling, no jump at the
+     start, most of the way early, a long soft landing, so the eye follows its edge. */
+  --unfold: cubic-bezier(0.3, 0.1, 0.1, 1);
   /* Durations: fast for presses, menus and exits, base for dialogs, toasts and arrivals, panel for a panel's slide,
-     morph for a card or row changing size in place. */
+     morph for a card or row changing size in place, unfold for a place opening out of its trigger (its lift included). */
   --dur-fast: 140ms;
   --dur-base: 180ms;
   --dur-panel: 240ms;
   --dur-morph: 260ms;
+  --dur-unfold: 280ms;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;

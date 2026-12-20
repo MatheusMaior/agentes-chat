@@ -887,7 +887,7 @@ describe("Jev strategy end to end", () => {
 
     const req = jev.requests[0];
     expect(req?.headers.get("authorization")).toBe("Bearer ts_secret");
-    expect(req?.body).toMatchObject({ model: "jev-latest" });
+    expect(req?.body).toMatchObject({ model: "jev-1.14.0" });
     expect(Object.keys((req?.body.questions as object) ?? {}).sort()).toEqual([
       "addressee",
       "agent_0",
@@ -921,6 +921,22 @@ describe("Jev strategy end to end", () => {
     expect(jevCostOf({ input_tokens: 1000, cost: 0.0000000016 })).toBe(2);
     expect(jevCostOf({ input_tokens: 1000 })).toBe(42_000);
     expect(jevCostOf({ input_tokens: 1000, cost: -1 })).toBe(42_000);
+  });
+
+  test("the router's own release (JEV_ROUTER_MODEL) goes to Jev", async () => {
+    f = await setup({ reply: () => ({ chunks: ["ok"] }) });
+    const jev = fakeJev(() => ({ nouls: { "@dev": 0.81 }, needs: 0.9, best: "dev" }));
+    const handlers = createJobHandlers({
+      ...f.jobDeps,
+      router: {
+        enabled: true,
+        model: "claude-haiku-5-5",
+        jev: { key: "ts_secret", model: "jev-9.0.0", fetch: jev.fetcher },
+      },
+    });
+    await post(f, "is the deploy green?");
+    await drainOutbox(f.db, handlers);
+    expect(jev.requests[0]?.body.model).toBe("jev-9.0.0");
   });
 
   test("on a Jev error the LLM strategy decides, and the decision says so", async () => {

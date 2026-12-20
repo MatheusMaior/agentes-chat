@@ -27,7 +27,6 @@ import {
   serverAppSteps,
   serverAppToSetUp,
 } from "@agenteschat/client/lib/github-app";
-import { connectorDescription } from "@agenteschat/client/lib/scopes";
 import type { TFunction } from "i18next";
 import {
   accountActions,
@@ -47,7 +46,7 @@ import {
   needsKeyText,
   ownMarkUri,
   packageHandoffLink,
-  searchConnectors,
+  searchStore,
   serviceFacts,
   shelfColumns,
   shownMailboxes,
@@ -72,6 +71,12 @@ const def = (id: string, over: Partial<ConnectorDef> = {}): ConnectorDef => ({
   tools: [],
   ...over,
 });
+
+/** The store's search rows (a service each), and their ids, best first. */
+const rows = (list: ConnectorDef[]) => list.map((d) => ({ def: d }));
+const ids = (list: { def: ConnectorDef }[]) => list.map((r) => r.def.id);
+/** Whether the language has a key, as `i18n.exists` says on the phone. */
+const existsIn = (t: TFunction) => (key: string) => (t as unknown as (k: string) => string)(key) !== key;
 
 const conn = (connector: string, over: Partial<Connection> = {}): Connection => ({
   id: `c-${connector}`,
@@ -270,12 +275,14 @@ describe("connectors gallery", () => {
     );
   });
 
-  test("search covers the name, id, description and the translated text", () => {
-    const list = [def("github"), def("stripe", { description: "Payments" })];
-    expect(searchConnectors(list, "pay").map((d) => d.id)).toEqual(["stripe"]);
-    const shown = (d: ConnectorDef) => (d.id === "stripe" ? "Cobranças" : "");
-    expect(searchConnectors(list, "cobrança", shown).map((d) => d.id)).toEqual(["stripe"]);
-    expect(searchConnectors(list, "  ")).toHaveLength(2);
+  test("search: the web's ranking over the name, what it does in the phone's language and its words, best first", async () => {
+    const pt = await translator("pt-BR");
+    const list = rows([def("github"), def("stripe", { description: "Payments", category: "payments" })]);
+    // Its description in English, its words in Portuguese (one of many, no accent), its name with a slip of the keys.
+    expect(ids(searchStore(pt, existsIn(pt), list, "pay"))).toEqual(["stripe"]);
+    expect(ids(searchStore(pt, existsIn(pt), list, "assinatura"))).toEqual(["stripe"]);
+    expect(ids(searchStore(pt, existsIn(pt), list, "gihtub"))).toEqual(["github"]);
+    expect(searchStore(pt, existsIn(pt), list, "  ")).toEqual([]);
   });
 
   test("how it connects on the phone", () => {
@@ -295,8 +302,7 @@ describe("connectors gallery", () => {
       auth: ["oauth"],
     });
     const list = [def("github"), elevenlabs];
-    const found = searchConnectors(list, "agentes de voz", (d) => connectorDescription(pt, d));
-    expect(found.map((d) => d.id)).toEqual(["elevenlabs"]);
+    expect(ids(searchStore(pt, existsIn(pt), rows(list), "agentes de voz"))).toEqual(["elevenlabs"]);
     const tr = pt as unknown as (k: string) => string;
     const exists = (k: string) => tr(k) !== k;
     expect(capabilityLines(tr, exists, elevenlabs, () => "").map((l) => l.text)).toEqual([
@@ -338,9 +344,8 @@ describe("connectors gallery", () => {
     const mailchimp = tile("mailchimp", "Mailchimp", "Mailchimp audiences, campaigns and reports.");
     const ramp = tile("ramp", "Ramp", "Ramp spend, cards, receipts, bills and reimbursements, read only.");
     const list = [def("github"), mailchimp, ramp];
-    const shown = (d: ConnectorDef) => connectorDescription(pt, d);
-    expect(searchConnectors(list, "públicos", shown).map((d) => d.id)).toEqual(["mailchimp"]);
-    expect(searchConnectors(list, "reembolsos", shown).map((d) => d.id)).toEqual(["ramp"]);
+    expect(ids(searchStore(pt, existsIn(pt), rows(list), "públicos"))).toEqual(["mailchimp"]);
+    expect(ids(searchStore(pt, existsIn(pt), rows(list), "reembolsos"))).toEqual(["ramp"]);
     const tr = pt as unknown as (k: string) => string;
     const exists = (k: string) => tr(k) !== k;
     expect(capabilityLines(tr, exists, mailchimp, () => "")).toEqual([

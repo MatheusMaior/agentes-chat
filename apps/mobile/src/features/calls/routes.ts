@@ -48,7 +48,7 @@ export interface CallsApi {
   setAgentVoice(
     orgId: string,
     agentId: string,
-    patch: { voiceId?: string; callLook?: CallLook; cameraScene?: string },
+    patch: { voiceId?: string; callLook?: CallLook; cameraScene?: string; shareOffice?: boolean },
   ): Promise<unknown>;
 }
 

@@ -257,6 +257,13 @@ export const routines = pgTable(
     pausedReason: text(),
     /** Failed runs in a row since its last good one: after a few it pauses itself. */
     failuresInRow: integer().notNull().default(0),
+    /** When its agent was last asked to write its script (ADR 0317): not again for a while; an edit of its work clears it. */
+    scriptAskedAt: timestamp({ withTimezone: true }),
+    /**
+     * Whether it may become a habit, a script its agent wrote for its scheduled work (ADR 0317 §5): off by
+     * default while habits are tried out, a person turns it on; off, it has none.
+     */
+    scriptsAllowed: boolean().notNull().default(false),
     nextRunAt: timestamp({ withTimezone: true }),
     lastRunAt: timestamp({ withTimezone: true }),
     createdByUserId: text().references(() => users.id, { onDelete: "set null" }),
@@ -267,6 +274,42 @@ export const routines = pgTable(
   },
   (t) => [index().on(t.orgId), index().on(t.active, t.nextRunAt)],
 );
+
+/** What a routine's script did in one firing (ADR 0317 §2), on `routine_runs.script`. */
+export interface RoutineRunScript {
+  scriptId: string;
+  /** `shadow` (beside the agent, its message held back), `recheck` (the same, once in a while) or `active`. */
+  mode: "shadow" | "recheck" | "active";
+  /** How it ended: `report`, `silent`, `escalate` (the agent took the firing) or `error` (it failed). */
+  outcome: "report" | "silent" | "escalate" | "error";
+  /** Why it failed, a code the app translates (`script.threw`, `script.limit`…): only with `error`. */
+  code?: string;
+  /** Calls to the judge made by the script itself (ai.choose). Omitted when zero. */
+  choices?: number;
+  /** Its tool calls, and how long it took (ms). */
+  calls: number;
+  ms: number;
+  /**
+   * A shadow or recheck firing, once its routine run ended: whether the script's ending matched the agent's (silence
+   * against silence, a report against a report that says the same; a widget's data against the agent's update). Unset
+   * for an escalation, a failure, an agent that didn't finish, or two reports nobody could tell apart or alike.
+   */
+  verdict?: "agreed" | "disagreed";
+  /** Until the firing closes, its proposed cursor and the cursor it was computed from. Never sent to clients. */
+  pending?: { previous: string | null; readAt: string; state: Record<string, unknown> };
+  /** An inconclusive proof is settled once too. */
+  settled?: true;
+  /**
+   * A widget's script in shadow or at a recheck (its `report` is an update): the data it would have shown, checked,
+   * kept only until the routine run is settled against the agent's own update, then dropped.
+   */
+  data?: Record<string, unknown>;
+  /**
+   * Any other script's report in shadow or at a recheck: the message it would have posted, kept only until the routine
+   * run is settled against what its agent posted, then dropped.
+   */
+  message?: string;
+}
 
 /** One firing of a routine; `(routine_id, at)` is unique, so a slot never fires twice. */
 export const routineRuns = pgTable(
@@ -301,6 +344,8 @@ export const routineRuns = pgTable(
     dedupeKey: text(),
     /** Where people saw its result: the agent's message in the routine's conversation. */
     messageId: uuid(),
+    /** The script's attempt and, until settlement, its pending cursor and any result awaiting comparison (ADR 0317). */
+    script: jsonb().$type<RoutineRunScript>(),
     finishedAt: timestamp({ withTimezone: true }),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
@@ -312,6 +357,69 @@ export const routineRuns = pgTable(
     index().on(t.agentRunId),
     // The open runs (few of all ever made), read by the reaper and the stall sweep every tick (`reapRoutineRuns`).
     index("routine_runs_open_idx").on(t.status, t.createdAt).where(sql`${t.finishedAt} is null`),
+  ],
+);
+
+/**
+ * A routine's script (ADR 0317): JavaScript its agent wrote that does one scheduled firing's work before any model
+ * runs, ending in a report, silence or the agent (a widget's routine: its widget's update or the agent). At most one
+ * live (`shadow` or `active`) per routine; a retired one stays as the record of why it went.
+ */
+export const routineScripts = pgTable(
+  "routine_scripts",
+  {
+    id: uuid()
+      .primaryKey()
+      .$defaultFn(() => Bun.randomUUIDv7()),
+    orgId: uuid()
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    routineId: uuid()
+      .notNull()
+      .references(() => routines.id, { onDelete: "cascade" }),
+    /** The agent that wrote it: it runs only while that agent is still the routine's. */
+    agentId: uuid().notNull(),
+    /** A JavaScript module whose default export does one firing (ADR 0317 §1). */
+    code: text().notNull(),
+    /** What it does, in its agent's words, for the people who read the routine. */
+    summary: text().notNull(),
+    /** The reads its code names, by name: the only tools it may call, and what its page says it reads. */
+    tools: jsonb().$type<string[]>().notNull().default([]),
+    /**
+     * A widget's script: what its widget was when the script was proved (agent, instructions, format and kind, alert,
+     * board, draft, the width its note's length depends on), hashed. A widget no longer so retires the script at its
+     * next firing. Null for a routine of a conversation.
+     */
+    widgetFingerprint: text(),
+    /** `shadow` (proving itself beside the agent), `active` (runs instead of the agent) or `retired`. */
+    status: text().notNull().default("shadow"),
+    /** Confirmed agreements with the agent while in shadow. */
+    agreements: integer().notNull().default(0),
+    /** Consecutive failures or inconclusive comparisons. An execution error in shadow retires it at once. */
+    failuresInRow: integer().notNull().default(0),
+    /** While active: firings it finished alone, and firings it handed to the agent. */
+    finished: integer().notNull().default(0),
+    escalated: integer().notNull().default(0),
+    /** Its own memory between firings, saved only when a firing ends well. */
+    state: jsonb().$type<Record<string, unknown>>().notNull().default({}),
+    /** The agent run that wrote it. */
+    sourceRunId: uuid(),
+    /** When the agent last confirmed it: proved in shadow, or a recheck agreed. */
+    reviewedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    promotedAt: timestamp({ withTimezone: true }),
+    /** Why it was retired, a code the app translates (`failing`, `disagreed`, `edited`, `replaced`, `undone`…). */
+    retiredReason: text(),
+    retiredAt: timestamp({ withTimezone: true }),
+    retiredByUserId: text().references(() => users.id, { onDelete: "set null" }),
+    lastRunAt: timestamp({ withTimezone: true }),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index().on(t.orgId),
+    index().on(t.routineId, t.createdAt),
+    // One live script per routine: a new proposal retires the one before it in the same transaction.
+    uniqueIndex("routine_scripts_live_idx").on(t.routineId).where(sql`${t.status} <> 'retired'`),
   ],
 );
 

@@ -31,6 +31,7 @@ import {
   envValue,
   hostState,
   installedCommands,
+  installSteps,
   isComposeFile,
   isTailnetUrl,
   type JevCheck,
@@ -38,6 +39,7 @@ import {
   jevStep,
   lastLine,
   memoryEntries,
+  missingRequirements,
   networkOf,
   nextSteps,
   normalizeDomain,
@@ -70,6 +72,7 @@ import {
   wayIn,
   withNetworkProfile,
 } from "../src/lib";
+import { DESKTOP_PROGRAMS, TOOLS_SUPPORT } from "../src/programs";
 
 const root = join(import.meta.dir, "../../..");
 const AUTH_KEY = "tskey-auth-kAbC123CNTRL-SECRETabc123";
@@ -1571,16 +1574,18 @@ describe("the compose file the setup drives", () => {
 });
 
 describe("what the agents need", () => {
-  const all: Requirement[] = ["browser", "desktop", "claude", "codex"];
+  const all: Requirement[] = ["browser", "desktop", "claude", "codex", "tools", "desktop-use"];
   test("--requirements: all, none, or a list in the order they're installed", () => {
     expect(parseRequirements("all")).toEqual(all);
     expect(parseRequirements("NONE")).toEqual([]);
     expect(parseRequirements("codex, browser")).toEqual(["browser", "codex"]);
+    expect(parseRequirements("tools,desktop-use,tools")).toEqual(["tools", "desktop-use"]);
     expect(parseRequirements("browser,chrome")).toBeNull();
     expect(parseOptions(["--requirements", "claude"], {})).toMatchObject({ options: { requirements: ["claude"] } });
     expect(parseOptions([], { AGENTES_SETUP_REQUIREMENTS: "none" })).toMatchObject({ options: { requirements: [] } });
     expect(parseOptions(["--requirements", "x"], {})).toEqual({
-      error: "--requirements is all, none, or some of browser, desktop, claude, codex (comma-separated).",
+      error:
+        "--requirements is all, none, or some of browser, desktop, claude, codex, tools, desktop-use (comma-separated).",
     });
   });
 
@@ -1592,23 +1597,35 @@ describe("what the agents need", () => {
       ["desktop", false, false],
       ["claude", false, false],
       ["codex", false, false],
+      ["tools", false, false],
     ]);
     expect(nothing[0]?.label).toStartWith("Chromium");
-    expect(askableRequirements(nothing).map((c) => c.id)).toEqual(all);
+    expect(askableRequirements(nothing).map((c) => c.id)).toEqual(all.filter((c) => c !== "desktop-use"));
     // Ubuntu's snap Chromium on ARM, the screens' packages and Claude Code there already.
     const some = checkRequirements({
       mac: false,
       simple: true,
       arch: "arm64",
-      exists: has(["/snap/bin/chromium", "/usr/bin/Xtigervnc", "/usr/bin/xfce4-session", "/usr/local/bin/claude"]),
+      exists: has([
+        "/snap/bin/chromium",
+        ...DESKTOP_PROGRAMS.map(([cmd]) => `/usr/bin/${cmd}`),
+        "/usr/local/bin/claude",
+        "/usr/bin/git",
+        "/usr/local/bin/rg",
+        "/usr/bin/python3",
+        "/usr/local/bin/node",
+      ]),
     });
     expect(askableRequirements(some).map((c) => c.id)).toEqual(["codex"]);
+    const nodeHost = checkRequirements({ mac: false, simple: true, needsBun: true, arch: "x64", exists: () => true });
+    expect(askableRequirements(nodeHost).map((c) => c.id)).toEqual(["desktop"]);
+    expect(nodeHost[1]?.label).toContain("Bun");
     // On x86_64 only Google Chrome counts.
     const x64 = checkRequirements({ mac: false, simple: true, arch: "x64", exists: has(["/usr/bin/chromium"]) });
     expect(x64[0]).toMatchObject({ present: false, label: expect.stringMatching(/^Google Chrome/) });
-    // System mode: only the coding CLIs are asked about.
+    // System mode brings the browser and the screen itself. Desktop controls need its separate users.
     const system = checkRequirements({ mac: false, simple: false, arch: "x64", exists: has([]) });
-    expect(askableRequirements(system).map((c) => c.id)).toEqual(["claude", "codex"]);
+    expect(askableRequirements(system).map((c) => c.id)).toEqual(["claude", "codex", "tools", "desktop-use"]);
     // A Mac: only the coding CLIs, found in ~/.local/bin (where the installer puts them) or Homebrew's.
     const mac = checkRequirements({
       mac: true,
@@ -1630,6 +1647,70 @@ describe("what the agents need", () => {
       exists: has(["/Users/ana/.local/bin/claude"]),
     });
     expect(local[0]?.present).toBe(true);
+  });
+
+  test("a partial desktop and the old standalone Codex are repaired, without touching another installer's link", () => {
+    const paths = new Set(["/usr/bin/Xtigervnc", "/usr/bin/xfce4-session", "/usr/local/bin/codex"]);
+    const linux = { mac: false, simple: true, arch: "x64", exists: (file: string) => paths.has(file) };
+    const missing = () => missingRequirements(checkRequirements(linux), ["desktop", "codex"], false).map((c) => c.id);
+    expect(missing()).toEqual(["desktop", "codex"]);
+    for (const [cmd] of DESKTOP_PROGRAMS) paths.add(`/usr/bin/${cmd}`);
+    expect(missing()).toEqual(["codex"]);
+    const linked = (target: string) =>
+      checkRequirements({ ...linux, linkTarget: () => target }).find((c) => c.id === "codex")?.present;
+    expect(linked("../lib/node_modules/@openai/codex/bin/codex.js")).toBe(true);
+    expect(linked("/usr/local/lib/codex/bin/codex")).toBe(false);
+    paths.add("/usr/local/lib/codex/bin/codex-code-mode-host");
+    expect(linked("/usr/local/lib/codex/bin/codex")).toBe(true);
+    paths.add("/usr/local/bin/codex-code-mode-host");
+    expect(missing()).toEqual([]);
+    for (const [cmd] of DESKTOP_PROGRAMS) {
+      paths.delete(`/usr/bin/${cmd}`);
+      expect(missing()).toEqual(["desktop"]);
+      paths.add(`/usr/bin/${cmd}`);
+    }
+  });
+
+  test("repair a current system runner without reinstalling it, and honor the selected groups", () => {
+    const machine = { mac: false, simple: false, arch: "x64", exists: () => false };
+    const checks = checkRequirements(machine);
+    const pending = (chosen: Requirement[], installed: boolean) =>
+      missingRequirements(checks, chosen, installed).map((c) => c.id);
+    expect(askableRequirements(checks, true).map((c) => c.id)).toEqual(all);
+    expect(pending([], false)).toEqual([]);
+    expect(pending(["tools"], false)).toEqual(["tools"]);
+    expect(pending(["tools"], true)).toEqual(["browser", "desktop", "tools"]);
+    expect(pending(all, true)).toEqual(all);
+    expect(checkRequirements({ ...machine, commands: false }).map((c) => c.id)).toEqual([
+      "browser",
+      "desktop",
+      "claude",
+      "codex",
+    ]);
+  });
+
+  test("an older server still gets the missing apt packages once, including desktop controls only in system mode", () => {
+    const paths = new Set(["/usr/bin/git", "/usr/local/bin/node", "/usr/bin/scrot"]);
+    const machine = {
+      mac: false,
+      simple: false,
+      arch: "x64",
+      exists: (file: string) => paths.has(file),
+      installed: (pkg: string) => pkg === "python3-gi",
+    };
+    const missing = askableRequirements(checkRequirements(machine));
+    expect(installSteps("old", missing)).toEqual({
+      packages: ["ripgrep", "python3", "python3-xlib", "xdotool", "at-spi2-core"],
+      requirements: ["claude", "codex"],
+    });
+    expect(installSteps("old", askableRequirements(checkRequirements({ ...machine, simple: true })))).toEqual({
+      packages: ["ripgrep", "python3"],
+      requirements: ["browser", "desktop", "claude", "codex"],
+    });
+    expect(installSteps(`#!/bin/sh\n${TOOLS_SUPPORT}`, missing)).toEqual({
+      packages: [],
+      requirements: ["claude", "codex", "tools", "desktop-use"],
+    });
   });
 
   test("Ubuntu (no BPF_FRAMEWORK) is offered simple mode, yes by default where there's room and apt", () => {

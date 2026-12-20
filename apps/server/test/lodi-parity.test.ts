@@ -26,13 +26,18 @@ const PROVIDER_PAGE = "the provider's consent page, a plan's sign-in on a comput
 const AT_THE_SCREEN = "needs the person's screen or device: live control, pairing, push, the code editor and terminal";
 const SCREEN_STATE = "the app's own screen state: sidebar, start page, read marks, looks, notifications read";
 const CARD_TAP = "the person's own tap on a card, question or proposal Lodi or an agent posted";
+const WORKSPACE_SWITCH = "the workspace's own CAPTCHA switch and cancellation controls, not a general agent action";
 const PUBLIC_LINK = "the person changes or revokes an existing public URL in Share (ADR 0300)";
+const WIKI_GIT_SYNC =
+  "a manager controls publication to the repository and reviews competing versions in the app (ADR 0319)";
 const PLUMBING = "the app's own plumbing: telemetry, vitals, previews, problem reports, parsing helpers";
 const UPLOAD = "takes a file the person uploads from their device";
 const INSTALL = "install-level settings of the server (self-hosted), not a workspace's";
 const OWN_WORDS = "the person's own words in the chat: Lodi speaks as itself, never as the person";
 
 const LODI_APP_ONLY: Record<string, string> = {
+  "PUT /captcha": WORKSPACE_SWITCH,
+  "POST /captcha/:attemptId/cancel": WORKSPACE_SWITCH,
   "POST /api/app/account/email": PROVES_WHO,
   "POST /api/app/me/password": PROVES_WHO,
   "DELETE /api/app/me/sign-ins/:provider": PROVES_WHO,
@@ -291,6 +296,11 @@ const LODI_APP_ONLY: Record<string, string> = {
   "POST /api/app/feedback/offers/:messageId": CARD_TAP,
   "PATCH /drive/public-link/:id": PUBLIC_LINK,
   "DELETE /drive/public-link/:id": PUBLIC_LINK,
+  "PUT /wiki/git-sync": WIKI_GIT_SYNC,
+  "PATCH /wiki/git-sync": WIKI_GIT_SYNC,
+  "DELETE /wiki/git-sync": WIKI_GIT_SYNC,
+  "POST /wiki/git-sync/run": WIKI_GIT_SYNC,
+  "POST /wiki/git-sync/conflicts/:conflictId": WIKI_GIT_SYNC,
   "POST /api/app/client-vitals": PLUMBING,
   "POST /api/app/t/b": PLUMBING,
   "POST /api/app/t/ce": PLUMBING,
@@ -509,6 +519,7 @@ const LODI_GAPS: Record<string, string> = {
   "POST /plugins": OTHERS,
   "DELETE /plugins/:pluginId": OTHERS,
   "POST /plugins/:pluginId/restart": OTHERS,
+  "DELETE /routines/:routineId/script": OTHERS,
   "POST /webhooks": OTHERS,
   "PUT /webhooks/:provider": OTHERS,
   "POST /webhooks/github/repository": OTHERS,

@@ -43,6 +43,7 @@
     "allow-update-install",
     "allow-update-cancel",
     "allow-local-server-status",
+    "allow-app-programs",
     "allow-local-server-start",
     "allow-local-server-stop",
     "allow-local-server-restart",

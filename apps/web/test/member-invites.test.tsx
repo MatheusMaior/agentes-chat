@@ -503,7 +503,13 @@ describe("the invite dialog, one screen", () => {
   test("one dialog from everywhere: the workspace menu and ⌘K open it over the page; who may not invite has neither", async () => {
     const { router } = await renderApp(`/org/${ORG_ID}/issues`, { api: createFakeApi(seedState()) });
     await settle(6);
-    await click(screen().getByRole("button", { name: "Menu do workspace Acme" }));
+    const menu = screen().getByRole("button", { name: "Menu do workspace Acme" });
+    // Radix menus open from the keyboard here (a pointer press, not a click, opens them with a mouse).
+    menu.focus();
+    await act(async () => {
+      fireEvent.keyDown(menu, { key: "Enter" });
+      fireEvent.keyUp(menu, { key: "Enter" });
+    });
     await settle(1);
     await click(screen().getByRole("menuitem", { name: /^Convidar pessoas/ }));
     await settle(2);

@@ -11,7 +11,15 @@ import { DesktopStore, orgName } from "./control/store";
 import { readPref } from "./hooks";
 import type { FakeHost } from "./host/fake";
 import { createTauriHost, inTauri } from "./host/tauri";
-import { LOCALE_PREF, loadDesktopI18n, pickLocale, switchDesktopLocale, systemLocale } from "./i18n/runtime";
+import {
+  LOCALE_PREF,
+  loadDesktopI18n,
+  pickLocale,
+  SITE_LOCALE_PREF,
+  switchDesktopLocale,
+  systemLocale,
+} from "./i18n/runtime";
+import { prefKey } from "./prefs";
 import { KitText } from "./ui/kit-words";
 import { ToastProvider } from "./ui/Toast";
 import { baseName } from "./ui/time";
@@ -37,9 +45,11 @@ const [i18n, ready] = await Promise.all([
   windowReady,
 ]);
 document.documentElement.lang = i18n.language;
-// A language picked in settings reaches every open screen.
+// A language picked in settings reaches every open screen, and so does the site's while none is picked.
 window.addEventListener("storage", (e) => {
-  if (e.key === `agentes.desktop.${LOCALE_PREF}`) switchDesktopLocale(i18n, systemLocale(), host.platform);
+  if (e.key !== prefKey(LOCALE_PREF) && e.key !== prefKey(SITE_LOCALE_PREF)) return;
+  const now = systemLocale();
+  if (i18n.language !== now) switchDesktopLocale(i18n, now, host.platform);
 });
 
 // Light or dark like the system (`?theme=` while designing).

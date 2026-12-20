@@ -189,6 +189,18 @@ describe("the state word shows only while it isn't done", () => {
       "chat.consultPair.waitingComputer",
     );
   });
+
+  test("an approval asked of someone else waits on them, not on who asked for the work", () => {
+    const w = { requestedByUserId: "me", question: null, status: "live", state: "waiting_approval" } as const;
+    expect(talkStateOfWork({ ...w, approval: { askedOf: ["owner"] } }, "me")).toEqual({
+      key: "chat.consultPair.waitingApproval",
+      tone: "working",
+    });
+    expect(talkStateOfWork({ ...w, approval: { askedOf: ["owner"] } }, "owner")?.key).toBe(
+      "chat.consultPair.waitingYourApproval",
+    );
+    expect(talkStateOfWork({ ...w, approval: { askedOf: [] } }, "me")?.tone).toBe("working");
+  });
 });
 
 describe("the phone's talk card", () => {

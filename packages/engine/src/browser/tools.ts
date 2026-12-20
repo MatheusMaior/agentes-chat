@@ -1,5 +1,6 @@
 import {
   type AgentScope,
+  BROWSER_CAPTCHA_PROTOCOL,
   BROWSER_DEVICE_SIZES,
   BROWSER_DEVICES,
   BROWSER_FAST_PROTOCOL,
@@ -95,6 +96,9 @@ import {
   vaultPlaceName,
 } from "../vault";
 import type { BrowserPageReader } from "../web-tools";
+import { createCaptchaAttempt } from "./captcha";
+import { enqueueCaptchaAttempt } from "./captcha-jobs";
+import { captchaDisclosures } from "./captcha-runner";
 import {
   ASK_PERSON_TOOL,
   agentUsesScreen,
@@ -313,6 +317,10 @@ export interface BrowserToolDeps {
   errors?: ErrorReporter;
   /** The Vault (ADR 0144): a `type_secret` with `login` types a saved login. Without it, logins are refused. */
   vault?: VaultDeps;
+  captcha?: {
+    solvers: Record<string, import("@agenteschat/adapters").CaptchaSolver>;
+    providerOrder(kind: import("@agenteschat/adapters").CaptchaKind): string[];
+  };
 }
 
 /** One report per computer and kind of Chrome failure this often, at most: an agent may try again and again. */
@@ -991,6 +999,8 @@ export function createBrowserToolSource(
       return reply.success ? { ok: true, data: reply.data } : failed(reply.error, reply.code);
     };
     const link: BrowserLink = {
+      detectCaptcha: () => caller.call(status.machineId, { op: "browser.captcha.detect", ...common }),
+      applyCaptcha: (request) => caller.call(status.machineId, { op: "browser.captcha.apply", ...request, ...common }),
       act,
       async batch(commands) {
         if (!fast) {
@@ -1532,7 +1542,98 @@ export function createBrowserToolSource(
     additionalProperties: false,
   });
 
+  async function requestCaptchaRecovery(
+    db: Database,
+    input: {
+      orgId: string;
+      agentId: string;
+      runId: string;
+      machineId: string;
+      descriptor: Extract<MachineReplies["browser.captcha.detect"], { status: "detected" }>["descriptor"];
+    },
+  ) {
+    const registry = deps.captcha;
+    const [policy] = await db
+      .select()
+      .from(schema.captchaPolicies)
+      .where(eq(schema.captchaPolicies.orgId, input.orgId));
+    return createCaptchaAttempt(
+      {
+        db,
+        solvers: registry?.solvers ?? {},
+        providerOrder: registry?.providerOrder ?? (() => []),
+        apply: async () => ({ status: "refused", error: "worker_only" }),
+        verify: async () => ({ status: "rejected", error: "worker_only" }),
+      },
+      {
+        orgId: input.orgId,
+        agentId: input.agentId,
+        runId: input.runId,
+        machineId: input.machineId,
+        fingerprint: input.descriptor.widget.fingerprint,
+        widgetId: input.descriptor.widget.id,
+        widgetExpiresAt: new Date(input.descriptor.widget.expiresAt),
+        policyVersion: policy?.version ?? 0,
+        providerConfigId: policy?.providerConfigId ?? "default",
+        disclosures: captchaDisclosures(input.descriptor),
+        kind: input.descriptor.kind,
+        origin: input.descriptor.origin,
+        pageUrl: input.descriptor.pageUrl,
+        sitekey: input.descriptor.sitekey,
+        ...(input.descriptor.action ? { action: input.descriptor.action } : {}),
+        ...(input.descriptor.kind === "recaptcha_v3" ? { minScore: policy?.minimumScore ?? 0.9 } : {}),
+      },
+    );
+  }
+
   const definitions: ToolDefinition[] = [
+    {
+      name: "browser_solve",
+      description: `${BROWSER_TOOL_INFO.browser_solve.description} Use this when a supported verification challenge blocks the current page. It takes no parameters: the browser supplies the live challenge. If automatic recovery is unavailable or uncertain, ask a person with browser_ask_person instead.`,
+      inputSchema: { type: "object", properties: {}, additionalProperties: false },
+      scope: "captcha:solve",
+      needs: { name: "browser_read", scope: BROWSER_SCOPE },
+      execute: async (_input, ctx) => {
+        if (!hub) return { content: "Automatic verification is not available on this server.", isError: true };
+        const linked = await linkFor(ctx);
+        if (!linked.ok) return { content: linked.text, isError: true };
+        if (linked.status.protocol < BROWSER_CAPTCHA_PROTOCOL) {
+          return {
+            content:
+              "This computer's browser needs an update for automatic verification. Use browser_ask_person instead.",
+            isError: true,
+          };
+        }
+        if (!linked.link.detectCaptcha) {
+          return {
+            content: "This browser does not support automatic verification. Use browser_ask_person instead.",
+            isError: true,
+          };
+        }
+        const detected = await linked.link.detectCaptcha();
+        if (detected.status !== "detected") {
+          return {
+            content:
+              detected.status === "ambiguous"
+                ? "The page has more than one possible verification challenge. Use browser_ask_person instead."
+                : "No supported active verification challenge was found. Read the page again before deciding what to do.",
+            isError: true,
+          };
+        }
+        const attempt = await requestCaptchaRecovery(ctx.db, {
+          orgId: ctx.orgId,
+          agentId: ctx.agentId,
+          runId: ctx.runId,
+          machineId: linked.status.machineId,
+          descriptor: detected.descriptor,
+        });
+        await enqueueCaptchaAttempt(ctx.db, attempt);
+        return {
+          content: `Automatic verification started on ${attempt.origin}. It will continue after the target's response is checked.`,
+          data: { pause: { kind: "captcha", id: attempt.id }, captchaAttemptId: attempt.id },
+        };
+      },
+    },
     tool(
       "browser_do",
       `${BROWSER_TOOL_INFO.browser_do.description} ${APP_TOOLS_FIRST} Cookie and consent banners are accepted for you as pages open; one still in the way is yours to accept without asking ("Accept all"), never a blocker. The fastest way to use the browser: write the whole task as \`steps\` in one call, from the \`open\` to the last click and wait, the way you'd do it by hand. You don't need to have seen a page to plan on it: name each target in words (\`the Email field\`, \`Export\`) and it is found on the page as it is at that step, even pages the plan reaches on its way. Give \`expect\` on steps whose result matters (\`signed in\`, \`the order is confirmed\`): it's checked, and the plan stops at the first step that fails or doesn't show what you expected, telling you why and what's on the page then, so you can go on from there. To report what the page says at the end, finish with a \`read\` step and \`find\` (\`the status message\`). ${changes}`,

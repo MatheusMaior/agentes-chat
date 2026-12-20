@@ -61,10 +61,11 @@ import { type Agent, getAgentCached } from "./agents";
 import { agentsDmReads, readerOfRun } from "./agents-dm-reads";
 import { reachFamily } from "./agents-reach";
 import { planKeyFallbackOn } from "./ai-accounts/fallback";
+import { insertPlanAsk } from "./ai-accounts/plan-ask";
 import { runAsker } from "./ai-accounts/reply";
 import { type AgentAi, agentAiState, noAiReasonOf, ownNotSignedIn } from "./ai-status";
 import { heldBehind, markNotRun, notRunAfter, notRunText, wakeLine } from "./approval-order";
-import { deciderName, publishApproval } from "./approvals";
+import { decidedByLine, deciderName, publishApproval } from "./approvals";
 import { oncePerContent, readersSee, withFileFacts } from "./artifacts";
 import { judgeAskKind, recordAskKind } from "./asks";
 import { accountablePerson, fedByRoutine, fedByWebhook, fromApp, personOfMessage, runAuthority } from "./authority";
@@ -391,7 +392,16 @@ import {
 import { seatState } from "./right-hand-seats";
 import { routineBriefOf } from "./routine-brief";
 import { missStaleRoutineRun, routineRunWaitingForComputer, routineRunWaitingForPlan } from "./routine-firing";
-import { closeRoutineRun, type RoutineRunEnd, recordRoutineReportMessage, routineFailureEnd } from "./routine-ledger";
+import {
+  closeRoutineRun,
+  endRoutineRun,
+  type RoutineRunEnd,
+  recordRoutineReportMessage,
+  routineFailureEnd,
+} from "./routine-ledger";
+import { scriptAsk, scriptUnanswered, type UnansweredCause } from "./routine-scripts/context";
+import { runRoutineScript, type ScriptFiring } from "./routine-scripts/run";
+import { PROPOSE_SCRIPT_TOOL, scriptOffer } from "./routine-scripts/tool";
 import {
   ACTIVE_RUN_STATUSES,
   personAmong,
@@ -842,6 +852,13 @@ export interface Transcript {
   continuation?: ContinuationState;
   /** A routine run's record of the turns before a continue: its ledger and report keep what they found. */
   routineRecord?: string;
+  /**
+   * Its firing's work done, it was asked whether to write the routine's script (`scriptAsk`, ADR 0317): its firing
+   * ends with `routineRecord`, whatever this last turn says or however it ends.
+   */
+  scriptAsked?: boolean;
+  /** The run's turn count where its answer about the script ends (`SCRIPT_ASK_TURNS` after the question). */
+  scriptAnswerEnds?: number;
   /** Tool calls the run made so far, every brain and turn (the controller's progress check reads it). */
   executedCalls?: number;
   /** A computer brain's own tool calls (not ours through the bridge), as the judge reads them (`callLine`): the last 20. */
@@ -1227,6 +1244,9 @@ export function interruptedTurnPrompt(
 
 /** How many model calls before the cap a run is told to wrap up (ADR 0053 §10). */
 export const WRAP_UP_TURNS = 2;
+
+/** Model calls a routine run must have left under its cap to be asked for its script (a proposal, a fix, a word). */
+const SCRIPT_ASK_TURNS = 4;
 
 /** How many times a run at its cap goes on by itself while it still gets somewhere, each with a fresh count. */
 export const AUTO_CONTINUES = 2;
@@ -1961,7 +1981,7 @@ async function executeRunInner(
    */
   const closeRoutine = async (end: RoutineRunEnd) => {
     if (!run.background) return;
-    await closeRoutineRun({ db, pubsub: deps.pubsub }, run, end).catch((error) =>
+    await closeRoutineRun({ db, pubsub: deps.pubsub, judge: deps.context?.judge }, run, end).catch((error) =>
       addRunStep(db, run, "error", { reason: "routine_close", message: String(error) }).catch(() => {}),
     );
   };
@@ -2065,7 +2085,28 @@ async function executeRunInner(
   let endWithHeld: (() => Promise<void>) | null = null;
   let postCutReply: (() => Promise<void>) | null = null;
   /** `ledger`: the routine run's coded reason when the run error's own code isn't the right one. */
+  /**
+   * Asked about its routine's script once its firing's work was done (`Transcript.scriptAsked`, ADR 0317): what would
+   * fail the run or make it wait (a model error, its step cap, its plan's limit, an outage, its computer gone) ends it
+   * with the firing's record instead. An archived agent and a workspace's standing still fail it. True when it ended.
+   * Ended so before it proposed a script, the question got no answer, which is no "no": a firing a day later may ask
+   * again (`scriptUnanswered`) and the trace says why (a `scriptUnanswered` step, a word of `UNANSWERED_CAUSES`, with
+   * a brain's unavailability its code when `UNAVAILABLE_CODES` lists it).
+   */
+  const endScriptAnswer = async (cause: UnansweredCause, reason?: string, code?: string) => {
+    if (!run.background || !transcript?.scriptAsked) return false;
+    if (reason !== undefined && (reason === "agent_archived" || standingErrorDetail(reason))) return false;
+    const routine = await routineOfRun(db, run).catch(() => null);
+    const unanswered = routine
+      ? await scriptUnanswered(db, { orgId: run.orgId, runId: run.id, routineId: routine.routineId }).catch(() => false)
+      : false;
+    const listed = code !== undefined && UNAVAILABLE_CODES.has(code) ? { code } : {};
+    if (unanswered) await addRunStep(db, run, "context", { scriptUnanswered: cause, ...listed });
+    await finishBackground(transcript.routineRecord ?? "");
+    return true;
+  };
   const fail = async (reason: string, ledger?: { code: string; detail?: string }, model?: string) => {
+    if (await endScriptAnswer("failed", reason)) return;
     // A reply its output limit cut whose next call failed: what it wrote so far goes out, then the failure shows.
     if (postCutReply && transcript?.cutReply?.trim() && reason !== "agent_archived" && !standingErrorDetail(reason))
       await postCutReply();
@@ -2293,8 +2334,8 @@ async function executeRunInner(
    */
   const finishBackground = async (text: string) => {
     await deferred;
-    await closeRoutineRun({ db, pubsub: deps.pubsub }, run, { status: "done", text }).catch((error) =>
-      addRunStep(db, run, "error", { reason: "background_finish", message: String(error) }),
+    await closeRoutineRun({ db, pubsub: deps.pubsub, judge: deps.context?.judge }, run, { status: "done", text }).catch(
+      (error) => addRunStep(db, run, "error", { reason: "background_finish", message: String(error) }),
     );
     if (transcript) transcript.postedUpTo = transcript.messages.length;
     const done = await transitionRun(db, run.id, "running", "done", {
@@ -2313,6 +2354,32 @@ async function executeRunInner(
   if (scheduled?.widget && scheduled.trigger === "schedule" && agent && !agent.archivedAt && deps.tools) {
     const updated = await tryWidgetRead(ctx, deps.tools, scheduled, deps.context?.judge).catch(() => false);
     if (updated) return finishBackground("");
+  }
+  // A routine's proven script does a scheduled firing first (ADR 0317 §2): its report or silence (a widget's update)
+  // ends the run here; in shadow, at a recheck, on an escalation or a failure the agent goes on with this same run.
+  if (scheduled && scheduled.trigger === "schedule" && agent && !agent.archivedAt && deps.tools) {
+    const fired = await runRoutineScript({ tools: deps.tools, judge: deps.context?.judge }, ctx, scheduled).catch(
+      async (error): Promise<ScriptFiring> => {
+        await addRunStep(db, run, "error", { reason: "routine_script", message: String(error) }).catch(() => {});
+        return { done: false };
+      },
+    );
+    if (fired.done) {
+      if (fired.superseded) {
+        await endRoutineRun(
+          { db, pubsub: deps.pubsub },
+          { orgId: run.orgId, routineId: scheduled.routineId, routineRunId: scheduled.routineRunId },
+          { status: "superseded", code: "superseded" },
+        );
+      }
+      return finishBackground(fired.record);
+    }
+  }
+  // Whether this firing may write its routine's script (ADR 0317 §1), decided once now, after its script's turn: kept on
+  // its steps, where every listing of its tools reads it, a computer brain's too. With scripts off it reads nothing.
+  if (scheduled && agent && !agent.archivedAt && deps.tools) {
+    const offer = await scriptOffer(ctx, scheduled).catch(() => null);
+    if (offer) await addRunStep(db, run, "context", { scriptOffer: offer }).catch(() => {});
   }
   // Claude Code defers our tools itself (its ToolSearch): a new run lists every tool the agent has, the same in every
   // run, instead of the groups a judge picks, so its cached prefix holds across runs and sessions (ADR 0043).
@@ -3454,6 +3521,7 @@ async function executeRunInner(
    * reported (`reportRunFailure`). False when it can't park anymore.
    */
   const parkOutage = async (error: unknown, line?: string): Promise<boolean> => {
+    if (await endScriptAnswer("outage")) return true;
     const t = transcript as Transcript;
     const message = error instanceof Error ? error.message : String(error);
     const since = t.outage?.since ?? Date.now();
@@ -3559,8 +3627,14 @@ async function executeRunInner(
     const decided: string[] = [];
     /** A person decided one of them (an approval, a question, a secret), not another agent's answer: ADR 0089. */
     let byPerson = false;
-    /** Who decided, by name: not always the person who asked the agent, and its reply is for them. */
-    const deciders = new Set<string>();
+    /**
+     * Who decided, by user id, each with their name as the run reads it: not always the person who asked the agent
+     * (`decidedByLine` says whom its reply is for).
+     */
+    const deciders = new Map<string, string>();
+    const addDecider = (userId: string, name: string) => {
+      if (!deciders.has(userId)) deciders.set(userId, name);
+    };
     /** Its requests withdrawn because their need was met here (`parked-asks.ts`): what each call reads instead. */
     const moot = transcript.mootRequests ?? {};
     /** Calls nobody decided: withdrawn as moot. Only those leave it free to stay quiet. */
@@ -3575,7 +3649,7 @@ async function executeRunInner(
         if (request?.status === "delivered" || request?.status === "declined") {
           byPerson = true;
           // Only the person it was asked of can deliver or decline it.
-          deciders.add(await deciderName(db, request.requestedForUserId, null));
+          addDecider(request.requestedForUserId, await deciderName(db, request.requestedForUserId, null));
         }
         result =
           request?.status === "canceled" && mootText
@@ -3592,12 +3666,13 @@ async function executeRunInner(
         const [question] = await db.select().from(agentQuestions).where(eq(agentQuestions.id, call.questionId));
         if (question?.status === "answered" || question?.status === "dismissed") {
           byPerson = true;
-          if (question.answeredByUserId) deciders.add(await deciderName(db, question.answeredByUserId, null));
+          if (question.answeredByUserId)
+            addDecider(question.answeredByUserId, await deciderName(db, question.answeredByUserId, null));
         }
         result =
           question?.status === "canceled" && mootText
             ? { isError: false, content: mootText }
-            : { isError: false, ...questionResult(question) };
+            : { isError: false, ...questionResult(question, call.name) };
         await addRunStep(db, run, "tool_result", {
           toolUseId: call.toolUseId,
           name: call.name,
@@ -3610,9 +3685,9 @@ async function executeRunInner(
         const decider = approval?.decidedByUserId
           ? await deciderName(db, approval.decidedByUserId, approval.decidedForUserId ?? null)
           : undefined;
-        if (decider) {
+        if (decider && approval?.decidedByUserId) {
           byPerson = true;
-          deciders.add(decider);
+          addDecider(approval.decidedByUserId, decider);
         }
         if (approval) settled.push(approval);
         // Approved before a request asked ahead of it on its card was refused or expired: it doesn't run.
@@ -3661,11 +3736,12 @@ async function executeRunInner(
     if (bridgedLines.length > 0) {
       resumeText = `What a person decided on your waiting call${bridgedLines.length > 1 ? "s" : ""}:\n${bridgedLines.join("\n")}`;
     }
-    if (deciders.size > 0) {
-      const who = [...deciders].join(" and ");
-      const line = `Decided by ${who}. Your reply is for ${who}: address them, not whoever asked you before.`;
-      resumeText = resumeText ? `${resumeText}\n\n${line}` : line;
-    }
+    // Where its reply lands: its conversation, or where a routine's background run reports (ADR 0053 §4), whose room
+    // nobody reads.
+    const replyChannelId =
+      (run.background && routineBriefOf(triggerMessage?.meta)?.deliverTo.channelId) || run.channelId;
+    const decidedLine = await decidedByLine(db, run.orgId, replyChannelId, deciders);
+    if (decidedLine) resumeText = resumeText ? `${resumeText}\n\n${decidedLine}` : decidedLine;
     if (meanwhile) resumeText = resumeText ? `${resumeText}\n\n${meanwhile}` : meanwhile;
     if (resumeText) appendUserText(transcript, resumeText);
     // Someone decided or answered what it waited on: it answers them now, it can't pass anymore. Not when all it waited
@@ -3830,7 +3906,8 @@ async function executeRunInner(
     if (t.stuck?.endAt === undefined) delete t.stuck;
     if (!run.background && !t.steeredBy) {
       const authority = await runAuthority(db, { ...run, transcript: t as unknown as Record<string, unknown> });
-      if (authority.kind === "unattended") {
+      // Their DM copy of a held answer (`answerOnly`) is theirs to act in too once they write into it.
+      if (authority.kind === "unattended" || (authority.kind === "person" && authority.answerOnly)) {
         t.steeredBy = person.userId;
         if (!person.typed) t.steeredRelayed = true;
       }
@@ -4500,6 +4577,37 @@ async function executeRunInner(
     await finished("waiting_input");
   };
 
+  /**
+   * Its plan doesn't answer the person behind it and nothing else could think for them: the plan's owner gets a card
+   * (`insertPlanAsk`) where that person asked, and the run waits on it. False: nothing was asked.
+   */
+  const askPlanOwner = async (): Promise<boolean> => {
+    const accountId = plan.account?.id;
+    const asker = accountId ? await runAsker(db, agent, run) : null;
+    if (!accountId || !asker) return false;
+    await deferred;
+    const t = transcript as Transcript;
+    const pause = await db.transaction(async (tx) => {
+      const ask = await insertPlanAsk(tx, run, agent, accountId, asker);
+      if (!ask) return null;
+      const posted = await postPauseCards(tx, run, { approvals: [ask], questions: [], secretRequestIds: [] });
+      t.postedCount += posted.messages.length;
+      await saveTranscript(tx, t);
+      if (!(await transitionRun(tx, run.id, "running", "waiting_approval")))
+        throw new PermanentJobError("run changed state while executing");
+      // A wake its plan's reset would have sent (it waited on a limit before): the decision wakes it now.
+      await tx
+        .delete(outbox)
+        .where(and(jobsOfRun(run.id), eq(outbox.status, "pending"), sql`${outbox.payload} ? 'wait'`));
+      return posted;
+    });
+    if (!pause) return false;
+    await publishPauseCards(deps, run, pause);
+    await publishChannelEvent(deps.pubsub, event("waiting_approval"));
+    await finished("waiting_approval");
+    return true;
+  };
+
   /** What this run already ran, as a dropped turn's resume names it: a fresh session must not repeat it. */
   const doneInRun = async () => [
     ...(await executedSince(db, run.id, 0, [])).map((c) => c.label),
@@ -4758,6 +4866,10 @@ async function executeRunInner(
   ): Promise<"fallback" | "waited" | "failed" | "no" | "back" | "canceled" | "moved"> => {
     const from = plan.kind;
     if (from === "model") return "no";
+    // Its routine's question about a script (ADR 0317) waits for no computer and moves to no other account: whatever
+    // keeps its turn from running (a runner too old to keep the CLI to our tools, its computer away or full, its plan's
+    // limit) ends the firing with its record.
+    if (await endScriptAnswer("unavailable", undefined, u.code)) return "failed";
     const t = transcript as Transcript;
     // The computer that helps can't think for it after all (its plan not signed in or its CLI missing there, its limit,
     // gone): its own computer takes the fresh turn back, and that computer isn't tried again for this run. Only its own
@@ -4878,23 +4990,24 @@ async function executeRunInner(
       standInUsed = rightHandKey;
       return "fallback";
     }
-    // "Atender todos" keeps the person who asked out of the plan: nothing they wait for would change it. Back from its
-    // plan's limit (its agent switched to this account meanwhile), the order's accounts that answer them take it, and
-    // with all of those at their limit it waits for the first to reset again.
+    // "Atender todos" keeps the person who asked out of the plan (ADR 0059, amended 2026-12-16). The order's accounts
+    // that answer them take it first, their own plan there among them (lent, so never into its paid usage); back from
+    // its plan's limit with all of those at their limit, it waits for the first to reset again. With none, the plan's
+    // owner is asked to let it answer them (`insertPlanAsk`), and the run waits on that card; asked already and
+    // refused, expired or withdrawn, it fails as before.
     if (u.code === "plan_not_shared" && !isRightHand(agent)) {
-      if (waitedOn === "plan_limit") {
-        const other = await moveToNextAccount("not_shared");
-        if (other?.plan) return "moved";
-        if (other && other.chain > 0) {
-          await waitForUsage({
-            code: "plan_limit",
-            message: u.message,
-            ...(other.resetsAt ? { resetsAt: other.resetsAt } : {}),
-            ...(other.chain > 1 ? { chain: other.chain } : {}),
-          });
-          return "waited";
-        }
+      const other = await moveToNextAccount("not_shared");
+      if (other?.plan) return "moved";
+      if (waitedOn === "plan_limit" && other && other.chain > 0) {
+        await waitForUsage({
+          code: "plan_limit",
+          message: u.message,
+          ...(other.resetsAt ? { resetsAt: other.resetsAt } : {}),
+          ...(other.chain > 1 ? { chain: other.chain } : {}),
+        });
+        return "waited";
       }
+      if (await askPlanOwner()) return "waited";
       await fail(PLAN_NOT_SHARED, { code: u.code, detail: u.message });
       return "failed";
     }
@@ -5407,6 +5520,7 @@ async function executeRunInner(
     early: boolean,
     recoveringNow = false,
   ) => {
+    if (await endScriptAnswer("computer")) return;
     await deferred;
     const t = transcript as Transcript;
     const prev = t.interruptedTurn;
@@ -5574,6 +5688,7 @@ async function executeRunInner(
     /** How many accounts of the order are all at their limit (`nextAccountPlan`), when more than this one. */
     chain?: number;
   }) => {
+    if (await endScriptAnswer("limit")) return;
     await deferred;
     const t = transcript as Transcript;
     const now = Date.now();
@@ -6123,6 +6238,10 @@ async function executeRunInner(
       // At the cap the inbox stays as it is: a message never gets marked read and then lost (the run's end
       // hands it to a run of its own). A routine's run fails there (its ledger says so);
       // any other says it ran out of steps, or that it got stuck, with Continuar.
+      // Its answer about its routine's script gets the turns it was asked with (ADR 0317 §1): past them the firing ends
+      // with its record, as it would have without the question.
+      if (transcript.scriptAsked && run.turns >= (transcript.scriptAnswerEnds ?? maxTurns))
+        return finishBackground(transcript.routineRecord ?? "");
       if (run.turns >= maxTurns) {
         const stuck = transcript.stuck?.endAt !== undefined;
         if (run.background) return fail(stuck ? STUCK_ERROR : "too_many_tool_calls");
@@ -6654,6 +6773,17 @@ async function executeRunInner(
                 ...(stall.label ? { label: stall.label } : {}),
                 silentMs: stall.silentMs,
                 resumed: stall.resumed,
+              };
+              later(() => addRunStep(db, run, "error", step));
+            },
+            // Its CLI refused a call before it ran or reached the bridge: on the trail, or the run's records say nothing.
+            onRefused: ({ by, tool, label, why }) => {
+              const step = {
+                reason: "brain_refused",
+                code: by,
+                tool,
+                ...(label ? { label } : {}),
+                ...(why ? { why } : {}),
               };
               later(() => addRunStep(db, run, "error", step));
             },
@@ -7503,6 +7633,8 @@ async function executeRunInner(
       const wantsQuiet = endsWithSentinel(turnText);
       if (run.background) {
         const record = wantsQuiet ? "" : said;
+        // Its answer about the routine's script (ADR 0317): the firing ends with the record it had, nothing judged.
+        if (transcript.scriptAsked) return finishBackground(transcript.routineRecord ?? "");
         // Found stuck twice, it ended as told: the routine run failed all the same (a hand-off already made stays
         // `reported`), so a routine that goes in circles on every firing is heard of and paused like any failing one.
         if (transcript.stuck?.endAt !== undefined)
@@ -7605,12 +7737,39 @@ async function executeRunInner(
           await saveTranscript(db, transcript);
           continue;
         }
+        // Its firing's work done, a routine a script could do asks it once whether to write one (ADR 0317 §1), in the
+        // same session: the work is fresh and the question is the only thing left. Never past its step cap.
+        const ask =
+          decision.rule !== "turn_cap" &&
+          run.turns + SCRIPT_ASK_TURNS < maxTurns &&
+          !ctx.confidential &&
+          granted.some((t) => t.name === PROPOSE_SCRIPT_TOOL)
+            ? await scriptAsk(db, {
+                orgId: run.orgId,
+                agentId: run.agentId,
+                runId: run.id,
+                brief: routineBriefOf(triggerMessage?.meta),
+              }).catch(() => null)
+            : null;
+        if (ask) {
+          transcript.routineRecord = kept;
+          transcript.scriptAsked = true;
+          transcript.scriptAnswerEnds = run.turns + SCRIPT_ASK_TURNS;
+          appendUserText(transcript, ask);
+          if (plan.kind !== "model") nextPrompt = ask;
+          await saveTranscript(db, transcript);
+          // Before its answer's first call: the gateway reads it to keep that answer to reads and the script.
+          await addRunStep(db, run, "context", { scriptAsked: true });
+          continue;
+        }
         return finishBackground(kept);
       }
       // Nobody called it by name: it passed, or ended with nothing to say. Nothing is posted. (A reaction, a GIF or
       // a sticker it sent is an answer: below.)
       if (
         policy.mayPass &&
+        // Asks passed on to a background work that ended: only `pass`, which checks each has an answer, ends it quiet.
+        (!policy.asks?.length || Boolean(transcript.passed)) &&
         // Background work owes its report.
         !run.workId &&
         !transcript.answerOwed &&
@@ -8314,6 +8473,7 @@ function brainTurnOf(
     ...(options.code ? { code: options.code } : {}),
     ...(options.personId ? { personId: options.personId } : {}),
     ...(options.personWaiting ? { personWaiting: true } : {}),
+    ...(plan.kind !== "model" && t.scriptAsked ? { scriptAnswer: true as const } : {}),
   };
 }
 
@@ -8429,6 +8589,8 @@ async function thinkOnce(
     onSessionFresh?(): void;
     /** The computer stopped the brain's CLI for its silence (`stalled`): resumed there, or the turn ends. */
     onStalled?(stall: Extract<BrainEvent, { type: "stalled" }>): void;
+    /** Its CLI refused a call of its own before it ran (`refused`). */
+    onRefused?(refused: Extract<BrainEvent, { type: "refused" }>): void;
     /** A failed turn that is the plan's refusal, though the CLI didn't call it a limit. */
     refusedByPlan?(message: string): boolean;
     /** Every event as it comes, before it is read (`turnRecorder`). */
@@ -8482,6 +8644,7 @@ async function thinkOnce(
     else if (event.type === "tool_progress") hooks.onProgress?.(event);
     else if (event.type === "note") hooks.onNote?.(event.text);
     else if (event.type === "stalled") hooks.onStalled?.(event);
+    else if (event.type === "refused") hooks.onRefused?.(event);
     else if (event.type === "tool_call") {
       // Executed elsewhere (a computer brain through the runner bridge, which recorded its steps): shown only.
       if (event.executed) {

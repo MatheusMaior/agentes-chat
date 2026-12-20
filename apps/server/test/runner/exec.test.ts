@@ -2,7 +2,8 @@ import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { DELETE_BRANCHES_POINTER } from "@agenteschat/adapters/command-policy";
-import { OutputBuffer, runCommand } from "../../runner/exec";
+import { OutputBuffer, runCommand, shellCommand } from "../../runner/exec";
+import { windowsPython } from "../../runner/executors";
 import { handleRequest } from "../../runner/handlers";
 import { errorCode, gitRepo, hasGit, removeDirs, tempDir } from "./helpers";
 
@@ -10,6 +11,25 @@ const dirs: string[] = [];
 afterEach(() => removeDirs(dirs));
 
 const posix = process.platform !== "win32";
+
+test("on Windows run_code uses setup's Python, even behind the Store shortcuts, without rewriting shell commands", () => {
+  const store = "C:\\Users\\test\\AppData\\Local\\Microsoft\\WindowsApps";
+  const dir = "C:\\Program Files\\Python313";
+  const python = `${dir}\\python.exe`;
+  const find = () => windowsPython(`${store};.;${dir}`, (file) => file.startsWith(store) || file === python);
+  expect(windowsPython(`${store};.`, () => true)).toBeNull();
+  expect(find()).toBe(python);
+  expect(windowsPython(`${store};${dir}`, () => true)).toBe(`${dir}\\python3.exe`);
+  for (const script of [".agentes/run-12.py", "../../.agentes/run-34.py"]) {
+    const command = `python3 ${script}`;
+    expect(shellCommand(command, "win32", find)).toEqual({ file: python, args: [script], verbatim: false });
+    expect(shellCommand(command, "linux", find).file).toBe("/bin/sh");
+    expect(shellCommand(command, "win32", () => null).verbatim).toBe(true);
+  }
+  for (const command of ["python3 demo.py", "python3 .agentes/run-1.py & echo done", "python3 -V"]) {
+    expect(shellCommand(command, "win32", find).verbatim).toBe(true);
+  }
+});
 
 test("OutputBuffer keeps everything under the limit, head and tail above it", () => {
   const small = new OutputBuffer(10);

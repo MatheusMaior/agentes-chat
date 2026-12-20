@@ -13,6 +13,7 @@ import {
   audienceSql,
   createCredential,
   insertMessage,
+  PLAN_ANSWER_TOOL,
   planKeyFallbackOn,
   postPersonMessage,
   replyRefusal,
@@ -309,6 +310,31 @@ describe("Atender todos", () => {
     if (!run) throw new Error("no run");
     expect((await replyRefusal(fx.db, agent, WALTERS, run))?.code).toBe("plan_not_shared");
     expect(await replyRefusal(fx.db, { ...agent, ownerUserId: fx.owner.id }, WALTERS, run)).toBeNull();
+    // A plan always answers the person who connected it, whoever's agent thinks with it.
+    expect(await replyRefusal(fx.db, { ...agent, ownerUserId: walter.id }, OWNERS, run)).toBeNull();
+    // Its owner let it answer this run once (a plan ask approved): this run only, on that plan only.
+    const grant = (status: "pending" | "approved", accountId = WALTERS) =>
+      fx.db.insert(schema.approvals).values({
+        orgId: fx.org.id,
+        runId: run.id,
+        agentId: fx.agent.id,
+        channelId: fx.general.id,
+        threadRootId: msg.id,
+        toolUseId: crypto.randomUUID(),
+        tool: PLAN_ANSWER_TOOL,
+        scope: "",
+        params: { accountId },
+        actionHash: crypto.randomUUID(),
+        title: "Answer",
+        status,
+        expiresAt: new Date(Date.now() + 60_000),
+      });
+    await grant("pending");
+    await grant("approved", ANAS);
+    expect((await replyRefusal(fx.db, agent, WALTERS, run))?.code).toBe("plan_not_shared");
+    await grant("approved");
+    expect(await replyRefusal(fx.db, agent, WALTERS, run)).toBeNull();
+    await fx.db.delete(schema.approvals);
     await setAccountPermissions(deps, walter.id, fx.org.id, WALTERS, {
       reply: { mode: "admins", userIds: [], roleIds: [] },
     });

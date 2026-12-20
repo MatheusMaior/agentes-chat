@@ -1,0 +1,1 @@
+ALTER TABLE "agents" ADD COLUMN "share_office" boolean DEFAULT true NOT NULL;

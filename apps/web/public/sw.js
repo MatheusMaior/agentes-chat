@@ -93,6 +93,9 @@ self.addEventListener("push", (event) => {
         data: { url: payload.url, open: payload.open },
         renotify: false,
       };
+      // A call ringing stays on screen until it is answered or it stops (the page closes it then): the system's own
+      // notices go away in seconds, before a person away from the tab looks.
+      if (payload.open?.kind === "call_incoming") options.requireInteraction = true;
       if (payload.tag) options.tag = payload.tag;
       if (await lookingAtApp()) {
         // The person is in the app, which already shows this (the inbox, the badge, the chat). Browsers want

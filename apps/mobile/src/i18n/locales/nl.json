@@ -18,7 +18,7 @@
     "social": {
       "failed": "Inloggen lukt nu niet. Probeer het opnieuw.",
       "unfinished": "Inloggen is niet afgerond. Probeer het opnieuw of gebruik je e-mail.",
-      "scanLead": "Open op een computer waarop je bent ingelogd Je account › Op een ander apparaat openen › Telefoon."
+      "scanLead": "Klik op een computer waarop je bent ingelogd op je naam en kies Op een ander apparaat openen › Telefoon."
     },
     "errors": {
       "network": "Geen verbinding. Controleer je internet en probeer het opnieuw.",
@@ -27,8 +27,8 @@
     },
     "flow": {
       "email": "Wat is je e-mail?",
-      "ownerElsewhere": "Heb je deze server op je computer opgezet? Open daar agentes.chat, ga naar Je account › Op een ander apparaat openen › Telefoon en scan de code.",
-      "noPasswordScan": "Open op een apparaat waarop je bent ingelogd Je account › Op een ander apparaat openen › Telefoon en scan de code.",
+      "ownerElsewhere": "Heb je deze server op je computer opgezet? Klik daar op je naam, kies Op een ander apparaat openen › Telefoon en scan de code.",
+      "noPasswordScan": "Klik op een computer waarop je bent ingelogd op je naam, kies Op een ander apparaat openen › Telefoon en scan de code.",
       "emailUp": "Maak je account aan",
       "emailUpLead": "Begin met je e-mail.",
       "signUp": "Hoe noemt het team je?"

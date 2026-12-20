@@ -1005,7 +1005,11 @@ test("a name typed with markup reads as typed, in Members and in the inbox", asy
   });
   await renderApp(`/org/${ORG_ID}/notifications`, { api: createFakeApi(state) });
   await settle(6);
-  // In its row and, open by itself (the only item), in its headline.
+  // In the summary, its row and its own headline, typed names stay plain text.
+  const preview = document.querySelector(".ib-brief__request b");
+  expect(preview?.textContent).toBe(name);
+  expect(preview?.children.length).toBe(0);
+  await click(document.querySelector('.ib-list [data-n="n-join"]') as HTMLElement);
   for (const place of ['.ib-list [data-n="n-join"] .nt-what b', "section.ib-read h2.nt-what b"]) {
     const headline = document.querySelector(place);
     expect(headline?.textContent).toBe(name);
@@ -1215,8 +1219,8 @@ test("the admins' notice: who asks and Convites under it; open beside the list, 
   // Two people: both by name, the first to ask first, as the notice's face and time are hers.
   expect(row.querySelector(".ib-row__line")?.textContent).toBe("Ana Souza e Bruno Lima pedem para entrar");
   expect(row.querySelector(".ib-row__face")?.textContent).toBe("AS");
-  expect(row.querySelector(".ib-row__sub")?.textContent).toBe("Convites");
-  // What waits first is open beside the list (ADR 0218): where it is from, who asks, and Abrir.
+  expect(row.querySelector(".ib-row__sub")?.textContent).toBe("Acme");
+  await click(row);
   const open = document.querySelector("section.ib-read") as HTMLElement;
   expect(open.querySelector(".ib-read__who")?.textContent).toMatch(/^Convites · /);
   expect(open.querySelector("h2.ib-read__title")?.textContent).toBe("Ana Souza e Bruno Lima pedem para entrar");
@@ -1272,6 +1276,7 @@ test("the admins' notice names the first two who asked and counts the rest", asy
     await settle(6);
     const notice = document.querySelector('.ib-list [data-n="n-join"]') as HTMLElement;
     expect(notice.querySelector(".nt-what")?.textContent).toBe(said);
+    await click(notice);
     expect(document.querySelector("section.ib-read h2.nt-what")?.textContent).toBe(said);
     cleanup();
   }
@@ -1304,7 +1309,7 @@ test("the inviter's notice when someone joins: their face and name, Membros unde
   expect(row.querySelector(".nt-what b")?.children.length).toBe(0);
   expect(row.querySelector(".ib-row__sub")?.textContent).toBe("Membros");
   expect(row.querySelector(".ib-row__face .ac-avatar")).toBeTruthy();
-  // The only item: open beside the list (ADR 0218), with its Abrir.
+  await click(row);
   const open = document.querySelector("section.ib-read") as HTMLElement;
   expect(open.querySelector("h2.nt-what b")?.children.length).toBe(0);
   await click(within(open).getByRole("button", { name: "Abrir" }));

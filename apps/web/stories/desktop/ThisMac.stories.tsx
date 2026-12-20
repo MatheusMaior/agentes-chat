@@ -104,7 +104,7 @@ export const ConnectBrowser: StoryObj = screen(`/org/${ORG_ID}/settings/devices`
   play: async () => {
     await press("Connect a device");
     await press(/^Browser/);
-    await expect(await within(document.body).findByRole("link", { name: "Download extension" })).toBeVisible();
+    await expect(await within(document.body).findByRole("link", { name: "Add to Chrome" })).toBeVisible();
     await press("I’ve installed it");
     await expect(await within(document.body).findByText(/acbp_/)).toBeVisible();
   },

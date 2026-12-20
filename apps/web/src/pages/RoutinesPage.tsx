@@ -180,6 +180,7 @@ import { SwitchComputerDialog } from "@/components/MachineOutages";
 import { CommandBlock } from "@/components/machine-bits";
 import { useOrg } from "@/components/org-context";
 import { RoutineReachWarnings } from "@/components/RoutineReachWarnings";
+import { RoutineScriptSection, RunScriptLine } from "@/components/RoutineScript";
 import { RoutineTemplateSelect } from "@/components/RoutineTemplates";
 import { useComputerEdition, useNamesComputers } from "@/components/WorkspaceComputer";
 import { ZoneSelect } from "@/components/ZoneSelect";
@@ -1592,6 +1593,7 @@ function RoutineDetails({
             <DetailsSection title={t("routines.panel.what", agentGrammar(name))}>
               <RoutinePrompt routine={r} onSaved={flashSaved} />
             </DetailsSection>
+            <RoutineScriptSection routine={r} title={title} agent={name} />
             {r.canSeeDetails && (
               <DetailsSection title={t("routines.panel.ownActions")}>
                 <OwnActions routine={r} />
@@ -2178,6 +2180,7 @@ function RunItem({ run: x, routine: r }: { run: RoutineRun; routine: Routine }) 
         ) : (
           <b>{outcome}</b>
         )}
+        <RunScriptLine mark={x.script} />
         {words && (
           <div className="routine-runs__words">
             <FoldedBody body={words} />

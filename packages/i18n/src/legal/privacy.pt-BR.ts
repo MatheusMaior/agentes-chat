@@ -3,7 +3,7 @@ import type { LegalDocument } from "./types";
 export const privacyPtBR: LegalDocument = {
   title: "Política de privacidade",
   summary: "O que coletamos, o que os agentes enviam e para onde, quem pode ver o seu workspace e os seus direitos.",
-  updated: "2026-12-09",
+  updated: "2026-12-17",
   sections: [
     {
       id: "overview",
@@ -138,7 +138,7 @@ export const privacyPtBR: LegalDocument = {
       id: "transfers",
       heading: "9. Transferências internacionais",
       blocks: [
-        "A nossa aplicação e o banco de dados rodam nos Estados Unidos, e os provedores citados nesta política tratam dados nos Estados Unidos, exceto os provedores de modelo e os serviços conectados que um workspace escolhe, e as empresas para as quais eles repassam chamadas, que podem tratar dados em outros países sob os seus próprios termos, e exceto o DuckDuckGo, a GIPHY, a DeepInfra, Inc., a Meta, a Team Cymru, o registro do domínio de um e-mail, o nosso provedor de proxy, o serviço de notificações do fabricante do seu navegador e os nossos provedores de armazenamento, cuja localização não informamos. O provedor de modelo dos nossos assistentes de IA (Seção 5) trata dados nos Estados Unidos e, quando encaminha um pedido para lá, em outros países. Os computadores dos workspaces rodam nos Estados Unidos e na União Europeia. O nosso provedor de rede trata o tráfego no data center dele mais próximo de cada aparelho, nos Estados Unidos ou em outro país. A Himetrica é um serviço brasileiro que trata dados principalmente nos Estados Unidos.",
+        "A nossa aplicação e o banco de dados rodam nos Estados Unidos, e os provedores citados nesta política tratam dados nos Estados Unidos, exceto os provedores de modelo e os serviços conectados que um workspace escolhe, e as empresas para as quais eles repassam chamadas, que podem tratar dados em outros países sob os seus próprios termos, e exceto o DuckDuckGo, a GIPHY, a DeepInfra, Inc., a Meta, a Team Cymru, o registro do domínio de um e-mail, o nosso provedor de proxy, o serviço de notificações do fabricante do seu navegador e os nossos provedores de armazenamento, cuja localização não informamos. O provedor de modelo dos nossos assistentes de IA (Seção 5) trata dados nos Estados Unidos e, quando encaminha um pedido para lá, em outros países. Os computadores dos workspaces rodam nos Estados Unidos e na União Europeia. O nosso provedor de rede trata o tráfego no data center dele mais próximo de cada aparelho, nos Estados Unidos ou em outro país. A Himetrica é um serviço brasileiro que trata dados principalmente nos Estados Unidos. A TypeSafe trata dados nos Estados Unidos e em outras regiões onde opera. Quando um provedor trata dados fora dos Estados Unidos, valem as salvaguardas descritas abaixo.",
         "**Suboperadores.** Estas empresas tratam o Conteúdo do Workspace para nós:",
         {
           list: [
@@ -146,7 +146,7 @@ export const privacyPtBR: LegalDocument = {
             "**Os nossos provedores de hospedagem:** hospedagem da aplicação e do banco de dados, e dos computadores dos workspaces. Local: Estados Unidos para a aplicação e o banco de dados, Estados Unidos e União Europeia para os computadores dos workspaces.",
             "**Os nossos provedores de armazenamento de arquivos e de backups:** armazenamento dos arquivos enviados e dos backups do banco de dados, e backups cifrados dos computadores dos workspaces.",
             "**MillionSend, um serviço da CODARI GLOBAL, LLC:** envio e recebimento de e-mail, e as caixas de correio da nossa equipe, onde chegam os pedidos de suporte. Local: Estados Unidos.",
-            "**TypeSafe:** serviços de IA que oferecemos: escolher qual agente responde, avaliar memórias e ações, ler uma tela, verificações de abuso. Local: Estados Unidos.",
+            "**TypeSafe:** serviços de IA que oferecemos: escolher qual agente responde, avaliar memórias e ações, ler uma tela, verificações de abuso. Local: Estados Unidos e outras regiões onde opera.",
             "**DeepInfra, Inc.:** busca (vetores de texto).",
             "**Composio:** conexões com os serviços listados na Seção 5. Local: Estados Unidos.",
             "**Apple Inc., Google LLC e o serviço de notificações do fabricante do seu navegador:** entrega de notificações. Local: Estados Unidos para a Apple e o Google.",

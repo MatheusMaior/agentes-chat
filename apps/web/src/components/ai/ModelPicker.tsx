@@ -22,12 +22,34 @@ import { AiChoiceDialog } from "./AiChoiceDialog";
 import { UseOnAgentsDialog } from "./UseOnAgents";
 import "./model-picker.css";
 
+/**
+ * How much the button says where its line is short of room (a DM's header, `DmHeadLine`): its whole line, its model
+ * alone ("Opus 5.5" of "Opus 5.5 pelo plano do Claude"), or its maker's mark alone, as one of the header's glyphs.
+ */
+export type ModelPickerForm = "full" | "model" | "mark";
+
 interface ModelPickerButtonProps {
   agent: Agent;
   size?: "sm" | "row" | "status";
   className?: string;
   /** In it after the model, on a `status` line. */
   after?: ReactNode;
+  form?: ModelPickerForm;
+}
+
+/**
+ * The words in the button for its `form`: the model alone where it has a shorter name than its line (`short`), else
+ * the line, and none for the mark. Saying less than the whole line, the product's tip says it whole (`data-tip-whole`,
+ * `data-tip-cut`), on the button and on the read-only label.
+ */
+function FormWords({ text, short, form }: { text: string; short?: string | null; form: ModelPickerForm }) {
+  const shown = form === "model" && short ? short : text;
+  const cut = form === "mark" || shown !== text;
+  return (
+    <span className="mp-label__text" {...(cut ? { "data-tip-whole": text, "data-tip-cut": "" } : {})}>
+      {shown}
+    </span>
+  );
 }
 
 /**
@@ -45,7 +67,7 @@ export function ModelPickerButton(
     saysNoAi?: boolean;
   },
 ) {
-  const { agent, size = "sm", className, after, saysNoAi = false } = props;
+  const { agent, size = "sm", className, after, saysNoAi = false, form = "full" } = props;
   const { t } = useTranslation();
   const { org, me } = useOrg();
   const thinks = useAgentThinks(agent);
@@ -61,23 +83,27 @@ export function ModelPickerButton(
     <BrainIcon kind={thinks.kind} size={14} />
   );
   const text = none ? t("noAi.chip") : thinks.text;
+  const short = none ? null : thinks.short;
   // The right hand's DM uses the viewer's own picker instead of changing the agent for everyone.
   if (!mayPickModel(agent, me.user.id, managesAgent(agent)))
     return (
       <span
         className={cx("mp-label", className)}
         data-size={size}
+        data-form={form === "full" ? undefined : form}
         title={isRightHand(agent) ? undefined : t("brain.picker.readOnly")}
       >
         {mark}
-        <span className="mp-label__text">{text}</span>
+        <FormWords text={text} short={short} form={form} />
         {size === "status" && after}
       </span>
     );
   return (
     <ModelPickerPopover
       agent={agent}
-      trigger={(open, onOpen) => <ModelPickerTrigger {...props} open={open} onOpen={onOpen} mark={mark} text={text} />}
+      trigger={(open, onOpen) => (
+        <ModelPickerTrigger {...props} open={open} onOpen={onOpen} mark={mark} text={text} short={short} />
+      )}
     />
   );
 }
@@ -87,14 +113,18 @@ export function ModelPickerTrigger({
   agent,
   mark,
   text,
+  short,
   open,
   onOpen,
   size = "sm",
   className,
   after,
+  form = "full",
 }: ModelPickerButtonProps & {
   mark: ReactNode;
   text: string;
+  /** The model alone, where the line says more (`form` "model"). */
+  short?: string | null;
   open: boolean;
   onOpen: () => void;
 }) {
@@ -104,13 +134,14 @@ export function ModelPickerTrigger({
       variant="bare"
       className={cx("mp-trigger", className)}
       data-size={size}
+      data-form={form === "full" ? undefined : form}
       aria-label={t("brain.picker.open", { agent: agent.name })}
       aria-expanded={open}
       aria-haspopup="dialog"
       onClick={onOpen}
     >
       {mark}
-      <span className="mp-label__text">{text}</span>
+      <FormWords text={text} short={short} form={form} />
       {size === "status" && after}
       <Icon name="chevronDown" size={14} className="mp-trigger__chevron" />
     </Button>

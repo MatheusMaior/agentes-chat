@@ -208,7 +208,7 @@ const API_ERROR = /\bAPI Error:? (\d{3})\b/;
  * Code's (`ended without an answer (exit 1): …`) and the other CLIs' (`Codex exited with code 1: …`).
  */
 const ENDED =
-  /^\S.*? (?:ended without an answer \(((?:exit|signal) [^)]*)\)|exited with code (\S+?))(?::\s*([\s\S]*))?$/;
+  /^\S.*? (?:ended without an answer \(((?:exit|signal) [^)]{0,100})\)|exited with code (\S+?))(?::\s*([\s\S]*))?$/;
 /**
  * The CLI's turn ended failed and it said nothing more: Claude Code's result (`error_during_execution`, `an error`),
  * another CLI that left with exit 0 short of its answer (`ended without finishing the turn`).

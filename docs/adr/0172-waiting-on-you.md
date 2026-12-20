@@ -77,3 +77,21 @@ the work it belongs to.
 - **"See" opens the request.** In one of this conversation's threads the web opens that thread beside it at the card;
   anywhere else, and on the phone, a request whose card is a message opens at that message, in its thread or its
   conversation (`waitingOpen`), never on its kind's own page.
+
+## Addendum (2026-12-18). Finding an agent's request from another conversation
+
+An agent can keep working while a step waits for approval inside a thread. The request appears above the composer
+in the agent's DM, channels the agent belongs to and other threads the agent takes part in.
+
+- A loaded card keeps its own place. Other requests in this conversation come first, then requests from its agents.
+  The reader can step through the cards. Several actions on one card share one place.
+- Requests outside the loaded messages use the existing approval card over the composer. This works for requests
+  made in a thread, a channel or a DM. The preference for keeping local requests in their messages still applies.
+  When local cards are docked, both sets share the same stack, controls and fold.
+- The card shows the action and the reason. Its title and “See details” open the review over the conversation.
+  The usual decision controls keep their confirmation and hold requirements. A separate link names the source
+  and opens at the message. Other kinds of requests keep their line above the composer.
+- Only pending approvals the reader can decide get a card. The source must be a channel they belong to or one of
+  their own DMs. The card uses the reader's approval data and never quotes another conversation's notification text.
+- Personal requests come from the same inbox view. A reader who can decide a request addressed to someone else
+  sees neutral wording and colours, following ADR 0084 §28. This adds no notification, unread count or message.

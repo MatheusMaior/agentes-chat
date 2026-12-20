@@ -70,6 +70,11 @@ export const NOTIFICATION_KINDS = [
   "run_failed",
   /** A routine paused itself (its reason in `latest.reason`), ADR 0053. */
   "routine_paused",
+  /**
+   * A routine's script, written and proved by its agent, now does its scheduled firings (ADR 0317): the routine's
+   * creator, once per script, `latest.text` what it does. Inbox only, opening the routine.
+   */
+  "routine_script",
   /** A routine waits for its computer (once per outage), ADR 0053. */
   "routine_stalled",
   /**

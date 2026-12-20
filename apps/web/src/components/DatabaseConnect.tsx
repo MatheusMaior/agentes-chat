@@ -62,10 +62,10 @@ import { useToast } from "@/lib/toast";
 /** Read-only for now: "Sem acesso" or "Ler". */
 const DB_LEVELS: Level[] = ["none", "read"];
 
-export function DatabaseIcon({ size = "md" }: { size?: "md" | "lg" }) {
+export function DatabaseIcon({ size = "md" }: { size?: "sm" | "md" | "lg" }) {
   return (
     <span
-      className={`connector-icon${size === "lg" ? " connector-icon--lg" : ""} connector-icon--brand`}
+      className={`connector-icon${size === "md" ? "" : ` connector-icon--${size}`} connector-icon--brand`}
       aria-hidden="true"
     >
       <img className="connector-icon__img" src={POSTGRES_MARK} alt="" />

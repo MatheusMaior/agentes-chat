@@ -126,13 +126,12 @@ export const EventLine = memo(function EventLine({
         },
       }
     : null;
-  const footer =
-    line.kind === "card" ? (
-      <DecisionRow
-        main={line.answer ? <AnswerGitHub messageId={message.id} /> : null}
-        other={show ? <Button variant="secondary" size="ask" wide wrap muted {...show} /> : null}
-      />
+  const more =
+    show && line.kind !== "notice" ? (
+      <Button variant="secondary" size="ask" wide={line.kind === "card"} wrap muted {...show} />
     ) : null;
+  const footer =
+    line.kind === "card" ? <DecisionRow main={<AnswerGitHub messageId={message.id} />} other={more} /> : null;
   return (
     <View style={eventRowFrame(gap, line.kind)}>
       <EventPill
@@ -152,6 +151,7 @@ export const EventLine = memo(function EventLine({
         }
         time={when.time(message.createdAt)}
         actions={line.kind === "notice" && show ? <EventPillAction {...show} /> : null}
+        trailing={line.kind === "summary" ? more : null}
         footer={footer}
         below={
           open && line.detail ? (

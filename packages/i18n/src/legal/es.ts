@@ -173,7 +173,7 @@ export const legalEs: Partial<Record<LegalKind, LegalDocument>> = {
     summary:
       "Qué recopilamos, qué envían los agentes y adónde, quién puede ver su espacio de trabajo y qué derechos tiene usted.",
     courtesy: "Esta es una traducción de cortesía. Si difiere de la versión en inglés, prevalece la versión en inglés.",
-    updated: "2026-12-09",
+    updated: "2026-12-17",
     sections: [
       {
         id: "overview",
@@ -308,7 +308,7 @@ export const legalEs: Partial<Record<LegalKind, LegalDocument>> = {
         id: "transfers",
         heading: "9. Transferencias internacionales",
         blocks: [
-          "Nuestra aplicación y su base de datos funcionan en los Estados Unidos, y los proveedores mencionados en esta política tratan los datos en los Estados Unidos, excepto los proveedores de modelos y los servicios conectados que elige un espacio de trabajo, y las empresas a las que estos transmiten las llamadas, que pueden tratar datos en otros países conforme a sus propios términos, y excepto DuckDuckGo, GIPHY, DeepInfra, Inc., Meta, Team Cymru, el registro del dominio de un correo electrónico, nuestro proveedor de proxy, el servicio push del fabricante de su navegador y nuestros proveedores de almacenamiento, cuya ubicación no indicamos. El proveedor de modelos de nuestros asistentes de IA (Sección 5) trata los datos en los Estados Unidos, y en otros países cuando enruta una solicitud allí. Las computadoras de los espacios de trabajo funcionan en los Estados Unidos y en la Unión Europea. Nuestro proveedor de red gestiona el tráfico en su centro de datos más cercano a cada dispositivo, en los Estados Unidos o en otro lugar. Himetrica es un servicio brasileño que trata los datos principalmente en los Estados Unidos.",
+          "Nuestra aplicación y su base de datos funcionan en los Estados Unidos, y los proveedores mencionados en esta política tratan los datos en los Estados Unidos, excepto los proveedores de modelos y los servicios conectados que elige un espacio de trabajo, y las empresas a las que estos transmiten las llamadas, que pueden tratar datos en otros países conforme a sus propios términos, y excepto DuckDuckGo, GIPHY, DeepInfra, Inc., Meta, Team Cymru, el registro del dominio de un correo electrónico, nuestro proveedor de proxy, el servicio push del fabricante de su navegador y nuestros proveedores de almacenamiento, cuya ubicación no indicamos. El proveedor de modelos de nuestros asistentes de IA (Sección 5) trata los datos en los Estados Unidos, y en otros países cuando enruta una solicitud allí. Las computadoras de los espacios de trabajo funcionan en los Estados Unidos y en la Unión Europea. Nuestro proveedor de red gestiona el tráfico en su centro de datos más cercano a cada dispositivo, en los Estados Unidos o en otro lugar. Himetrica es un servicio brasileño que trata los datos principalmente en los Estados Unidos. TypeSafe trata los datos en los Estados Unidos y en otras regiones donde opera. Cuando un proveedor trata datos fuera de los Estados Unidos, se aplican las garantías descritas a continuación.",
           "**Subencargados.** Estas empresas tratan el Contenido del Espacio de Trabajo para nosotros:",
           {
             list: [
@@ -316,7 +316,7 @@ export const legalEs: Partial<Record<LegalKind, LegalDocument>> = {
               "**Nuestros proveedores de alojamiento:** alojamiento de la aplicación y su base de datos, y de las computadoras de los espacios de trabajo. Ubicación: Estados Unidos para la aplicación y su base de datos, los Estados Unidos y la Unión Europea para las computadoras de los espacios de trabajo.",
               "**Nuestros proveedores de almacenamiento de archivos y de almacenamiento de copias de seguridad:** almacenamiento de los archivos subidos y de las copias de seguridad de la base de datos, y copias de seguridad cifradas de las computadoras de los espacios de trabajo.",
               "**MillionSend, un servicio de CODARI GLOBAL, LLC:** entrega y recepción de correo electrónico, y los buzones de nuestro equipo, a los que llegan las solicitudes de soporte. Ubicación: Estados Unidos.",
-              "**TypeSafe:** servicios de IA que ofrecemos: elegir qué agente responde, evaluar memorias y acciones, leer una pantalla, controles antiabuso. Ubicación: Estados Unidos.",
+              "**TypeSafe:** servicios de IA que ofrecemos: elegir qué agente responde, evaluar memorias y acciones, leer una pantalla, controles antiabuso. Ubicación: Estados Unidos y otras regiones donde opera.",
               "**DeepInfra, Inc.:** búsqueda (embeddings de texto).",
               "**Composio:** conexiones con los servicios enumerados en la Sección 5. Ubicación: Estados Unidos.",
               "**Apple Inc., Google LLC y el servicio push del fabricante de su navegador:** entrega de notificaciones. Ubicación: Estados Unidos para Apple y Google.",

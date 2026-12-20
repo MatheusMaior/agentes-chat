@@ -6,6 +6,7 @@ import {
   useApi,
   useApprovals,
   useChatApprovalCard,
+  useDecideApproval,
   useDecideApprovals,
   usePrefetchConversation,
   useRoutineZone,
@@ -26,14 +27,14 @@ import {
   decidedRuns,
   type LinePlace,
 } from "@agenteschat/client/lib/approval-card";
-import { aheadPhase, approvalEndedAt } from "@agenteschat/client/lib/approval-kind";
+import { aheadPhase, approvalEndedAt, type PlanAsk, planAskOf } from "@agenteschat/client/lib/approval-kind";
 import { approvalWords } from "@agenteschat/client/lib/approval-origin";
 import { approvalGroupWaitsFor, approvalWaitsFor, decisionOutcome } from "@agenteschat/client/lib/approval-words";
-import { joinNames, nextLabel, whenAt } from "@agenteschat/client/lib/format";
+import { firstName, joinNames, nextLabel, whenAt } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { MAX_MESSAGE_LENGTH } from "@agenteschat/client/lib/message-length";
 import { breaksAfterSlashes } from "@agenteschat/client/lib/text";
-import { useContext, useRef, useState } from "react";
+import { type ReactNode, useContext, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Pressable, StyleSheet, View } from "react-native";
 import Animated, { FadeIn } from "react-native-reanimated";
@@ -89,7 +90,7 @@ import {
   WHERE_MARK,
   WhereLine,
 } from "./asks";
-import { markName, parseInline, threadFaces } from "./logic";
+import { approvalAsksMe, markName, parseInline, threadFaces } from "./logic";
 import { useCardWell, useMessageCardCorners, useRhythm } from "./look";
 import { Spans } from "./MessageSpans";
 import { useRowDirectory, useRowMeId, useRowRoles } from "./row-data";
@@ -524,7 +525,15 @@ function ApprovalGroupItem({ approval: a, place }: { approval: Approval; place: 
  * addendum of 2026-12-14, the second round's decided card): its title, the agent's why, "Details", and how it ended in
  * the buttons' place (`AskResult` through `answer`); in Bolhas it stays the agent's bubble.
  */
-function ApprovalAsk({ approval: a }: { approval: Approval }) {
+export function ApprovalAsk({
+  approval: a,
+  origin,
+  neutral,
+}: {
+  approval: Approval;
+  origin?: ReactNode;
+  neutral?: boolean;
+}) {
   const { t, i18n } = useTranslation();
   const dir = useRowDirectory();
   const roles = useRowRoles();
@@ -546,13 +555,15 @@ function ApprovalAsk({ approval: a }: { approval: Approval }) {
   const answer = useApprovalAnswer(a);
   // The waiting line already names who decides. Without a name, explain who can act here.
   const footShown = !answer && (a.canDecide || !owner);
+  const plan = planAskOf(a);
   return (
     <AskCard
       id={a.id}
       kind="approval"
       agentId={a.agentId}
       waitsFor={answer ? null : a.canDecide ? "you" : owner ? t("ask.waitingFor", { name: owner }) : null}
-      mine={a.canDecide}
+      mine={approvalAsksMe(a, neutral)}
+      origin={origin}
       heading={{
         title,
         where: where.card,
@@ -566,7 +577,9 @@ function ApprovalAsk({ approval: a }: { approval: Approval }) {
       foot={
         footShown ? (
           <AskFoot>
-            {a.canDecide ? (
+            {a.canDecide && plan ? (
+              <PlanAskButtons approval={a} ask={plan} />
+            ) : a.canDecide ? (
               <ApprovalDecision
                 high={high}
                 label={
@@ -594,6 +607,79 @@ function ApprovalAsk({ approval: a }: { approval: Approval }) {
         ) : undefined
       }
     />
+  );
+}
+
+/**
+ * A plan ask's answers (`planAskOf`): answer this person once beside No, then always for them (where the plan's
+ * audience can take one more person: `approveAlways`) beside Everyone.
+ */
+function PlanAskButtons({ approval: a, ask }: { approval: Approval; ask: PlanAsk }) {
+  const { t } = useTranslation();
+  const orgId = useOrgId();
+  const toast = useToast();
+  const asks = useAskStore();
+  const decide = useDecideApproval(orgId);
+  const person = firstName(ask.personName);
+  const go = (decision: "approve" | "refuse", always?: true | "everyone") =>
+    decide.mutate(
+      { id: a.id, decision, ...(always ? { always } : {}) },
+      {
+        onSuccess: () => {
+          if (decision === "approve") successHaptic();
+          asks?.settle(a.id);
+        },
+        onError: () => toast({ title: t("mobile.app.failed"), icon: "x" }),
+      },
+    );
+  const off = decide.isPending;
+  return (
+    <>
+      <AskButtons
+        request
+        primary={
+          <Button
+            variant="primary"
+            size="ask"
+            label={t("approval.planAsk.once", { person })}
+            disabled={off}
+            onPress={() => go("approve")}
+          />
+        }
+        secondary={
+          <Button
+            variant="secondary"
+            size="ask"
+            label={t("approval.planAsk.no")}
+            disabled={off}
+            onPress={() => go("refuse")}
+          />
+        }
+      />
+      <AskButtons
+        request
+        primary={
+          <Button
+            variant="secondary"
+            size="ask"
+            label={t("approval.planAsk.everyone")}
+            disabled={off}
+            onPress={() => go("approve", "everyone")}
+          />
+        }
+        secondary={
+          a.approveAlways ? (
+            <Button
+              variant="secondary"
+              size="ask"
+              label={t("approval.planAsk.always", { person })}
+              disabled={off}
+              onPress={() => go("approve", true)}
+            />
+          ) : undefined
+        }
+      />
+    </>
   );
 }
 

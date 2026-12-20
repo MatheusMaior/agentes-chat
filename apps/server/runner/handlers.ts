@@ -194,6 +194,8 @@ export const NEW_WORK_OPS: ReadonlySet<string> = new Set([
   "browser.layout",
   "browser.snapshot",
   "browser.picture",
+  "browser.captcha.detect",
+  "browser.captcha.apply",
   "browser.stream.start",
   "desktop.session.start",
   "desktop.look",
@@ -258,6 +260,8 @@ export const OP_ROUTES: Readonly<Record<MachineOp, "machine" | "agent">> = {
   "browser.layout": "agent",
   "browser.snapshot": "agent",
   "browser.picture": "agent",
+  "browser.captcha.detect": "agent",
+  "browser.captcha.apply": "agent",
   // Root answers it, and refuses it (and every op with `profile`) in system mode until profiles have their own users.
   "browser.profile.delete": "machine",
   // Root's: a stream's data socket needs the machine token, which no worker holds, and a desktop's password file
@@ -1049,6 +1053,8 @@ async function routeRequest(ctx: HandlerContext, req: MachineRequest, scope: Req
     req.op === "browser.layout" ||
     req.op === "browser.snapshot" ||
     req.op === "browser.picture" ||
+    req.op === "browser.captcha.detect" ||
+    req.op === "browser.captcha.apply" ||
     req.op === "browser.stop" ||
     req.op === "browser.stream.start" ||
     req.op === "browser.stream.stop" ||
@@ -1340,7 +1346,8 @@ const onDesktop = (ctx: HandlerContext, req: { desktop?: unknown }) => req.deskt
 /**
  * Protocol 12: the agent's browser (ADR 0040); `browser.batch` and
  * `browser.capture` from protocol 17 (ADR 0054), `browser.warm` from 27,
- * `browser.layout` and `browser.snapshot` from 106 (ADR 0276), `browser.picture` from 107 (ADR 0040 §22).
+ * `browser.layout` and `browser.snapshot` from 106 (ADR 0276), `browser.picture` from 107 (ADR 0040 §22), and
+ * `browser.captcha.detect` / `browser.captcha.apply` from 114. CAPTCHA responses contain no solution text.
  * Needs the machine's browser switch on; stopping (the browser, its live view)
  * always goes, so Stop works even after the switch went off.
  */
@@ -1357,6 +1364,8 @@ async function handleBrowser(
         | "browser.layout"
         | "browser.snapshot"
         | "browser.picture"
+        | "browser.captcha.detect"
+        | "browser.captcha.apply"
         | "browser.stop"
         | "browser.stream.start"
         | "browser.stream.stop"
@@ -1412,6 +1421,12 @@ async function handleBrowser(
     case "browser.picture":
       requireTool(ctx, "browser");
       return { picture: await browser.picture(req.agent, req.allowedDomains, scope.signal) };
+    case "browser.captcha.detect":
+      requireTool(ctx, "browser");
+      return browser.captchaDetect(req.agent, req.allowedDomains, scope.signal);
+    case "browser.captcha.apply":
+      requireTool(ctx, "browser");
+      return browser.captchaApply(req.agent, req, scope.signal);
     case "browser.stream.start":
       requireTool(ctx, "browser");
       return browser.streamStart(req.agent, req.mode);
@@ -1526,6 +1541,12 @@ async function handleProfileBrowser(ctx: HandlerContext, req: MachineRequest, sc
         agent,
         await browser.snapshot(agent, folder, req.allowedDomains, scope.signal),
       );
+    case "browser.captcha.detect":
+      requireTool(ctx, "browser");
+      return browser.captchaDetect(agent, req.allowedDomains, scope.signal);
+    case "browser.captcha.apply":
+      requireTool(ctx, "browser");
+      return browser.captchaApply(agent, req, scope.signal);
     case "browser.stream.start":
       requireTool(ctx, "browser");
       return browser.streamStart(agent, req.mode);
@@ -2050,6 +2071,11 @@ function describeOp(req: MachineRequest): string {
     }
     case "browser.warm":
       return `browser.warm${req.desktop === true ? " (desktop)" : ""}`;
+    case "browser.captcha.detect":
+      return "browser.captcha.detect";
+    case "browser.captcha.apply":
+      // Never the token, user agent, sitekey or fingerprint: only the attempt's bounded id.
+      return `browser.captcha.apply ${String(req.attemptId ?? "").slice(0, 64)}`;
     case "browser.layout": {
       // Its size only: never the markup.
       const html: unknown = req.request?.html;
@@ -2540,6 +2566,8 @@ export class RequestRunner {
       req.op === "browser.layout" ||
       req.op === "browser.snapshot" ||
       req.op === "browser.picture" ||
+      req.op === "browser.captcha.detect" ||
+      req.op === "browser.captcha.apply" ||
       req.op === "browser.input" ||
       req.op === "desktop.look" ||
       req.op === "desktop.act" ||

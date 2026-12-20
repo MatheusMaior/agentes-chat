@@ -19,11 +19,13 @@ import {
 } from "@agenteschat/client";
 import { applyFaceEvent, FACE_IDLE } from "@agenteschat/client/lib/call-faces";
 import { type CallMember, createCallStore, useCallSnapshot, withCaption } from "@agenteschat/client/lib/call-store";
+import { ErrorBoundary } from "@agenteschat/client/lib/error-boundary";
 import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useContext, useEffect, useMemo, useRef } from "react";
-import { CallsContext, type CallsValue } from "@/calls/CallProvider";
+import { CallsContext, type CallsValue, useCallState } from "@/calls/CallProvider";
 import { CallClock, CallStage } from "@/calls/CallStage";
 import { type CallMedia, CallMediaContext, type CallMediaStatus } from "@/calls/media";
+import { RecordingBadge } from "@/calls/recording";
 import { OrgProvider } from "@/components/org-context";
 import { recorderHandle } from "./handle";
 import "./recording-view.css";
@@ -173,6 +175,9 @@ function RecorderCalls({
       start: async () => {},
       leave: () => {},
       toggleMic: () => {},
+      toggleDeafen: () => {},
+      setDevice: () => {},
+      rtt: async () => null,
       toggleCamera: () => {},
       toggleScreen: () => {},
       toggleCaptions: () => {},
@@ -180,6 +185,8 @@ function RecorderCalls({
       silence: () => {},
       setAgentCamera: () => {},
       setBackground: async () => {},
+      previewCamera: async () => () => {},
+      setCameraDevice: async () => {},
       stay: () => {},
       retryMic: () => {},
       clearEnded: () => {},
@@ -247,28 +254,49 @@ export function RecordingView({
           <header className="rec-view__head">
             <b>{session.channel.title}</b>
             <CallClock since={session.call.startedAt} />
+            <RecordingBadge channelId={session.call.channelId} size="sm" />
           </header>
-          <CallStage channelId={session.call.channelId} controls={false} />
+          <KeptStage channelId={session.call.channelId} />
         </main>
       </RecorderCalls>
     </OrgProvider>
   );
 }
 
-/** The providers the view needs, and nothing that reaches the server but the recorder's own client. */
+/**
+ * The stage, where a tile that fails to draw blanks only the stage until the room changes: the media above it stays
+ * connected, so the film keeps the call's sound, name and clock instead of going black and silent.
+ */
+function KeptStage({ channelId }: { channelId: string }) {
+  const members = useCallState((s) => s.members);
+  return (
+    <ErrorBoundary resetKey={members} fallback={() => null}>
+      <CallStage channelId={channelId} controls={false} />
+    </ErrorBoundary>
+  );
+}
+
+/** The recorder's API client: it reaches nothing but the recorder's own routes. */
+export const recorderApi = (client: RecorderClient) => createApiClient({ fetch: client.fetch });
+
+/**
+ * The providers the view needs, and nothing that reaches the server but the recorder's own client. Seed the session
+ * into `queryClient` (`seedRecorderSession`) before each render: a seeding hook here would be a side effect in render,
+ * which the build's compiler is free to drop.
+ */
 export function RecordingViewRoot({
   session,
   client,
+  api,
   queryClient,
   onSession,
 }: {
   session: RecorderSession;
   client: RecorderClient;
+  api: ReturnType<typeof createApiClient>;
   queryClient: QueryClient;
   onSession: () => void;
 }) {
-  const api = useMemo(() => createApiClient({ fetch: client.fetch }), [client]);
-  useMemo(() => seedRecorderSession(queryClient, api, session), [queryClient, api, session]);
   return (
     <QueryClientProvider client={queryClient}>
       <ApiProvider client={api}>

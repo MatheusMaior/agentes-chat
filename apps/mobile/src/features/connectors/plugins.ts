@@ -66,12 +66,6 @@ export function pluginTiles(
 /** The plugin a store key names (`plugin:<id>`), when it is one. */
 export const pluginOfKey = (tiles: readonly PluginTile[], key: string) => tiles.find((p) => p.id === key);
 
-/** Search over a plugin's name, id and what it does (in the app's language). */
-export function searchPlugins(tiles: readonly PluginTile[], query: string, shown: (p: PluginTile) => string) {
-  const q = query.trim().toLowerCase();
-  return q ? tiles.filter((p) => `${p.recipe.id} ${shown(p)}`.toLowerCase().includes(q)) : [...tiles];
-}
-
 /** The agents a plugin goes on: the team's that this person manages; a right hand is someone's own. */
 export const pluginAgents = <T extends Pick<Agent, "canManage" | "builtin">>(agents: readonly T[]) =>
   agents.filter((a) => a.canManage === true && !isRightHand(a));

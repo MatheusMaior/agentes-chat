@@ -45,6 +45,9 @@ export function parsePairLink(raw: string): { server: string; code: string } | n
   return server && code.length === 8 ? { server, code } : null;
 }
 
+/** Until every running home reports its pairing, a connected workspace might look like a new one. */
+export const pairingKnown = (snap: Snapshot) => snap.loaded && !snap.homes.some((home) => home.running && !home.status);
+
 /**
  * The workspaces this computer could work for and doesn't yet: signed in there, on a server where agents may work
  * here, and the person may pair a computer with it.
@@ -79,7 +82,7 @@ export function nextOffer(
   snap: Snapshot,
   offered: readonly string[],
 ) {
-  if (!before || !snap.loaded || snap.homes.some((h) => h.running && !h.status)) return null;
+  if (!before || !pairingKnown(snap)) return null;
   const had = signedIn(before);
   return unpairedWorkspaces(list, snap).find((t) => !had.has(targetKey(t)) && !offered.includes(targetKey(t))) ?? null;
 }

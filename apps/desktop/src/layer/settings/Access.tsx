@@ -16,11 +16,17 @@ export function Access() {
       <div className="dk-group" data-focus="tools">
         <Tools />
       </div>
-      <div className="dk-group" data-focus="folders">
-        <Folders />
-      </div>
-      <AgentFolders />
-      <Phones homes={homes} />
+      {homes.length > 0 && (
+        <>
+          <div className="dk-group" data-focus="folders">
+            <Folders />
+          </div>
+          <div className="dk-group" data-focus="agentfolders">
+            <AgentFolders />
+          </div>
+          <Phones homes={homes} />
+        </>
+      )}
     </>
   );
 }

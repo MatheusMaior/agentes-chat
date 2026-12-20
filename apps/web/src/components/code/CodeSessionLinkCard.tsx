@@ -27,7 +27,7 @@ export function CodeSessionLinkCard({ message, notice }: { message: Message; not
     if (!link.isPending) return <NoticeLine message={message} />;
     return (
       <div className="mi-linkrow" data-message-id={message.id}>
-        <div className="mi-card mi-linkcard" aria-hidden="true">
+        <div className="mi-card ac-msgcard mi-linkcard" aria-hidden="true">
           <Skeleton width="55%" height={18} />
         </div>
       </div>
@@ -41,7 +41,7 @@ export function CodeSessionLinkCard({ message, notice }: { message: Message; not
   const done = s.state === "pr" || s.state === "merged";
   return (
     <div className="mi-linkrow" data-message-id={message.id}>
-      <section className="mi-card mi-linkcard" aria-label={t("codeSessions.link.label", { title: s.title })}>
+      <section className="mi-card ac-msgcard mi-linkcard" aria-label={t("codeSessions.link.label", { title: s.title })}>
         <MissionHead
           agentId={s.agentId}
           agentName={dir.anyAgent(s.agentId)?.name ?? t("channel.unknownAgent")}

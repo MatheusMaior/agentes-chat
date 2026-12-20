@@ -37,6 +37,7 @@ export function fakeHostAt(params: URLSearchParams): FakeHost {
       macOn: macList("mac"),
       macAsked: macList("asked"),
       tools: (params.get("tools") as "claude" | "none" | null) ?? undefined,
+      programs: (params.get("programs") as "missing" | "failed" | "manual" | null) ?? undefined,
       ask: (params.get("ask") as OsPermission | null) ?? undefined,
       site: params.get("site") !== "0",
       autostart: params.get("autostart") !== "0",

@@ -12,6 +12,7 @@ import { type CSSProperties, useState } from "react";
  * icon a server connected by address gave (`image`); else a plug on a neutral tile, never initials (two letters read as
  * a word beside the name, "AC Acme Cloud").
  * `line`: the bare mark at a line of words' icon size, no tile (`hasOwnMark` first: the plug never goes in a line).
+ * `sm`: a tile as tall as a menu's line (20), in a row of a list (a search's suggestions).
  */
 export function ConnectorIcon({
   def,
@@ -21,7 +22,7 @@ export function ConnectorIcon({
   def: Pick<ConnectorDef, "iconUrl" | "brandColor"> | null;
   /** The service's name, said beside the mark by the caller (the mark itself is hidden from screen readers). */
   label: string;
-  size?: "md" | "lg" | "line";
+  size?: "sm" | "md" | "lg" | "line";
   image?: string | null;
 }) {
   const [failed, setFailed] = useState<string | null>(null);

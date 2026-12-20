@@ -9,8 +9,8 @@ export function useOpenConversation() {
   const dms = useDms(org.id);
   const navigate = useNavigate();
   return useCallback(
-    /** `file`: a live file to open beside it. */
-    (channelId: string, file?: string) => {
+    /** `file`: a live file to open beside it. `replace`: in place of this page in the history. */
+    (channelId: string, file?: string, { replace = false }: { replace?: boolean } = {}) => {
       const search = (file ? { file } : {}) as never;
       const dm = dms.data?.find((d) => d.channelId === channelId);
       if (dm?.with.type === "agent")
@@ -18,14 +18,16 @@ export function useOpenConversation() {
           to: "/org/$orgId/dm/agent/$agentId",
           params: { orgId: org.id, agentId: dm.with.id },
           search,
+          replace,
         });
       if (dm)
         return void navigate({
           to: "/org/$orgId/dm/person/$userId",
           params: { orgId: org.id, userId: dm.with.id },
           search,
+          replace,
         });
-      void navigate({ to: "/org/$orgId/c/$channelId", params: { orgId: org.id, channelId }, search });
+      void navigate({ to: "/org/$orgId/c/$channelId", params: { orgId: org.id, channelId }, search, replace });
     },
     [dms.data, navigate, org.id],
   );

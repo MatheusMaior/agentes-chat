@@ -18,7 +18,7 @@
     "social": {
       "failed": "Şu anda giriş yapılamadı. Tekrar deneyin.",
       "unfinished": "Giriş tamamlanmadı. Tekrar deneyin ya da e-postanızı kullanın.",
-      "scanLead": "Oturum açtığınız bir bilgisayarda Hesabınız › Başka bir cihazda aç › Telefon bölümünü açın."
+      "scanLead": "Oturum açtığınız bir bilgisayarda adınıza tıklayın ve Başka bir cihazda aç › Telefon'u seçin."
     },
     "errors": {
       "network": "Bağlantı yok. İnternetinizi kontrol edip tekrar deneyin.",
@@ -27,8 +27,8 @@
     },
     "flow": {
       "email": "E-postanız nedir?",
-      "ownerElsewhere": "Bu sunucuyu kendi bilgisayarınıza mı kurdunuz? Orada agentes.chat'i açın, Hesabınız › Başka bir cihazda aç › Telefon bölümüne gidin ve kodu tarayın.",
-      "noPasswordScan": "Oturum açtığınız bir cihazda Hesabınız › Başka bir cihazda aç › Telefon bölümünü açın ve kodu tarayın.",
+      "ownerElsewhere": "Bu sunucuyu kendi bilgisayarınıza mı kurdunuz? Orada adınıza tıklayın, Başka bir cihazda aç › Telefon'u seçin ve kodu tarayın.",
+      "noPasswordScan": "Oturum açtığınız bir bilgisayarda adınıza tıklayın, Başka bir cihazda aç › Telefon'u seçin ve kodu tarayın.",
       "emailUp": "Hesabınızı oluşturun",
       "emailUpLead": "E-postanızla başlayın.",
       "signUp": "Ekip size nasıl hitap ediyor?"

@@ -3,11 +3,12 @@ name: CI
 # All verification runs here: on every pull request (when it opens and on each push to it, drafts included),
 # every push to main, every `v*` release tag, and on demand (`gh workflow run CI --ref <branch>` or "Run
 # workflow" in Actions). The pull request's run gives it the "CI result" check main requires. A branch with
-# no pull request starts nothing by itself.
+# no pull request starts nothing by itself. The merge queue checks each queued pull request again on main plus
+# the pull requests ahead of it (`merge_group`), and merges it only once that run's "CI result" passes.
 #
 # The `changes` job narrows a run to the jobs its files touch: a pull request by the files it changes, a push
-# to main by what the push changed, a manual run on a branch by what the branch changed since it left main. A
-# manual run on main, one started with `scope: all`, and a release tag check everything.
+# to main by what the push changed, a merge queue entry and a manual run on a branch by what they change since
+# they left main. A manual run on main, one started with `scope: all`, and a release tag check everything.
 #
 # Only jobs gated on a push or a tag (the images, the release assets) write anything or read a secret.
 #
@@ -16,6 +17,8 @@ name: CI
 on:
   pull_request:
     branches: [main]
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [main]
     tags: ["v*"]
@@ -37,7 +40,8 @@ env:
 
 # A newer push supersedes a running check of the same branch or pull request (on main only the newest
 # commit's image matters); a release tag's run is never cancelled. A pull request's runs and a manual run
-# on its branch are two groups.
+# on its branch are two groups. Each merge queue entry has a ref of its own (gh-readonly-queue/main/pr-<n>-<sha>),
+# so entries never cancel each other.
 concurrency:
   # Main keeps every run: a merge must not cancel the run of the one before it, or a busy day leaves no
   # commit with a finished, green run to deploy. Branches still cancel their superseded runs.
@@ -74,8 +78,9 @@ jobs:
       docker: ${{ steps.groups.outputs.docker }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # A pull request: the files it changes. A push to main: what the push changed. A manual run on a branch:
-      # what the branch changed since it left main (the merge base), which is what its pull request would change.
+      # A pull request: the files it changes. A push to main: what the push changed. A merge queue entry or a
+      # manual run on a branch: what it changed since it left main (the merge base); for a branch that is what its
+      # pull request would change, for a queue entry its pull request and the ones queued ahead of it.
       - name: Changed files
         id: filter
         if: env.ALL != 'true'

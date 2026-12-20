@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { conversationAgents, waitingAway, waitingNotification, waitingOpen } from "@agenteschat/client/lib/waiting";
 import {
   chatEndHref,
   chatHref,
@@ -11,7 +12,7 @@ import {
   recentHref,
   routineHref,
 } from "../../src/features/links/logic";
-import { notification } from "./fixtures";
+import { approval, notification } from "./fixtures";
 
 describe("deep links", () => {
   test("a conversation, with or without its thread", () => {
@@ -20,6 +21,20 @@ describe("deep links", () => {
     expect(chatHref("c1", null, "m1")).toBe("/chat/c1?m=m1");
     expect(chatHref("c1", "t1", "m1")).toBe("/chat/c1?thread=t1&m=m1");
     expect(chatHref("c1", "c1")).toBe("/chat/c1");
+  });
+
+  test("an agent's DM opens a waiting approval at the original channel, thread and card", () => {
+    const [wait] = waitingAway([], "dm-agent", null, new Set(), {
+      agents: conversationAgents(undefined, "a1", undefined),
+      channels: new Map([["c1", "eng"]]),
+      approvals: [approval({ id: "a", threadId: "t1", messageId: "card" })],
+      now: Date.now(),
+    });
+    if (!wait) throw new Error("Missing approval link");
+    expect(wait.fromThread).toBe("t1");
+    expect(wait.review?.id).toBe("a");
+    expect(notificationHref(waitingNotification(wait))).toBe("/approval/a");
+    expect(notificationHref(waitingOpen(wait))).toBe("/chat/c1?thread=t1&m=card");
   });
 
   test("a conversation at its latest message, with or without its thread", () => {
@@ -223,7 +238,8 @@ describe("inbox items", () => {
     );
     // What it found without a message to open: the routine.
     expect(notificationHref({ ...finished, source: { routineId: "r1", channelId: "c1" } })).toBe("/routines/r1");
-    for (const kind of ["routine_failed", "routine_paused", "routine_stalled"] as const) {
+    // A routine that now runs as a script (ADR 0317) opens too, where "Voltar ao agente" is.
+    for (const kind of ["routine_failed", "routine_paused", "routine_stalled", "routine_script"] as const) {
       const n = notification({ id: "n", kind, actors: dev, source: { routineId: "r1", channelId: "c1" } });
       expect(notificationHref(n)).toBe("/routines/r1");
       // Without the routine's id, Rotinas itself.

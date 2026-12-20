@@ -3,14 +3,12 @@ import { connectLink, parseConnectLink, readInstance, type ServerCheck } from "@
 import { LOCALES } from "@agenteschat/i18n/locale";
 import { menuBarShown } from "../src/control/dock";
 import {
+  accessAction,
   connectOutcome,
-  defaultPlace,
   escapeAction,
   foundServers,
-  hereSteps,
   INSTALL_COMMAND,
   linkView,
-  needsPrivateNetwork,
   noneFoundText,
   ownAddresses,
   PROBLEM_TEXT,
@@ -299,31 +297,26 @@ describe("the menu bar and the labels Rust shows", () => {
   });
 });
 
-describe("running agentes.chat here (ADR 0265 §3)", () => {
-  test("the steps: the owner only while there is none, how people get here only when it is needed", () => {
-    expect(hereSteps(true, true)).toEqual(["owner", "where", "net"]);
-    expect(hereSteps(true, false)).toEqual(["owner", "where"]);
-    expect(hereSteps(false, true)).toEqual(["where", "net"]);
-    expect(hereSteps(false, false)).toEqual(["where"]);
+describe("running agentes.chat here (ADR 0311)", () => {
+  const tailscale = { kind: "tailscale" } as const;
+  test("use a personal address independently of the system's Tailscale", () => {
+    const address = { kind: "address", url: "https://agentes.example.com" } as const;
+    expect(accessAction(address, null, "mac")).toBe("confirm");
+    expect(accessAction(address, { state: "missing" }, "windows")).toBe("confirm");
   });
 
-  test("how people get here: only beyond this computer, and never with the system's Tailscale on (ADR 0265 §4)", () => {
-    expect(needsPrivateNetwork("everywhere", { state: "off" })).toBe(true);
-    expect(needsPrivateNetwork("everywhere", { state: "missing" })).toBe(true);
-    // Not read yet: asked.
-    expect(needsPrivateNetwork("everywhere", null)).toBe(true);
-    expect(needsPrivateNetwork("here", { state: "off" })).toBe(false);
-    expect(needsPrivateNetwork("here", null)).toBe(false);
-    // The system's, on: used as it is.
-    expect(needsPrivateNetwork("everywhere", { state: "on" })).toBe(false);
+  test("only a connected Tailscale offers confirmation", () => {
+    expect(accessAction(tailscale, null, "mac")).toBe("check");
+    expect(accessAction(tailscale, { state: "missing" }, "linux")).toBe("download");
+    expect(accessAction(tailscale, { state: "on", device: "test.example.com" }, "mac")).toBe("confirm");
   });
 
-  test("where it will be used, chosen at first: everywhere only with the system's Tailscale on", () => {
-    expect(defaultPlace({ state: "on" })).toBe("everywhere");
-    expect(defaultPlace({ state: "off" })).toBe("here");
-    expect(defaultPlace({ state: "missing" })).toBe("here");
-    // Not read yet: only here.
-    expect(defaultPlace(null)).toBe("here");
+  test("a disconnected Tailscale can be opened only on a Mac with its app", () => {
+    const off = { state: "off", app: true } as const;
+    expect(accessAction(tailscale, off, "mac")).toBe("app");
+    expect(accessAction(tailscale, { ...off, app: false }, "mac")).toBe("check");
+    expect(accessAction(tailscale, off, "linux")).toBe("check");
+    expect(accessAction(tailscale, off, "windows")).toBe("check");
   });
 
   test("the phone's code: asked again every 150 s, sooner when it lasts less, at most every 10 s", () => {

@@ -88,33 +88,32 @@ async function open(
 }
 
 describe("Settings › Devices", () => {
-  const installer = () => screen().getByRole("link", { name: "Download extension" });
-  const download = async () => {
-    const link = installer();
-    expect(link.getAttribute("href")).toBe("/downloads/agentes-chat-chromium.zip");
-    expect(link.getAttribute("download")).toBe("agentes-chat-chromium.zip");
+  const STORE = "https://chromewebstore.google.com/detail/agenteschat/kbpkamjgahkhjnilkigfbcejngjomeid";
+  const store = () => screen().getByRole("link", { name: "Add to Chrome" });
+  /** The extension's Chrome Web Store page opens in a new tab: the dialog stays where it was. */
+  const openStore = async () => {
+    const link = store();
+    expect([link.getAttribute("href"), link.getAttribute("target"), link.getAttribute("rel")]).toEqual([
+      STORE,
+      "_blank",
+      "noopener noreferrer",
+    ]);
     link.addEventListener("click", (event) => event.preventDefault(), { once: true });
     await click(link);
-    await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
-    expect(screen().getByText(/Turn on Developer mode/)).toBeTruthy();
-    expect(screen().getByText(/Click Load unpacked/)).toBeTruthy();
   };
 
-  test("the first screen groups the two choices and only the guide has a way back", async () => {
+  test("the first screen groups the two choices, and back from the store I’ve installed it leads", async () => {
     const { state } = await open(`/org/${ORG_ID}/settings/devices`);
     await click(screen().getByRole("button", { name: "Connect a device" }));
     await click(screen().getByRole("button", { name: /^Browser/ }));
     expect(screen().queryByRole("button", { name: "Back" })).toBeNull();
     const installed = () => screen().getByRole("button", { name: "I’ve installed it" });
-    expect(installer().closest(".ac-dialog__body")).toBeTruthy();
+    const leading = () => [store(), installed()].map((b) => b.classList.contains("ac-btn--primary"));
+    expect(store().closest(".ac-dialog__body")).toBeTruthy();
     expect(installed().closest(".ac-dialog__body")).toBeTruthy();
-    await download();
-    expect(screen().getByRole("button", { name: "Back" }).closest(".ac-dialog__foot")).toBeTruthy();
-    expect(installed().closest(".ac-dialog__foot")).toBeTruthy();
-    await download();
-    await click(screen().getByRole("button", { name: "Back" }));
-    expect(screen().queryByText(/Turn on Developer mode/)).toBeNull();
-    expect(installer()).toBeTruthy();
+    expect(leading()).toEqual([true, false]);
+    await openStore();
+    expect(leading()).toEqual([false, true]);
     expect(screen().queryByRole("button", { name: "Back" })).toBeNull();
     expect(calls(state, "devices.pairBrowser")).toHaveLength(0);
   });
@@ -133,21 +132,22 @@ describe("Settings › Devices", () => {
     if (!text) throw new Error("Missing pairing data on the Devices dialog");
     expect(text).toContain("https://example.com acbp_");
     expect(dialog.textContent).not.toContain("acbp_");
-    await download();
-    await click(screen().getByRole("button", { name: "I’ve installed it" }));
+    await openStore();
     expect(pairing()).toBe(text);
     await click(screen().getByRole("button", { name: "Use a code" }));
     expect(dialog.textContent).toContain(text);
-    await download();
-    await click(screen().getByRole("button", { name: "Back" }));
+    await openStore();
     expect(dialog.textContent).toContain(text);
     await click(screen().getByRole("button", { name: "Back" }));
     expect(dialog.textContent).not.toContain("acbp_");
     expect(pairing()).toBe(text);
+    await click(screen().getByRole("button", { name: "Back" }));
+    await click(screen().getByRole("button", { name: "I’ve installed it" }));
+    expect(pairing()).toBe(text);
     expect(calls(state, "devices.pairBrowser")).toHaveLength(1);
   });
 
-  test("on a phone the installer link is safe to share even with a private code on screen", async () => {
+  test("on a phone the copied link is the store's, even with a private code on screen", async () => {
     const path = `/org/${ORG_ID}/settings/devices`;
     servedAt(`https://example.com${path}`);
     const copied: string[] = [];
@@ -161,14 +161,14 @@ describe("Settings › Devices", () => {
       const { state } = await open(path);
       await click(screen().getByRole("button", { name: "Connect a device" }));
       await click(screen().getByRole("button", { name: /^Browser/ }));
+      expect(screen().queryByRole("link", { name: "Add to Chrome" })).toBeNull();
       const copyLink = () => click(screen().getByRole("button", { name: "Copy extension link" }));
       await copyLink();
       expect(calls(state, "devices.pairBrowser")).toHaveLength(0);
       await click(screen().getByRole("button", { name: "Generate code" }));
       expect(screen().getByRole("dialog").textContent).toContain("acbp_");
       await copyLink();
-      const url = "https://example.com/downloads/agentes-chat-chromium.zip";
-      expect(copied).toEqual([url, url]);
+      expect(copied).toEqual([STORE, STORE]);
     } finally {
       Reflect.deleteProperty(navigator, "userAgent");
       if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
@@ -176,23 +176,12 @@ describe("Settings › Devices", () => {
     }
   });
 
-  test("a delayed code cannot skip the installation guide and only expiry requires a new code", async () => {
+  test("a code that arrives after going back leaves the step alone, and only expiry requires a new code", async () => {
     const path = `/org/${ORG_ID}/settings/devices`;
     servedAt(`https://example.com${path}`);
     const { state, api } = await open(path);
-    const issue = api.devices.pairBrowser;
-    const pending = Promise.withResolvers<void>();
-    api.devices.pairBrowser = async (orgId) => {
-      await pending.promise;
-      return issue(orgId);
-    };
     await click(screen().getByRole("button", { name: "Connect a device" }));
     await click(screen().getByRole("button", { name: /^Browser/ }));
-    await click(screen().getByRole("button", { name: "I’ve installed it" }));
-    await download();
-    await act(async () => pending.resolve());
-    await settle(4);
-    expect(screen().getByText(/Turn on Developer mode/)).toBeTruthy();
     await click(screen().getByRole("button", { name: "I’ve installed it" }));
     expect(screen().getByRole("button", { name: "Use a code" })).toBeTruthy();
     expect(calls(state, "devices.pairBrowser")).toHaveLength(1);
@@ -200,8 +189,19 @@ describe("Settings › Devices", () => {
     await act(async () => fireEvent(document, new Event("visibilitychange")));
     await settle(4);
     expect(screen().getByText(/This code expired/)).toBeTruthy();
-    expect(installer()).toBeTruthy();
+    expect(store()).toBeTruthy();
+    const issue = api.devices.pairBrowser;
+    const pending = Promise.withResolvers<void>();
+    api.devices.pairBrowser = async (orgId) => {
+      await pending.promise;
+      return issue(orgId);
+    };
     await click(screen().getByRole("button", { name: "Generate code" }));
+    await click(screen().getByRole("button", { name: "Back" }));
+    await act(async () => pending.resolve());
+    await settle(4);
+    expect(screen().queryByRole("button", { name: "Use a code" })).toBeNull();
+    await click(screen().getByRole("button", { name: "I’ve installed it" }));
     expect(screen().getByRole("button", { name: "Use a code" })).toBeTruthy();
     expect(calls(state, "devices.pairBrowser")).toHaveLength(2);
   });

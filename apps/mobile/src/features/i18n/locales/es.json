@@ -216,6 +216,7 @@
     "view": {
       "title": "Ver las conversaciones",
       "sections": "Secciones",
+      "sectors": "Departamentos",
       "dms": "Mensajes directos",
       "channels": "Canales"
     },
@@ -985,6 +986,9 @@
       "routine_paused_one": "Rutina en pausa",
       "routine_paused_many": "Rutinas en pausa",
       "routine_paused_other": "Rutinas en pausa",
+      "routine_script_one": "Rutina convertida en hábito",
+      "routine_script_many": "Rutinas convertidas en hábito",
+      "routine_script_other": "Rutinas convertidas en hábito",
       "routine_stalled_one": "Rutina esperando la computadora",
       "routine_stalled_many": "Rutinas esperando la computadora",
       "routine_stalled_other": "Rutinas esperando la computadora",
@@ -1183,7 +1187,8 @@
       "computers": "dispositivos, máquinas, computadora, teléfono",
       "storage": "archivos, S3, almacenamiento",
       "import": "exportar, importar, migrar",
-      "audit": "registro, historial"
+      "audit": "registro, historial",
+      "captcha": "captcha, verificación, navegador, HTTPS, franquicia"
     }
   },
   "homeLayout": {
@@ -3538,6 +3543,9 @@
       "minutes_one": "{{count}} minuto",
       "minutes_many": "{{count}} minutos",
       "minutes_other": "{{count}} minutos",
+      "seconds_one": "{{count}} segundo",
+      "seconds_many": "{{count}} segundos",
+      "seconds_other": "{{count}} segundos",
       "actionItems": "Próximos pasos",
       "decisions": "Decisiones",
       "summary": "Resumen",

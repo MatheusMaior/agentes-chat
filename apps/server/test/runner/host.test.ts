@@ -329,8 +329,30 @@ test("once: the server at another port is the same server, its homes not new and
   });
 });
 
+test("once: a missing token for one workspace never reports partial success or loses another's first setup", async () => {
+  const { host, server, home, state } = makeHost();
+  server.answer([org(A, MA, "agm_a"), org(B, MB)]);
+  expect(await host.once()).toEqual({ status: "no_token", homes: [], gone: [] });
+  expect(existsSync(home(A))).toBe(false);
+  server.answer([org(A, MA, "agm_a"), org(B, MB, "agm_b")]);
+  expect((await host.once()).homes.map((h) => h.new)).toEqual([true, true]);
+  // A previous token can also disappear while the sync request is in flight.
+  const lost = makeHost({
+    state,
+    fetch: async () => {
+      rmSync(path.join(home(B), "config.json"));
+      return Response.json({ orgs: [org(A, MA), org(B, MB)] });
+    },
+  });
+  expect(await lost.host.once()).toEqual({ status: "unreachable", homes: [], gone: [] });
+});
+
 test("once: says why it wrote nothing", async () => {
   const { host, server } = makeHost({ exec: false });
+  server.answer([]);
+  expect(await host.once()).toEqual({ status: "on", homes: [], gone: [] });
+  server.answer([org(A, MA)]);
+  expect(await host.once()).toEqual({ status: "no_token", homes: [], gone: [] });
   server.answer(404);
   expect(await host.once()).toEqual({ status: "off", homes: [], gone: [] });
   server.answer(401);

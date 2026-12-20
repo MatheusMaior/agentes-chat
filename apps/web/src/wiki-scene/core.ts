@@ -1,9 +1,10 @@
 import type { SceneAgent, WikiScene } from "@agenteschat/client/lib/wiki-scene";
+import { GESTURE_EVENTS, isClick, wheelIntent, wheelZoom } from "@agenteschat/client/lib/zoom";
 import { drawAccessory, drawAgent, gradientOf } from "@agenteschat/ui/agent/engine";
 
 /**
- * What the wiki's canvas views share (brain, town, lines, shelves): the stage, a 2D camera, touch and mouse, the
- * agents' faces and name tags, focus and folder filtering. Plain TypeScript, no React: the web's wiki and the phone
+ * What the wiki's canvas views share (brain, town, lines, shelves): the stage, a 2D camera, touch, mouse and keys,
+ * the agents' faces and name tags, focus and folder filtering. Plain TypeScript, no React: the web's wiki and the phone
  * app's `wiki-map.html` both draw with it.
  */
 
@@ -20,6 +21,25 @@ export const mix = (a: Rgb, b: Rgb, t: number): Rgb => [
 ];
 export const css = (c: Rgb, a = 1) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
 export const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+
+type Box = { x0: number; x1: number; y0: number; y1: number };
+/** The 2D camera's zoom: from a little under the fitted size to the view's closest. */
+export const boundZoom = (z: number, home: number, max: number) => clamp(z, home * 0.6, home * max);
+/** Screen px of the drawing's box that always stay on screen, however far it is moved. */
+export const KEEP_IN_VIEW = 64;
+/**
+ * The 2D camera's centre (world units) kept so that KEEP_IN_VIEW px of the drawing's box `b` stay inside a `vw` by
+ * `vh` screen at zoom `z`: the drawing can't be moved off screen.
+ */
+export function boundPan(x: number, y: number, b: Box, vw: number, vh: number, z: number): [number, number] {
+  const px = Math.max(0, vw / 2 - KEEP_IN_VIEW) / z;
+  const py = Math.max(0, vh / 2 - KEEP_IN_VIEW) / z;
+  return [clamp(x, b.x0 - px, b.x1 + px), clamp(y, b.y0 - py, b.y1 + py)];
+}
+/** Arrow keys turn or move this many screen px a press. */
+const KEY_STEP = 40;
+/** A second tap on the empty map this soon and this close (px) goes back to the start view. */
+const DOUBLE_TAP = { ms: 350, px: 24 };
 export const WHITE: Rgb = [255, 255, 255];
 /** The night every view stands on, in both themes (as an agent's screen). */
 export const GROUND: Rgb = [11, 13, 17];
@@ -88,9 +108,13 @@ export interface View {
   phoneZoom?: number;
   /** Tall content on a phone: fit the width and start at the top. */
   phoneFitWidth?: boolean;
-  /** The brain turns instead of panning. */
+  /** The brain turns where the others pan (screen px, as the pointer moved). */
   drag?(dx: number, dy: number): void;
+  /** Its own pan, for a view with its own camera (screen px). */
+  pan?(dx: number, dy: number): void;
   zoom?(f: number, x: number, y: number): void;
+  /** Its own camera back to where it started. */
+  reset?(): void;
   focusOn?(n: Node | null): void;
   /** Its own idle work while nothing else moves (the brain's slow turn). */
   moving?(): boolean;
@@ -126,8 +150,14 @@ export class Stage {
   private last = 0;
   private dirty = true;
   private ptrs = new Map<number, { x: number; y: number }>();
-  private dragged = 0;
+  /**
+   * The press under way: where it started, whether it moved past a click, whether it pans (where the brain turns),
+   * and whether it is the main button's (only that one's click picks a page).
+   */
+  private press: { from: { x: number; y: number }; moved: boolean; pan: boolean; main: boolean } | null = null;
   private pinch = 0;
+  private mid: { x: number; y: number } | null = null;
+  private tapped: { at: number; x: number; y: number } | null = null;
   private pointer: { x: number; y: number } | null = null;
   private off: (() => void)[] = [];
 
@@ -257,7 +287,13 @@ export class Stage {
 
   setFocus(slug: string | null, tell = false) {
     const n = slug ? (this.nodes.find((m) => m.slug === slug) ?? null) : null;
+    const was = this.focus;
     this.focus = n;
+    // A click on the empty map with nothing focused leaves the camera where the person moved it.
+    if (!n && !was) {
+      if (tell) this.opts.onFocus?.(null);
+      return;
+    }
     this.near = new Set(n?.nbrs ?? []);
     if (n && this.isolate >= 0 && n.folder !== this.isolate) this.isolate = -1;
     if (this.view.focusOn) this.view.focusOn(n);
@@ -278,6 +314,14 @@ export class Stage {
     } else Object.assign(this.want, this.home());
     this.dirty = true;
     if (tell) this.opts.onFocus?.(n?.slug ?? null);
+  }
+
+  /** Back to the start view: nothing focused, the camera home (double-click, the reset button, the 0 key). */
+  reset() {
+    this.setFocus(null, true);
+    Object.assign(this.want, this.home());
+    this.view.reset?.();
+    this.dirty = true;
   }
 
   setIsolate(folder: number) {
@@ -437,12 +481,48 @@ export class Stage {
   }
 
   private zoomAt(f: number, sx: number, sy: number) {
+    this.dirty = true;
     if (this.view.zoom) return this.view.zoom(f, sx, sy);
     const [wx, wy] = this.W(sx, sy);
-    const z = clamp(this.cam.z * f, this.homeZ * 0.6, this.homeZ * this.view.maxZoom);
+    const z = boundZoom(this.cam.z * f, this.homeZ, this.view.maxZoom);
     this.cam.z = this.want.z = z;
-    this.cam.x = this.want.x = wx - (sx - this.vw / 2) / z;
-    this.cam.y = this.want.y = wy - (sy - this.vh / 2) / z;
+    this.moveTo(wx - (sx - this.vw / 2) / z, wy - (sy - this.vh / 2) / z);
+  }
+
+  /** Moves the drawing by dx, dy screen px, as a hand would. */
+  private pan(dx: number, dy: number) {
+    this.dirty = true;
+    if (this.view.pan) return this.view.pan(dx, dy);
+    this.moveTo(this.cam.x - dx / this.cam.z, this.cam.y - dy / this.cam.z);
+    this.want.z = this.cam.z;
+  }
+
+  private moveTo(x: number, y: number) {
+    const [bx, by] = boundPan(x, y, this.view.bounds(), this.vw, this.vh, this.cam.z);
+    this.cam.x = this.want.x = bx;
+    this.cam.y = this.want.y = by;
+  }
+
+  /** A drag (or an arrow key): the brain turns unless it pans, the flat views pan. */
+  private move(dx: number, dy: number, pan: boolean) {
+    this.dirty = true;
+    if (this.view.drag && !pan) return this.view.drag(dx, dy);
+    this.pan(dx, dy);
+  }
+
+  private key(e: KeyboardEvent) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    // An arrow turns the brain the way a drag that way would, and moves a flat view toward that side.
+    const arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (arrow) {
+      const [x, y] = arrow as [number, number];
+      const turn = this.view.drag && !e.shiftKey;
+      this.move((turn ? x : -x) * KEY_STEP, (turn ? y : -y) * KEY_STEP, !turn);
+    } else if (e.key === "+" || e.key === "=") this.zoomAt(1.25, this.vw / 2, this.vh / 2);
+    else if (e.key === "-" || e.key === "_") this.zoomAt(0.8, this.vw / 2, this.vh / 2);
+    else if (e.key === "0" || e.key === "Home") this.reset();
+    else return;
+    e.preventDefault();
   }
 
   private local(e: { clientX: number; clientY: number }) {
@@ -470,13 +550,30 @@ export class Stage {
     };
     on("pointerdown", (e) => {
       cv.setPointerCapture?.(e.pointerId);
-      this.ptrs.set(e.pointerId, this.local(e));
-      this.dragged = 0;
+      const at = this.local(e);
+      this.ptrs.set(e.pointerId, at);
+      // The wheel held, the right button or Shift pans; the left button or one finger turns the brain.
+      if (this.ptrs.size === 1)
+        this.press = {
+          from: { ...at },
+          moved: false,
+          pan: e.button === 1 || e.button === 2 || e.shiftKey,
+          main: e.button === 0,
+        };
       if (this.ptrs.size === 2) {
         const [p, q] = [...this.ptrs.values()];
-        if (p && q) this.pinch = Math.hypot(p.x - q.x, p.y - q.y);
+        if (p && q) {
+          this.pinch = Math.hypot(p.x - q.x, p.y - q.y);
+          this.mid = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 };
+        }
+        if (this.press) this.press.moved = true;
       }
     });
+    // The wheel held down scrolls the page on its own (Windows, Linux), and the right button opens a menu.
+    on("mousedown", (e) => {
+      if (e.button === 1) e.preventDefault();
+    });
+    on("contextmenu", (e) => e.preventDefault());
     on("pointermove", (e) => {
       const at = this.local(e);
       const p = this.ptrs.get(e.pointerId);
@@ -487,34 +584,48 @@ export class Stage {
       p.y = at.y;
       this.dirty = true;
       if (this.ptrs.size === 2) {
+        // Two fingers: they zoom by how far they spread, and move the drawing as their middle moves.
         const [a, b] = [...this.ptrs.values()];
         if (!a || !b) return;
         const d = Math.hypot(a.x - b.x, a.y - b.y);
-        if (this.pinch) this.zoomAt(d / this.pinch, (a.x + b.x) / 2, (a.y + b.y) / 2);
+        const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+        if (this.mid) this.pan(mid.x - this.mid.x, mid.y - this.mid.y);
+        if (this.pinch) this.zoomAt(d / this.pinch, mid.x, mid.y);
         this.pinch = d;
-        this.dragged = 99;
+        this.mid = mid;
         return;
       }
-      this.dragged += Math.abs(dx) + Math.abs(dy);
-      if (this.dragged > 4) {
+      const press = this.press;
+      if (!press) return;
+      if (!press.moved && !isClick(press.from, at)) {
+        press.moved = true;
         cv.style.cursor = "grabbing";
         this.hover = null;
       }
-      if (this.view.drag) return this.view.drag(dx, dy);
-      this.cam.x = this.want.x = this.cam.x - dx / this.cam.z;
-      this.cam.y = this.want.y = this.cam.y - dy / this.cam.z;
-      this.want.z = this.cam.z;
+      this.move(dx, dy, press.pan);
     });
     const end = (e: PointerEvent) => {
       if (!this.ptrs.has(e.pointerId)) return;
       this.ptrs.delete(e.pointerId);
       this.pinch = 0;
+      this.mid = null;
+      if (this.ptrs.size) return;
+      const press = this.press;
+      this.press = null;
       cv.style.cursor = "grab";
-      if (e.type === "pointerup" && this.dragged <= 4) {
-        const at = this.local(e);
-        this.hoverAt(at.x, at.y);
-        this.setFocus(this.hover?.slug ?? null, true);
+      if (e.type !== "pointerup" || !press?.main || press.moved) return;
+      const at = this.local(e);
+      this.hoverAt(at.x, at.y);
+      this.setFocus(this.hover?.slug ?? null, true);
+      if (this.hover) {
+        this.tapped = null;
+        return;
       }
+      const t = this.tapped;
+      if (t && e.timeStamp - t.at < DOUBLE_TAP.ms && Math.hypot(at.x - t.x, at.y - t.y) < DOUBLE_TAP.px) {
+        this.tapped = null;
+        this.reset();
+      } else this.tapped = { at: e.timeStamp, ...at };
     };
     on("pointerup", end);
     on("pointercancel", end);
@@ -524,20 +635,42 @@ export class Stage {
       this.pointer = null;
       this.dirty = true;
     });
-    // Pinch or Ctrl/⌘ + wheel zooms at the pointer, the wheel alone moves around (turns the brain), as the graph does.
+    on("keydown", (e) => this.key(e));
+    // A mouse wheel or a pinch zooms at the pointer; two fingers on a trackpad move the drawing.
+    let gesture = 0;
     on(
       "wheel",
       (e) => {
         e.preventDefault();
+        const intent = wheelIntent(e);
+        if (intent === "scroll") return this.pan(-e.deltaX, -e.deltaY);
+        // Safari sends a pinch as its own gesture events, and some versions a ctrl wheel too: it zooms once.
+        if (gesture && intent === "pinch") return;
         const at = this.local(e);
-        this.dirty = true;
-        if (e.ctrlKey || e.metaKey) return this.zoomAt(Math.exp(-e.deltaY * 0.01), at.x, at.y);
-        if (this.view.drag) return this.view.drag(-e.deltaX * 0.5, -e.deltaY * 0.5);
-        this.cam.x = this.want.x = this.cam.x + e.deltaX / this.cam.z;
-        this.cam.y = this.want.y = this.cam.y + e.deltaY / this.cam.z;
+        this.zoomAt(wheelZoom(e, intent, this.vh), at.x, at.y);
       },
       { passive: false },
     );
+    const onGesture = (e: Event) => {
+      e.preventDefault();
+      const g = e as Event & { scale?: number; clientX?: number; clientY?: number };
+      if (e.type !== "gesturechange") {
+        gesture = e.type === "gesturestart" ? 1 : 0;
+        return;
+      }
+      if (!g.scale || this.ptrs.size > 1) return;
+      const r = cv.getBoundingClientRect();
+      this.zoomAt(
+        g.scale / gesture,
+        (g.clientX ?? r.left + r.width / 2) - r.left,
+        (g.clientY ?? r.top + r.height / 2) - r.top,
+      );
+      gesture = g.scale;
+    };
+    for (const type of GESTURE_EVENTS) {
+      cv.addEventListener(type, onGesture);
+      this.off.push(() => cv.removeEventListener(type, onGesture));
+    }
   }
 }
 

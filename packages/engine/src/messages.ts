@@ -1151,7 +1151,7 @@ export async function insertMessageWithRuns(
         select a.id as agent_id,
           case when exists (select 1 from mentioned) or a.id in (select agent_id from work_thread) then 'mention'
             else 'dm' end as trig,
-          ${audienceSql("a", sql`${userId}::text`, inChannel)} as allowed
+          ${audienceSql("a", sql`${userId}::text`, { ...inChannel, plan: false })} as allowed
         from ${agents} a
         where ${startRuns}::boolean and a.org_id = ${input.orgId}::uuid and a.archived_at is null
           and (exists (select 1 from ${channelMembers} cm where cm.agent_id = a.id

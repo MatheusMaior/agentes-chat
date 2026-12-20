@@ -29,7 +29,7 @@ import type {
   VoiceRecordingEvent,
 } from "./types";
 
-const { calls, callParticipants, callRecordings, channels, users, messages } = schema;
+const { agents, calls, callParticipants, callRecordings, channels, users, messages } = schema;
 
 /** The longest a recording runs: its worst-case file stays under a bucket's 5 GiB single upload. */
 export const RECORDING_MAX_MS = 3 * 3600_000;
@@ -103,7 +103,7 @@ async function tell(
   call: CallRow,
   row: RecordingRow,
   change: CallRecordingEvent["change"],
-  by: string | null,
+  by: CallRecordingEvent["by"],
   reason: CallRecordingEvent["reason"],
   only?: string[],
 ) {
@@ -112,7 +112,7 @@ async function tell(
     callId: call.id,
     channelId: call.channelId,
     change,
-    by: by ? { kind: "person", id: by } : null,
+    by,
     reason,
     recording: recordingView(row),
   };
@@ -120,6 +120,10 @@ async function tell(
     await publishUserEvent(deps.pubsub, call.orgId, userId, event);
   }
 }
+
+/** Who a person's start or stop is told as: the agent they asked aloud, else them. */
+const actorOf = (userId: string | null, agentId?: string | null): CallRecordingEvent["by"] =>
+  agentId ? { kind: "agent", id: agentId } : userId ? { kind: "person", id: userId } : null;
 
 async function requireRecorder(deps: Deps, userId: string, orgId: string, callId: string) {
   const { call, membership } = await callFor(deps, userId, orgId, callId);
@@ -144,7 +148,7 @@ export async function startRecording(
   userId: string,
   orgId: string,
   callId: string,
-  input: { captions: boolean; theme: "light" | "dark" },
+  input: { captions: boolean; theme: "light" | "dark"; agentId?: string },
 ): Promise<CallRecordingView> {
   const { db } = deps;
   const call = await requireRecorder(deps, userId, orgId, callId);
@@ -184,6 +188,7 @@ export async function startRecording(
       callId: call.id,
       state: "starting",
       startedByUserId: userId,
+      startedByAgentId: input.agentId ?? null,
       tokenHash: sha256(token),
       captions: input.captions,
       theme: input.theme,
@@ -236,6 +241,7 @@ export async function stopRecording(
   orgId: string,
   callId: string,
   recordingId: string,
+  agentId?: string,
 ): Promise<CallRecordingView> {
   const call = await requireRecorder(deps, userId, orgId, callId);
   const [row] = await deps.db
@@ -245,7 +251,7 @@ export async function stopRecording(
       and(eq(callRecordings.orgId, orgId), eq(callRecordings.callId, call.id), eq(callRecordings.id, recordingId)),
     );
   if (!row) throw new NotFoundError("Recording not found", "recording.not_found");
-  return recordingView((await endRecording(deps, call, row, { by: userId, reason: "person" })) ?? row);
+  return recordingView((await endRecording(deps, call, row, { by: userId, agentId, reason: "person" })) ?? row);
 }
 
 /** The call ended, or its recording reached the length limit: its live recording stops and saves what it has. */
@@ -267,7 +273,7 @@ async function endRecording(
   deps: Deps,
   call: CallRow,
   row: RecordingRow,
-  end: { by: string | null; reason: StopReason | "recorder" } | { fail: FailReason },
+  end: { by: string | null; agentId?: string | undefined; reason: StopReason | "recorder" } | { fail: FailReason },
 ): Promise<RecordingRow | null> {
   const { db } = deps;
   const now = nowOf(deps);
@@ -296,7 +302,7 @@ async function endRecording(
       call,
       ended,
       failed ? "failed" : "stopped",
-      failed ? null : end.by,
+      failed ? null : actorOf(end.by, end.agentId),
       failed ? end.fail : end.reason,
     );
   } else if (failed && ended.startedByUserId) {
@@ -343,7 +349,7 @@ export async function applyRecordingEvent(deps: Deps, event: VoiceRecordingEvent
         runAt: new Date(startedAt.getTime() + RECORDING_MAX_MS),
       });
       deps.wake?.();
-      await tell(deps, call, started, "started", started.startedByUserId, null);
+      await tell(deps, call, started, "started", actorOf(started.startedByUserId, started.startedByAgentId), null);
       await publishCall(deps, call, "call.updated");
       return;
     }
@@ -457,9 +463,12 @@ async function cardAuthor(db: Database, call: CallRow) {
 
 async function cardOf(db: Database, call: CallRow, row: RecordingRow, size?: { width: number; height: number }) {
   const [channel] = await db.select().from(channels).where(eq(channels.id, call.channelId));
-  const [who] = row.startedByUserId
-    ? await db.select({ name: users.name }).from(users).where(eq(users.id, row.startedByUserId))
-    : [];
+  const [who] = row.startedByAgentId
+    ? await db.select({ name: agents.name }).from(agents).where(eq(agents.id, row.startedByAgentId))
+    : row.startedByUserId
+      ? await db.select({ name: users.name }).from(users).where(eq(users.id, row.startedByUserId))
+      : [];
+  const by = actorOf(row.startedByUserId, row.startedByAgentId);
   const startedAt = row.startedAt ?? row.createdAt;
   const endedAt = row.stoppedAt ?? nowOf({});
   const card: CallRecordingCard = {
@@ -467,7 +476,7 @@ async function cardOf(db: Database, call: CallRow, row: RecordingRow, size?: { w
     recordingId: row.id,
     callId: call.id,
     title: channel ? await callRoomTitle(db, channel) : "",
-    by: row.startedByUserId ? { kind: "person", id: row.startedByUserId, name: who?.name ?? "" } : null,
+    by: by ? { ...by, name: who?.name ?? "" } : null,
     startedAt: startedAt.toISOString(),
     endedAt: endedAt.toISOString(),
     durationMs: row.durationMs ?? Math.max(0, endedAt.getTime() - startedAt.getTime()),

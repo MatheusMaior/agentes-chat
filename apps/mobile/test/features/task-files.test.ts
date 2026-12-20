@@ -40,7 +40,7 @@ describe("an internal id in a text on the phone", () => {
     const pill = source("IdRefText.tsx");
     // A file's is the file's pill, as a file's link shows it.
     expect(pill).toContain(
-      'if (ref.kind === "file") return <FilePillText orgId={orgId} id={ref.id} title={ref.title} />;',
+      'if (ref.kind === "file") return <FilePillText orgId={orgId} id={ref.id} title={ref.title} ink={ink} />;',
     );
     // The way every file opens: a picture's name straight in the picture viewer, anything else in the file screen.
     expect(source("FileRefText.tsx")).toContain("openFile({ id, title, ...(version ? { version } : {}) });");

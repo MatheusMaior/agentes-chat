@@ -1,6 +1,6 @@
 {
   "name": "@agenteschat/server",
-  "version": "0.1.31",
+  "version": "0.1.33",
   "private": true,
   "type": "module",
   "main": "./src/index.ts",
@@ -30,7 +30,6 @@
     "@agenteschat/ui": "workspace:*",
     "@better-auth/expo": "^1.7.7",
     "@hono/zod-openapi": "^1.6.3",
-    "@scalar/hono-api-reference": "^0.12.9",
     "better-auth": "^1.7.7",
     "hono": "^4.13.23",
     "lib0": "0.2.120",

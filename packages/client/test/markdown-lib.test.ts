@@ -3,6 +3,8 @@ import {
   codeAndBoldParts,
   detailsAt,
   firstMentioned,
+  headingOf,
+  internalIds,
   parseMarkdown,
   readsAsPageTitle,
   tableAt,
@@ -214,5 +216,26 @@ describe("numbered lists", () => {
       { type: "paragraph", text: "intro" },
       { type: "list", ordered: true, start: 3, items: ["c", "d"] },
     ]);
+  });
+});
+
+describe("long lines", () => {
+  test("a heading's level and title, without the marks that close it", () => {
+    expect(headingOf("## Notes ##")).toEqual({ level: 2, title: "Notes" });
+    expect(headingOf("### Plan #")).toEqual({ level: 3, title: "Plan" });
+    expect(headingOf("# Título  ")).toEqual({ level: 1, title: "Título" });
+    expect(headingOf("#NoSpace")).toBeNull();
+    expect(headingOf("####### seven")).toBeNull();
+  });
+
+  test("a very long line is read in linear time", () => {
+    const blank = "\t".repeat(100_000);
+    const started = performance.now();
+    expect(parseMarkdown(`# a${blank}a`)[0]).toEqual({ type: "heading", level: 1, text: `a${blank}a` });
+    expect(tableAt(["a | b", `${blank}x`], 0)).toBeNull();
+    expect(tableAt(["a | b", "--- | ---", `+${blank}x | 1`], 0)?.table.align).toEqual(["left", "right"]);
+    parseMarkdown(`<details>\n<summary></summary>${"</summary>x".repeat(10_000)}\r`);
+    expect(internalIds(`id${blank}x`)).toEqual([]);
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 });

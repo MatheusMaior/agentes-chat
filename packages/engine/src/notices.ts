@@ -336,11 +336,11 @@ export function noticeText(
       const head = `[Your background work${n.refs?.title ? ` "${n.refs.title}"` : ""} ${how}${away ? ", in a conversation they can't read" : ""}. While it ran, these messages were passed on to it]:\n${n.text}`;
       if (!current) return head;
       const end = away ? "Don't pass on what it did or found there." : "Its report is above.";
-      const ask =
+      const act =
         n.refs?.stopped || away
-          ? `Do now what still makes sense of what they asked${n.refs?.stopped ? ", now that it was stopped" : ""}, then tell them what came of it. If nothing does,`
-          : "Do now what they asked that the work didn't do and didn't say why not, then tell them what came of it. If the report says it did, says why not, or says it waits on them,";
-      return `${head}\n${end} ${ask} pass: nothing is posted.`;
+          ? `do what still makes sense of what they asked${n.refs?.stopped ? ", now that it was stopped" : ""}`
+          : "do what it asks";
+      return `${head}\n${end} Each of these messages needs your answer now, in this conversation: ${act} and say what came of it, start the work it needs, or say you won't and why. One the report already answered gets a line that says so. pass is refused until each has your answer.`;
     }
     // Work another agent ended in a channel this agent is responsible for (`tellChannelLead`): its report, as data.
     case "channel_work": {

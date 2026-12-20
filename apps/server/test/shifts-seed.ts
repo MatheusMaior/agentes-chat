@@ -6,7 +6,13 @@
  */
 import { deflateSync } from "node:zlib";
 import { schema } from "@agenteschat/db";
-import { createArtifact, createConversationArtifact, createFileArtifact, insertMessage } from "@agenteschat/engine";
+import {
+  createArtifact,
+  createConversationArtifact,
+  createFileArtifact,
+  insertMessage,
+  publishApproval,
+} from "@agenteschat/engine";
 import { browser, signUp, type TestServer } from "./harness";
 
 export const PERSON = { email: "bia@example.com", name: "bia" };
@@ -173,7 +179,14 @@ export async function seed(t: TestServer, origin: string) {
   await say("Pode seguir com o pátio. E as placas?", { threadId: root.id });
   await t.db
     .insert(schema.threads)
-    .values({ orgId, channelId, rootMessageId: root.id, openedByReplyAt: new Date(clock), createdBy: userId })
+    .values({
+      orgId,
+      channelId,
+      rootMessageId: root.id,
+      title: "Feira do livro",
+      openedByReplyAt: new Date(clock),
+      createdBy: userId,
+    })
     .onConflictDoNothing();
   await agentSays(nina, LONG, { threadId: root.id });
   await say("Faz sentido. Guarda isso para as próximas feiras.", { threadId: root.id });
@@ -371,6 +384,42 @@ export async function seed(t: TestServer, origin: string) {
     threadId: root.id,
     ninaId: nina,
     dmChannelId: dm.channelId,
+    // A card created after the DM opens. Publish the same events as a run, with no outside action to execute.
+    askInThread: async () => {
+      const id = crypto.randomUUID();
+      const title = "Enviar o pedido à gráfica";
+      const why = "As 40 placas ficam prontas a tempo para a feira.";
+      const card = await agentSays(nina, `Approval request: ${title}`, { threadId: root.id, meta: { approvalId: id } });
+      const [approval] = await t.db
+        .insert(schema.approvals)
+        .values({
+          orgId,
+          id,
+          agentId: nina,
+          channelId,
+          threadRootId: root.id,
+          messageId: card.id,
+          ownerUserId: userId,
+          toolUseId: crypto.randomUUID(),
+          tool: "request_approval",
+          scope: "",
+          params: { summary: title, details: why },
+          actionHash: crypto.randomUUID(),
+          title,
+          why,
+          expiresAt: new Date(Date.now() + 3_600_000),
+        })
+        .returning();
+      if (!approval) throw new Error("Missing thread approval");
+      await publishApproval({ db: t.db, pubsub: t.adapters.pubsub }, approval, "approval.created");
+      return {
+        id,
+        title,
+        why,
+        messageId: card.id,
+        status: async () => (await json<{ status: string }>(api(`/approvals/${id}`))).status,
+      };
+    },
     pictureId: tall.id,
     cookie: b.cookie(),
   };

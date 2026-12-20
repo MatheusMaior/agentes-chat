@@ -156,11 +156,9 @@ test("it holds every built-in scope an agent can be given, a computer's as rows 
   f = await setup({ rightHand: true });
   const [lodi] = await rightHandOf(f.org.id);
   if (!lodi) throw new Error("no right hand");
-  // A new built-in scope joins its list, or this fails: only a computer's stay out, which are rows.
+  // A new built-in scope joins its list, or this fails: only a computer's stay out, which are rows. CAPTCHA is explicit too.
   expect([...RIGHT_HAND_GRANTS].sort()).toEqual(
-    Object.keys(BUILTIN_SCOPES)
-      .filter((scope) => !NOT_IN_ALL.has(scope))
-      .sort(),
+    [...Object.keys(BUILTIN_SCOPES).filter((scope) => !NOT_IN_ALL.has(scope)), "captcha:solve"].sort(),
   );
   const connectionId = crypto.randomUUID();
   await f.db.insert(schema.agentScopes).values([

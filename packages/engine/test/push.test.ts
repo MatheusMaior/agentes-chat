@@ -24,6 +24,8 @@ import {
   drainOutbox,
   listMembers,
   listPushDevices,
+  machineNameIn,
+  managedMachineName,
   markChannelRead,
   markNotificationRead,
   noticeCategoryOf,
@@ -41,6 +43,7 @@ import {
   pushQuote,
   pushStandIn,
   pushStrings,
+  ROUTINE_STALLED_GATHER_MS,
   registerPushDevice,
   remindNotifications,
   renderPush,
@@ -764,6 +767,55 @@ describe("push delivery", () => {
       source: { channelId: f.general.id },
     });
     expect(await pushJobs()).toEqual([]);
+  });
+
+  test("routines waiting for one computer: one push says how many, naming it in the device's language", async () => {
+    f = await setup();
+    const { bia, push, drain } = await withPhone();
+    // The workspace's own computer, named in its first owner's English.
+    const [machine] = await f.db
+      .insert(schema.machines)
+      .values({ orgId: f.org.id, kind: "managed", name: managedMachineName(f.org.name, "en") })
+      .returning();
+    const stalled = (routineId: string) =>
+      notify(deps(), {
+        orgId: f.org.id,
+        userIds: [bia.id],
+        kind: "routine_stalled",
+        groupKey: `routine_stalled:${routineId}:${machine?.id}:none`,
+        source: { routineId, machineId: machine?.id, label: routineId },
+        latest: { title: routineId, text: machine?.name },
+      });
+    const later = (ms: number) =>
+      drain().then(() =>
+        drainOutbox(f.db, createJobHandlers({ ...f.jobDeps, push }), { now: new Date(Date.now() + ms) }),
+      );
+    await stalled("Backup check");
+    await stalled("Price watch");
+    await drain();
+    expect(push.sent).toEqual([]);
+    await later(ROUTINE_STALLED_GATHER_MS + 1_000);
+    expect(push.sent.map((p) => [p.to, p.title, p.body])).toEqual([
+      [TOKEN_BIA, "2 rotinas estão esperando o computador", "Elas rodam quando Computador da Acme voltar."],
+    ]);
+    // Another one while those still wait: no new push.
+    await stalled("Lunch poll");
+    await later(ROUTINE_STALLED_GATHER_MS + 1_000);
+    expect(push.sent).toHaveLength(1);
+    // Still open from an earlier outage (their runs never ended well): they don't silence a new one.
+    await f.db.update(schema.notifications).set({ createdAt: new Date(Date.now() - 3_600_000) });
+    // A name someone gave it stays as they wrote it.
+    await f.db.update(schema.machines).set({ name: "Build box" });
+    await stalled("Plant watering");
+    await later(ROUTINE_STALLED_GATHER_MS + 1_000);
+    expect(push.sent.slice(1).map((p) => [p.title, p.body])).toEqual([
+      ["Uma rotina está esperando o computador", "Ela roda quando Build box voltar."],
+    ]);
+    // In English, the workspace's own reads as an English reader calls it, in a personal workspace as its person's.
+    const given = { kind: "managed", name: managedMachineName("Acme", "pt-BR") };
+    expect(machineNameIn(given, "Acme", "en")).toBe("Acme's computer");
+    expect(machineNameIn(given, "Acme", "en", true)).toBe("Your agents' computer");
+    expect(machineNameIn({ kind: "connected", name: "Acme's computer" }, "Acme", "pt-BR")).toBe("Acme's computer");
   });
 });
 

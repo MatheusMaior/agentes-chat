@@ -347,10 +347,16 @@ export async function movedAccountPlan(
   ]);
   const model = isAutoModel(plan.model) ? autoPlanModel(undefined, plan.model, usage) : plan.model;
   // Of its own account's refusal only what holds for the run on any account (the right hand's, say): its limit,
-  // its sign-in or its owner's sharing belong to that account.
+  // its sign-in, its owner's sharing or whom it answers belong to that account.
   const own = plan.unavailable;
   const carried =
-    own && own.code !== "plan_limit" && own.code !== "plan_not_owner" && !NO_AI_CODES.has(own.code) ? own : null;
+    own &&
+    own.code !== "plan_limit" &&
+    own.code !== "plan_not_owner" &&
+    own.code !== "plan_not_shared" &&
+    !NO_AI_CODES.has(own.code)
+      ? own
+      : null;
   const payer = payerOf(agent, forPerson);
   const mayPay = payer !== null && row.createdBy === payer;
   const why =

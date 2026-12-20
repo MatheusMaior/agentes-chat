@@ -8,6 +8,7 @@ import {
   emailTitleWords,
   innerTool,
   ownToolName,
+  planAskOf,
   sqlReadsTarget,
 } from "./approval-kind";
 import { humanize } from "./custom-tools";
@@ -178,7 +179,7 @@ function githubObjectTitle(t: TFunction, own: string, p: Record<string, unknown>
 }
 
 type TitledApproval = Pick<Approval, "tool" | "title" | "params" | "email"> &
-  Partial<Pick<Approval, "connector" | "scope" | "why">>;
+  Partial<Pick<Approval, "connector" | "scope" | "why" | "origin">>;
 
 /** The strings of a list value (`artifact_ids`, `folders`). */
 const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
@@ -203,6 +204,21 @@ function wordedTitle(t: TFunction, approval: TitledApproval): string | null {
     return (t as unknown as Tt)(words.key, words.values);
   }
   if (driveTrash(approval)) return trashTitle(t, approval);
+  const plan = planAskOf(approval);
+  const routine = approval.origin?.kind === "routine" ? approval.origin.routineName : "";
+  if (plan)
+    return routine
+      ? t("approval.titles.answer_with_plan_routine", {
+          routine,
+          person: plan.personName,
+          owner: plan.ownerName,
+          defaultValue: approval.title,
+        })
+      : t("approval.titles.answer_with_plan", {
+          person: plan.personName,
+          owner: plan.ownerName,
+          defaultValue: approval.title,
+        });
   const inner = innerTool(approval);
   if (inner) return toolName(t, doneParts(inner, false) ?? AS_WRITTEN, inner);
   const p = approval.params ?? {};

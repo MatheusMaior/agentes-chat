@@ -857,12 +857,6 @@ body[data-window="popover"] {
 .dk-honest .dk-fr__cmd {
   margin-top: 6px;
 }
-/* Where to try again, on a line of its own under the fix (its words, its link or its command), as far under it as a
-   command is under its words. */
-.dk-fr__problem .dk-fr__retry {
-  display: block;
-  margin-top: 6px;
-}
 /* A short command inside a line of text, with its copy button. */
 .dk-fr__cmd--inline {
   display: inline-flex;
@@ -1649,14 +1643,19 @@ body[data-window="popover"] {
   grid-column: 1 / -1;
   grid-template-columns: subgrid;
 }
-/* A day's caption in the activity, as a section's: on the lines' edge. */
+/* Older web views can share the columns by laying the cells out on the same grid. */
+@supports not (grid-template-columns: subgrid) {
+  .dk-act > div,
+  .dk-ev {
+    display: contents;
+  }
+  .dk-ev > span {
+    padding-block: var(--space-2);
+  }
+}
 .dk-act__day {
   grid-column: 1 / -1;
-  font-size: 13px;
-  line-height: 18px;
-  color: var(--muted);
-  font-weight: 600;
-  margin: var(--space-4) 0 var(--space-1);
+  margin-top: var(--space-4);
 }
 .dk-act > div:first-child .dk-act__day {
   margin-top: 0;
@@ -1679,9 +1678,9 @@ body[data-window="popover"] {
   padding-top: 1px;
 }
 .dk-ev__tx {
-  flex: 1;
   min-width: 0;
-  font-size: 14px;
+  overflow-wrap: anywhere;
+  font-size: var(--text-md);
   line-height: 20px;
   color: var(--ink2);
 }
@@ -1696,11 +1695,11 @@ body[data-window="popover"] {
   line-height: 18px;
 }
 .dk-ev__st {
-  flex: none;
   display: flex;
   align-items: center;
-  height: 20px;
-  color: var(--ok);
+  min-height: 20px;
+  align-self: start;
+  color: var(--muted);
 }
 .dk-act__more {
   display: flex;

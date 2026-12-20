@@ -322,6 +322,22 @@
         },
         "required": ["n", "p50", "p95", "max"]
       },
+      "OperatorJevCheck": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": ["off", "ok", "invalid", "no_credit"],
+            "description": "`off`: no key. `invalid`: TypeSafe or OpenRouter refused the key. `no_credit`: its account is out of credit. A limit, an outage or no answer within 5 s leaves the state as it was, `ok` until a call said otherwise."
+          },
+          "via": {
+            "type": ["string", "null"],
+            "enum": ["typesafe", "openrouter", null],
+            "description": "Where Jev is called and paid."
+          }
+        },
+        "required": ["state", "via"]
+      },
       "OperatorOrgPage": {
         "type": "object",
         "properties": {
@@ -5920,7 +5936,7 @@
                 },
                 "tool": {
                   "type": ["string", "null"],
-                  "description": "A tool call's and its result's. An error's whose `reason` is `brain_stalled`: the CLI's own tool it hung in."
+                  "description": "A tool call's and its result's. An error's whose `reason` is `brain_stalled`: the CLI's own tool it hung in; `brain_refused`: the tool the CLI refused on its own."
                 },
                 "builtIn": {
                   "type": ["boolean", "null"],
@@ -5940,7 +5956,7 @@
                 },
                 "code": {
                   "type": ["string", "null"],
-                  "description": "An error's, or a tool result's own (`tool.unknown`, `tool.invalid_input`, `tool.failed`, `tool.not_allowed`…). On an error whose `reason` is `no_ai`: why the run had nothing to think with, one of `no_key`, `not_signed_in`, `no_computer`, `cli_missing`, `computer_away`, `computer_failed`, `cli_failed`, `plan_limit`, `model_limit`, `model_region`, `model_off`, `plan_inactive`, `commands_off`, `plan_not_shared`, `plans_not_yours`, `runner_outdated`, `plan_tools`, `account_on_hold`, `plan_hold`, `plan_unattended`; null on a run from before the server kept it. On an error whose `reason` is `brain_stalled` (the computer stopped the CLI after it said nothing for too long): where it was, `model` (waiting for the model's answer), `tool` (in one of its own tools, `tool`) or `compacting`."
+                  "description": "An error's, or a tool result's own (`tool.unknown`, `tool.invalid_input`, `tool.failed`, `tool.not_allowed`…). On an error whose `reason` is `no_ai`: why the run had nothing to think with, one of `no_key`, `not_signed_in`, `no_computer`, `cli_missing`, `computer_away`, `computer_failed`, `cli_failed`, `plan_limit`, `model_limit`, `model_region`, `model_off`, `plan_inactive`, `commands_off`, `plan_not_shared`, `plans_not_yours`, `runner_outdated`, `plan_tools`, `account_on_hold`, `plan_hold`, `plan_unattended`; null on a run from before the server kept it. On an error whose `reason` is `brain_stalled` (the computer stopped the CLI after it said nothing for too long): where it was, `model` (waiting for the model's answer), `tool` (in one of its own tools, `tool`) or `compacting`. On an error whose `reason` is `brain_refused` (the CLI refused a call of its own before it ran or reached the bridge): who refused it, `auto_review` (Codex's automatic approval review) or `codex` (Codex itself, as an MCP call it declined)."
                 },
                 "errorClass": {
                   "type": ["string", "null"],
@@ -5964,7 +5980,7 @@
                 },
                 "reason": {
                   "type": ["string", "null"],
-                  "description": "An error's: `transient`, `provider_outage`, `brain_unavailable`, `brain_stalled`, `usage_wait`, `no_ai`, `canceled`, `gave_up`, `recovered`, `interrupted`… A `context` step's that handed the run's unread messages on to another run (`redispatchedMessageIds`): why, one of `done`, `failed`, `canceled`, `interrupted`, `swept`, `held`. A `context` step with `steerTriage`: how the triage said the agent takes a message sent while it works (`stop`, `interrupt`, `add`, `answer`, `queue`, `elsewhere`). One with `talkerDecision`: what the fast reply decided about that message (`reply`, `pass`, `error`, or why it was skipped)."
+                  "description": "An error's: `transient`, `provider_outage`, `brain_unavailable`, `brain_stalled`, `brain_refused`, `usage_wait`, `no_ai`, `canceled`, `gave_up`, `recovered`, `interrupted`… A `context` step's that handed the run's unread messages on to another run (`redispatchedMessageIds`): why, one of `done`, `failed`, `canceled`, `interrupted`, `swept`, `held`. A `context` step with `steerTriage`: how the triage said the agent takes a message sent while it works (`stop`, `interrupt`, `add`, `answer`, `queue`, `elsewhere`). One with `talkerDecision`: what the fast reply decided about that message (`reply`, `pass`, `error`, or why it was skipped)."
                 },
                 "toRunId": {
                   "type": ["string", "null"],
@@ -9255,6 +9271,12 @@
             "type": "string",
             "description": "The previous page's `next`."
           },
+          "readableBy": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "An account the read is held to: the conversation must be one it reads in the app and is in (a channel it joined, a public channel, its own direct conversation, a task or file it reads), never a private channel it reads only as an administrator (403 `reveal.not_readable`). Kept in the `content.viewed` event and the audit entry."
+          },
           "reason": {
             "type": "string",
             "minLength": 20,
@@ -10140,6 +10162,35 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/OperatorVitals"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jev/check": {
+      "post": {
+        "tags": ["Operator"],
+        "summary": "Asks Jev with the installation's key now, and says whether the key works",
+        "description": "One tiny real call (about 50 tokens), so out of credit shows whichever process met it: Jev's state is each process's own, in memory. A key found working again is used again at once by this process.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorJevCheck"
                 }
               }
             }
@@ -13639,6 +13690,698 @@
           },
           "401": {
             "description": "Missing or wrong token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/analytics/captcha": {
+      "get": {
+        "tags": ["Operator"],
+        "summary": "CAPTCHA outcomes, actual spend and latency, without solution artifacts",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            },
+            "required": true,
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            },
+            "required": true,
+            "name": "to",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false,
+            "name": "orgId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false,
+            "name": "agentId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            },
+            "required": false,
+            "name": "site",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "required": false,
+            "name": "provider",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "from": {
+                      "type": "string",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "to": {
+                      "type": "string",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "totals": {
+                      "type": "object",
+                      "properties": {
+                        "attempts": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "accepted": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "rejected": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "failed": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "pending": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "spendNanoUsd": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "latency": {
+                          "type": "object",
+                          "properties": {
+                            "p50Ms": {
+                              "type": ["integer", "null"],
+                              "minimum": 0
+                            },
+                            "p90Ms": {
+                              "type": ["integer", "null"],
+                              "minimum": 0
+                            }
+                          },
+                          "required": ["p50Ms", "p90Ms"]
+                        }
+                      },
+                      "required": ["attempts", "accepted", "rejected", "failed", "pending", "spendNanoUsd", "latency"]
+                    },
+                    "month": {
+                      "type": "object",
+                      "properties": {
+                        "month": {
+                          "type": "string"
+                        },
+                        "allowanceNanoUsd": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "spendNanoUsd": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": ["month", "allowanceNanoUsd", "spendNanoUsd"]
+                    },
+                    "days": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "attempts": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "accepted": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "rejected": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "failed": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "pending": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "spendNanoUsd": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "latency": {
+                            "type": "object",
+                            "properties": {
+                              "p50Ms": {
+                                "type": ["integer", "null"],
+                                "minimum": 0
+                              },
+                              "p90Ms": {
+                                "type": ["integer", "null"],
+                                "minimum": 0
+                              }
+                            },
+                            "required": ["p50Ms", "p90Ms"]
+                          },
+                          "day": {
+                            "type": "string",
+                            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                          }
+                        },
+                        "required": [
+                          "attempts",
+                          "accepted",
+                          "rejected",
+                          "failed",
+                          "pending",
+                          "spendNanoUsd",
+                          "latency",
+                          "day"
+                        ]
+                      }
+                    },
+                    "groups": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "orgId": {
+                            "type": ["string", "null"],
+                            "format": "uuid"
+                          },
+                          "agentId": {
+                            "type": ["string", "null"],
+                            "format": "uuid"
+                          },
+                          "site": {
+                            "type": "string"
+                          },
+                          "provider": {
+                            "type": "string"
+                          },
+                          "attempts": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "accepted": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "rejected": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "failed": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "pending": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "spendNanoUsd": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "latency": {
+                            "type": "object",
+                            "properties": {
+                              "p50Ms": {
+                                "type": ["integer", "null"],
+                                "minimum": 0
+                              },
+                              "p90Ms": {
+                                "type": ["integer", "null"],
+                                "minimum": 0
+                              }
+                            },
+                            "required": ["p50Ms", "p90Ms"]
+                          }
+                        },
+                        "required": [
+                          "orgId",
+                          "agentId",
+                          "site",
+                          "provider",
+                          "attempts",
+                          "accepted",
+                          "rejected",
+                          "failed",
+                          "pending",
+                          "spendNanoUsd",
+                          "latency"
+                        ]
+                      }
+                    },
+                    "groupsMore": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": ["from", "to", "totals", "month", "days", "groups", "groupsMore"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/captcha-policy": {
+      "get": {
+        "tags": ["Operator"],
+        "summary": "Managed CAPTCHA policy, provider configuration status and operator blocklist",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "defaultEnabled": {
+                      "type": "boolean"
+                    },
+                    "allowanceNanoUsd": {
+                      "type": "number",
+                      "enum": [2000000000]
+                    },
+                    "optOutOrgIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    },
+                    "blockedDomains": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "changedAt": {
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": ["defaultEnabled", "allowanceNanoUsd", "optOutOrgIds", "blockedDomains", "changedAt"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": ["Operator"],
+        "summary": "Change the managed default or operator-only CAPTCHA blocklist",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "defaultEnabled": {
+                    "type": "boolean"
+                  },
+                  "optOut": {
+                    "type": "boolean"
+                  },
+                  "allowanceNanoUsd": {
+                    "type": "number",
+                    "enum": [2000000000]
+                  },
+                  "blockedDomains": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 2048
+                    },
+                    "maxItems": 500
+                  }
+                },
+                "required": ["allowanceNanoUsd"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "defaultEnabled": {
+                      "type": "boolean"
+                    },
+                    "allowanceNanoUsd": {
+                      "type": "number",
+                      "enum": [2000000000]
+                    },
+                    "changedAt": {
+                      "type": ["string", "null"]
+                    },
+                    "newAttemptsStopped": {
+                      "type": "boolean"
+                    },
+                    "cancellationRequested": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "defaultEnabled",
+                    "allowanceNanoUsd",
+                    "changedAt",
+                    "newAttemptsStopped",
+                    "cancellationRequested"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{orgId}/captcha-policy": {
+      "put": {
+        "tags": ["Operator"],
+        "summary": "Opt a workspace out of managed CAPTCHA recovery, or restore its inheritance",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "orgId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "defaultEnabled": {
+                    "type": "boolean"
+                  },
+                  "optOut": {
+                    "type": "boolean"
+                  },
+                  "allowanceNanoUsd": {
+                    "type": "number",
+                    "enum": [2000000000]
+                  },
+                  "blockedDomains": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 2048
+                    },
+                    "maxItems": 500
+                  }
+                },
+                "required": ["allowanceNanoUsd"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "defaultEnabled": {
+                      "type": "boolean"
+                    },
+                    "allowanceNanoUsd": {
+                      "type": "number",
+                      "enum": [2000000000]
+                    },
+                    "changedAt": {
+                      "type": ["string", "null"]
+                    },
+                    "newAttemptsStopped": {
+                      "type": "boolean"
+                    },
+                    "cancellationRequested": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "defaultEnabled",
+                    "allowanceNanoUsd",
+                    "changedAt",
+                    "newAttemptsStopped",
+                    "cancellationRequested"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/captcha-reconciliation": {
+      "get": {
+        "tags": ["Operator"],
+        "summary": "Uncertain CAPTCHA submissions and budget holds awaiting operator reconciliation",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "attemptId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "orgId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "provider": {
+                        "type": ["string", "null"]
+                      },
+                      "providerAttemptDigest": {
+                        "type": ["string", "null"]
+                      },
+                      "reservedNanoUsd": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "actualNanoUsd": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "createdAt": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "attemptId",
+                      "orgId",
+                      "provider",
+                      "providerAttemptDigest",
+                      "reservedNanoUsd",
+                      "actualNanoUsd",
+                      "createdAt"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
             "content": {
               "application/json": {
                 "schema": {

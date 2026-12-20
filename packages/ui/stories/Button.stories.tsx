@@ -283,3 +283,54 @@ export const States: Story = {
     </div>
   ),
 };
+/** Toggles that are on (`aria-pressed`): a plain one pushed in, a ghost one on its plate, a main action on its face. */
+export const TogglesOn: Story = {
+  name: "Toggles on",
+  parameters: { layout: "padded" },
+  render: (args) => (
+    <div style={ROW}>
+      <Button {...args} icon="grid" aria-pressed>
+        Organize
+      </Button>
+      <Button {...args} variant="ghost" icon="grid" aria-pressed>
+        Organize
+      </Button>
+      <Button {...args} variant="primary" icon="check" aria-pressed>
+        Done
+      </Button>
+    </div>
+  ),
+};
+/** The same toggles under the pointer, then held down: each keeps its words readable on its face. */
+export const TogglesOnHoveredAndHeld: Story = {
+  name: "Toggles on, hovered and held",
+  parameters: {
+    layout: "padded",
+    pseudo: {
+      hover: ["#on-hover-default", "#on-hover-ghost", "#on-hover-primary"],
+      active: ["#on-held-default", "#on-held-ghost", "#on-held-primary"],
+    },
+  },
+  render: (args) => (
+    <div style={ROW}>
+      <Button {...args} id="on-hover-default" icon="grid" aria-pressed>
+        Hover
+      </Button>
+      <Button {...args} id="on-hover-ghost" variant="ghost" icon="grid" aria-pressed>
+        Hover
+      </Button>
+      <Button {...args} id="on-hover-primary" variant="primary" icon="check" aria-pressed>
+        Hover
+      </Button>
+      <Button {...args} id="on-held-default" icon="grid" aria-pressed>
+        Held
+      </Button>
+      <Button {...args} id="on-held-ghost" variant="ghost" icon="grid" aria-pressed>
+        Held
+      </Button>
+      <Button {...args} id="on-held-primary" variant="primary" icon="check" aria-pressed>
+        Held
+      </Button>
+    </div>
+  ),
+};

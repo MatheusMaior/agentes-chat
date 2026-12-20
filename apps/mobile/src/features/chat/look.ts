@@ -18,12 +18,12 @@ import { wallpaperStrength } from "@agenteschat/ui/sky/wallpaper";
 import { createContext, type ReactNode, useCallback, useContext, useMemo, useState } from "react";
 import { type LayoutChangeEvent, type StyleProp, StyleSheet, type ViewStyle } from "react-native";
 import { useOrg } from "@/providers/org";
-import { useTheme } from "@/ui";
+import { type ChipLine, useTextScale, useTheme } from "@/ui";
 import { cardEdge, type Scheme } from "@/ui/palette";
 import { usePane } from "@/ui/pane";
 import type { Corners } from "@/ui/radius";
 import { BUBBLE_X, SPACE } from "@/ui/rhythm";
-import { os } from "@/ui/Text";
+import { os, type TextVariant, variantStyle } from "@/ui/Text";
 import { BUBBLE_PART_CORNERS, BUBBLE_RADIUS, MESSAGE_CARD_CORNERS, useBubblePart } from "../shared/bubble-part";
 import { BUBBLE_PAD_V } from "./bubble-cap";
 import { keepSize, keptSize } from "./kept-sizes";
@@ -34,6 +34,7 @@ import {
   bubbleFill,
   type CardPlace,
   CHAT_TEXT,
+  CHAT_TEXT_MAX_SCALE,
   COMPACT_FACE,
   COMPACT_GAP,
   cardMaterial,
@@ -76,6 +77,31 @@ export const ROW_LOOK_DEFAULT: RowLook = {
 };
 export const RowLookContext = createContext<RowLook>(ROW_LOOK_DEFAULT);
 export const useRowLook = () => useContext(RowLookContext);
+
+/**
+ * The line a chip in a message's words stands in (`InlineChip`), as the words' `Text` sets it: a conversation's words
+ * (`text`), else `variant` on its line (`lineHeight`, else the variant's own) grown by the person's text size.
+ */
+export function chipLineOf(
+  text: RowLook["text"],
+  variant: TextVariant,
+  lineHeight: number | undefined,
+  textScale: number,
+): ChipLine {
+  if (text) return { ...text, cap: CHAT_TEXT_MAX_SCALE };
+  const own = variantStyle(variant);
+  return {
+    fontSize: Math.round((own.fontSize ?? 17) * textScale),
+    lineHeight: Math.round((lineHeight ?? own.lineHeight ?? 22) * textScale),
+  };
+}
+
+/** The line of a chip whose words don't say theirs (`chipLineOf`): a conversation's words, else the body's. */
+export function useChipLine(line: ChipLine | undefined): ChipLine {
+  const text = useRowLook().text;
+  const textScale = useTextScale();
+  return line ?? chipLineOf(text, "body", undefined, textScale);
+}
 
 /** In a narrow bubble use the face's natural spacing for prose, including voice transcripts. */
 export const rowText = (style: ChatStyle, text: NonNullable<RowLook["text"]>) =>

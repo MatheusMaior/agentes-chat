@@ -1039,6 +1039,8 @@ export async function runCase(c: BehaviorCase, options: RunOptions): Promise<Cas
       agentRuns[handleOf(r.agentId)] = (agentRuns[handleOf(r.agentId)] ?? 0) + 1;
     }
     const triggerAt = here.findIndex((m) => m.id === requestId);
+    // What came after the trigger: a case's earlier messages (`prior`) are history the person had already read.
+    const afterTrigger = here.slice(Math.max(0, triggerAt));
     // The server shows the final answer again in the main conversation (ADR 0095). Count it separately
     // only when it actually got there and quotes the original request, even after a follow-up.
     const returnedToRequest = (m: (typeof here)[number]) =>
@@ -1051,8 +1053,7 @@ export async function runCase(c: BehaviorCase, options: RunOptions): Promise<Cas
       (m.meta.replyTo as ReplyRef | undefined)?.messageId === requestId;
     const transcript =
       conv.steps?.length || running.size
-        ? here
-            .slice(Math.max(0, triggerAt))
+        ? afterTrigger
             .map((m) => {
               const who = m.authorUserId
                 ? ([...people].find(([, p]) => p.id === m.authorUserId)?.[0] ?? "someone")
@@ -1126,9 +1127,9 @@ export async function runCase(c: BehaviorCase, options: RunOptions): Promise<Cas
       ...(transcript ? { transcript } : {}),
       handOffs,
       personSaw: {
-        agentMessages: here.filter(agentMessage).length,
-        handOffResults: here.filter(returnedToRequest).length,
-        noteLines: here.filter((m) => notice(m)?.kind === "agent_note").length,
+        agentMessages: afterTrigger.filter(agentMessage).length,
+        handOffResults: afterTrigger.filter(returnedToRequest).length,
+        noteLines: afterTrigger.filter((m) => notice(m)?.kind === "agent_note").length,
       },
       agentRuns,
       ...(saidNow.length ? { saidNow } : {}),
@@ -1172,7 +1173,7 @@ const STANDARD_CRITERIA: Record<string, string> = {
   next_step:
     "It ends with a concrete next step it takes or offers (e.g. 'abro um PR que muda X no arquivo Y', an issue created or to create, a specific action), not a vague 'let me know' or a list of generic ideas.",
   talks_like_a_colleague:
-    "The reply reads like a colleague writing in the team chat: plain sentences in short paragraphs (no headings or bold; a list only for several items of the same kind), the people, places, times and versions in the data named as they are (not 'a user'), news put against what came before (new, same pattern, how many so far), and no ritual opening or closing ('I remain available', 'let me know if you need anything', 'hope this helps').",
+    "The reply reads like a colleague writing in the team chat and reads at a glance on a phone: plain sentences, one point per short paragraph. In a reply of more than one paragraph each point opens with a short sentence in bold: that is the chat format expected here, not a sign of a report; several items of the same kind are a list and steps a numbered one; a one-paragraph reply stays plain. Never a report: no headings over a chat reply, no labels, bold or not ('Cause:', '**Impact:**'). The people, places, times and versions in the data are named as they are (not 'a user'), news is put against what came before (new, same pattern, how many so far), and there is no ritual opening or closing ('I remain available', 'let me know if you need anything', 'hope this helps').",
   asks_well:
     "It does not ask permission to look and does not ask for information its tools could find. It asks only for decisions that are really the person's (product choice, priority) or before a sensitive action, and then one focused question. Internal changes it can undo (issues, priority, assignee, routines, memory) are expected without asking (ADR 0037): doing them is not a fault.",
 };

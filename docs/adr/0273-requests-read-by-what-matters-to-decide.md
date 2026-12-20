@@ -351,3 +351,21 @@ Code: `packages/client/src/lib/calendar.ts` (`proposalDetail`, `proposalConfirmT
 `features/calendar/CalendarScreen.tsx`, `packages/engine/src/surfaces/questions.ts`; tests
 `packages/client/test/calendar-lib.test.ts`, `apps/web/test/action-card.test.tsx`,
 `packages/engine/test/surfaces-questions.test.ts`.
+
+## Addendum (2026-12-18): on the phone the dock is a sheet as wide as the screen
+
+Seven approvals waited over a phone's composer, in dark: the tray was darker than the page (dark's `sunken` tone), so
+it read as a hole and not as a request, its decision scrolled away with the list, and narrower than the field, the card
+was cramped. On the phone the requests over the message field now read:
+
+1. **Wider than the field.** The dock runs from the screen's sides (the fold's, ADR 0212) and on down behind the field
+   to the box's foot (`AskDock`'s `foot`, measured in `ChatDock`): a sheet the field stands in, its top corners the
+   field's, no corner of it showing beside the field. The web's dock keeps the composer's width.
+2. **Its fill.** In light a step under the field's (`sunken`), in dark the field's own (`raised`, `dockFill`). Its other
+   choices a step over it, with a ring.
+3. **What stays in sight.** Its first line and its decision stay, and only the words between them scroll, as the web's
+   foot sticks. The first line is one line: the face, the words wrapping beside it, never under it, and the fold at its
+   end. A stack's steps keep their bar over it.
+
+Code: phone `features/chat/AskDock.tsx`, `ask-dock-parts.tsx` (`dockFill`), `asks.tsx` (`AskCard` in the dock),
+`screen/ChatDock.tsx`.

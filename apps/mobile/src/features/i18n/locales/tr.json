@@ -210,6 +210,7 @@
     "view": {
       "title": "Sohbetleri göster",
       "sections": "Bölümler",
+      "sectors": "Departmanlar",
       "dms": "Doğrudan mesajlar",
       "channels": "Kanallar"
     },
@@ -937,6 +938,8 @@
       "admin_ask_connector": "{{names}}, {{service}} bağlamanı istiyor",
       "routine_paused_one": "Rutin duraklatıldı",
       "routine_paused_other": "Rutin duraklatıldı",
+      "routine_script_one": "Rutin alışkanlığa dönüştü",
+      "routine_script_other": "Rutinler alışkanlığa dönüştü",
       "routine_stalled_one": "Rutin bilgisayarı bekliyor",
       "routine_stalled_other": "Rutin bilgisayarı bekliyor",
       "agent_unreached_one": "Bir rutin bir ajana ulaşamadı",
@@ -1102,7 +1105,8 @@
       "computers": "cihazlar, makineler, bilgisayar, telefon",
       "storage": "dosyalar, S3, depolama",
       "import": "dışa aktar, içe aktar, taşı",
-      "audit": "kayıt, geçmiş"
+      "audit": "kayıt, geçmiş",
+      "captcha": "captcha, doğrulama, tarayıcı, HTTPS, kota"
     }
   },
   "homeLayout": {
@@ -3405,6 +3409,8 @@
       "meta_other": "{{count}} dakika · aramada {{people}} kişi",
       "minutes_one": "{{count}} dakika",
       "minutes_other": "{{count}} dakika",
+      "seconds_one": "{{count}} saniye",
+      "seconds_other": "{{count}} saniye",
       "actionItems": "Sonraki adımlar",
       "decisions": "Kararlar",
       "summary": "Özet",

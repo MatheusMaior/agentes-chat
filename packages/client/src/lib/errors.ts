@@ -16,6 +16,36 @@ export const REAUTH_SIGN_IN = "reauth.sign_in";
 /** No password, or a wrong one, where it proves it's the person (deleting on a server that sends no email). */
 export const REAUTH_PASSWORD = "reauth.password";
 
+// Scheduled wiki runs store only the code. Use the same words as the API without needing request parameters.
+const WIKI_GIT_ERRORS = {
+  "wiki.git_auth_required": "wiki.gitSync.noConnection",
+  "wiki.git_conflict_changed": "wiki.gitSync.changed",
+  "wiki.git_conflict_missing": "errors.said.gone",
+  "wiki.git_connection_unavailable": "wiki.gitSync.noConnection",
+  "wiki.git_file_too_large": "wiki.gitSync.sizeError",
+  "wiki.git_folder_limited": "errors.wiki.audienceWiderThanFolder",
+  "wiki.git_invalid_branch": "wiki.gitSync.branchError",
+  "wiki.git_invalid_directory": "wiki.gitSync.folderError",
+  "wiki.git_invalid_interval": "errors.said.input",
+  "wiki.git_invalid_markdown": "wiki.gitSync.invalidMarkdown",
+  "wiki.git_invalid_path": "wiki.gitSync.folderError",
+  "wiki.git_invalid_repository": "wiki.gitSync.invalidRepository",
+  "wiki.git_operation_failed": "wiki.gitSync.syncFailed",
+  "wiki.git_page_changed": "wiki.gitSync.changed",
+  "wiki.git_push_failed": "wiki.gitSync.pushError",
+  "wiki.git_sync_failed": "wiki.gitSync.syncFailed",
+  "wiki.git_sync_missing": "errors.said.gone",
+  "wiki.git_sync_reconfigure": "errors.said.changed",
+  "wiki.git_sync_running": "wiki.gitSync.running",
+  "wiki.git_too_large": "wiki.gitSync.sizeError",
+} as const;
+
+export function wikiGitError(t: TFunction, code: string) {
+  return Object.hasOwn(WIKI_GIT_ERRORS, code)
+    ? t(WIKI_GIT_ERRORS[code as keyof typeof WIKI_GIT_ERRORS])
+    : t("wiki.gitSync.syncFailed");
+}
+
 /**
  * Server error codes the app says in the person's language (the server's own message is English). Anything else
  * takes `untranslatedText`; a guard test (`error-words.test.ts`) fails on a new code that isn't here or on its list.
@@ -224,6 +254,14 @@ const KNOWN = {
   "machine.timeout": "errors.machine.timeout",
   "machine.exec_disabled": "errors.mission.execDisabled",
   budget_exceeded: "agentPage.activity.errors.budget_exceeded",
+  captcha_budget_mismatch: "agentPage.activity.errors.captcha_budget_mismatch",
+  captcha_cancellation_unsupported: "agentPage.activity.errors.captcha_cancellation_unsupported",
+  captcha_fallback_not_allowed: "agentPage.activity.errors.captcha_fallback_not_allowed",
+  captcha_no_fallback: "agentPage.activity.errors.captcha_no_fallback",
+  captcha_provider_unavailable: "agentPage.activity.errors.captcha_provider_unavailable",
+  captcha_reconciliation_required: "agentPage.activity.errors.captcha_reconciliation_required",
+  captcha_submission_in_flight: "agentPage.activity.errors.captcha_submission_in_flight",
+  invalid_captcha_charge: "agentPage.activity.errors.invalid_captcha_charge",
   "agent_group.not_found": "errors.agentGroup.notFound",
   "agent_group.ambiguous": "errors.agentGroup.ambiguous",
   "agent_group.too_many": "errors.agentGroup.tooMany",
@@ -412,6 +450,7 @@ const KNOWN = {
   "org.create_invite_only": "errors.org.createInviteOnly",
   "org.create_unconfirmed": "errors.org.createUnconfirmed",
   "org.not_restorable": "errors.org.notRestorable",
+  "org.resetting": "resetOrg.resetting",
   "account.not_restorable": "errors.account.notRestorable",
   "issue.assignee_outside": "errors.issue.assigneeOutside",
   "issue_column.stage_full": "errors.issue.stageFull",
@@ -460,6 +499,7 @@ const KNOWN = {
   "github.unreachable": "errors.github.unreachable",
   "wiki.github_no_notes": "errors.wiki.githubNoNotes",
   "wiki.github_too_large": "errors.wiki.githubTooLarge",
+  ...WIKI_GIT_ERRORS,
   "skill.no_skill_md": "errors.skill.noSkillMd",
   "skill.too_many_skills": "errors.skill.tooManySkills",
   "skill.zip_too_many_skills": "errors.skill.zipTooManySkills",
@@ -1160,6 +1200,7 @@ export function knownErrorText(t: TFunction, error: unknown, locale = "en"): str
   // Own keys only: a code from an address (`/login?error=toString`) names no line of Object's.
   const key = Object.hasOwn(KNOWN, error.code) ? KNOWN[error.code as keyof typeof KNOWN] : undefined;
   if (key) return t(key, { max: MAX_UPLOAD_MB, ...error.params });
+  if (error.code.startsWith("wiki.git_")) return t("wiki.gitSync.syncFailed");
   // The server's validator refused a field: its English is for developers, never shown in any language.
   const issue = error.code === "invalid_request" ? error.params?.issue : undefined;
   if (typeof issue === "string")

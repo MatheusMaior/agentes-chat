@@ -7,6 +7,8 @@ import type { WikiGraph } from "@agenteschat/client";
 import { buildWikiScene } from "@agenteschat/client/lib/wiki-scene";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { mountWikiScene, type SceneKind } from "@/wiki-scene";
+import { boundTarget, orbitZoom } from "@/wiki-scene/brain";
+import { boundPan, boundZoom, KEEP_IN_VIEW, Stage } from "@/wiki-scene/core";
 import { createFakeApi, ORG_ID, seedState } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
@@ -129,6 +131,111 @@ describe("the wiki's map views", () => {
     });
   }
 
+  for (const kind of ["brain", "town"] as SceneKind[]) {
+    test(`${kind}: a press picks a page only as a main-button click; a drag, a right click or a pinch never does`, () => {
+      const canvas = document.createElement("canvas");
+      document.body.append(canvas);
+      const focused: (string | null)[] = [];
+      frames = 10;
+      const scene = buildWikiScene(graph("2026-12-15T11:00:00.000Z"), agents, { otherLabel: "Other", now: NOW });
+      const view = mountWikiScene(kind, canvas, scene, {
+        reduced: false,
+        phone: false,
+        onFocus: (s) => focused.push(s),
+      });
+      const press = (moves: [number, number][], button = 0) => {
+        const [first, ...rest] = moves as [[number, number], ...[number, number][]];
+        fireEvent.pointerDown(canvas, { pointerId: 1, button, clientX: first[0], clientY: first[1] });
+        for (const [x, y] of rest) fireEvent.pointerMove(canvas, { pointerId: 1, button, clientX: x, clientY: y });
+        const [x, y] = rest.at(-1) ?? first;
+        fireEvent.pointerUp(canvas, { pointerId: 1, button, clientX: x, clientY: y });
+      };
+      // A hand's wobble within the slop is still a click.
+      press([
+        [5, 5],
+        [7, 7],
+      ]);
+      expect(focused.length).toBe(1);
+      // Out past the slop and back is a drag.
+      press([
+        [5, 5],
+        [40, 5],
+        [5, 5],
+      ]);
+      press(
+        [
+          [5, 5],
+          [5, 30],
+        ],
+        1,
+      );
+      press([[5, 5]], 2);
+      expect(focused.length).toBe(1);
+      // Two fingers pinch and move: no pick when they lift.
+      fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 10, clientY: 10 });
+      fireEvent.pointerDown(canvas, { pointerId: 2, clientX: 50, clientY: 50 });
+      fireEvent.pointerMove(canvas, { pointerId: 2, clientX: 80, clientY: 70 });
+      fireEvent.pointerUp(canvas, { pointerId: 2, clientX: 80, clientY: 70 });
+      fireEvent.pointerUp(canvas, { pointerId: 1, clientX: 10, clientY: 10 });
+      expect(focused.length).toBe(1);
+      // The wheel, a pinch and two fingers on a trackpad all move the map without picking.
+      fireEvent.wheel(canvas, { deltaY: 100, clientX: 5, clientY: 5 });
+      fireEvent.wheel(canvas, { deltaY: -4, ctrlKey: true, clientX: 5, clientY: 5 });
+      fireEvent.wheel(canvas, { deltaX: 3.5, deltaY: 7.25, clientX: 5, clientY: 5 });
+      expect(focused.length).toBe(1);
+      view.destroy();
+    });
+  }
+
+  test("a double click or tap on the empty map, or the 0 key, goes back to the start view", () => {
+    const reset = spyOn(Stage.prototype, "reset");
+    restore.push(() => reset.mockRestore());
+    const canvas = document.createElement("canvas");
+    document.body.append(canvas);
+    frames = 10;
+    const scene = buildWikiScene(graph("2026-12-15T11:00:00.000Z"), agents, { otherLabel: "Other", now: NOW });
+    const view = mountWikiScene("brain", canvas, scene, { reduced: true, phone: false });
+    const tap = (x: number) => {
+      fireEvent.pointerDown(canvas, { pointerId: 1, clientX: x, clientY: 5000 });
+      fireEvent.pointerUp(canvas, { pointerId: 1, clientX: x, clientY: 5000 });
+    };
+    tap(5000);
+    expect(reset).not.toHaveBeenCalled();
+    tap(5004);
+    expect(reset).toHaveBeenCalledTimes(1);
+    // Taps far apart are two single taps.
+    tap(5000);
+    tap(5200);
+    expect(reset).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(canvas, { key: "0" });
+    expect(reset).toHaveBeenCalledTimes(2);
+    // The arrows and + and − are taken by the map; Ctrl+0 stays the browser's.
+    for (const key of ["ArrowLeft", "ArrowUp", "+", "-"]) expect(fireEvent.keyDown(canvas, { key })).toBe(false);
+    expect(fireEvent.keyDown(canvas, { key: "0", ctrlKey: true })).toBe(true);
+    expect(reset).toHaveBeenCalledTimes(2);
+    view.destroy();
+  });
+
+  test("zoom and pan stay where the map can't be lost", () => {
+    // 2D: from a little under the fitted size to the view's closest.
+    expect(boundZoom(0.1, 1, 6)).toBe(0.6);
+    expect(boundZoom(3, 1, 6)).toBe(3);
+    expect(boundZoom(40, 1, 6)).toBe(6);
+    // 2D: the camera's centre can leave the drawing's box only as far as keeps KEEP_IN_VIEW px of it on screen.
+    const box = { x0: 0, x1: 1000, y0: 0, y1: 500 };
+    expect(boundPan(500, 250, box, 800, 600, 1)).toEqual([500, 250]);
+    const [x, y] = boundPan(-5000, 9000, box, 800, 600, 1);
+    expect(x).toBe(-(400 - KEEP_IN_VIEW));
+    expect(y).toBe(500 + 300 - KEEP_IN_VIEW);
+    // Zoomed in twice, the same screen room is half as far in the world.
+    expect(boundPan(-5000, 250, box, 800, 600, 2)[0]).toBe(-(400 - KEEP_IN_VIEW) / 2);
+    // The brain: the camera between its nearest and farthest, the point it turns round never far from the middle.
+    expect(orbitZoom(5, 100)).toBe(1.4);
+    expect(orbitZoom(5, 0.01)).toBe(14);
+    expect(orbitZoom(5, 2)).toBe(2.5);
+    expect(boundTarget([9, -9, 0.3])).toEqual([1.2, -1.2, 0.3]);
+  });
+
   test("an empty wiki, reduced motion and a phone draw without a page", () => {
     const canvas = document.createElement("canvas");
     for (const kind of ["brain", "town", "lines", "shelves"] as SceneKind[]) {
@@ -151,7 +258,14 @@ describe("the map's view toggle", () => {
     const region = screen().getByRole("region", { name: "Grafo" });
     const views = within(region).getByRole("radiogroup", { name: "Vista do mapa" });
     expect(within(views).getByRole("radio", { name: "Cérebro" }).getAttribute("aria-checked")).toBe("true");
-    expect(within(region).getByRole("img", { name: /^Cérebro com \d+ páginas$/ })).toBeTruthy();
+    const brain = within(region).getByRole("img", { name: /^Cérebro com \d+ páginas$/ });
+    // The map takes the keys' focus and says which keys move it; the reset button takes it home.
+    expect(brain.getAttribute("tabindex")).toBe("0");
+    expect(brain.getAttribute("aria-description")).toMatch(/^Arraste ou use as setas para girar/);
+    const reset = spyOn(Stage.prototype, "reset");
+    await act(async () => fireEvent.click(within(region).getByRole("button", { name: "Voltar à vista inicial" })));
+    expect(reset).toHaveBeenCalledTimes(1);
+    reset.mockRestore();
     await act(async () => fireEvent.click(within(views).getByRole("radio", { name: "Cidade" })));
     await settle(6);
     expect(state.calls.filter((c) => c.method === "orgs.setChatPrefs").map((c) => c.args[1])).toEqual([
@@ -175,5 +289,54 @@ describe("the map's view toggle", () => {
     const again = screen().getByRole("radiogroup", { name: "Vista do mapa" });
     expect(within(again).getByRole("radio", { name: "Estantes" }).getAttribute("aria-checked")).toBe("true");
     expect(screen().getByRole("img", { name: /^Estantes com/ })).toBeTruthy();
+  });
+});
+
+describe("the map in full screen", () => {
+  test("the button shows the map alone over the window; views, filters and Esc work there; leaving keeps the filter", async () => {
+    const view = await renderApp(`/org/${ORG_ID}/wiki`, { api: createFakeApi(seedState()) });
+    // The app's root, as index.html names it: what goes inert under the full screen.
+    view.container.id = "root";
+    await settle(8);
+    await act(async () => fireEvent.click(screen().getByRole("button", { name: /^Grafo/ })));
+    await settle(6);
+    const region = () => screen().getByRole("region", { name: "Grafo" });
+    const inApp = () => view.container.contains(region());
+    expect(inApp()).toBe(true);
+
+    // From the keys: the button keeps the focus as the map moves over the window.
+    const enter = within(region()).getByRole("button", { name: "Tela cheia" });
+    enter.focus();
+    await act(async () => fireEvent.click(enter));
+    // Over everything, the rest of the app out of reach: no sidebar, no wiki navigation in sight of the keys.
+    expect(inApp()).toBe(false);
+    expect(region().closest(".window-focus")?.hasAttribute("data-on")).toBe(true);
+    expect(view.container.inert).toBe(true);
+    expect(within(region()).queryByText(/Cada ponto é uma página/)).toBeNull();
+    const exit = within(region()).getByRole("button", { name: "Sair da tela cheia" });
+    expect(exit.getAttribute("aria-pressed")).toBe("true");
+    expect(exit).toBe(enter);
+    expect(document.activeElement).toBe(exit);
+
+    // Another view stays in full screen; the plain graph's filter works there.
+    await act(async () => fireEvent.click(within(region()).getByRole("radio", { name: "Grafo" })));
+    await settle(6);
+    expect(inApp()).toBe(false);
+    const filter = () => within(region()).getByRole("radiogroup", { name: "Filtrar o grafo" });
+    await act(async () => fireEvent.click(within(filter()).getByRole("radio", { name: "Processos" })));
+
+    // The button leaves: the page as it was, the filter still picked.
+    await act(async () => fireEvent.click(within(region()).getByRole("button", { name: "Sair da tela cheia" })));
+    expect(inApp()).toBe(true);
+    expect(view.container.inert).toBe(false);
+    expect(within(filter()).getByRole("radio", { name: "Processos" }).getAttribute("aria-checked")).toBe("true");
+    expect(region().textContent).toContain("Cada ponto é uma página");
+
+    // Esc leaves too.
+    await act(async () => fireEvent.click(within(region()).getByRole("button", { name: "Tela cheia" })));
+    expect(inApp()).toBe(false);
+    await act(async () => fireEvent.keyDown(window, { key: "Escape" }));
+    expect(inApp()).toBe(true);
+    expect(view.container.inert).toBe(false);
   });
 });

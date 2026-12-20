@@ -257,6 +257,18 @@ export function useRoutineControls(r: Routine) {
           onError: failed,
         },
       ),
+    /** "Voltar ao agente", or "Parar o teste" while it is tested (ADR 0317): its agent does every run again. */
+    undoScript: (testing: boolean) =>
+      action.mutate(
+        { type: "undoScript", id: r.id },
+        {
+          onSuccess: () => say(t(testing ? "routines.script.testStopped" : "routines.script.undone")),
+          onError: failed,
+        },
+      ),
+    /** "Pode virar hábito" (ADR 0317), off by default: on, its agent may be asked for one; off, its habit stops at once. */
+    allowHabits: (allowed: boolean) =>
+      action.mutate({ type: "update", id: r.id, patch: { scriptsAllowed: allowed } }, { onError: failed }),
     continueUsage: () =>
       action.mutate(
         { type: "continueUsage", id: r.id },

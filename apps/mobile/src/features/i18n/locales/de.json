@@ -210,6 +210,7 @@
     "view": {
       "title": "Unterhaltungen anzeigen",
       "sections": "Abschnitte",
+      "sectors": "Abteilungen",
       "dms": "Direktnachrichten",
       "channels": "Kanäle"
     },
@@ -937,6 +938,8 @@
       "admin_ask_connector": "{{names}} bittet dich, {{service}} zu verbinden",
       "routine_paused_one": "Routine pausiert",
       "routine_paused_other": "Routinen pausiert",
+      "routine_script_one": "Routine wurde zur Gewohnheit",
+      "routine_script_other": "Routinen wurden zur Gewohnheit",
       "routine_stalled_one": "Routine wartet auf den Computer",
       "routine_stalled_other": "Routinen warten auf den Computer",
       "agent_unreached_one": "Eine Routine konnte einen Agenten nicht rufen",
@@ -1102,7 +1105,8 @@
       "computers": "Geräte, Rechner, Computer, Handy",
       "storage": "Dateien, S3, Speicher",
       "import": "exportieren, importieren, migrieren",
-      "audit": "Protokoll, Verlauf"
+      "audit": "Protokoll, Verlauf",
+      "captcha": "captcha, Verifizierung, Browser, HTTPS, Kontingent"
     }
   },
   "homeLayout": {
@@ -3405,6 +3409,8 @@
       "meta_other": "{{count}} Minuten · {{people}} im Anruf",
       "minutes_one": "{{count}} Minute",
       "minutes_other": "{{count}} Minuten",
+      "seconds_one": "{{count}} Sekunde",
+      "seconds_other": "{{count}} Sekunden",
       "actionItems": "Nächste Schritte",
       "decisions": "Entscheidungen",
       "summary": "Zusammenfassung",

@@ -43,6 +43,7 @@ export const AGENT_ACTION_KINDS = [
   "thread.closed",
   "skill.created",
   "skill.updated",
+  "skill.scope_changed",
   /** A teammate's settings changed from the right hand's card (ADR 0137): by the person who clicked, not by an agent. */
   "agent.settings_changed",
   "pr.merged",
@@ -345,6 +346,8 @@ export function describeAction(a: Pick<AgentActionView, "kind" | "target" | "par
       return `closed the thread${title}`;
     case "skill.created":
       return p.asked === true ? `made the skill${title} as asked` : `made the skill${title} from its how-tos`;
+    case "skill.scope_changed":
+      return `made the skill${title} ${p.scope === "team" ? "visible to everyone" : "personal"}`;
     case "skill.updated":
       return `changed the skill${title}`;
     case "agent.settings_changed":

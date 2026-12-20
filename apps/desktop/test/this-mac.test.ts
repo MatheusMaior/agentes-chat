@@ -114,6 +114,17 @@ test("localNetwork: an Android phone over Wi-Fi asks for Local Network just in t
   await expect(answerThisMac(deps, { kind: "localNetwork" })).rejects.toThrow("not_here");
 });
 
+test("locale: the site's language, one of the app's, is kept for its windows; another, or an app without it, is refused", async () => {
+  const { deps } = setup({ h1: paired("o1") });
+  const kept: string[] = [];
+  const withLocale = { ...deps, siteLocale: (locale: string) => void kept.push(locale) };
+  expect(await answerThisMac(withLocale, { kind: "locale", locale: "pt-BR" })).toEqual({});
+  expect(kept).toEqual(["pt-BR"]);
+  await expect(answerThisMac(withLocale, { kind: "locale", locale: "pt-PT" })).rejects.toThrow("not_here");
+  await expect(answerThisMac(deps, { kind: "locale", locale: "de" })).rejects.toThrow("not_here");
+  expect(kept).toEqual(["pt-BR"]);
+});
+
 test("status: only the asking server's organizations, and whether agents may work here for it", async () => {
   const { store, deps } = setup({ h1: paired("o1"), h2: unpaired, h3: paired("o3", "online", OTHER) });
   store.start();

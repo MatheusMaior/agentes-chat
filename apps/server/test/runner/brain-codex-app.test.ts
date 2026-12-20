@@ -247,6 +247,47 @@ test.skipIf(!posix)(
   20_000,
 );
 
+test.skipIf(!posix)(
+  "what Codex refuses on its own (its automatic review, an MCP call it declined) is on the trail, once each",
+  async () => {
+    const t = await setup();
+    const turn = start(t.ctx, request(1, "REFUSED please"));
+    await turn.done;
+    const refused = turn.events.filter((e) => e.type === "refused");
+    expect(refused).toEqual([
+      {
+        type: "refused",
+        by: "auto_review",
+        tool: "shell",
+        label: "rm -rf build",
+        why: `Deletes files outside the task. ${"x".repeat(500 - 32)}`,
+      },
+      {
+        type: "refused",
+        by: "auto_review",
+        tool: "send_message",
+        label: "agenteschat_agentes",
+        why: "Automatic approval review timedOut",
+      },
+      {
+        type: "refused",
+        by: "codex",
+        tool: "post_file",
+        label: "agenteschat_agentes",
+        why: "user rejected MCP tool call",
+      },
+    ]);
+    // The refused command still ends as its call, and the turn ends as it would.
+    expect(turn.events.find((e) => e.type === "tool_call" && e.id === "c-r")).toMatchObject({
+      executed: { isError: true },
+    });
+    expect(turn.events.at(-1)).toMatchObject({ type: "done", text: "The automatic review refused that." });
+    // On the wire as the server reads it.
+    for (const e of refused) expect(parseBrainEvent(e)).toEqual(e);
+  },
+  20_000,
+);
+
 test.skipIf(!posix)("a turn says whether an app-server already open ran it, for its timings", async () => {
   const t = await setup();
   const warm: boolean[] = [];
@@ -432,6 +473,36 @@ test.skipIf(!posix)(
       });
     await Promise.all([a.done, b.done]);
     expect(t.app.size).toBe(1);
+  },
+  20_000,
+);
+
+test.skipIf(!posix)(
+  "short of memory: the least recently used idle app-server closes, never one with a turn in flight",
+  async () => {
+    const t = await setup({ maxProcesses: 3 });
+    expect(await t.app.reclaimIdle()).toBe(false);
+    const [S2, S3] = ["0193cccc-0000-7000-8000-000000000002", "0193cccc-0000-7000-8000-000000000003"];
+    await start(t.ctx, request(21, "hi")).done;
+    await start(t.ctx, request(22, "hi", { session: { id: S2, resume: false } })).done;
+    const busy = start(t.ctx, request(23, "WAIT c", { session: { id: S3, resume: false } }));
+    await waitFor(() => deltas(busy.events).includes("Working"), 10_000);
+    expect(t.app.size).toBe(3);
+
+    expect(t.app.idleCandidate()).not.toBeNull();
+    expect(await t.app.reclaimIdle()).toBe(true);
+    expect(t.app.process(AGENT.id, SESSION)).toBeUndefined();
+    expect(t.app.process(AGENT.id, S2)).toBeDefined();
+    expect(await t.app.reclaimIdle()).toBe(true);
+    expect(t.app.process(AGENT.id, S2)).toBeUndefined();
+    // Only the busy one is left: nothing closes.
+    expect(t.app.idleCandidate()).toBeNull();
+    expect(await t.app.reclaimIdle()).toBe(false);
+    expect(t.app.process(AGENT.id, S3)?.exited).toBe(false);
+
+    await t.app.steer(AGENT.id, { runId: run(23), session: S3, messages: [{ uuid: U1, text: "go" }] });
+    await busy.done;
+    expect(busy.events.at(-1)).toMatchObject({ type: "done" });
   },
   20_000,
 );

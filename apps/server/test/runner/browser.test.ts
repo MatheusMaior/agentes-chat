@@ -2663,7 +2663,12 @@ test.if(posix)(
     expect(t.chromes).toHaveLength(0);
     // The computer says it can browse (so the agent tries, and tells), and that Chrome is missing (the server tells
     // the person once).
-    expect(t.manager.info()).toEqual({ available: true, version: AGENT_BROWSER_VERSION, chromeMissing: true });
+    expect(t.manager.info()).toEqual({
+      available: true,
+      version: AGENT_BROWSER_VERSION,
+      captcha: true,
+      chromeMissing: true,
+    });
     installed = true;
     expect(await open()).toMatchObject({ success: true });
     expect(t.manager.info()).toMatchObject({ available: true, chrome: `Google Chrome ${CHROME_VERSION}` });
@@ -2711,12 +2716,15 @@ test.if(posix)(
     expect(t.manager.info()).toEqual({
       available: true,
       version: AGENT_BROWSER_VERSION,
+      captcha: true,
       chrome: coming,
       chromeForTesting: true,
     });
     expect(await t.act("open", ["https://a.example/"])).toMatchObject({ success: true });
     expect(exes).toEqual([cft.file() as string]);
-    expect(told).toEqual([{ available: true, version: AGENT_BROWSER_VERSION, chrome: coming, chromeForTesting: true }]);
+    expect(told).toEqual([
+      { available: true, version: AGENT_BROWSER_VERSION, captcha: true, chrome: coming, chromeForTesting: true },
+    ]);
     // The person's own Chrome, once installed, comes first.
     expect(chromeName("/opt/google/chrome/chrome")).toBe("Google Chrome");
     expect(chromeName(cft.file() as string)).toBe("Chrome for Testing");

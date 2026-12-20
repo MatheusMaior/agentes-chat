@@ -500,10 +500,11 @@ test("the runner's WebSocket: no Origin, hello → welcome, online in the list",
     ws.onopen = () => resolve();
   });
   const desktopUse = { available: false, reason: "Install what desktop use needs: …", code: "desktop_use_install" };
-  ws.send(JSON.stringify({ type: "hello", token, ...RUNNER, exec: true, desktopUse }));
+  const desktop = { available: false, reason: "Install the agents' desktops: …", code: "desktop_install" };
+  ws.send(JSON.stringify({ type: "hello", token, ...RUNNER, exec: true, desktop, desktopUse }));
   expect(await welcome).toMatchObject({ type: "welcome", machineId });
   const list = (await (await api("/machines")).json()) as { machines: { online: boolean }[] };
-  expect(list.machines[0]).toMatchObject({ online: true, desktopUse });
+  expect(list.machines[0]).toMatchObject({ online: true, desktop, desktopUse });
   ws.onclose = null;
   ws.close();
 });

@@ -5,6 +5,7 @@
  *
  *   bun run --filter @agenteschat/web build
  *   bun run check:shifts [--web <dist>] [--report <file>] [--shots <dir> [--frames <screen>]]
+ *   bun run check:shifts --thread-approval [--shots <dir>]   (just the DM → thread → approval round trip)
  *   bun run check:shifts --self-test   (the fixture's twins alone: no build, no server)
  *
  * Each screen opens at a desktop and a phone size, every request answered `LATENCY_MS` late (data arrives in steps, as
@@ -450,7 +451,7 @@ export function scoreOf(taken: Taken) {
 type Browser = Awaited<ReturnType<typeof launch>>;
 
 /** A tab with the measure installed, a slow network, and the size given. */
-async function openTab(
+export async function openTab(
   browser: Browser,
   size: (typeof SIZES)[number],
   options: { cookies?: string; origin?: string; manualAnchor?: boolean },
@@ -814,6 +815,54 @@ interface Result {
   score: ReturnType<typeof scoreOf>;
 }
 
+/** A request arrives in the open DM. Visit its thread, then review and decide it over the DM. */
+async function threadApproval(tab: Tab, size: string, dm: string, ids: Awaited<ReturnType<typeof seed>>) {
+  const shots = flagValue("--shots");
+  tab.at("approval in another thread");
+  const request = await ids.askInThread();
+  await tab.settle();
+  const link = `a.wait-review__thread[href$="/threads/${ids.threadId}?m=${request.messageId}"]`;
+  const review = `a.wait-review__open[href$="/approvals?open=${request.id}"]`;
+  const button = `[data-approve="${request.id}"]`;
+  if (
+    !(await tab.run<boolean>(`(() => {
+    const dock = document.querySelector('.rq-dock__slot:not([hidden]) > .rq--docked');
+    return dock?.textContent.includes(${JSON.stringify(request.why)}) &&
+      dock.querySelector(${JSON.stringify(button)})?.getBoundingClientRect().height > 0 &&
+      dock.querySelector('.rq-dock__controls [aria-expanded="true"]') !== null;
+  })()`))
+  )
+    throw new Error("The approval did not arrive in the composer dock with its reason and controls");
+  if (shots) await tab.shot(join(shots, `${size}-approval-dm.png`));
+  if (!(await tab.run<boolean>(`window.__shift.click(${JSON.stringify(link)}, 'Feira do livro')`)))
+    throw new Error("The open DM did not link to the thread by name and card");
+  await tab.settle();
+  if (shots) await tab.shot(join(shots, `${size}-approval-thread.png`));
+  const card = `[data-message-id="${request.messageId}"] ${button}`;
+  if (
+    !(await tab.run<boolean>(`[...document.querySelectorAll(${JSON.stringify(card)})].some(el => {
+    const { top, bottom, height } = el.getBoundingClientRect();
+    return height > 0 && top >= 0 && bottom <= innerHeight;
+  })`))
+  )
+    throw new Error("The thread did not open on the requested approval");
+  await tab.navigate(dm);
+  await tab.settle();
+  if (!(await tab.run<boolean>(`window.__shift.click(${JSON.stringify(review)}, ${JSON.stringify(request.title)})`)))
+    throw new Error("The DM did not show the action for review");
+  await tab.settle();
+  if (shots) await tab.shot(join(shots, `${size}-approval-review.png`));
+  if ((await request.status()) !== "pending" || (await tab.run<string>("location.href")) !== dm)
+    throw new Error("Reviewing a request must leave the DM open and the decision pending");
+  if (!(await tab.run<boolean>(`window.__shift.click(${JSON.stringify(`.ap-dialog ${button}`)})`)))
+    throw new Error("The review did not open on the requested approval");
+  await tab.settle();
+  if ((await request.status()) !== "approved") throw new Error("The decision did not reach the server");
+  if (shots) await tab.shot(join(shots, `${size}-approval-decided.png`));
+  if (await tab.run<boolean>(`!!document.querySelector(${JSON.stringify(`${link}, ${review}`)})`))
+    throw new Error("The request is still shown in the DM after the decision");
+}
+
 /**
  * The screens, at one size: a channel opened cold, its thread, a DM, Equipe's Mudar IA opening and changing models,
  * Add account opening from Settings › Usage, Settings › Voice and the microphone's first press, older messages
@@ -863,7 +912,9 @@ async function screens(
     },
     shots,
   );
-  await measure("dm", () => tab.navigate(`${app}/org/${ids.orgId}/dm/agent/${ids.ninaId}`), shots);
+  const dm = `${app}/org/${ids.orgId}/dm/agent/${ids.ninaId}`;
+  await measure("dm", () => tab.navigate(dm), shots);
+  await threadApproval(tab, size.name, dm, ids);
   // Equipe › every agent picked › Mudar IA: the dialog opens on its preview, then the model goes Fable 5.2 → Haiku 5.5 →
   // Automático. Account, Model and Effort keep their place and size, and nothing under them moves.
   tab.at("change-ai");
@@ -1181,6 +1232,21 @@ async function main() {
     });
     try {
       const ids = await seed(t, "http://localhost:3999");
+      if (process.argv.includes("--thread-approval")) {
+        const origin = "http://localhost:3999";
+        const dm = `${origin}/org/${ids.orgId}/dm/agent/${ids.ninaId}`;
+        for (const size of SIZES) {
+          const tab = await openTab(browser, size, { cookies: ids.cookie, origin });
+          try {
+            await tab.navigate(dm);
+            await tab.settle();
+            await tab.guard(threadApproval(tab, size.name, dm, ids));
+          } finally {
+            await tab.close();
+          }
+        }
+        return;
+      }
       const results: Result[] = [];
       const scrolls: {
         size: string;

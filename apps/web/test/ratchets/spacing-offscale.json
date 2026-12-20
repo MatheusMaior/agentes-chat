@@ -77,7 +77,7 @@
   "apps/web/src/components/widgets/widgets.css": 12,
   "apps/web/src/components/wiki/vault.css": 19,
   "apps/web/src/components/workspace-mode.css": 1,
-  "apps/web/src/layout.css": 426,
+  "apps/web/src/layout.css": 412,
   "apps/web/src/over-pages.css": 1,
   "apps/web/src/pages/agent/brain/brain-dialog.css": 5,
   "apps/web/src/pages/approvals.css": 26,
@@ -104,6 +104,6 @@
   "apps/web/src/pages/threads.css": 7,
   "apps/web/src/pages/wiki.css": 84,
   "apps/web/src/responsive.css": 26,
-  "packages/ui/src/styles/components.css": 228,
+  "packages/ui/src/styles/components.css": 223,
   "packages/ui/src/styles/widgets.css": 47
 }

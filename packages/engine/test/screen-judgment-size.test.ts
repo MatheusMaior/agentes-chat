@@ -356,13 +356,41 @@ describe("which windows of a long page are asked", () => {
   test("words on every window count for little: the one window with the rare words is asked", async () => {
     const answer = "Order total 84.20 USD";
     const page = pageWith((i) => `row ${i + 1} of the archive`, "what is this for? the guide says", answer);
+    const judge = findingJudge(answer);
+    const found = await findInPage({ judge, ...ids, question: "what is the total for this order", observation: page });
+    // It answers there: the other five are never asked.
+    expect(judge.calls).toHaveLength(1);
+    expect(found).toMatchObject({ answered: "yes", searched: { lines: 200, of: 2000 } });
+    expect(found.text).toContain(answer);
+  });
+
+  test("the window with the most words doesn't answer: the rest are asked, and their answer comes back", async () => {
+    const answer = "Amount due 84.20 USD";
+    // 5 windows: the first has the question's words, the last the answer.
+    const lines = Array.from({ length: 1000 }, (_, i) => `- paragraph: row ${i + 1} of the archive`);
+    lines[50] = "- paragraph: the order total is shown at checkout";
+    lines[950] = `- paragraph: ${answer}`;
+    const judge = findingJudge(answer);
+    const found = await findInPage({ judge, ...ids, question: "the order total", observation: look(lines.join("\n")) });
+    expect(judge.calls).toHaveLength(5);
+    expect(found.answered).toBe("yes");
+    expect(found.text).toContain(answer);
+  });
+
+  test("no window has the question's words: every window goes at once", async () => {
+    const answer = "Amount due 84.20 USD";
+    // The answer is in the first window: asked first and alone, it would have been the only request.
+    const lines = Array.from({ length: 600 }, (_, i) => `- paragraph: row ${i + 1} of the archive`);
+    lines[50] = `- paragraph: ${answer}`;
+    const judge = findingJudge(answer);
     const found = await findInPage({
-      judge: findingJudge(answer),
+      judge,
       ...ids,
-      question: "what is the total for this order",
-      observation: page,
+      question: "quanto devo pagar?",
+      observation: look(lines.join("\n")),
     });
-    expect(found).toMatchObject({ answered: "yes", searched: { lines: 1200, of: 2000 } });
+    expect(judge.calls).toHaveLength(3);
+    expect(found.answered).toBe("yes");
     expect(found.text).toContain(answer);
   });
 

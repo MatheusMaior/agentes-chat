@@ -41,6 +41,56 @@
 }
 
 /*
+ * The agent at work, the conversation's last row (`.working-tail`), stands on its look's columns as a row with a face
+ * does (Confortável's and Esquerda's are its own). In Bolhas: its face in the bubbles' face column (28, the rows' 8 in),
+ * its words where the bubbles' words and the name over them start, past the bubbles' gap (8) and their words' inset
+ * (`--bubble-x`, 14), as a line with no bubble behind it does.
+ */
+.channel__messages[data-look="bubbles"] .working-tail {
+  --name-face: var(--bubble-face-size);
+  --working-tail-gap: calc(var(--space-2) + var(--space-3) + var(--space-1) / 2);
+  padding-inline: var(--space-2);
+  column-gap: var(--working-tail-gap);
+}
+/* A DM with no faces has no name's column to meet: its face on the bubbles' edge, its words as far past the face as
+   Confortável's (16 from its edge). */
+.channel__messages[data-look="bubbles"][data-faces="false"] .working-tail {
+  --working-tail-gap: calc(var(--space-3) + var(--space-1) / 2);
+}
+/* The code it runs opens as a card of the look: where a bubble beside its face would start, the bubbles' gap past it. */
+.channel__messages[data-look="bubbles"] .working-tail__code {
+  margin-inline-start: calc(var(--space-2) - var(--working-tail-gap));
+}
+/* In Compacta: the look's small face (18, drawn `xs` by `WorkingTail`) 8 before the text's column (`--msg-lead` past
+   the rows' 12), centred on the line, its words on that column. */
+.channel__messages[data-look="compact"] .working-tail {
+  --name-face: 18px;
+  padding-inline: calc(var(--space-3) + var(--msg-lead) - var(--space-2) - var(--name-face)) var(--space-3);
+  column-gap: var(--space-2);
+}
+.channel__messages[data-look="compact"] .working-tail__face {
+  height: var(--msg-line);
+}
+/* Its app's mark a step smaller on the small face, as far past its corner as a badge is: the large face's 16 tile and
+   11 logo in the same ratio. */
+.channel__messages[data-look="compact"] .working-tail__app {
+  right: -4px;
+  bottom: -4px;
+  width: 12px;
+  height: 12px;
+  border-radius: var(--radius-xs);
+}
+.channel__messages[data-look="compact"] .working-tail__app > :is(.connector-icon, .tool-logo),
+.channel__messages[data-look="compact"]
+  .working-tail__app
+  > .connector-icon
+  > :is(.connector-icon__mark, .connector-icon__img),
+.channel__messages[data-look="compact"] .working-tail__app > .tool-logo > svg {
+  width: 8px;
+  height: 8px;
+}
+
+/*
  * An event pill right under a bubble (stopped here, a request waiting or decided) is the bubble's tab: one piece with
  * it, in its color, no frame, on the bubble's edge. The kit joins their facing corners. What it holds keeps the
  * same room from both ends: its mark from the start, its last action's plate (or its sentence) from the end, the plate

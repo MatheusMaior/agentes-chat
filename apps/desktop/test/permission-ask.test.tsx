@@ -4,12 +4,14 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 setupDom();
 
 import type { PermissionNeed } from "@agenteschat/adapters/machine-protocol";
+import type { ControlOut } from "@agenteschat/adapters/runner-control";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { AppProvider } from "../src/app";
 import { allowSteps } from "../src/control/permissions";
 import { DesktopStore, pairedHomes } from "../src/control/store";
+import { acmeSeed, FakeRunner } from "../src/dev/fake-runner";
 import { createFakeHost, type FakeHost } from "../src/host/fake";
 import { createDesktopI18n } from "../src/i18n";
 import { ToastProvider } from "../src/ui/Toast";
@@ -65,6 +67,27 @@ const button = (el: HTMLElement, text: string) =>
   [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === text);
 const buttons = (el: HTMLElement) => [...el.querySelectorAll("button")].map((b) => b.textContent);
 const firstRunner = (host: FakeHost) => [...host.runners.values()][0];
+
+test("a permission event in the simulator is newer than a status reply still in flight", async () => {
+  const lines: ControlOut[] = [];
+  const runner = new FakeRunner(
+    "home",
+    acmeSeed(),
+    (line) => lines.push(JSON.parse(line)),
+    () => 0,
+  );
+  try {
+    runner.handle(JSON.stringify({ type: "status", id: "initial" }));
+    runner.setPermissions([need("disk", "ls ~/Desktop")]);
+    await until(() => lines.length === 2);
+    expect(lines.find((line) => line.type === "reply")).toMatchObject({ data: { seq: 1, permissions: [] } });
+    expect(lines.find((line) => line.type === "event")).toMatchObject({
+      event: { status: { seq: 2, permissions: [{ permission: "disk" }] } },
+    });
+  } finally {
+    runner.stop();
+  }
+});
 
 test("Full Disk Access an agent's command waits on: what, why, who asked, one button; on when back, the wait ends", () =>
   sheet(async (el, host) => {

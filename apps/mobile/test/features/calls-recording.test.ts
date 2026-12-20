@@ -59,7 +59,7 @@ describe("liveRecordingOf", () => {
 
 describe("recordingEventOf", () => {
   test("reads the event and ignores anything else", () => {
-    expect(recordingEventOf(event())?.by).toBe("u-ana");
+    expect(recordingEventOf(event())?.by).toEqual({ kind: "person", id: "u-ana" });
     expect(recordingEventOf(event({ by: null, reason: "call_ended" }))?.reason).toBe("call_ended");
     expect(recordingEventOf({ type: "call.ringing", callId: "c1" })).toBeNull();
     expect(recordingEventOf(event({ recording: { id: "r1" } }))).toBeNull();
@@ -84,6 +84,10 @@ describe("recordingNotice", () => {
   test("a stop says who, or why when nobody pressed it", () => {
     expect(recordingNotice(of({ change: "stopped", reason: "person" }), "u-ana").key).toBe("youStopped");
     expect(recordingNotice(of({ change: "stopped", reason: "person" }), "u-bo").key).toBe("stopped");
+    // An agent a person asked aloud started or stopped it: named, even to the person who asked.
+    const agent = { by: { kind: "agent", id: "u-ana" } };
+    expect(recordingNotice(of(agent), "u-ana")).toMatchObject({ key: "started", named: true });
+    expect(recordingNotice(of({ ...agent, change: "stopped", reason: "person" }), "u-ana").key).toBe("stopped");
     expect(recordingNotice(of({ change: "stopped", by: null, reason: "call_ended" }), "u-bo").key).toBe("callEnded");
     expect(recordingNotice(of({ change: "stopped", by: null, reason: "max_length" }), "u-bo").key).toBe("limit");
     expect(recordingNotice(of({ change: "stopped", by: null, reason: "recorder" }), "u-bo")).toMatchObject({
@@ -130,6 +134,11 @@ describe("callRecordingOf", () => {
       state: "ready",
       artifactId: "a1",
       by: { id: "u-ana", name: "Ana" },
+    });
+    expect(callRecordingOf({ callRecording: card({ by: { kind: "agent", id: "a-ada", name: "Ada" } }) })?.by).toEqual({
+      kind: "agent",
+      id: "a-ada",
+      name: "Ada",
     });
     expect(callRecordingOf({ callRecording: card({ recordingId: 3 }) })).toBeNull();
     expect(callRecordingOf({ callRecap: {} })).toBeNull();

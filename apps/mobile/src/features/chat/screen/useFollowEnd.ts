@@ -1,8 +1,8 @@
-import { useWaitingOnMe } from "@agenteschat/client";
 import { opensAtLastRead } from "@agenteschat/client/lib/chat-look";
+import { useConversationWaits } from "@agenteschat/client/lib/conversation-waits";
 import { answerIds, shownWhole } from "@agenteschat/client/lib/message-length";
 import { lastPostedId } from "@agenteschat/client/lib/timeline";
-import { waitingAway, waitingOpen } from "@agenteschat/client/lib/waiting";
+import { type ConversationWait, waitingOpen } from "@agenteschat/client/lib/waiting";
 import type { LegendListRef } from "@legendapp/list/react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Platform } from "react-native";
@@ -77,6 +77,8 @@ export function useFollowEnd({
     | "org"
     | "peeking"
     | "rowLook"
+    | "roster"
+    | "thread"
     | "top"
     | "toLatest"
     | "unlisted"
@@ -251,23 +253,21 @@ export function useFollowEnd({
   );
   // The same function whatever the rows: the line above the composer isn't drawn again by each message.
   const seeAsk = useLatest(() => void holdAt(awayAsk?.ask.messageId));
-  // What waits on me here with its card not loaded (older, or in a thread): the line counts it and opens the oldest.
-  const waitingOnMe = useWaitingOnMe(orgId).data?.items;
-  const waitingHere = useMemo(
-    () =>
-      waitingAway(
-        waitingOnMe,
-        channelId,
-        threadId ?? null,
-        new Set(rows.flatMap((r) => (r.kind === "message" ? [r.message.id] : []))),
-      ),
-    [waitingOnMe, channelId, threadId, rows],
-  );
+  // Requests without a loaded card, here or from one of the agents in this conversation.
+  const loaded = useMemo(() => new Set(rows.flatMap((r) => (r.kind === "message" ? [r.message.id] : []))), [rows]);
+  const { waitingHere, approvalsAway } = useConversationWaits(orgId, {
+    channelId,
+    threadId,
+    loaded,
+    members: data.roster.data,
+    thread: data.thread.data,
+    dmAgentId: dm?.with.type === "agent" ? dm.with.id : undefined,
+  });
   const waitingFirst = awayAsk ? undefined : waitingHere[0];
-  const seeWaiting = useCallback(() => {
-    const href = waitingFirst && notificationHref(waitingOpen(waitingFirst));
+  const seeWaiting = useCallback((item: ConversationWait) => {
+    const href = notificationHref(waitingOpen(item));
     if (href) router.push(href);
-  }, [waitingFirst]);
+  }, []);
 
   // Rows that arrive at the bottom while the screen is open rise in; older pages, the first load and what the server
   // sends right after opening (messages written before it opened, `arrivesNow`) don't.
@@ -342,6 +342,7 @@ export function useFollowEnd({
     unseen,
     waitingFirst,
     waitingHere,
+    approvalsAway,
   };
 }
 

@@ -14,8 +14,8 @@
   position: relative;
   /* Behind the composer, which comes up over the tray's last 26. */
   z-index: -1;
-  /* Narrower than the composer: a tray tucked behind it, never a second field as wide as it. */
-  margin-inline: var(--space-6);
+  /* Follow the field's inset. At phone widths this leaves room for the source and all three controls. */
+  margin-inline: var(--composer-side, var(--space-6));
 }
 /* Pulled up by the composer, not pushed down by the tray: a read-only notice in its place leaves the tray whole. */
 .rq-dock--on ~ [data-docked-field] {

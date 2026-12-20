@@ -4,6 +4,7 @@ import { constants } from "node:os";
 import path from "node:path";
 import type { MachineReplies } from "@agenteschat/adapters/machine-protocol";
 import { ConsoleDecoder, consoleText } from "./console-text";
+import { windowsPython } from "./executors";
 
 /** Kept per stream (head and tail when larger). */
 export const MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
@@ -99,9 +100,18 @@ export interface ExecOptions {
   endGroup?: boolean;
 }
 
-/** The platform shell, the way Node's own `shell: true` does it. */
-export function shellCommand(command: string): { file: string; args: string[]; verbatim: boolean } {
-  if (process.platform === "win32") {
+/** Use the Python detected at setup for run_code's own script. Leave user shell commands as written. */
+export function shellCommand(
+  command: string,
+  platform: NodeJS.Platform = process.platform,
+  python: () => string | null = windowsPython,
+): { file: string; args: string[]; verbatim: boolean } {
+  if (platform === "win32") {
+    const script = /^python3 ((?:\.\.\/)*\.agentes\/run-\d+\.py)$/.exec(command)?.[1];
+    if (script) {
+      const file = python();
+      if (file) return { file, args: [script], verbatim: false };
+    }
     return { file: process.env.ComSpec || "cmd.exe", args: ["/d", "/s", "/c", `"${command}"`], verbatim: true };
   }
   return { file: "/bin/sh", args: ["-c", command], verbatim: false };

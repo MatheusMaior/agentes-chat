@@ -145,7 +145,7 @@ describe("asking to talk to an agent that doesn't answer you", () => {
     expect(await decideTalkAsk(deps(), f.owner.id, f.org.id, asked.id, "denied")).toMatchObject({ status: "denied" });
   });
 
-  test("a plan that answers only its owner, switched on after the ask, refuses Responder esta vez", async () => {
+  test("a plan that answers only its owner never refuses Responder esta vez: the run asks the plan's owner", async () => {
     const { bia, sent } = await world();
     const asked = await ask(bia.id, sent.id);
     const { machineId } = await pairMachine(deps(), f.owner.id, f.org.id, { protocol: ACCOUNTS_PROTOCOL });
@@ -164,9 +164,7 @@ describe("asking to talk to an agent that doesn't answer you", () => {
       .update(schema.agents)
       .set({ brain: "claude_code", brainAccountId: plan })
       .where(eq(schema.agents.id, f.agent.id));
-    await expect(decideTalkAsk(deps(), f.owner.id, f.org.id, asked.id, "once")).rejects.toMatchObject({
-      code: "audience.plan_owner_only",
-    });
-    expect(await runsOf(sent.id)).toEqual([]);
+    expect(await decideTalkAsk(deps(), f.owner.id, f.org.id, asked.id, "once")).toMatchObject({ status: "once" });
+    expect(await runsOf(sent.id)).toHaveLength(1);
   });
 });

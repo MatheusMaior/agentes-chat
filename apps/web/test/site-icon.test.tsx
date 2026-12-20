@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, expect, jest, test } from "bun:test";
+import { afterEach, beforeAll, beforeEach, expect, jest, test } from "bun:test";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
@@ -11,9 +11,18 @@ beforeAll(async () => {
   await import("@agenteschat/adapters/site-domain");
   await Bun.sleep(1);
 });
+// happy-dom loads no picture, so each one reads as done with no size, as a failed one does: here they are on their way.
+let complete: PropertyDescriptor | undefined;
+const loading = (done: boolean) =>
+  Object.defineProperty(window.HTMLImageElement.prototype, "complete", { configurable: true, get: () => done });
+beforeEach(() => {
+  complete = Object.getOwnPropertyDescriptor(window.HTMLImageElement.prototype, "complete");
+  loading(false);
+});
 afterEach(() => {
   cleanup();
   jest.useRealTimers();
+  if (complete) Object.defineProperty(window.HTMLImageElement.prototype, "complete", complete);
 });
 
 const wait = (ms: number) => act(() => void jest.advanceTimersByTime(ms));
@@ -55,4 +64,12 @@ test("a site with no icon: two more asks, then its letter for good", async () =>
   await wait(60_000);
   expect(img()).toBeNull();
   expect(letter()).toBe("s");
+});
+
+test("an icon that failed before React put it on the page: the fallback all the same, never a broken picture", () => {
+  // Done with no size: its error came while the conversation was drawn in the background, and React dropped it.
+  loading(true);
+  const { container } = render(<SiteIcon host="news.example.co.uk" fallback={<i className="globe" />} />);
+  expect(container.querySelector("img")).toBeNull();
+  expect(container.querySelector(".globe")).not.toBeNull();
 });

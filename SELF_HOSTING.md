@@ -113,8 +113,10 @@ gets the computer ready, then hands over to the setup: on Linux, Docker (with Do
 once you say yes, or started with `systemctl` when it's stopped) and the Compose plugin; on a Mac,
 the Docker Desktop, OrbStack or Colima it finds, started when it isn't running, or Colima with its
 `docker` command and Compose installed with Homebrew (Homebrew first when it's missing), each once
-you say yes (`--yes` doesn't ask); and a pinned Bun (in `.runtime`) to run the setup with. Downloads are HTTPS, and the
-pinned ones are checked against the SHA-256 in the script before anything runs them. Without root,
+you say yes (`--yes` doesn't ask), and a pinned Bun (in `.runtime`) to run the setup with. On a minimal
+Linux server with neither `unzip` nor Python 3, the installer offers to install `unzip` with apt as
+root (`--yes` accepts). Downloads are HTTPS, and the pinned ones are checked against the SHA-256
+in the script before anything runs them. Without root,
 it runs itself again with `sudo` before anything else when it has no access to Docker, or for
 `--computer yes` on Linux (the agents' computer needs root there), and a download cut short runs
 nothing. To read it before it runs:
@@ -396,7 +398,7 @@ curl -fsSL https://agentes.chat/install | AGENTES_SETUP_TAILSCALE_KEY='tskey-cli
   two yes/no questions take their defaults. The server becomes its agents' computer where it can be
   (on Linux as root, with systemd built with `BPF_FRAMEWORK`, apt-get and 4 GB of memory or more, in simple
   mode where systemd lacks `BPF_FRAMEWORK`, and on a Mac; `--computer no` says otherwise), what the agents
-  need there is installed when missing (`--requirements none` says otherwise), and the usage statistics are
+  need there is installed when missing (`--requirements none` skips optional programs), and the usage statistics are
   on (`--telemetry off` says otherwise).
 - stdout is one JSON object, and progress goes to stderr. Exit code 0: done; 1: a check failed;
   2: a wrong option.
@@ -465,6 +467,7 @@ A failure names the check, what happened and the fix:
 | `app.config` | The app refused a value in `.env` | The values `error` names. |
 | `app.health`, `tailscale.timeout` | Something didn't answer in time (`--timeout`, 300 s by default) | `docker compose logs agentes`, or `tailscale`. |
 | `computer` | `--computer yes` on a machine that can't be the agents' computer, said before Docker or any question: sign-up is open, a provisioner gives workspaces their computers, no root or no systemd on Linux, or it's already connected as a computer. Or one of the first two was turned on after a yes, and agentes.chat won't start with the token | What `fix` says, or `--computer no`. |
+| `computer.requirements` | The app is up, but some programs for the agents failed to install. | Check the installer output. Run the setup in the same directory with the `--requirements` list in `fix`. The JSON result keeps `url` and lists the groups still missing in `missingRequirements`. |
 | `computer.install`, `computer.off`, `computer.token` | The agents' computer didn't install or wasn't accepted (agentes.chat itself is up, and the result still has `url` and `appLink`) | What `fix` says, then the same command again. Its log shows its state: `journalctl -u agentes-runner` on Linux, `~/.agentes-runner/runner.log` on a Mac. On any computer you connected, `agentes-runner doctor` lists what it gives agents (connections, agent apps, toolchains, phones) and what needs you, and waits there until each is fixed. |
 
 </details>
@@ -661,7 +664,7 @@ the Tailscale you installed, or uses an address of your own instead (below).
 
 **From the desktop app** (macOS, Windows and Linux). On its first screen, under **Other ways to use it**,
 click **Run free on this Mac** (this PC on Windows, this computer on Linux). On Windows the folder is
-`%USERPROFILE%\.agentes`. Three steps, all in the app's one window:
+`%USERPROFILE%\.agentes`. The app asks up to three questions in the same window.
 
 1. **Who will be the owner?** Your name and email (your team sees it). **Send anonymous usage
    statistics** is on (it writes `TELEMETRY` in `~/.agentes/.env`).
@@ -679,9 +682,23 @@ click **Run free on this Mac** (this PC on Windows, this computer on Linux). On 
      path. The app checks that it leads to this very server before and after moving `PUBLIC_URL` to
      it, and says why when it doesn't (not https, doesn't open, another server, an error).
 
-It then prepares the folder and the database (the first time takes a little longer), starts it,
-creates your owner account, makes this computer your agents' computer and opens agentes.chat, signed
-in; with the phone and the team, it ends with the phone's QR code. The window on this computer always
+On the first run, **What should we install for your agents?** lists only what still needs installing.
+You can select a browser, Claude Code, Codex, developer tools (Git, ripgrep, Python 3 and Node.js) and,
+on Linux, a virtual desktop (TigerVNC and XFCE). Clear any selection or choose **Do it later**.
+When everything is already available, the app skips this screen.
+
+- The app uses Homebrew on macOS, WinGet on Windows or APT on Debian and Ubuntu for system packages.
+  The system may ask for permission. If Linux can't ask graphically, copy the command and run it in
+  your terminal. Then choose **Check again**.
+- The app checks each installation. If something fails, retry the remaining items or continue without
+  them. In **Settings › This Mac › Folders and tools**, **Install for me** works even before connecting
+  a workspace. Each download leaves existing permissions and accounts alone. Once connected, use the
+  switches there to allow the browser, coding programs or the Linux virtual desktop. A coding program
+  may still need a sign-in. An agent's first use can also fetch a missing browser or coding program.
+
+The app then prepares the folder and database, starts the server, creates your owner account and
+checks that the server accepts this computer for agents. If this fails, the setup shows the failed
+step and offers **Try again**. With the phone and the team, it ends with the phone's QR code. The window on this computer always
 opens it at `http://127.0.0.1:<PORT>`, so an outage of Tailscale or of your tunnel never locks you out
 here; the phone, the team and the links the site hands out use the address for people (`PUBLIC_URL`).
 
@@ -1075,6 +1092,8 @@ except one a sign-in provider confirmed, which needs email to change.
 **Voice messages on this computer, from Settings.** On a computer with 8 GB of memory and 2 GB free (a container's limit counts), **Settings › Voice › Download and turn on** fetches `agentes-speech` (`tools/speech-helper`, Parakeet and Whisper tiny on sherpa-onnx, about 740 MB) from this project's GitHub release, checks every file's sha256, and runs it on 127.0.0.1 as the `local` engine: no Docker service and no Python. It keeps its files beside `FILES_DIR` (`~/.agentes/speech`, or the `speech-local` volume at `/data/speech`), resumes a stopped download, frees its memory after 10 idle minutes and starts again once if it stops. Its models' licenses are in `tools/speech-helper/NOTICE` (Parakeet: CC BY 4.0).
 
 **Voice messages on this machine.** The `speech` profile runs NVIDIA's Parakeet on this server, as agentes.chat's Cloud does: add `speech` to `COMPOSE_PROFILES` and set `LOCAL_SPEECH_URL=http://speech:8000/v1`, then `docker compose up -d`. The first pull is about 1 GB, its models included; once it has started, it needs no internet, and its network reaches only the app. Parakeet knows 25 European languages and picks the one spoken, once a language guess gives them together at least `SPEECH_LANGUAGE_MIN` (0.7); another language, an unsure guess, a recording it hears no words in, or one that arrives when every worker is taken, goes to the next engine at once, so give it one: `SPEECH_ENGINES=local,deepinfra` with `DEEPINFRA_API_KEY`, for example. Without one, a recording in another language goes out as audio with no words, and a busy server's wait for the job's retries; `SPEECH_LANGUAGE_MIN=0` then gives Parakeet every recording, unsure ones included. By default it takes up to 4 CPUs and 4 GB of memory (`SPEECH_CPUS`, `SPEECH_MEMORY`; Docker refuses more CPUs than the machine has, so set `SPEECH_CPUS=2` on a 2-CPU server), runs 2 recordings at once on 2 threads each (`SPEECH_WORKERS`, `SPEECH_THREADS`) and lets 4 more wait up to 3 seconds each (`SPEECH_QUEUE`, `SPEECH_WAIT_SECONDS`); a short note takes a few seconds. `LOCAL_SPEECH_API_KEY`, when set, is the key both sides use. The service runs `ghcr.io/agentes-chat/speech`, published with each release under the app's tags, and `AGENTES_SPEECH_IMAGE` holds a version; from a checkout, `docker build -t agentes-speech:local deploy/speech` builds it (downloading the models from Hugging Face), with `AGENTES_SPEECH_IMAGE=agentes-speech:local`.
+
+**Calls.** Voice and video calls, with people and with agents, need a voice service: it carries the calls' audio and video, hears what is said and gives agents their voices. agentes.chat Cloud provides it; this project doesn't include one. Without `VOICE_SERVICE_URL`, `VOICE_SERVICE_TOKEN` and `VOICE_BRIDGE_TOKEN` (all three or none) a self-hosted server has no calls, and the apps show no call button. The protocol a voice service speaks is in `docs/adr/0298-calls.md`.
 
 Recordings are kept with your files, outside the Drive, for `VOICE_RETENTION_DAYS` (90 by default; 0 keeps them forever). A daily sweep then deletes the audio; the message and its words stay for agents and search, and the player says the recording is gone.
 
@@ -1547,11 +1566,40 @@ your organization. Then it installs a background service
 `--dir <folder>` (where agents work, default `~/agentes`), `--name <name>`, `--no-exec` (files only,
 no commands) and `--no-service`.
 
-That computer runs the commands agents execute, the browser they drive (the computer's own Google
-Chrome, which must be installed there: get it from google.com/chrome; it keeps itself up to date, and
-each agent uses a profile of its own, never yours), and Claude Code, Codex, Cursor's, OpenCode's, xAI's Grok
-Build, Google's Antigravity CLI or Cognition's Devin CLI when an agent thinks with a subscription signed in there (OpenCode's free models need no sign-in at all).
-Install the ones you want on that computer, as the user that runs the runner: Cursor's with
+**Give your agents a desktop.** Out of the box an agent on a connected computer has its browser, which
+you watch and take control of from its page. A desktop of its own (a whole screen with its browser,
+files and a terminal, that you watch live and take control of) takes one more step, by system:
+
+- **Linux, x64 or ARM (arm64), Debian or Ubuntu.** In the desktop app, open **Settings › This computer ›
+  Folders and tools**. Next to **Virtual desktop for agents**, choose **Install for me** or copy the
+  command if prompted. After connecting your workspace, turn the switch on.
+  For a terminal install, run the commands below. Put `sudo` before `agentes-runner` in system mode.
+
+  ```sh
+  curl -fsSL https://chat.example.com/api/machines/install.sh | sudo sh -s -- --requirements desktop
+  agentes-runner tools enable desktop terminal
+  ```
+
+  The first line installs only the packages (TigerVNC, XFCE and fonts, the same on x64 and ARM) and
+  leaves the runner as it is. The server setup includes them in system mode (`--system --desktop`).
+  Within a minute the computer tells your server, and the agent's page shows its screen. The
+  computer's page in **Settings › Devices** says what is still missing there, with the command to
+  copy, and `agentes-runner status` says it on the computer. On other distributions, install the
+  packages listed under Desktops and terminal (below) with their own names.
+- **macOS and Windows.** Agents get no desktop of their own there: they work in their browser, which
+  you watch and take control of. For a desktop, connect a Linux VM instead (UTM, Parallels or
+  OrbStack on a Mac, Hyper-V or VirtualBox on Windows, ARM or x64 to match the computer)
+  and follow the Linux step inside it.
+
+The details (memory, the look, who may take control) are under **Desktops and terminal (Linux)** below.
+
+The computer runs the agents' commands and their browser. Each agent uses a profile of its own.
+The desktop app can download Chrome for Testing when it finds no compatible browser. In **Folders
+and tools**, you can also install the coding programs available for your platform.
+These include Claude Code, Codex, Cursor CLI, OpenCode, xAI's Grok Build, Google's Antigravity CLI and
+Cognition's Devin CLI. Sign in to the subscription you want your agents to use. OpenCode's free models
+need no sign-in.
+To install them by hand, use the same account that runs the runner. Install Cursor's with
 `curl https://cursor.com/install -fsS | bash` (it lands in `~/.local/bin`, which the runner looks in
 even when its service's PATH lacks it), OpenCode's with `npm install -g opencode-ai@1.19.5`, Grok Build with
 `curl -fsSL https://x.ai/cli/install.sh | bash` (it puts `grok` in `~/.local/bin` too; agents think with it only
@@ -1847,11 +1895,11 @@ Mac and Windows computers get no agents' desktops: the agent's browser runs head
 shows it live. A Mac connected with the command above opens terminals
 (`agentes-runner tools enable terminal`); the desktop app doesn't have them yet.
 
-**Codex on Windows.** Codex runs on Windows itself, on a PC connected with the desktop app's **Use this PC**:
-no WSL. Install it as the Windows user that runs the app, with `npm install -g @openai/codex` (or OpenAI's
-installer), so `codex` is on that user's PATH; the app looks at the PATH again each time, so it needs no
-restart. The app can install Claude Code there for you, but not Codex. Then sign in to ChatGPT in
-**Settings → AI and usage**. What differs from Linux and macOS:
+**Codex on Windows.** Codex runs directly on Windows without WSL. In the desktop app, go to
+**Settings › This PC › Folders and tools** and choose **Install for me** next to **Codex**.
+You can also use OpenAI's installer or run `npm install -g @openai/codex` as the Windows user that
+runs the app, then choose **Check again**. Once the PC is connected, sign in to ChatGPT in
+**Settings → AI and usage**. Windows has a few differences from Linux and macOS.
 
 - Every turn that can run commands runs isolated, and how well depends on the Windows:
   - **Windows 11 24H2 with the August 2026 update** (build 26100.9278 or newer, `winver` shows yours) runs
@@ -1944,19 +1992,37 @@ every workspace its computer (`MACHINE_PROVISIONING=external`), since the server
 token then; on Linux without root or systemd; inside the image; and on a machine already connected as
 a computer, whose connection stays as it is.
 
-**What the agents need there.** On Linux the setup then checks what the agents use on that machine:
-their browser (Google Chrome, or Chromium on ARM, where Google makes none), the packages for their
-screens (Xtigervnc and XFCE), Claude Code and Codex. It says what's there and asks about each one missing,
-yes by default (`--requirements all`, `none` or a list such as `browser,claude` answers for all; without
-a terminal, yes). System mode's installer brings the browser and the screens itself, so only Claude Code
-and Codex are asked about there. It installs them as root with the computers' installer
-(`curl -fsSL http://127.0.0.1:3000/api/machines/install.sh | sh -s -- --requirements browser,desktop,claude,codex`,
-which also works by hand): Chromium from Debian's apt, or Ubuntu's snap where apt has none; Claude Code
-with Anthropic's installer, copied to `/usr/local/bin`; Codex's whole package from the latest release
-of OpenAI's `codex` on GitHub, in `/usr/local/lib/codex`, linked from `/usr/local/bin`. Running the
-setup again installs nothing that's there; Claude Code and Codex update themselves where they can, or
-with that command. A Codex an earlier setup installed as its lone binary can't run code mode (its
-agents fail on a missing `codex-code-mode-host`): `--requirements codex` installs it again, whole.
+**What the agents need there.** On a Linux server, the setup lists the missing programs. Press Enter
+once to install them all, choose them individually or skip the optional programs. Without a terminal
+it takes the defaults. Use `--requirements all`, `--requirements none` or a comma-separated list such as
+`--requirements desktop,tools` to answer in advance.
+
+| Group | What the setup prepares |
+| --- | --- |
+| `browser` | Google Chrome, or on ARM Chromium from Debian's apt or Ubuntu's snap. |
+| `desktop` | TigerVNC (the Xvnc server is called `Xtigervnc`), XFCE, the file manager and terminal. The runner starts a screen when needed. |
+| `claude` | Claude Code from Anthropic's installer, copied to `/usr/local/bin`. |
+| `codex` | The latest Codex release from OpenAI's GitHub, including its helpers, in `/usr/local/lib/codex` and linked from `/usr/local/bin`. |
+| `tools` | Git, ripgrep (`rg`), Python 3 and Node.js (`node`) from apt, when agents can run commands. |
+| `desktop-use` | The extra packages for agents to read and control apps, when commands are on and each agent has its own user. The permissions above still apply. |
+
+In system mode the service installer brings the browser and screens with it, even when you skip the
+optional programs. In simple mode the setup offers the browser and screens too. People can watch and
+take control, but agents sharing one Linux user can't drive desktop apps themselves. On a Mac the
+setup offers just the two coding CLIs.
+
+The setup checks the programs again after installation. If anything is missing, the result keeps
+the chat address and names the groups to retry. Run the setup again as root in the same directory.
+It can repair an incomplete screen or an older Codex that lacks `codex-code-mode-host` without
+restarting a healthy, up-to-date runner. If a simple-mode runner fell back to Node.js, choosing
+`desktop` also retries Bun and restarts the service. Screens and terminals need Bun 1.3.5 or newer.
+If you started the containers yourself, use `--computer yes` to set up the host.
+To install just the programs on an existing computer, you can also run its installer
+directly (replace 3000 with `HOST_PORT` if you changed it).
+
+```sh
+curl -fsSL http://127.0.0.1:3000/api/machines/install.sh | sudo sh -s -- --requirements browser,desktop,claude,codex,tools
+```
 
 By hand on Linux (a server set up before, say): set a token in `.env` and give the same one to the
 agents' computer, as root, in the folder with `.env` (3000 is the app's port, `HOST_PORT` if you

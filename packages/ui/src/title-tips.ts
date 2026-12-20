@@ -27,6 +27,16 @@ const FIELDS = "input, textarea, select, [contenteditable]";
 const WHOLE = "[data-tip-whole]";
 
 /**
+ * How much taller than its box words may be and still be whole: a glyph's overhang, such as a descender past a tight
+ * line (the sidebar's 15.5px workspace name on its 18px line, by 3px), never a line of its own. Half a line.
+ */
+function overhang(part: HTMLElement): number {
+  const style = getComputedStyle(part);
+  const line = Number.parseFloat(style.lineHeight) || Number.parseFloat(style.fontSize) * 1.2;
+  return Math.max(2, Number.isFinite(line) ? line / 2 : 0);
+}
+
+/**
  * The words of `el` that its box cuts (wider or taller than shown, a screen reader's clipped name too), whole and in
  * order, each once. Not those of a source inside it (a row's button says its own), nor those not laid out at all.
  */
@@ -35,7 +45,8 @@ function cutWords(el: HTMLElement, selector: string): string[] {
   for (const part of el.querySelectorAll<HTMLElement>(selector)) {
     if (part.parentElement?.closest(SOURCES) !== el || part.getClientRects().length === 0) continue;
     // Taller only by a glyph's overhang is whole; a shorter form of its words in its place (`data-tip-cut`) is cut.
-    const over = part.scrollWidth > part.clientWidth || part.scrollHeight > part.clientHeight + 2;
+    const taller = part.scrollHeight - part.clientHeight;
+    const over = part.scrollWidth > part.clientWidth || (taller > 2 && taller > overhang(part));
     if (!over && !part.hasAttribute("data-tip-cut")) continue;
     const words = (part.getAttribute("data-tip-whole") || part.textContent || "").trim();
     if (words && !out.some((w) => w.includes(words))) out.push(words);

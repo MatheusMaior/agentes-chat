@@ -223,6 +223,8 @@ export type LiveWork =
       phoneId?: string;
       /** What it wrote before this call (`agent.tool`'s `said`): the live trail quotes it above the call's line. */
       said?: string;
+      /** Automatic browser verification's attempt id, never a token or provider response body. */
+      captchaAttemptId?: string;
       /** A call of the computer brain's own in a code session (`agent.step`, ADR 0215): its line, as in a terminal. */
       cli?: CliLine;
       /**
@@ -333,10 +335,21 @@ export interface AgentToolEvent {
   requestId?: string | null;
   /** On the end of a call that reached a phone (ADR 0215 §18): which phone, for a code session to show it. */
   phoneId?: string | null;
+  /** Automatic verification attempt id. No tokens or provider response bodies cross this event boundary. */
+  captchaAttemptId?: string | null;
 }
 
 /** What an `agent.tool` end tells of its call. */
-type CallEndFields = "failed" | "slip" | "held" | "why" | "refusal" | "requestId" | "autoApproved" | "phoneId";
+type CallEndFields =
+  | "failed"
+  | "slip"
+  | "held"
+  | "why"
+  | "refusal"
+  | "requestId"
+  | "autoApproved"
+  | "phoneId"
+  | "captchaAttemptId";
 
 /** A computer brain's own call (Claude Code's Read, Codex's shell) that ended with no `agent.tool`: its step line. */
 export interface AgentStepEvent {
@@ -635,6 +648,7 @@ function applyEvent(state: StreamsState, event: StreamEvent): StreamsState {
             ...(event.service ? { service: event.service } : {}),
             ...(event.serviceIcon ? { serviceIcon: event.serviceIcon } : {}),
             detail: event.detail ?? null,
+            ...(event.captchaAttemptId ? { captchaAttemptId: event.captchaAttemptId } : {}),
             code: event.code ?? null,
             ...(event.command ? { command: event.command } : {}),
             output: [],

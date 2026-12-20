@@ -16,7 +16,10 @@ import {
   claudeRouteAnswer,
   claudeRouteArgs,
   codexRouteArgs,
+  type IdleCli,
+  idleCliCandidate,
   newestLuna,
+  reclaimIdleCli,
   routeWithPlan,
 } from "../../runner/brain-route";
 import { windowsShell } from "../../runner/executors";
@@ -399,4 +402,30 @@ test("the handler: the machine's Claude Code switch decides, and a route needs i
   expect(await errorCode(() => handleRequest(off, req, scope))).toBe("not_allowed");
   const on = { workspaceReal: ws, exec: true, token: "t" };
   expect(await errorCode(() => handleRequest(on, { ...req, agent: undefined }, scope))).toBe("bad_request");
+});
+
+test("short of memory: an idle Claude Code closes first, then a Codex app-server, the waiting turn's own Claude Code last", async () => {
+  const closed: string[] = [];
+  const clis = (name: string, idle: IdleCli[]) => ({
+    idleCandidate: () => idle[0] ?? null,
+    reclaimIdle: async () => {
+      if (!idle.shift()) return false;
+      closed.push(name);
+      return true;
+    },
+  });
+  const claude = clis("claude", [
+    { since: 5, spare: false },
+    { since: 9, spare: true },
+  ]);
+  const codex = clis("codex", [{ since: 1, spare: false, codex: true }]);
+  expect(idleCliCandidate(claude, codex)).toEqual({ since: 5, spare: false });
+  expect(await reclaimIdleCli(claude, codex)).toBe(true);
+  expect(idleCliCandidate(claude, codex)).toEqual({ since: 1, spare: false, codex: true });
+  expect(await reclaimIdleCli(claude, codex)).toBe(true);
+  expect(idleCliCandidate(claude, codex)).toEqual({ since: 9, spare: true });
+  expect(await reclaimIdleCli(claude, codex)).toBe(true);
+  expect(idleCliCandidate(claude, codex)).toBeNull();
+  expect(await reclaimIdleCli(claude, codex)).toBe(false);
+  expect(closed).toEqual(["claude", "codex", "claude"]);
 });

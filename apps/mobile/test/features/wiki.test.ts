@@ -165,4 +165,11 @@ describe("the title once", () => {
     expect(withoutTitleHeading("# Other\nText", "Product")).toBe("# Other\nText");
     expect(withoutTitleHeading("Intro\n# Product", "Product")).toBe("Intro\n# Product");
   });
+
+  test("a very long first line is read in linear time", () => {
+    const body = `# a${"\t".repeat(100_000)}a\nText`;
+    const started = performance.now();
+    expect(withoutTitleHeading(body, "Product")).toBe(body);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
 });

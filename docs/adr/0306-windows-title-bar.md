@@ -56,3 +56,8 @@ server) gets the system's bar back, never a window without buttons.
 The catalog pictures the bar and its states on Windows in Chrome. Three things only a Windows build shows, checked on a
 build of the Desktop workflow: where Snap Layouts open over the middle button, the 1pt line Windows 10 draws along the
 top of a window with no frame of the system's, and the buttons' size at the system's scale and the app's zoom.
+
+## Addendum (2026-12-17): no `--window-corner`
+
+The workspace menu that floated over the whole window became a dropdown (ADR 0154, addendum of 2026-12-17), and
+nothing else floats in the window's top right corner: `--window-corner` (decision 8) is gone. `--window-top` stays.

@@ -107,6 +107,14 @@ describe("the list of shots", () => {
     expect(runs.filter((w, i) => runs.indexOf(w) !== i)).toEqual([]);
   });
 
+  test("each first-run sequence starts on the page the app opens on a cold launch", () => {
+    const steps = shots.filter((s) => s.area === "Onboarding" && s.screen === "First run");
+    // Give every step a chance to land on a separate emulator, regardless of the rest of the catalog.
+    const parts = steps.map((_, i) => shardOf(steps, i + 1, steps.length));
+    const starts = parts.filter((part) => part.length).map(([first]) => first?.path);
+    expect(starts).toEqual(["/onboarding", "/onboarding/area"]);
+  });
+
   test("a glob narrows it by id or by title", () => {
     expect(shotsOf(SHOTS, "Phone/Chat/**").length).toBeGreaterThan(0);
     expect(shotsOf(SHOTS, "phone-nothing-*")).toEqual([]);
@@ -177,6 +185,14 @@ describe("parts of a run", () => {
       ["a", "s"],
       ["b", "c"],
     ]);
+    // A shot reached only from the one before it stays in that one's part.
+    const step = [
+      { id: "a", world: "one" },
+      { id: "s", world: "one", sheet: true as const },
+      { id: "b", world: "one", after: true as const },
+      { id: "c", world: "one" },
+    ];
+    expect([1, 2].map((k) => shardOf(step, k, 2).map((s) => s.id))).toEqual([["a", "s", "b"], ["c"]]);
   });
 
   test("k/n", () => {

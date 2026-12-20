@@ -7,7 +7,7 @@ import { I18nextProvider } from "react-i18next";
 import { CallMediaContext, connectRoomMedia } from "@/calls/media";
 import { DEFAULT_LOCALE, loadI18n } from "@/i18n";
 import { recorderHandle } from "./handle";
-import { RecordingViewRoot, recorderQueryClient } from "./RecordingView";
+import { RecordingViewRoot, recorderApi, recorderQueryClient, seedRecorderSession } from "./RecordingView";
 
 /**
  * Draws the recording view in #root and starts nothing else of the app: no session cookie, router, socket, version
@@ -30,18 +30,22 @@ export async function showRecordingView(): Promise<never> {
   document.documentElement.lang = i18n.language;
   switchTheme(session.theme);
   const queryClient = recorderQueryClient();
+  const api = recorderApi(client);
   const view = createRoot(root);
   let asking = false;
-  const render = (s: RecorderSession) =>
+  // The people's and agents' names, faces and rooms go into the cache before the view draws them.
+  const render = (s: RecorderSession) => {
+    seedRecorderSession(queryClient, api, s);
     view.render(
       <StrictMode>
         <I18nextProvider i18n={i18n}>
           <CallMediaContext.Provider value={connectRoomMedia}>
-            <RecordingViewRoot session={s} client={client} queryClient={queryClient} onSession={again} />
+            <RecordingViewRoot session={s} client={client} api={api} queryClient={queryClient} onSession={again} />
           </CallMediaContext.Provider>
         </I18nextProvider>
       </StrictMode>,
     );
+  };
   // Someone the directory doesn't know joined: their name and face, once per wave of newcomers.
   function again() {
     if (asking) return;

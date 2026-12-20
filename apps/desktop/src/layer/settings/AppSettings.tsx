@@ -14,7 +14,7 @@ import { MENU_BAR_PREF, menuBarShown } from "../../control/dock";
 import { NOTCH_PREF } from "../../control/notch";
 import { SITE_NOTIFY_PREF } from "../../control/notify";
 import { useLocalServer, usePending, usePref } from "../../hooks";
-import { detectedLocale, LOCALE_PREF, locales, switchDesktopLocale } from "../../i18n/runtime";
+import { autoLocale, LOCALE_PREF, locales, switchDesktopLocale } from "../../i18n/runtime";
 import { hintFor } from "../../ui/settings";
 import { useToast } from "../../ui/Toast";
 import { Advanced } from "./Advanced";
@@ -162,8 +162,9 @@ export function AppSettings({ ctx }: { ctx: SettingsContext }) {
             id="language"
             size="sm"
             align="end"
-            // Never picked: the system's language shows as the one chosen (and keeps following it until a pick).
-            value={language === "auto" ? detectedLocale() : language}
+            // Never picked: the site's language, else the system's, shows as the one chosen (and is followed until a
+            // pick).
+            value={language === "auto" ? autoLocale() : language}
             onValueChange={(v) => {
               setLanguage(v);
               switchDesktopLocale(i18n, v, host.platform);

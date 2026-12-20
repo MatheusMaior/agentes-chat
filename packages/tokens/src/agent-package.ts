@@ -48,6 +48,51 @@ export interface PackageCard {
   agentIds?: string[];
 }
 
+/**
+ * What the sender chose in the review before installing (ADR 0301, addendum of 2026-12-17). Agents go by their handle
+ * in the package, and skills, pages, tasks and routines by their place in it (the digest pins the package, so a place
+ * names one item). Nothing chosen: everything, as the package came.
+ */
+export interface PackageChoices {
+  /** The agents left out. At least one comes. */
+  skip?: string[];
+  /** What the sender changed on the agents that come. */
+  edits?: Record<string, PackageAgentEdit>;
+  /** The skills, pages, tasks and routines left out. */
+  skills?: number[];
+  pages?: number[];
+  tasks?: number[];
+  routines?: number[];
+  /** The board left out, and its tasks with it. */
+  noBoard?: boolean;
+}
+
+/** An agent as the sender changed it. Its @ is the one the review showed, or the next free one when someone took it in
+ * the meantime. */
+export interface PackageAgentEdit {
+  name?: string;
+  handle?: string;
+  role?: string;
+  instructions?: string;
+}
+
+/** Code and links, as the apps show them: an @ there stays as written. */
+const CODE_OR_LINK = /```[\s\S]*?(?:```|$)|`[^`\n]+`|\[[^\]]*\]\([^)\s]*\)|https?:\/\/\S+/;
+const MENTION = new RegExp(`${CODE_OR_LINK.source}|(^|[^\\w@./])@([a-zA-Z0-9][a-zA-Z0-9_-]{1,31})(?![\\w@-])`, "g");
+
+/**
+ * A package's text with the @ of each agent whose handle changed (`renames`, package handle to new handle) moved to its
+ * new one, in one pass, so two agents can trade handles. The same mention as a message's (`parseMentionHandles`), so an
+ * email, a link or code keeps its words.
+ */
+export function renameMentions(text: string, renames: ReadonlyMap<string, string>): string {
+  if (!renames.size || !text.includes("@")) return text;
+  return text.replace(MENTION, (whole, before: string | undefined, handle: string | undefined) => {
+    const to = handle === undefined ? undefined : renames.get(handle.toLowerCase());
+    return to === undefined ? whole : `${before}@${to}`;
+  });
+}
+
 export interface PackageDetails {
   agents: (PackageAgent & { instructions: string })[];
   mcps?: PackageMcp[];

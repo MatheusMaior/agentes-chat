@@ -37,6 +37,7 @@ const groups = [
   "plugins",
   "presence",
   "publicLink",
+  "resetOrg",
   "run",
   "settings",
   "shell",

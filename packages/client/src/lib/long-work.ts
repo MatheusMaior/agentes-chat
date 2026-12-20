@@ -61,6 +61,18 @@ export interface WorkLineContext {
   inUpdatesThread?: boolean;
 }
 
+/**
+ * Whether a work's approval waits on the reader: it was asked of them (ADR 0084 addendum of 2026-12-18), not merely
+ * their request. An older server sends no `approval`: then, as before, whoever asked for the work.
+ */
+export function approvalWaitsOn(
+  w: Pick<WorkView, "approval" | "requestedByUserId">,
+  meId: string | null | undefined,
+): boolean {
+  if (!meId) return false;
+  return w.approval ? w.approval.askedOf.includes(meId) : w.requestedByUserId === meId;
+}
+
 /** The line under a work's anchor, in the reader's language. */
 export function workLine(t: TFunction, w: WorkView, c: WorkLineContext): WorkLineView {
   const say = loose(t);
@@ -114,7 +126,7 @@ export function workLine(t: TFunction, w: WorkView, c: WorkLineContext): WorkLin
       result: null,
     };
   const waits: Partial<Record<NonNullable<WorkView["state"]>, string>> = {
-    waiting_approval: mine ? "work.line.waitingApprovalYou" : "work.line.waitingApproval",
+    waiting_approval: approvalWaitsOn(w, c.meId) ? "work.line.waitingApprovalYou" : "work.line.waitingApproval",
     waiting_input: (asked?.requestedForUserId ? asked.requestedForUserId === c.meId : mine)
       ? "work.line.waitingAnswerYou"
       : "work.line.waitingAnswer",
@@ -170,7 +182,7 @@ export function handedLine(t: TFunction, w: WorkView, c: WorkLineContext): Hande
   const forMe = asked?.requestedForUserId ? asked.requestedForUserId === c.meId : mine;
   const waits: Partial<Record<NonNullable<WorkView["state"]>, string>> = {
     waiting_input: forMe ? "work.handed.waitingYou" : "work.handed.waiting",
-    waiting_approval: mine ? "work.handed.waitingApprovalYou" : "work.handed.waitingApproval",
+    waiting_approval: approvalWaitsOn(w, c.meId) ? "work.handed.waitingApprovalYou" : "work.handed.waitingApproval",
     waiting_computer: "work.handed.waitingComputer",
     paused: "work.handed.paused",
   };

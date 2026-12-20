@@ -11,16 +11,20 @@ import {
   closedUnread,
   favoritesFirst,
   hiddenAgentIds,
+  homeViewChoiceOf,
+  homeViewChoices,
   homeViewOf,
   isListedThread,
   isListKind,
   isQuietGeneral,
   keptWhenClosed,
+  listedSectors,
   missionState,
   missionsWaiting,
   missionWaitingItems,
   openQuestions,
   parseCollapsed,
+  pickHomeView,
   recentRows,
   rowBadge,
   rowName,
@@ -856,11 +860,36 @@ describe("Conversas by my own sections (a team's Seções, ADR 0260)", () => {
     expect(closedUnread(sector?.rows ?? [])).toBe(2);
   });
 
+  test("the view menu offers Setores once there is a sector: Seções with the agents apart, picked right there", () => {
+    expect(homeViewChoices(false)).toEqual(["recent", "sections"]);
+    expect(homeViewChoices(true)).toEqual(["recent", "sections", "bySector"]);
+    // The check: Setores is Seções with the agents apart, while there is a sector to show.
+    expect(homeViewChoiceOf("recent", true, true)).toBe("recent");
+    expect(homeViewChoiceOf("sectors", false, true)).toBe("sections");
+    expect(homeViewChoiceOf("sectors", true, true)).toBe("bySector");
+    expect(homeViewChoiceOf("sectors", true, false)).toBe("sections");
+    // Setores lists the agents apart for the web too; Seções puts them back with the people.
+    expect(pickHomeView("bySector", false, true)).toEqual({ view: "sectors", agentList: "sections" });
+    expect(pickHomeView("bySector", true, true)).toEqual({ view: "sectors", agentList: null });
+    expect(pickHomeView("sections", true, true)).toEqual({ view: "sectors", agentList: "dms" });
+    expect(pickHomeView("sections", false, true)).toEqual({ view: "sectors", agentList: null });
+    // Recentes, and Seções with no Setores offered, leave the agents where the person put them.
+    expect(pickHomeView("recent", true, true)).toEqual({ view: "recent", agentList: null });
+    expect(pickHomeView("sections", true, false)).toEqual({ view: "sectors", agentList: null });
+    // Only Setores lists the agents apart: with no sector, Seções keeps them with the people, as its check says, even
+    // where the web lists them apart.
+    const eng = { id: "s-eng", name: "Engineering", agentIds: ["a-ada"] };
+    expect(listedSectors(true, [eng])).toEqual([eng]);
+    expect(listedSectors(true, [])).toBeNull();
+    expect(listedSectors(true, undefined)).toBeNull();
+    expect(listedSectors(false, [eng])).toBeNull();
+  });
+
   test("the view is a bar button with the system's menu, only in a team; an agent's row says its role", () => {
     const home = readFileSync(join(import.meta.dir, "../../src/features/chats/ChatsScreen.tsx"), "utf8");
     expect(home).toContain('return [personal ? "recent" : view, choose];');
     expect(home).toContain("return { ...tabHeader, actions: [viewAction, ...tabHeader.actions] };");
-    expect(home).toContain('checked: view === "recent"');
+    expect(home).toContain("checked: current === key");
     const row = readFileSync(join(import.meta.dir, "../../src/features/chats/ConversationRowView.tsx"), "utf8");
     expect(row).toContain("const role = facts.role;");
     expect(readFileSync(join(import.meta.dir, "../../src/features/chats/rowFacts.ts"), "utf8")).toContain(

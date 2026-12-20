@@ -4,6 +4,8 @@
  * Exit 1 on any wrong case.
  *
  *   bun --env-file=.env packages/engine/eval/turn-end.ts [--judge jev|llm]
+ *
+ * `JEV_MODEL` scores another Jev release than the pinned one.
  */
 import { createAnthropicProvider } from "@agenteschat/providers";
 import { createJevJudge, createLlmJudge, type Judge } from "../src/judge";
@@ -14,7 +16,12 @@ let judge: Judge;
 if (which === "jev") {
   const key = process.env.TYPESAFE_API_KEY;
   if (!key) throw new Error("TYPESAFE_API_KEY is missing (or run with --judge llm)");
-  judge = createJevJudge({ key, gateway: { recordExternalUsage: async () => null }, timeoutMs: 10_000 });
+  judge = createJevJudge({
+    key,
+    model: process.env.JEV_MODEL,
+    gateway: { recordExternalUsage: async () => null },
+    timeoutMs: 10_000,
+  });
 } else {
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) throw new Error("ANTHROPIC_API_KEY is missing");

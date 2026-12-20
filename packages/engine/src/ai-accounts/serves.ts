@@ -193,6 +193,16 @@ export function audienceAllowsSql(right: AccountRight, person: string | SQL | nu
       where acct_role.org_id = ${c.orgId} and acct_role.user_id = ${p} and acct_role.role_id = any(${c.roles}))), false)`;
 }
 
+/**
+ * "Atender todos" for `person`, of the query's `machine_accounts` row or one aliased `alias`: its `reply` audience
+ * takes them, or the plan is their own (a plan always answers the person who connected it).
+ */
+export function planAnswersSql(person: string | SQL, alias?: string): SQL<boolean> {
+  const p = personOf(person);
+  const owner = alias ? sql.raw(`${alias}.created_by`) : machineAccounts.createdBy;
+  return sql<boolean>`(coalesce(${owner} = ${p}, false) or ${audienceAllowsSql("reply", p, alias)})`;
+}
+
 /** The account's owner is still in the workspace: a plan of someone who left serves nobody (ADR 0059 §3). */
 export const ownerIsMemberSql = sql<boolean>`exists (select 1 from organization_members acct_om
   where acct_om.org_id = ${machineAccounts.orgId} and acct_om.user_id = ${machineAccounts.createdBy})`;

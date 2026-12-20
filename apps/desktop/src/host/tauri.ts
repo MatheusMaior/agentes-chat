@@ -1,3 +1,4 @@
+import type { AppProgramInfo } from "@agenteschat/adapters/runner-control";
 import { checkServer } from "@agenteschat/client/lib/server";
 import { invoke } from "@tauri-apps/api/core";
 import { LogicalSize } from "@tauri-apps/api/dpi";
@@ -151,6 +152,7 @@ export function createTauriHost(): Host {
     localServer: () => invoke<LocalServerStatus>("local_server_status"),
     onLocalServer: (cb) => subscribe<LocalServerStatus>("local-server://status", cb),
     installLocalServer: (choice) => invoke<void>("local_server_install", { choice }),
+    appPrograms: (install) => invoke<AppProgramInfo[]>("app_programs", { install }),
     cancelLocalSetup: () => invoke<void>("local_server_cancel"),
     onSetupStep: (cb) => subscribe<StepChange>("local-server://step", cb),
     startLocalServer: () => invoke<void>("local_server_start"),

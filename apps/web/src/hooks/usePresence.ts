@@ -8,7 +8,7 @@ import type {
   MemberStatus,
   Person,
 } from "@agenteschat/client";
-import { agentWorkingIn, keys, useApi } from "@agenteschat/client";
+import { agentWorkingIn, keys, useApi, useCallPresence } from "@agenteschat/client";
 import { agentWork } from "@agenteschat/client/lib/agent-work";
 import { type AgentFace, agentFaceOf, agentStatusText, isAgentOff, liveLine } from "@agenteschat/client/lib/presence";
 import { useQuery } from "@tanstack/react-query";
@@ -104,8 +104,9 @@ export function useAgentPresence(agentId: string | null | undefined): AgentShown
   const ai = usePresenceEntry(queries.ai, id);
   // A run of its this tab hears: at work before the list's next read says so.
   const workingIn = useStreams((s) => (id ? agentWorkingIn(s, id) : null));
+  const inCall = useCallPresence(org.id).has(`agent:${id}`);
   if (!id || status === undefined) return null;
-  const { presence, noAi } = agentFaceOf(status ?? undefined, ai, workingIn !== null);
+  const { presence, noAi } = agentFaceOf(status ?? undefined, ai, workingIn !== null, inCall);
   return {
     presence,
     line: noAi ? null : liveLine(status?.status),
@@ -166,8 +167,10 @@ export function useAgentOff(): (agentId: string, working: boolean) => boolean {
     enabled: on,
     select: aisById,
   }).data;
+  const inCalls = useCallPresence(org.id);
   return (agentId, working) =>
-    statuses !== undefined && isAgentOff(agentFaceOf(statuses[agentId], ais?.[agentId], working).presence);
+    statuses !== undefined &&
+    isAgentOff(agentFaceOf(statuses[agentId], ais?.[agentId], working, inCalls.has(`agent:${agentId}`)).presence);
 }
 
 const linesOf = (list: AgentStatus[]) => new Map(list.map((s) => [s.agentId, liveLine(s.status)]));

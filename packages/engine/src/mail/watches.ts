@@ -187,6 +187,7 @@ export async function syncMailWatch(
       userId: composioUserId(account.orgId),
       // Outlook has no search language here: its mail is filtered on our side.
       query: toolkit === "gmail" ? gmailQuery(filter) : null,
+      folder: row.folder,
     });
     [row] = await deps.db
       .update(mailWatches)

@@ -9,6 +9,28 @@ import type { Words } from "./routine-view";
  * never a click) and what it touches, said as chips.
  */
 
+/**
+ * A plan ask: an agent whose plan doesn't answer someone asks the plan's owner to let it (`answer_with_plan`). Mirror:
+ * `PLAN_ANSWER_TOOL` in packages/engine ai-accounts/reply.ts.
+ */
+export const PLAN_ANSWER_TOOL = "answer_with_plan";
+
+/** What a plan ask names (engine `PlanAskParams`): the person it would answer, the plan's owner and the plan. */
+export interface PlanAsk {
+  personId: string;
+  personName: string;
+  ownerName: string;
+  plan: string;
+}
+
+/** A plan ask's names, null for any other approval. */
+export function planAskOf(a: Pick<Approval, "tool" | "params">): PlanAsk | null {
+  if (a.tool !== PLAN_ANSWER_TOOL) return null;
+  const p = a.params ?? {};
+  const say = (v: unknown) => (typeof v === "string" ? v : "");
+  return { personId: say(p.personId), personName: say(p.personName), ownerName: say(p.ownerName), plan: say(p.plan) };
+}
+
 export type ApprovalAction = "merge" | "deploy" | "rollback" | "publish" | "delete" | "send" | "draft" | "other";
 
 export type ApprovalTrait = "production" | "irreversible" | "reversible" | "external" | "unsent" | "deletable";
@@ -126,10 +148,17 @@ export function sqlReadsTarget(action: string | undefined): string | null {
  * says where (ADR 0173): on every request of an agent that asks only for what is risky, a merge, a deploy and a send
  * too. "Sempre nesta rotina" reaches a routine's own job: the server left merges, deploys, payments and deletions
  * out of that one. Not where it says why it's off for this person (`approveAlwaysOff`): the card shows it faint.
+ * Never on a plan ask: its own card says what "Always" there gives (the plan answers that person), which the generic
+ * hint ("without asking", undone on the agent's page) would misstate.
  */
 export const approveAlwaysOffered = (
-  a: Pick<Approval, "status" | "canDecide" | "approveAlways" | "approveAlwaysOff">,
-) => a.status === "pending" && a.canDecide && Boolean(a.approveAlways) && !a.approveAlwaysOff;
+  a: Pick<Approval, "status" | "canDecide" | "approveAlways" | "approveAlwaysOff"> & Partial<Pick<Approval, "tool">>,
+) =>
+  a.status === "pending" &&
+  a.canDecide &&
+  Boolean(a.approveAlways) &&
+  !a.approveAlwaysOff &&
+  a.tool !== PLAN_ANSWER_TOOL;
 
 /**
  * A waiting request as its agent's new approvals level leaves "Aprovar sempre", the way the server reads it

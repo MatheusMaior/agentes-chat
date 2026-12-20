@@ -5,7 +5,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { I18nextProvider } from "react-i18next";
 import { CallMediaContext, type ConnectCallMedia } from "@/calls/media";
 import { loadI18n } from "@/i18n";
-import { RecordingViewRoot, recorderQueryClient } from "@/recorder/RecordingView";
+import { RecordingViewRoot, recorderApi, recorderQueryClient, seedRecorderSession } from "@/recorder/RecordingView";
 import { NOW } from "../app";
 import { onPage } from "../plays";
 
@@ -27,13 +27,21 @@ const people = [
   { id: "u-bo", name: "Bo Example", image: null },
 ];
 const agents = [
-  { id: "00000000-0000-4000-8000-0000000000a1", name: "Ada", handle: "ada", role: "Dev", appearance: { color: "sky" } },
+  {
+    id: "00000000-0000-4000-8000-0000000000a1",
+    name: "Ada",
+    handle: "ada",
+    role: "Dev",
+    appearance: { color: "sky" },
+    cameraScene: "attic",
+  },
   {
     id: "00000000-0000-4000-8000-0000000000a2",
     name: "Atlas",
     handle: "atlas",
     role: "Ops",
     appearance: { color: "mint" },
+    cameraScene: "lounge",
   },
   {
     id: "00000000-0000-4000-8000-0000000000a3",
@@ -69,7 +77,7 @@ const session: RecorderSession = {
   channel: { id: CHANNEL, kind: "channel", title: "standup" },
   people,
   agents,
-  join: { url: "wss://media.example.com", token: "recorder", expiresAt: "2026-12-15T13:00:00.000Z" },
+  join: { kind: "sfu", iceServers: [], expiresAt: "2026-12-15T13:00:00.000Z" },
 };
 
 const person = (id: string, on: Partial<CallMember>): CallMember => ({
@@ -87,7 +95,7 @@ const person = (id: string, on: Partial<CallMember>): CallMember => ({
   ...on,
 });
 
-/** Ana on camera, Bo sharing a screen, Ada speaking, Atlas thinking, Iris listening. */
+/** Ana on camera, Bo sharing a screen, Ada speaking and Atlas thinking in their own rooms, Iris listening. */
 const members: CallMember[] = [
   person("u-ana", { cameraOn: true }),
   person("u-bo", { screenOn: true, micOn: false }),
@@ -97,7 +105,7 @@ const members: CallMember[] = [
     id: a.id,
     speaking: i === 0,
     micOn: true,
-    cameraOn: false,
+    cameraOn: i < 2,
     screenOn: false,
     activity: i === 0 ? "speaking" : i === 1 ? "thinking" : "listening",
     voice: "on",
@@ -128,6 +136,8 @@ const media: ConnectCallMedia = async (_join, { on }) => {
     setCamera: async () => {},
     setScreen: async () => {},
     setBackground: async () => {},
+    previewCamera: async () => () => {},
+    setCameraDevice: async () => {},
     attachVideo: () => () => {},
     level: () => ({ current: 0.35 }),
     setVolume: () => {},
@@ -145,7 +155,15 @@ const client = createRecorderClient("recorder", async () => new Response(new Rea
  * on their skies, captions, the recording mark, the call's name and clock. The catalog pictures it in both themes.
  */
 export const RecordingView: StoryObj = {
-  loaders: [async () => ({ i18n: await loadI18n("en") })],
+  // Seeded as the page's boot does, before the view draws.
+  loaders: [
+    async () => {
+      const queryClient = recorderQueryClient();
+      const api = recorderApi(client);
+      seedRecorderSession(queryClient, api, session);
+      return { i18n: await loadI18n("en"), queryClient, api };
+    },
+  ],
   render: (_args, { loaded }) => (
     <div style={{ width: 1280, height: 720, overflow: "hidden" }}>
       <I18nextProvider i18n={loaded.i18n}>
@@ -153,7 +171,8 @@ export const RecordingView: StoryObj = {
           <RecordingViewRoot
             session={session}
             client={client}
-            queryClient={recorderQueryClient()}
+            api={loaded.api}
+            queryClient={loaded.queryClient}
             onSession={() => {}}
           />
         </CallMediaContext.Provider>

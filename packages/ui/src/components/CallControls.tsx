@@ -29,7 +29,10 @@ export interface CallControlsProps {
   /** Left out: no camera button (a call where cameras are off). */
   cameraOff?: boolean;
   onCamera?: () => void;
-  /** Right after the camera, a control of the app's own that belongs with it (the camera's background picker). */
+  /**
+   * The camera's chevron, a control of the app's own (its panel of preview, device and background): joined to the
+   * camera button as one split control, as a desktop meeting app's camera.
+   */
   afterCamera?: ReactNode;
   /** Left out: no share button (a device that cannot share its screen). */
   sharing?: boolean;
@@ -86,6 +89,17 @@ export function CallControls({
 }: CallControlsProps) {
   const toggle = { size, iconOnly: true, disabled: leaving } as const;
   const compact = size === "sm";
+  const camera = onCamera && (
+    <Button
+      {...toggle}
+      icon={cameraOff ? "cameraOff" : "camera"}
+      aria-pressed={!!cameraOff}
+      aria-label={words.cameraOff}
+      title={words.cameraOff}
+      data-off={cameraOff ? "" : undefined}
+      onClick={onCamera}
+    />
+  );
   return (
     <div className={cx("ac-call-controls", compact && "ac-call-controls--sm", className)}>
       <div className="ac-call-controls__row">
@@ -101,18 +115,14 @@ export function CallControls({
             data-off={muted ? "" : undefined}
             onClick={onMute}
           />
-          {onCamera && (
-            <Button
-              {...toggle}
-              icon={cameraOff ? "cameraOff" : "camera"}
-              aria-pressed={!!cameraOff}
-              aria-label={words.cameraOff}
-              title={words.cameraOff}
-              data-off={cameraOff ? "" : undefined}
-              onClick={onCamera}
-            />
+          {onCamera && afterCamera ? (
+            <div className="ac-split ac-call-controls__split">
+              {camera}
+              {afterCamera}
+            </div>
+          ) : (
+            camera
           )}
-          {afterCamera}
           {onShare && (
             <Button
               {...toggle}

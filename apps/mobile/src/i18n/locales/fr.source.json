@@ -45,7 +45,7 @@
     "value": "Sign-in didn't finish. Try again or use your email."
   },
   "auth.social.scanLead": {
-    "value": "On a computer where you're signed in, open Your account › Open on another device › Phone."
+    "value": "On a computer where you're signed in, click your name and choose Open on another device › Phone."
   },
   "auth.errors.network": {
     "value": "No connection. Check the internet and try again."
@@ -60,10 +60,10 @@
     "value": "What's your email?"
   },
   "auth.flow.ownerElsewhere": {
-    "value": "Set up this server on your computer? Open agentes.chat there, go to Your account › Open on another device › Phone, and scan the code."
+    "value": "Set up this server on your computer? There, click your name and choose Open on another device › Phone, then scan the code."
   },
   "auth.flow.noPasswordScan": {
-    "value": "On a device where you're signed in, open Your account › Open on another device › Phone, and scan the code."
+    "value": "On a computer where you're signed in, click your name and choose Open on another device › Phone, then scan the code."
   },
   "auth.flow.emailUp": {
     "value": "Create your account"

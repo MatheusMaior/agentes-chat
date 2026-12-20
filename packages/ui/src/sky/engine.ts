@@ -501,10 +501,6 @@ export function startSky(canvas: HTMLCanvasElement, get: () => SkyOptions): () =
         cachedShown = canvas.offsetParent !== null;
       }
       if (!cachedShown) return;
-      // Behind a full-screen menu (MenuOverlay) the app is blurred: hold still there. Asked to draw again (a theme, a
-      // new size, `redrawSkies`), it still draws that once: else it keeps a frame from before the menu opened.
-      const covered = document.documentElement.dataset.menuOverlay !== undefined && !canvas.closest(".ac-mo");
-      if (covered && !sky.dirty) return;
       if (!img) resize();
       const still = isStill();
       if (still && !sky.dirty) return;

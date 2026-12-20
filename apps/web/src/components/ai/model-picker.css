@@ -172,9 +172,40 @@
   color: var(--muted);
 }
 
-/* A phone's header: the AI's mark alone, as one of the header's glyphs (their 32 box, the plate under the pointer or
-   while open), so the line under the name keeps its room. The button's words are its name (`aria-label`); the
-   read-only label has none, so its words stay for screen readers, clipped rather than removed. */
+/* A header with no room for the AI's words (`form` "mark", DmPage's `DmHeadLine`): its mark alone, as one of the
+   header's glyphs (their 32 box, the plate under the pointer or while open), so the name and its line keep their room.
+   The words stay laid out, clipped rather than removed: the product's tip says them whole (`data-tip-whole`), and the
+   read-only label, with no name of its own, keeps them for screen readers. The button's name is its `aria-label`. */
+.channel__acts :is(.mp-trigger, .mp-label)[data-form="mark"] {
+  align-items: center;
+  justify-content: center;
+  width: var(--control-h-sm);
+  min-height: var(--control-h-sm);
+  padding: 0;
+  border-radius: var(--control-r-sm);
+  background: none;
+  box-shadow: none;
+}
+.channel__acts :is(.mp-trigger, .mp-label)[data-form="mark"] > * {
+  translate: none;
+}
+.channel__acts .mp-trigger[data-form="mark"] > .mp-trigger__chevron {
+  display: none;
+}
+.channel__acts :is(.mp-trigger, .mp-label)[data-form="mark"] > .mp-label__text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.channel__acts .mp-trigger[data-form="mark"]:is(:hover, :active, [aria-expanded="true"]) {
+  background: var(--plate);
+  box-shadow: none;
+}
+/* A phone's header: the mark alone whatever its line measured. The forms above wait for the line to be measured
+   (`useLineFit`), and a layout without the app's script would draw the words there, three lines tall. */
 @media (max-width: 560px) {
   .channel__acts :is(.mp-trigger, .mp-label) {
     align-items: center;
@@ -189,10 +220,10 @@
   .channel__acts :is(.mp-trigger, .mp-label) > * {
     translate: none;
   }
-  .channel__acts .mp-trigger > :is(.mp-label__text, .mp-trigger__chevron) {
+  .channel__acts .mp-trigger > .mp-trigger__chevron {
     display: none;
   }
-  .channel__acts .mp-label > .mp-label__text {
+  .channel__acts :is(.mp-trigger, .mp-label) > .mp-label__text {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -204,7 +235,7 @@
     background: var(--plate);
     box-shadow: none;
   }
-  /* The DM's line under the name (DmPage) keeps only what the agent is, at the width its pill gives way. */
+  /* The DM's line under the name (DmPage) keeps only what the agent is. */
   .channel__topic-tail {
     display: none;
   }

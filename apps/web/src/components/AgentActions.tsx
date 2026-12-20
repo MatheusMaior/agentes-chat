@@ -12,7 +12,6 @@ import {
 } from "@agenteschat/client/lib/actions";
 import { managesRoutinesOf } from "@agenteschat/client/lib/audience";
 import { relativeTime, toYmd } from "@agenteschat/client/lib/format";
-import { can } from "@agenteschat/client/lib/permissions";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { receiptProposalId } from "@agenteschat/client/lib/shown-receipts";
 import { cx, HOVERLESS, Icon, type IconName, Popover, useMatchMedia } from "@agenteschat/ui";
@@ -52,6 +51,7 @@ export const RECEIPT_ICONS: Record<AgentAction["kind"], IconName> = {
   "thread.closed": "thread",
   "skill.created": "book",
   "skill.updated": "book",
+  "skill.scope_changed": "book",
   "agent.settings_changed": "settings",
   "pr.merged": "repo",
   "workspace.changed": "settings",
@@ -308,7 +308,6 @@ function ReceiptTarget({
 }) {
   const { org } = useOrg();
   const orgId = org.id;
-  const managesAgents = can(org, "manage_agents");
   const inPlace = useInPlace();
   // The right hand's page has no Memória: its memory opens as its own page.
   const rightHand = isRightHand(useDirectory(orgId).agentById.get(a.agentId));
@@ -366,20 +365,14 @@ function ReceiptTarget({
         {cue}
       </Link>
     );
-  // A skill has its own view in Skills, for who manages agents; anyone else finds it in the agent's Memória.
-  if (tg.type === "skill" && managesAgents)
+  if (tg.type === "skill")
     return (
-      <Link
-        to="/org/$orgId/settings/$section"
-        params={{ orgId, section: "skills" }}
-        search={{ skill: tg.id }}
-        className={className}
-      >
+      <Link to="/org/$orgId/skills/$skillId" params={{ orgId, skillId: tg.id }} className={className}>
         {children}
         {cue}
       </Link>
     );
-  if (tg.type === "memory" || tg.type === "skill")
+  if (tg.type === "memory")
     return (
       <Link
         to="/org/$orgId/agents/$agentId/memory"

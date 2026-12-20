@@ -65,7 +65,12 @@ if (!key) {
   console.error("TYPESAFE_API_KEY is needed (Jev).");
   process.exit(1);
 }
-const judge = createJevJudge({ key, gateway: { recordExternalUsage: async () => null }, timeoutMs: 10_000 });
+const judge = createJevJudge({
+  key,
+  model: process.env.JEV_MODEL,
+  gateway: { recordExternalUsage: async () => null },
+  timeoutMs: 10_000,
+});
 const agent = { name: "Ada", role: "Assistente da equipe", instructions: "Ajuda o time no que for preciso." };
 const rank = (k: AskKind | null) => (k ? ASK_KINDS.indexOf(k) : -10);
 

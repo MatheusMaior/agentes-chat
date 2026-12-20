@@ -33,7 +33,7 @@ const state = () => {
 const holdButton = () => document.querySelector<HTMLButtonElement>(".ib-read .ap-hold") as HTMLButtonElement;
 const hold = async () => {
   const s = state();
-  await renderApp(`/org/${ORG_ID}/notifications`, { api: createFakeApi(s) });
+  await renderApp(`/org/${ORG_ID}/notifications?approval=ap-deploy`, { api: createFakeApi(s) });
   await settle(8);
   const button = holdButton();
   button.setPointerCapture = () => {};
@@ -69,7 +69,7 @@ test("let go early, nothing is approved and the click explains", async () => {
 test("a finished hold no click ends (a finger's long press, a failed approve): the next plain click still explains", async () => {
   const api = createFakeApi(state());
   api.approvals.approve = () => Promise.reject(new Error("offline"));
-  await renderApp(`/org/${ORG_ID}/notifications`, { api });
+  await renderApp(`/org/${ORG_ID}/notifications?approval=ap-deploy`, { api });
   await settle(8);
   const button = holdButton();
   button.setPointerCapture = () => {};

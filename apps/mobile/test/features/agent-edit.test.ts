@@ -310,10 +310,13 @@ describe("creating an agent on the phone", () => {
     expect(screen).not.toContain("nextLevel");
     expect(screen).toContain("const chooseLevel = (title: string, current: string, choose: (level: Level) => void) =>");
     expect(screen).toContain('chooseLevel(app, level, (l) => setApp(i.id, l === "none" && !proposed ? null : l))');
-    // The look in the list: swatches checked inside, the eyes and the accessory each on a pushed screen of checked
-    // rows (ADR 0135: screens, never sheets).
+    // The look in the list: swatches checked inside, the eyes and the accessory each on a pushed screen (ADR 0135:
+    // screens, never sheets) of one large choice at a time, from the one it wears, never a list of checked rows.
     expect(screen).toContain("<LookList look={look} onChange={(value: FullLook) => changeCard({ look: value })} />");
-    expect(look).toContain("checked={o.key === value}");
+    expect(look).toContain("<PictureCarousel");
+    expect(look).toContain("all.findIndex((o) => o.key === value)");
+    expect(look).toContain('label={shown.key === value ? t("look.inUse") : t("look.use")}');
+    expect(look).not.toContain("checked={o.key === value}");
     expect(look).toContain('router.push("/agent-look");');
     expect(look).not.toContain("<Sheet");
   });

@@ -18,7 +18,7 @@ export const pluginMark = (recipe: Pick<PluginRecipe, "brand" | "brandColor">) =
   brandColor: recipe.brandColor,
 });
 
-export function PluginMark({ recipe, size = "md" }: { recipe: PluginRecipe; size?: "md" | "lg" }) {
+export function PluginMark({ recipe, size = "md" }: { recipe: PluginRecipe; size?: "sm" | "md" | "lg" }) {
   const { t } = useTranslation();
   return <ConnectorIcon def={pluginMark(recipe)} label={pluginName(t, recipe.id)} size={size} />;
 }

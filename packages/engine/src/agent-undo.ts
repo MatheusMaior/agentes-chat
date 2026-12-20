@@ -16,7 +16,7 @@ import { nextRoutineTime, requireTrustSetter } from "./routines";
 import { enqueueIndex } from "./search";
 import { revertSettings } from "./settings-proposals";
 import { restoreSkillSnapshot, type SkillSnapshot } from "./skill-updates";
-import { writeSkillBody } from "./skills";
+import { sameSkillScope, writeSkillBody } from "./skills";
 import { closeThread, getThread, reopenThread, updateThread } from "./threads";
 import { canonicalJson } from "./tools/json-schema";
 import { deleteWikiPage, getWikiPage, getWikiVersion, restoreWikiPage, updateWikiPage } from "./wiki";
@@ -566,12 +566,13 @@ handlers["skill.created"] = async (deps, a, _userId, direction) => {
     .from(schema.skills)
     .where(and(eq(schema.skills.orgId, a.orgId), eq(schema.skills.id, a.targetId)));
   if (!skill) throw new NotFoundError("The skill is gone", "action.target_gone");
+  if (skill.scopeChangedAt && a.createdAt <= skill.scopeChangedAt) throw changedSince();
   const noteIds = (obj(a.after).noteIds as string[] | undefined) ?? [];
   if (direction === "undo" ? skill.deletedAt !== null : skill.deletedAt === null) throw changedSince();
   await deps.db
     .update(schema.skills)
     .set({ deletedAt: direction === "undo" ? new Date() : null, updatedAt: new Date() })
-    .where(eq(schema.skills.id, skill.id));
+    .where(sameSkillScope(skill));
   // Its how-tos come back while it is gone, and leave again with it.
   if (noteIds.length > 0)
     await setMemory(
@@ -588,6 +589,7 @@ handlers["skill.updated"] = async (deps, a, _userId, direction) => {
     .from(schema.skills)
     .where(and(eq(schema.skills.orgId, a.orgId), eq(schema.skills.id, a.targetId), isNull(schema.skills.deletedAt)));
   if (!skill) throw new NotFoundError("The skill is gone", "action.target_gone");
+  if (skill.scopeChangedAt && a.createdAt <= skill.scopeChangedAt) throw changedSince();
   // An update from its link (`update_skill_from_source`): each side a whole version, its text and files.
   if (typeof obj(a.before).version === "number") {
     const [from, to] = (direction === "undo" ? [a.after, a.before] : [a.before, a.after]) as SkillSnapshot[];

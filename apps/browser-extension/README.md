@@ -4,21 +4,22 @@ Connect the browser profile you use every day as a personal device. Ask an agent
 conversation in agentes.chat. The agent can open new tabs or work in a tab you share. Watch the cursor,
 review critical actions and take control back at any time. Routine actions run autonomously.
 
-## Install locally
+## Install
 
 Use a workspace running this version of the app and server. The server applies the database migration on
 startup. For a development instance, see [Run it for development](../../CONTRIBUTING.md#run-it-for-development).
 The browser needs to reach the app over HTTPS or on this computer via HTTP on `localhost` or `127.0.0.1`.
 
 1. In your desktop browser, open **Settings → Devices → Connect a device → Browser**.
-2. Select **Download extension**, extract the ZIP and keep the folder. If you already have the folder,
-   skip the download. The link stays available during setup, including while you connect with a code.
-   On your phone, use **Copy extension link** to open the download on your computer.
-3. Open `chrome://extensions` in Chrome or Chromium, `brave://extensions` in Brave or `edge://extensions`
-   in Edge. Enable **Developer mode**, select **Load unpacked** and choose the folder containing `manifest.json`.
-4. Go back to the app and select **I’ve installed it**. Open **agentes.chat** from the extensions menu.
+2. Select **Add to Chrome**. The extension's page in the
+   [Chrome Web Store](https://chromewebstore.google.com/detail/agenteschat/kbpkamjgahkhjnilkigfbcejngjomeid)
+   opens in a new tab. Add it to the browser there. Chrome, Edge, Brave and the other Chromium browsers install it
+   from the same page. Edge first asks you to allow extensions from other stores. The link stays available during
+   setup, including while you connect with a code. On your phone, use **Copy extension link** to open it on your
+   computer.
+3. Go back to the app and select **I’ve installed it**. Open **agentes.chat** from the extensions menu.
    Check the workspace and address and choose **Connect**.
-5. In the app, choose the agents allowed on this device and save. Every agent starts with access off.
+4. In the app, choose the agents allowed on this device and save. Every agent starts with access off.
 
 The toolbar shortcut is **Ctrl+Shift+Y** (**Command+Shift+Y** on macOS) when the browser has it available.
 Pin the icon for quicker access. With no side panel available, the extension tries to open a separate window.
@@ -48,8 +49,9 @@ extension and in the browser first.
 4. **Stop sharing** releases this tab. **Take over** on the page or **Pause** in the panel stops all
    sharing and cancels pending decisions. After resuming, share the tabs again.
 
-Use **Settings → Devices** to change the agents, rename the browser or remove it. To update an unpacked
-installation, replace the files in the same folder and use **Reload** on the extensions page.
+Use **Settings → Devices** to change the agents, rename the browser or remove it. The browser updates the
+extension from the Chrome Web Store by itself. To update an unpacked installation, replace the files in the same
+folder and use **Reload** on the extensions page.
 
 ## Find the agent's tabs
 
@@ -101,12 +103,14 @@ bun install --frozen-lockfile
 bun run --cwd apps/web build
 ```
 
-Both the web build and `bun run dev` build the extension first. The same ZIP is available in Devices and
-at `/downloads/agentes-chat-chromium.zip` on the app's server. This address contains no pairing code.
+Both the web build and `bun run dev` build the extension first. The app's server serves that ZIP at
+`/downloads/agentes-chat-chromium.zip`, for a browser that loads this build instead of the Chrome Web Store's.
+This address contains no pairing code. Devices links to the Chrome Web Store.
 
-To rebuild just the extension, run `bun run --cwd apps/browser-extension build`. This refreshes the development
-download and writes `apps/browser-extension/.data/agentes-chat-chromium.zip`. You can also load
-`apps/browser-extension/dist/` directly.
+To rebuild just the extension, run `bun run --cwd apps/browser-extension build`. This refreshes the server's copy
+and writes `apps/browser-extension/.data/agentes-chat-chromium.zip`. To try a build, open `chrome://extensions`
+(`brave://extensions` in Brave, `edge://extensions` in Edge), turn on **Developer mode**, select **Load unpacked**
+and choose `apps/browser-extension/dist/` or the folder you extracted the ZIP into.
 
 ## Release
 
@@ -129,8 +133,8 @@ CHROME_BIN=/path/to/chrome LANG=pt_BR.UTF-8 LANGUAGE=pt_BR:pt \
   xvfb-run -a -s '-screen 0 1440x970x24 -nolisten tcp' bun run --cwd apps/browser-extension e2e
 ```
 
-The test unpacks the local ZIP into a temporary folder, loads it on launch and checks the download from the
-real Devices dialog against the same bytes before and during pairing. It runs the app, server, a local test
+The test unpacks the local ZIP into a temporary folder, loads it on launch and checks the real Devices dialog's
+link to the Chrome Web Store before and during pairing. It runs the app, server, a local test
 site and PGlite with a deterministic model. The model uses the live tab handles and control references
 returned through the tool gateway. It starts with no shared tabs, opens two pages from the conversation,
 checks their native group and confirms the edit on the requested page only, all with no site question. It also
