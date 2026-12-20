@@ -116,7 +116,7 @@ describe("providers", () => {
     const assembly = fake(
       Response.json({ upload_url: "u" }),
       Response.json({ id: "t1" }),
-      Response.json({ status: "completed" }),
+      Response.json({ status: "completed", text: "" }),
     );
     await createSpeechEngine("assemblyai", { apiKey: "key" }, options(assembly))?.file(input);
     expect(json(assembly.calls[1]).language_code).toBeUndefined();
@@ -124,6 +124,7 @@ describe("providers", () => {
       Response.json({ id: "f1" }),
       Response.json({ id: "t1" }),
       Response.json({ status: "completed" }),
+      Response.json({ text: "" }),
     );
     await createSpeechEngine("soniox", { apiKey: "key" }, options(soniox))?.file(input);
     expect(json(soniox.calls[1]).language_hints).toEqual(["pt"]);
@@ -268,6 +269,32 @@ describe("errors", () => {
     const refusedErr = await firstWords([refusedEngine], input, 100).catch((e) => e);
     expect(refusedErr).toBeInstanceOf(SpeechError);
     expect(speechFailureOf(refusedErr)).toEqual({ provider: "elevenlabs", category: "refused" });
+  });
+
+  test("HTTP 200 without a string text field is rejected with sanitized diagnostics, while empty string stays silence", async () => {
+    const okSilence = fake(Response.json({ text: "" }));
+    expect(await createSpeechEngine("elevenlabs", { apiKey: "good-key" }, options(okSilence))?.file(input)).toEqual({
+      text: "",
+    });
+
+    for (const body of [{}, { ok: true, secret: "raw-secret-777" }, { text: null }, { text: 123 }]) {
+      const missingText = fake(Response.json(body, { status: 200 }));
+      const err = await createSpeechEngine("elevenlabs", { apiKey: "good-key" }, options(missingText))
+        ?.file(input)
+        .catch((e) => e);
+      expect(err).toBeInstanceOf(SpeechError);
+      expect(speechFailureOf(err)).toEqual({ provider: "elevenlabs", category: "unavailable" });
+      expect((err as SpeechError).message).not.toContain("raw-secret-777");
+      expect((err as SpeechError).message).not.toContain("good-key");
+    }
+
+    const authIn200 = fake(Response.json({ detail: { status: "invalid_api_key", message: "raw-secret-777" } }));
+    const authErr = await createSpeechEngine("elevenlabs", { apiKey: "bad-key" }, options(authIn200))
+      ?.file(input)
+      .catch((e) => e);
+    expect(authErr).toBeInstanceOf(SpeechError);
+    expect(speechFailureOf(authErr)).toEqual({ provider: "elevenlabs", category: "auth" });
+    expect((authErr as SpeechError).message).not.toContain("raw-secret-777");
   });
 });
 

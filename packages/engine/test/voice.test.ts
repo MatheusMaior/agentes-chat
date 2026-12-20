@@ -881,7 +881,27 @@ describe("the owner's provider", () => {
     expect((await speech.view()).state).toBe("off");
     expect(await f.db.select().from(schema.instanceSecrets)).toHaveLength(0);
 
-    // HTTP 200 silence probe: accepted and saved.
+    // HTTP 200 JSON without a string `text` field: invalid response, must not save.
+    answer = () => Response.json({ ok: true });
+    await expect(
+      speech.save({ provider: "elevenlabs", apiKey: "unverified-200-no-text" }, f.owner.id),
+    ).rejects.toMatchObject({
+      code: "speech_key_invalid",
+    });
+    expect((await speech.view()).state).toBe("off");
+    expect(await f.db.select().from(schema.instanceSecrets)).toHaveLength(0);
+
+    // HTTP 200 JSON with non-string `text` field: invalid response, must not save.
+    answer = () => Response.json({ text: null });
+    await expect(
+      speech.save({ provider: "elevenlabs", apiKey: "unverified-200-null-text" }, f.owner.id),
+    ).rejects.toMatchObject({
+      code: "speech_key_invalid",
+    });
+    expect((await speech.view()).state).toBe("off");
+    expect(await f.db.select().from(schema.instanceSecrets)).toHaveLength(0);
+
+    // HTTP 200 silence probe (`text: ""`): accepted and saved.
     answer = () => Response.json({ text: "" });
     const view = await speech.save({ provider: "elevenlabs", apiKey: "good-key-1234" }, f.owner.id);
     expect(view).toMatchObject({ provider: "elevenlabs", hint: "1234", state: "ok" });
