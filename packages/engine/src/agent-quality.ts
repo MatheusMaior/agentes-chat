@@ -179,13 +179,18 @@ export async function qualityWeeks(
         order by e.created_at desc limit 1) e
       where i.org_id = ${orgId} and i.status = 'done' and i.updated_at >= ${from}
       group by 1`),
-    // A person's message whose message before it, in the same conversation and thread, is this agent's.
+    // A person's message (excluding synthetic routine/webhook triggers) whose message before it,
+    // in the same conversation and thread, is this agent's.
     db.execute(sql`select ${week(sql`m.created_at`)} as w, count(*) as n from messages m
       cross join lateral (select p.author_agent_id from messages p
         where p.org_id = m.org_id and p.channel_id = m.channel_id and p.thread_id is not distinct from m.thread_id
           and p.deleted_at is null and p.created_at < m.created_at and p.created_at >= ${from}
         order by p.created_at desc limit 1) prev
       where m.org_id = ${orgId} and m.author_type = 'person' and m.deleted_at is null
+        and m.origin <> 'system'
+        and m.meta->'routineBrief' is null
+        and m.meta->'routine' is null
+        and m.meta->>'background' is distinct from 'true'
         and m.created_at >= ${from} and m.created_at < ${to}
         and m.channel_id in (select r.channel_id from agent_runs r where r.org_id = ${orgId} and r.agent_id = ${agentId}
           and r.created_at >= ${from} and r.created_at < ${to})
