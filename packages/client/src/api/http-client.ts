@@ -468,6 +468,8 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       markAllThreadsRead: async (orgId) =>
         (await request<{ count: number }>(`${org(orgId)}/unread-threads/read`, { json: {} })).count,
       unreadTasks: async (orgId) => (await request<{ tasks: UnreadTask[] }>(`${org(orgId)}/unread-tasks`)).tasks,
+      markAllTasksRead: async (orgId) =>
+        (await request<{ count: number }>(`${org(orgId)}/unread-tasks/read`, { json: {} })).count,
       unreadFiles: async (orgId) => (await request<{ files: UnreadFile[] }>(`${org(orgId)}/unread-files`)).files,
     },
     recents: {

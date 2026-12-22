@@ -8,6 +8,7 @@ import {
   getThread,
   listRecents,
   listThreads,
+  markAllTasksRead,
   markAllThreadsRead,
   markThreadRead,
   moveContextIntoThread,
@@ -372,15 +373,32 @@ export function threadRoutes(deps: AppDeps) {
       path: "/organizations/{orgId}/unread-tasks",
       tags,
       security,
-      summary: "Tasks whose conversation has a reply you haven't read, with the ones that mention you",
+      summary: "Open tasks whose conversation has a reply you haven't read, with the ones that mention you",
       description:
-        "Only tasks you see. A reply counts when you follow the conversation or it mentions you, at most 100 each.",
+        "Only open tasks you see. A reply counts when you follow the conversation or it mentions you, at most 100 each.",
       request: { params: OrgParams },
       responses: { 200: json(z.object({ tasks: z.array(UnreadTask) })), ...errors },
     }),
     async (c) => {
       const { orgId } = c.req.valid("param");
       return c.json({ tasks: await unreadTaskConversations(db, c.get("user").id, orgId) }, 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/organizations/{orgId}/unread-tasks/read",
+      tags,
+      security,
+      summary: 'Mark every unread task conversation read up to now ("Marcar tudo como lido")',
+      description: "The tasks the unread-tasks list counts. Your devices hear `thread.read` for each one.",
+      request: { params: OrgParams, body: body(z.object({})) },
+      responses: { 200: json(z.object({ count: z.number().int() })), ...errors },
+    }),
+    async (c) => {
+      const { orgId } = c.req.valid("param");
+      return c.json({ count: await markAllTasksRead(threads(), c.get("user").id, orgId) }, 200);
     },
   );
 
