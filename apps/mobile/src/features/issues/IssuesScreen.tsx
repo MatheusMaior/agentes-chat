@@ -5,8 +5,11 @@ import {
   useIssueColumns,
   useIssueProjects,
   useIssues,
+  useMarkAllTasksRead,
+  useTasksUnread,
   useUnreadTasks,
 } from "@agenteschat/client";
+import { errorText } from "@agenteschat/client/lib/errors";
 import { dueLabel } from "@agenteschat/client/lib/format";
 import { liveProjectFilter, NO_PROJECT } from "@agenteschat/client/lib/issue-projects";
 import { assigneeNames } from "@agenteschat/client/lib/issues";
@@ -18,6 +21,7 @@ import { useOrg } from "@/providers/org";
 import {
   EmptyState,
   Filters,
+  type HeaderAction,
   Icon,
   LIST_PREVIEW,
   ListRow,
@@ -33,6 +37,7 @@ import {
   useFontScale,
   useReducedMotion,
   useRevealCount,
+  useToast,
 } from "@/ui";
 import { mediaRowAxis } from "@/ui/media-row";
 import { router } from "@/ui/navigation";
@@ -84,10 +89,13 @@ type TaskView = "list" | "board";
  * tasks (or those with none), which the server filters, and a new task starts in it. Columns are edited on the web.
  */
 export function IssuesScreen() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const toast = useToast();
   const orgId = useOrgId();
   const all = useIssues(orgId);
   const projects = useIssueProjects(orgId).data?.projects ?? [];
+  const tasksUnread = useTasksUnread(orgId);
+  const markAllRead = useMarkAllTasksRead(orgId);
   const [view, setView] = useState<TaskView>("list");
   // "": every task. A project's id, or `none`.
   const [filter, setFilter] = useState("");
@@ -109,10 +117,30 @@ export function IssuesScreen() {
   // Nothing at all in the workspace (whatever the filter): its first use, without the views.
   const empty = all.isSuccess && (all.data ?? []).length === 0;
   const list = issues.data ?? [];
+  const hasUnreadTasks = tasksUnread.unread > 0 || tasksUnread.mentions > 0;
+  const actions: HeaderAction[] = [
+    ...(hasUnreadTasks || markAllRead.isPending
+      ? [
+          {
+            icon: "checks",
+            sf: "checkmark.circle",
+            label: t("unreads.markAll"),
+            disabled: markAllRead.isPending,
+            onPress: () =>
+              markAllRead.mutate(undefined, {
+                onError: (error) => toast({ title: errorText(t, error, i18n.language), icon: "x" }),
+              }),
+          } satisfies HeaderAction,
+        ]
+      : []),
+    ...(mayNew
+      ? [{ icon: "plus", sf: "plus", label: t("mobile.issues.new"), onPress: openNew } satisfies HeaderAction]
+      : []),
+  ];
   return (
     <PushedLargeTitle
       title={t("mobile.issues.title")}
-      {...(mayNew ? { actions: [{ icon: "plus", sf: "plus", label: t("mobile.issues.new"), onPress: openNew }] } : {})}
+      {...(actions.length > 0 ? { actions } : {})}
       refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
     >
       {all.isLoading ? (

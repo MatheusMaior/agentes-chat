@@ -5218,6 +5218,12 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         return n;
       },
       unreadTasks: async () => structuredClone(state.unreadTasks ?? []),
+      markAllTasksRead: async (orgId) => {
+        log("reads.markAllTasksRead", orgId);
+        const n = (state.unreadTasks ?? []).length;
+        state.unreadTasks = [];
+        return n;
+      },
     },
     recents: {
       list: async () => structuredClone(state.recents ?? []),

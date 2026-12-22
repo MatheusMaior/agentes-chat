@@ -284,6 +284,7 @@ import type {
   ThreadPatch,
   ToolDecision,
   UnreadEvent,
+  UnreadTask,
   UsageOverviewPeriod,
   WebhookProvider,
   WebhookSetup,
@@ -9842,6 +9843,22 @@ export function useMarkAllThreadsRead(orgId: string) {
           ? { ...data, pages: data.pages.map((p) => ({ ...p, threads: p.threads.map((t) => ({ ...t, unread: 0 })) })) }
           : data,
       );
+    },
+    onSettled: () => refreshThreadUnread(qc, orgId),
+  });
+}
+
+/**
+ * "Marcar tudo como lido" on Tarefas: clears the tasks' unread marks at once, then refreshes the task and thread
+ * unread counts. A failure says why (the app's error toast) and the reads bring the counts back.
+ */
+export function useMarkAllTasksRead(orgId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async () => part(api, "reads").markAllTasksRead?.(orgId) ?? 0,
+    onMutate: () => {
+      qc.setQueryData<UnreadTask[]>(keys.unreadTasks(orgId), []);
     },
     onSettled: () => refreshThreadUnread(qc, orgId),
   });

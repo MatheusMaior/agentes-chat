@@ -8,7 +8,7 @@ import { ISSUES_VIEW_DEFAULT } from "@agenteschat/client/lib/issues-view";
 import { act, cleanup, fireEvent } from "@testing-library/react";
 import { builtCss, declarations, topLevel } from "./built-css";
 import { createFakeApi, ORG_ID, seedState } from "./fake-api";
-import { renderApp, settle } from "./render";
+import { renderApp, screen, settle } from "./render";
 
 afterEach(() => cleanup());
 
@@ -79,6 +79,24 @@ describe("mentions of me in a task's conversation (ADR 0145)", () => {
     await settle(8);
     expect(tasksRow().dataset.mark).toBeUndefined();
     expect(tasksRow().querySelector(".sidebar__tile-count")).toBeNull();
+    expect(screen().queryByRole("button", { name: "Marcar tudo como lido" })).toBeNull();
+  });
+
+  test("Marcar tudo como lido on Tarefas clears the sidebar badge and hides itself", async () => {
+    const state = seedState();
+    const { api } = await mentioned(state);
+    const [first] = state.unreadTasks ?? [];
+    state.unreadTasks = first ? [{ ...first, mentions: 0 }] : [];
+    await renderApp(`/org/${ORG_ID}/issues`, { api });
+    await settle(8);
+    expect(tasksRow().querySelector(".sidebar__tile-count--quiet")?.textContent).toBe("1");
+
+    const button = screen().getByRole("button", { name: "Marcar tudo como lido" });
+    await act(async () => fireEvent.click(button));
+    await settle(8);
+    expect(state.calls.some((c) => c.method === "reads.markAllTasksRead")).toBe(true);
+    expect(tasksRow().querySelector(".sidebar__tile-count")).toBeNull();
+    expect(screen().queryByRole("button", { name: "Marcar tudo como lido" })).toBeNull();
   });
 
   test("Conversa on the task's page lights up with it; read there, every mark goes", async () => {

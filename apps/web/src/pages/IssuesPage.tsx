@@ -16,7 +16,9 @@ import {
   useIssueProjects,
   useIssues,
   useIssuesView,
+  useMarkAllTasksRead,
   useSetIssuesView,
+  useTasksUnread,
   useTaskUnread,
 } from "@agenteschat/client";
 import { dueLabel, dueTone, joinNames, stoppedLine } from "@agenteschat/client/lib/format";
@@ -199,6 +201,13 @@ export function IssuesPage() {
   const posts = can(org, "post");
   const adds = posts && !project?.archived;
   const open = all.filter(isOpen);
+  const { unread: unreadTasks, mentions: taskMentions } = useTasksUnread(org.id);
+  const markAllRead = useMarkAllTasksRead(org.id);
+  const markAll = (unreadTasks > 0 || taskMentions > 0 || markAllRead.isPending) && (
+    <Button variant="default" icon="checks" loading={markAllRead.isPending} onClick={() => markAllRead.mutate()}>
+      {t("unreads.markAll")}
+    </Button>
+  );
   const listed = all.find((i) => i.number === openNumber) ?? null;
   // On a project's board a task that isn't in it still opens (a link, or its project changed in its own dialog).
   const outside = useIssue(
@@ -273,12 +282,16 @@ export function IssuesPage() {
               </>
             }
             actions={
-              // The empty state takes over this button: one way in, in the middle of the page.
-              !noIssues &&
-              adds && (
-                <Button variant="primary" icon="plus" kbd={["N"]} onClick={() => setCreating({ columnId: null })}>
-                  {t("issues.new")}
-                </Button>
+              // The empty state takes over "Nova tarefa": one way in, in the middle of the page.
+              (markAll || (!noIssues && adds)) && (
+                <>
+                  {markAll}
+                  {!noIssues && adds && (
+                    <Button variant="primary" icon="plus" kbd={["N"]} onClick={() => setCreating({ columnId: null })}>
+                      {t("issues.new")}
+                    </Button>
+                  )}
+                </>
               )
             }
           />

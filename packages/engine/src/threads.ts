@@ -1730,29 +1730,70 @@ export interface UnreadTask {
 }
 
 /**
- * The tasks whose conversation has a reply I haven't read, by the threads' rule (`unreadReplySql`, at most
+ * The open tasks whose conversation has a reply I haven't read, by the threads' rule (`unreadReplySql`, at most
  * `MAX_THREAD_UNREAD` each), only where I see the task now: people are never members of a task's channel, so there is
- * no joining to count from, and a mention counts until I read it there.
+ * no joining to count from, and a mention counts until I read it there. Finished (`done`) and `canceled` tasks stay
+ * out of the badge so closed work never keeps Tarefas lit up.
  */
+const unreadTaskConversationsSql = (orgId: string, userId: string) => sql`select i.id,
+    i.conversation_channel_id as channel_id, i.conversation_root_id as thread_id,
+    f.following, u.n, u.m from ${schema.issues} i
+  cross join lateral (select ${followsThreadSql(orgId, userId, sql`i.conversation_root_id`)} as following) f
+  cross join lateral (select count(*)::int as n,
+      count(*) filter (where ${userId} = any(ur.mentioned_user_ids))::int as m
+    from (select ur.mentioned_user_ids from ${messages} ur
+      where ${unreadReplySql(orgId, userId, sql`i.conversation_root_id`, sql`'-infinity'::timestamptz`)}
+      limit ${MAX_THREAD_UNREAD}) ur) u
+  where i.org_id = ${orgId}::uuid and i.conversation_channel_id is not null and i.conversation_root_id is not null
+    and i.status not in ('done', 'canceled')
+    and (u.m > 0 or (f.following and u.n > 0))
+    and ${taskReaderSql(sql`i.conversation_channel_id`, sql`${userId}`)}`;
+
 export async function unreadTaskConversations(db: Database, userId: string, orgId: string): Promise<UnreadTask[]> {
   await requirePermission(db, userId, orgId, "read");
   const rows = rowsOf<{ id: string; following: boolean; n: number | string; m: number | string }>(
-    await db.execute(sql`select i.id, f.following, u.n, u.m from ${schema.issues} i
-        cross join lateral (select ${followsThreadSql(orgId, userId, sql`i.conversation_root_id`)} as following) f
-        cross join lateral (select count(*)::int as n,
-            count(*) filter (where ${userId} = any(ur.mentioned_user_ids))::int as m
-          from (select ur.mentioned_user_ids from ${messages} ur
-            where ${unreadReplySql(orgId, userId, sql`i.conversation_root_id`, sql`'-infinity'::timestamptz`)}
-            limit ${MAX_THREAD_UNREAD}) ur) u
-        where i.org_id = ${orgId}::uuid and i.conversation_channel_id is not null and i.conversation_root_id is not null
-          and (u.m > 0 or (f.following and u.n > 0))
-          and ${taskReaderSql(sql`i.conversation_channel_id`, sql`${userId}`)}`),
+    await db.execute(unreadTaskConversationsSql(orgId, userId)),
   );
   return rows.map((r) => ({
     issueId: r.id,
     unread: Number(r.following === true ? r.n : r.m),
     mentions: Number(r.m),
   }));
+}
+
+/**
+ * "Marcar tudo como lido" on Tarefas: every task conversation `unreadTaskConversations` counts, read up to `at` as
+ * `markThreadRead` reads one (its inbox rows too), without opening each task. Returns how many it read.
+ */
+export async function markAllTasksRead(
+  deps: ThreadDeps,
+  actorId: string,
+  orgId: string,
+  at = new Date(),
+): Promise<number> {
+  await requirePermission(deps.db, actorId, orgId, "read");
+  const rows = rowsOf<{ channel_id: string; thread_id: string }>(
+    await deps.db.execute(unreadTaskConversationsSql(orgId, actorId)),
+  );
+  if (rows.length === 0) return 0;
+  await deps.db
+    .insert(schema.threadReads)
+    .values(
+      rows.map((r) => ({
+        orgId,
+        channelId: r.channel_id,
+        rootMessageId: r.thread_id,
+        userId: actorId,
+        lastReadAt: at,
+      })),
+    )
+    .onConflictDoUpdate({
+      target: [schema.threadReads.rootMessageId, schema.threadReads.userId],
+      set: { lastReadAt: at },
+    });
+  for (const r of rows)
+    await threadReadEffects(deps, orgId, actorId, { channelId: r.channel_id, threadId: r.thread_id }, at);
+  return rows.length;
 }
 
 /** A live file's conversation with something I haven't read (ADR 0199): replies, and of them those that mention me. */

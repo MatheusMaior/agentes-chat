@@ -2594,8 +2594,10 @@ export interface ApiClient {
     unreadThreads(orgId: string): Promise<UnreadThreads>;
     /** "Marcar tudo como lido" on Threads: every thread that count counts, read now; how many it read. */
     markAllThreadsRead?(orgId: string): Promise<number>;
-    /** The tasks whose conversation has a reply I haven't read, with the ones that mention me (ADR 0145). */
+    /** The open tasks whose conversation has a reply I haven't read, with the ones that mention me (ADR 0145). */
     unreadTasks?(orgId: string): Promise<UnreadTask[]>;
+    /** "Marcar tudo como lido" on Tarefas: every task conversation `unreadTasks` counts, read now; how many it read. */
+    markAllTasksRead?(orgId: string): Promise<number>;
     /** The live files whose conversation has a reply I haven't read, with the ones that mention me (ADR 0199). */
     unreadFiles?(orgId: string): Promise<UnreadFile[]>;
   };

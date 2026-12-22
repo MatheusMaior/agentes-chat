@@ -15,6 +15,7 @@ import {
   listIssueActivity,
   listIssues,
   listMembers,
+  markAllTasksRead,
   markThreadRead,
   moveIssueComments,
   NEW_AGENT_DEFAULTS,
@@ -424,6 +425,31 @@ describe("a task's conversation (ADR 0145)", () => {
     expect(await unreadTaskConversations(f.db, f.owner.id, f.org.id)).toEqual([
       { issueId: issue.id, unread: 1, mentions: 0 },
     ]);
+  });
+
+  test("finished and canceled tasks leave unreadTaskConversations; markAllTasksRead clears every open unread task", async () => {
+    f = await setup();
+    const deps = { db: f.db, pubsub: f.pubsub };
+    const agent = { type: "agent" as const, agentId: f.agent.id, channelId: f.general.id };
+    const openA = await createIssue(deps, person(f.owner.id), f.org.id, { title: "Aberta A" });
+    const openB = await createIssue(deps, person(f.owner.id), f.org.id, { title: "Aberta B" });
+    const finished = await createIssue(deps, person(f.owner.id), f.org.id, { title: "Feita" });
+    const canceled = await createIssue(deps, person(f.owner.id), f.org.id, { title: "Cancelada" });
+    await commentIssue(deps, agent, f.org.id, openA.id, "Atualização A");
+    await commentIssue(deps, agent, f.org.id, openB.id, "Atualização B");
+    await commentIssue(deps, agent, f.org.id, finished.id, "Concluí");
+    await commentIssue(deps, agent, f.org.id, canceled.id, "Cancelei");
+    await updateIssue(deps, person(f.owner.id), f.org.id, finished.id, { status: "done" });
+    await updateIssue(deps, person(f.owner.id), f.org.id, canceled.id, { status: "canceled" });
+
+    // Only open tasks count: done and canceled stay out of the Tarefas unread list.
+    const unread = await unreadTaskConversations(f.db, f.owner.id, f.org.id);
+    expect(unread.map((u) => u.issueId).sort()).toEqual([openA.id, openB.id].sort());
+
+    // Marcar tudo como lido clears every open unread task conversation and is idempotent.
+    expect(await markAllTasksRead(deps, f.owner.id, f.org.id)).toBe(2);
+    expect(await unreadTaskConversations(f.db, f.owner.id, f.org.id)).toEqual([]);
+    expect(await markAllTasksRead(deps, f.owner.id, f.org.id)).toBe(0);
   });
 
   test("a task whose creator's account is gone still gets its conversation", async () => {
