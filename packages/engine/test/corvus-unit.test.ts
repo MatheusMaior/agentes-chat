@@ -4,8 +4,16 @@ import os from "node:os";
 import path from "node:path";
 import type { Agent } from "../src/agents";
 import { ModelBrain, opencodeAgentSession } from "../src/brains/model";
-import { corvusCodexSlots, corvusSkipScheduledRoutine, normalizeCorvusToolInput } from "../src/corvus";
+import {
+  corvusCodexSlots,
+  corvusRoutineSkillCreationEnabled,
+  corvusSkillCreatePerRun,
+  corvusSkipScheduledRoutine,
+  corvusWebSearchFallbackEnabled,
+  normalizeCorvusToolInput,
+} from "../src/corvus";
 import type { ModelGateway } from "../src/gateway";
+import { createWebToolSource, parseBingRss } from "../src/web-tools";
 
 const tempDirs: string[] = [];
 const savedEnv = new Map<string, string | undefined>();
@@ -141,6 +149,119 @@ describe("corvusSkipScheduledRoutine & corvusCodexSlots", () => {
     expect(corvusCodexSlots("codex", "acc-1", false)).toEqual({ key: "acc-1", cap: 3 });
     expect(corvusCodexSlots("claude_code", "acc-1", true)).toBeUndefined();
     expect(corvusCodexSlots("codex", undefined, true)).toBeUndefined();
+  });
+
+  test("routine skill creation, per-run limit and web search fallback flags follow CORVUS_ERP_FORK and explicit overrides", () => {
+    setEnv("CORVUS_ERP_FORK", undefined);
+    setEnv("CORVUS_ROUTINE_CREATE_SKILL", undefined);
+    setEnv("CORVUS_WEB_SEARCH_FALLBACK", undefined);
+    expect(corvusRoutineSkillCreationEnabled()).toBe(false);
+    expect(corvusSkillCreatePerRun(true)).toBe(2);
+    expect(corvusWebSearchFallbackEnabled()).toBe(false);
+
+    setEnv("CORVUS_ERP_FORK", "1");
+    expect(corvusRoutineSkillCreationEnabled()).toBe(true);
+    expect(corvusSkillCreatePerRun(true)).toBe(4);
+    expect(corvusSkillCreatePerRun(false)).toBe(2);
+    expect(corvusWebSearchFallbackEnabled()).toBe(true);
+
+    setEnv("CORVUS_ROUTINE_CREATE_SKILL", "0");
+    setEnv("CORVUS_WEB_SEARCH_FALLBACK", "0");
+    expect(corvusRoutineSkillCreationEnabled()).toBe(false);
+    expect(corvusSkillCreatePerRun(true)).toBe(2);
+    expect(corvusWebSearchFallbackEnabled()).toBe(false);
+  });
+});
+
+describe("parseBingRss & web_search RSS fallback", () => {
+  const SAMPLE_RSS = `<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Bing: cloudflare workers changelog</title>
+    <link>http://www.bing.com:80/search?q=cloudflare+workers+changelog</link>
+    <description>Resultados da pesquisa</description>
+    <item>
+      <title><![CDATA[Workers &amp; <b>Changelog</b>]]></title>
+      <link>https://developers.cloudflare.com/workers/platform/changelog/?a=1&amp;b=2</link>
+      <description><![CDATA[New <b>runtime</b> notes; mentions verify you are human Turnstile docs.]]></description>
+    </item>
+    <item>
+      <title>Internal Bing link</title>
+      <link>https://www.bing.com/s/internal?x=1</link>
+      <description>Should be ignored.</description>
+    </item>
+    <item>
+      <title>Bun Releases</title>
+      <link>https://github.com/oven-sh/bun/releases</link>
+      <description>Latest Bun release &amp; breaking changes.</description>
+    </item>
+  </channel>
+</rss>`;
+
+  test("extracts item entries while ignoring channel header, filtering internal links and decoding entities", () => {
+    expect(parseBingRss(SAMPLE_RSS)).toEqual([
+      {
+        title: "Workers & Changelog",
+        url: "https://developers.cloudflare.com/workers/platform/changelog/?a=1&b=2",
+        snippet: "New runtime notes; mentions verify you are human Turnstile docs.",
+      },
+      {
+        title: "Bun Releases",
+        url: "https://github.com/oven-sh/bun/releases",
+        snippet: "Latest Bun release & breaking changes.",
+      },
+    ]);
+  });
+
+  test("falls back to bing-rss on DuckDuckGo bot check only when CORVUS_ERP_FORK or CORVUS_WEB_SEARCH_FALLBACK is enabled", async () => {
+    const requestedUrls: string[] = [];
+    const fakeFetch = (async (input: string | URL | Request) => {
+      const url = String(input);
+      requestedUrls.push(url);
+      if (url.includes("html.duckduckgo.com")) {
+        return new Response("<html>verify you are human captcha</html>", { status: 202 });
+      }
+      if (url.includes("www.bing.com/search")) {
+        return new Response(SAMPLE_RSS, { status: 200, headers: { "content-type": "application/rss+xml" } });
+      }
+      return new Response("not found", { status: 404 });
+    }) as unknown as typeof fetch;
+
+    const ctx = {
+      orgId: "01950000-0000-7000-8000-000000000001",
+      agentId: "01950000-0000-7000-8000-0000000000a1",
+      runId: "01950000-0000-7000-8000-0000000000b1",
+      channelId: "01950000-0000-7000-8000-0000000000c1",
+      threadRootId: "01950000-0000-7000-8000-0000000000d1",
+      triggerMessageId: "01950000-0000-7000-8000-0000000000e1",
+    };
+
+    // Flag off: preserves upstream behavior and never hits Bing.
+    setEnv("CORVUS_ERP_FORK", undefined);
+    setEnv("CORVUS_WEB_SEARCH_FALLBACK", undefined);
+    const upstreamTools = await createWebToolSource({ fetch: fakeFetch }).tools(ctx as never);
+    const upstreamSearch = upstreamTools.find((t) => t.name === "web_search");
+    const upstreamOut = await upstreamSearch?.execute({ query: "cloudflare workers changelog" }, ctx as never);
+    expect(upstreamOut?.data).toMatchObject({ provider: null });
+    expect(requestedUrls.some((u) => u.includes("bing.com"))).toBe(false);
+
+    // Flag on: falls back to bing-rss and parses real items despite "verify you are human" inside an item snippet.
+    requestedUrls.length = 0;
+    setEnv("CORVUS_ERP_FORK", "1");
+    const corvusTools = await createWebToolSource({ fetch: fakeFetch }).tools(ctx as never);
+    const corvusSearch = corvusTools.find((t) => t.name === "web_search");
+    const corvusOut = await corvusSearch?.execute({ query: "cloudflare workers changelog" }, ctx as never);
+    expect(corvusOut?.data).toMatchObject({
+      provider: "bing-rss",
+      results: 2,
+      urls: [
+        "https://developers.cloudflare.com/workers/platform/changelog/?a=1&b=2",
+        "https://github.com/oven-sh/bun/releases",
+      ],
+    });
+    expect(corvusOut?.content).toContain("Workers & Changelog");
+    expect(requestedUrls.some((u) => u.includes("html.duckduckgo.com"))).toBe(true);
+    expect(requestedUrls.some((u) => u.includes("www.bing.com/search"))).toBe(true);
   });
 });
 

@@ -128,6 +128,22 @@ export function corvusDisableLlmJudgeFallback(): boolean {
   return process.env.CORVUS_DISABLE_LLM_JUDGE_FALLBACK === "1";
 }
 
+export function corvusRoutineSkillCreationEnabled(): boolean {
+  const flag = process.env.CORVUS_ROUTINE_CREATE_SKILL;
+  if (flag === "0") return false;
+  return flag === "1" || process.env.CORVUS_ERP_FORK === "1";
+}
+
+export function corvusSkillCreatePerRun(routineRun = false): number {
+  return routineRun && corvusRoutineSkillCreationEnabled() ? 4 : 2;
+}
+
+export function corvusWebSearchFallbackEnabled(): boolean {
+  const flag = process.env.CORVUS_WEB_SEARCH_FALLBACK;
+  if (flag === "0") return false;
+  return flag === "1" || process.env.CORVUS_ERP_FORK === "1";
+}
+
 export function corvusPriorityWebhookRoutines(): string[] {
   const raw = process.env.CORVUS_PRIORITY_WEBHOOK_ROUTINES ?? "whatsapp-entrada";
   return raw
