@@ -1,7 +1,7 @@
 /* An agent's memory page (`MemoryPage`); the rows' rhythm is layout.css's `.memory-item`. */
 /* Its states read as quiet marks beside the kind's pill, the agent page's size, never louder than the pill. */
 .memory-item .agp-mem__state {
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
 }
 /* The pill and its marks wrap among themselves; the ⋯ keeps the first line's end on the row's padding line, whatever

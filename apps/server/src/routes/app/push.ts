@@ -51,11 +51,17 @@ const bytesOf = (s: string) => Buffer.from(s.replace(/=+$/, ""), "base64url");
 
 /** The other accounts signed in on the same phone on this server, by id (ADR 0183): they keep the token too. */
 const SharedWith = z.array(z.string().min(1).max(200)).max(8).optional();
+
+/** The phone is also signed in to another account or server (ADR 0154, ADR 0183). */
+const Elsewhere = z.boolean().optional().openapi({
+  description: "This phone is also signed in to another account or server: its pushes name their workspace.",
+});
 const AndroidDevice = z.object({
   token: AndroidToken,
   platform: z.literal("android"),
   locale: Locale,
   sharedWith: SharedWith,
+  elsewhere: Elsewhere,
 });
 const IosDevice = z.object({
   token: IosToken,
@@ -72,6 +78,7 @@ const IosDevice = z.object({
     .optional()
     .openapi({ description: "A development build, whose token belongs to Apple's sandbox." }),
   sharedWith: SharedWith,
+  elsewhere: Elsewhere,
 });
 
 /** A browser's Web Push subscription (ADR 0071), as `PushSubscription.toJSON()` gives it. */

@@ -94,6 +94,9 @@ test("offered only with desktop:use and Run code, the org's code on, and a compu
   await d.grant(SANDBOX_SCOPE);
   expect(await d.names()).toEqual(TOOLS);
   expect((await d.listed()).every((t) => !t.sensitive)).toBe(true);
+  // Typed text goes in as keys: a message of several lines would be sent at its first break.
+  const plan = (await d.listed()).find((t) => t.name === "desktop_do");
+  expect(JSON.stringify(plan?.inputSchema)).toContain("a line break presses Enter");
 
   await d.grant(toolDenyScope("run_code"));
   expect(await d.names()).toEqual([]);

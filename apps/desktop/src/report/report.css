@@ -18,7 +18,7 @@
 }
 .dk-report__title {
   margin: 0;
-  font-size: 17px;
+  font-size: var(--text-h3);
   font-weight: 600;
 }
 .dk-report__lead,
@@ -136,7 +136,7 @@
       0 1px 2px rgba(0, 0, 0, 0.32);
   }
   .dk-report__input::placeholder {
-    color: #999993;
+    color: #9f9f99;
   }
 }
 @media (prefers-color-scheme: dark) and (prefers-contrast: more) {

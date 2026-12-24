@@ -130,7 +130,7 @@ test("a member's Lodi page has nothing of the workspace's: Sua IA is one row tha
   expect(screen().queryByText("Quem pode usar")).toBeNull();
   const mine = row(/^Sua IA/);
   expect(mine.querySelector(".ac-setrow__status")?.textContent).toBe("Ninguém te responde aqui ainda");
-  expect(screen().queryByRole("button", { name: "Conectar meu plano" })).toBeNull();
+  expect(screen().queryByRole("button", { name: "Conectar uma IA" })).toBeNull();
   await act(async () => fireEvent.click(mine));
   await settle(4);
   const dialog = screen().getByRole("dialog", { name: "Quem pensa pelo Lodi para você" });

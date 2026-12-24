@@ -114,7 +114,7 @@ export function WidgetNoticeActions({
     <span className="wn-acts">
       {aiWay && "connect" in aiWay && (
         <Button size="sm" variant={quiet ? undefined : "primary"} onClick={stop(aiWay.connect)}>
-          {t("noAi.action")}
+          {t("connectAi.title.any")}
         </Button>
       )}
       {notice.kind === "failed" && widgetId && !needsAi && (

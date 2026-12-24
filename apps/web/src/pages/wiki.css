@@ -31,14 +31,14 @@
   align-items: center;
   gap: 8px;
   margin: 0 0 8px;
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   font-weight: 650;
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--faint);
 }
 .wiki-label__n {
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
   letter-spacing: 0;
   text-transform: none;
@@ -104,7 +104,7 @@
   background: transparent;
   color: var(--ink2);
   font: inherit;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   line-height: 20px;
   text-align: left;
   text-decoration: none;
@@ -141,7 +141,7 @@ html:not([data-pointer]) .wiki-row:focus-visible {
   overflow-wrap: anywhere;
 }
 .wiki-row__n {
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--faint);
 }
 .wiki-row__car {
@@ -225,7 +225,7 @@ button.wiki-folder-row__act:hover {
 }
 .wiki-label__act--text {
   padding: 0 6px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
   letter-spacing: 0;
   text-transform: none;
@@ -252,7 +252,7 @@ button.wiki-folder-row__act:hover {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--ink2);
   cursor: pointer;
 }
@@ -274,7 +274,7 @@ button.wiki-folder-row__act:hover {
   gap: 10px;
   min-height: 36px;
   padding: 0 4px;
-  font-size: 14px;
+  font-size: var(--text-md);
   cursor: pointer;
 }
 .wiki-bulk-agents__row[data-off] {
@@ -326,7 +326,7 @@ button.wiki-folder-row__act:hover {
 }
 .wiki-trash__t small {
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 .wiki-row[aria-expanded="false"] .wiki-row__car {
   transform: rotate(-90deg);
@@ -371,7 +371,7 @@ button.wiki-folder-row__act:hover {
   box-shadow: inset 0 0 0 1px var(--line2);
   color: var(--muted);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
   cursor: pointer;
 }
@@ -443,7 +443,7 @@ html:not([data-pointer]) .wiki-card:focus-visible {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
   color: var(--faint);
 }
@@ -467,11 +467,11 @@ html:not([data-pointer]) .wiki-card:focus-visible {
   border-radius: 999px;
   background: var(--tray, var(--sunken));
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   font-weight: 600;
 }
 .wiki-card__title {
-  font-size: 16px;
+  font-size: var(--text-lg);
   font-weight: 650;
   letter-spacing: -0.01em;
   line-height: 1.25;
@@ -482,14 +482,14 @@ html:not([data-pointer]) .wiki-card:focus-visible {
   -webkit-box-orient: vertical;
   overflow: hidden;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 1.5;
 }
 /* An .ac-iconline: the face stays on the first line when "at the request of …" wraps the line. */
 .wiki-card__by {
   margin-top: auto;
   gap: 7px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--faint);
 }
 .wiki-card__by b {
@@ -541,7 +541,7 @@ html:not([data-pointer]) .wiki-read:focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 600;
 }
 .wiki-read__t small {
@@ -550,7 +550,7 @@ html:not([data-pointer]) .wiki-read:focus-visible {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--faint);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .wiki-read__bar {
   flex: none;
@@ -569,7 +569,7 @@ html:not([data-pointer]) .wiki-read:focus-visible {
 .wiki-read__n {
   min-width: 30px;
   text-align: right;
-  font-size: 17px;
+  font-size: var(--text-h3);
 }
 /* As many across as hold a name whole: one folder takes the column's width, never half of it. */
 .wiki-folders {
@@ -606,13 +606,13 @@ html:not([data-pointer]) .wiki-read:focus-visible {
 .wiki-folder b {
   display: block;
   overflow: hidden;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .wiki-folder small {
   color: var(--faint);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .wiki-minigraph {
   position: relative;
@@ -654,7 +654,7 @@ html:not([data-pointer]) .wiki-minigraph:focus-visible {
   backdrop-filter: blur(10px);
   box-shadow: 0 0 0 1px var(--line);
   color: var(--ink2);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 .wiki-empty__acts {
@@ -672,7 +672,7 @@ html:not([data-pointer]) .wiki-minigraph:focus-visible {
   padding: 0;
   list-style: none;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .wiki-starter li {
   display: inline-flex;
@@ -700,13 +700,13 @@ html:not([data-pointer]) .wiki-minigraph:focus-visible {
   z-index: 4;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-2);
   min-height: 40px;
   padding: 0 0 10px;
 }
 /* Its face, under its controls, from the scroll area's top to its own bottom: no plate of its own on the bar. It also
-   reaches under the crumbs' room before them: a stuck bar draws its words sharp only over a face that covers all of
-   its boxes. */
+   reaches under the crumbs' first link, whose plate starts before the words: a stuck bar draws its words sharp only
+   over a face that covers all of its boxes. */
 .wiki-top::before {
   content: "";
   position: absolute;
@@ -714,16 +714,16 @@ html:not([data-pointer]) .wiki-minigraph:focus-visible {
   inset: calc(-1 * var(--page-top)) 0 0 calc(-2 * var(--ring-room));
   background: var(--bg);
 }
-/* One line, clipped: its links reach out by their plates (4) and their rings past those, so the clip keeps that much
-   room above, below and before them, its margin giving it back. Its end stays where it was: the page it ends on is
-   words, not a link, and what runs past is cut there as before. */
+/* A long path takes a second line; it never pushes the page's actions or gets cut. */
 .wiki-top .wiki-crumbs {
   flex: 1;
   min-width: 0;
-  flex-wrap: nowrap;
-  margin: calc(-1 * var(--ring-room)) 0 calc(-1 * var(--ring-room)) calc(-2 * var(--ring-room));
-  padding: var(--ring-room) 0 var(--ring-room) calc(2 * var(--ring-room));
-  overflow: hidden;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+/* Whole at any width: broken inside the word it would make the bar taller, over the editor's toolbar. */
+.wiki-top .wiki-crumbs > a {
+  flex: none;
   white-space: nowrap;
 }
 .wiki-top__acts {
@@ -738,7 +738,7 @@ html:not([data-pointer]) .wiki-minigraph:focus-visible {
   gap: 6px;
   margin-right: 4px;
   color: var(--faint);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   white-space: nowrap;
 }
 .wiki-crumbs {
@@ -748,7 +748,7 @@ html:not([data-pointer]) .wiki-minigraph:focus-visible {
   gap: 6px;
   margin-bottom: 12px;
   color: var(--faint);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .wiki-crumbs a {
   color: var(--muted);
@@ -799,7 +799,7 @@ html:not([data-pointer]) .wiki-minigraph:focus-visible {
   gap: 8px 12px;
   margin: 16px 0 26px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .wiki-meta__hintline {
   display: block;
@@ -870,7 +870,7 @@ html:not([data-pointer]) .wiki-meta__when:focus-visible {
   background: var(--tray, var(--sunken));
   color: var(--muted);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
 }
 /* Pressable: a compact control of the ruler, not a pill. */
@@ -914,7 +914,7 @@ html:not([data-pointer]) button.wiki-chip:focus-visible {
 
 /* The text of a page */
 .wiki-prose .md {
-  font-size: 16px;
+  font-size: var(--text-lg);
   line-height: 1.72;
   color: var(--ink2);
 }
@@ -934,7 +934,7 @@ html:not([data-pointer]) button.wiki-chip:focus-visible {
 .wiki-prose .md h3,
 .wiki-prose .md h4 {
   margin: 24px 0 8px;
-  font-size: 17px;
+  font-size: var(--text-h3);
   font-weight: 650;
   letter-spacing: -0.01em;
   color: var(--ink);
@@ -986,7 +986,7 @@ html:not([data-pointer]) button.wiki-chip:focus-visible {
   border-radius: 9px;
   background: var(--tray, var(--sunken));
   color: var(--ink2);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 700;
 }
 .md__callout[data-kind="warning"]::before {
@@ -1016,7 +1016,7 @@ html:not([data-pointer]) button.wiki-chip:focus-visible {
   box-shadow: var(--e1), var(--top);
   color: var(--ink);
   text-decoration: none;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   line-height: 1.35;
   vertical-align: middle;
 }
@@ -1055,7 +1055,7 @@ a.wiki-embed:hover {
 .wiki-embed__text small {
   display: block;
   color: var(--faint);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .wiki-embed--missing {
   opacity: 0.75;
@@ -1100,7 +1100,7 @@ a.wiki-embed:hover {
   margin-top: 44px;
   padding-top: 22px;
   border-top: 1px solid var(--line);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .wiki-about__block {
   display: flex;
@@ -1110,7 +1110,7 @@ a.wiki-embed:hover {
 .wiki-about__note {
   margin: 6px 0 0;
   color: var(--faint);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 1.45;
 }
 /* An agent that used the page: its share of the week's reads. */
@@ -1193,7 +1193,7 @@ html:not([data-pointer]) .wiki-ref:focus-visible {
   -webkit-box-orient: vertical;
   overflow: hidden;
   color: var(--faint);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 /* The open page's outline, under its row in the tree. */
 .wiki-toc {
@@ -1205,7 +1205,7 @@ html:not([data-pointer]) .wiki-ref:focus-visible {
 .wiki-outline__item {
   padding: 3px 0 3px 12px;
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 1.35;
   text-decoration: none;
 }
@@ -1256,7 +1256,7 @@ html:not([data-pointer]) .wiki-outline__item:focus-visible {
   background: transparent;
   color: var(--ink2);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-sm);
   text-align: left;
   cursor: pointer;
 }
@@ -1268,7 +1268,7 @@ html:not([data-pointer]) .wiki-history__item:focus-visible {
 .wiki-history__item small {
   display: block;
   color: var(--faint);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .wiki-history__item:hover,
 .wiki-history__item[aria-pressed="true"] {
@@ -1355,7 +1355,7 @@ html:not([data-pointer]) .wiki-history__item:focus-visible {
   background: none;
   color: var(--ink2);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
   text-align: left;
   cursor: pointer;
@@ -1497,7 +1497,7 @@ p.wiki-rich__raw {
   background: var(--sunken);
   box-shadow: var(--sunken-edge, none);
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 1.5;
 }
 .wiki-doc .wiki-editor__text {
@@ -1506,7 +1506,7 @@ p.wiki-rich__raw {
   background: var(--raised);
   box-shadow: var(--e1), var(--top);
   padding: 18px 20px;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   line-height: 1.85;
 }
 .wiki-doc .wiki-editor__text:focus {
@@ -1655,7 +1655,7 @@ html:not([data-pointer]) .wiki-graph__node:focus-visible {
   gap: var(--space-3);
   padding: 0 var(--space-4);
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .wiki-graph__legend span {
   display: inline-flex;
@@ -1749,7 +1749,7 @@ html:not([data-pointer]) .wiki-graph__node:focus-visible {
     padding-inline: var(--ghost-plate);
   }
 }
-@media (max-width: 720px) {
+@media (max-width: 760px) {
   .wiki-history {
     grid-template-columns: minmax(0, 1fr);
   }

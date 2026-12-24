@@ -1,6 +1,7 @@
 import type { EventEmitter } from "node:events";
 import { readFileSync, statSync } from "node:fs";
 import { connect, createServer, type Server } from "node:net";
+import { networkInterfaces } from "node:os";
 
 /**
  * `agentes-runner bind-check`: run as the agent, in its slice, before each of its workers starts, so the kernel
@@ -15,7 +16,7 @@ export interface BindCheck {
   allowed: [cdp: number, stream: number, below: number, above: number];
   /** The browser pairs of the computer's uid range: bind(0) must land outside them. */
   band: [number, number];
-  /** Root's listeners on 127.0.0.1 and ::1, which must refuse the agent. */
+  /** Root's listeners on 127.0.0.1 and ::1, which must refuse the agent (::1's is 0 on a computer with no ::1). */
   decoys: [number, number];
 }
 
@@ -27,6 +28,13 @@ export const POLICY_NOT_IN_FORCE_EXIT = 3;
 
 /** A bind the slice's policy would have decided otherwise. */
 export class PolicyNotInForce extends Error {}
+
+/**
+ * Whether the computer has ::1: with IPv6 off (in the kernel, for all of it or on `lo` alone) nothing can listen
+ * there. Read from its addresses, since a failed bind's error doesn't always say why.
+ */
+export const hasLoopback6 = () =>
+  Object.values(networkInterfaces()).some((addresses) => addresses?.some((a) => a.address === "::1"));
 
 const isPort = (n: number, min = 1) => Number.isInteger(n) && n >= min && n <= 65_535;
 
@@ -54,7 +62,8 @@ export function parseBindCheck(args: string[]): BindCheck | null {
     c.allowed.every((p) => isPort(p, 0)) &&
     c.band.every((p) => isPort(p)) &&
     c.band[0] <= c.band[1] &&
-    c.decoys.every((p) => isPort(p));
+    isPort(c.decoys[0]) &&
+    isPort(c.decoys[1], 0);
   return ok ? c : null;
 }
 
@@ -66,6 +75,8 @@ export interface BindProbes {
   ownConnect(host: string, ms: number): Promise<string>;
   /** Connects to `host:port`: `connected`, `timeout` or the errno's name. */
   connect(host: string, port: number, ms: number): Promise<string>;
+  /** Whether this process sees ::1 (`hasLoopback6`). */
+  loopback6(): boolean;
   /** `<device>:<inode>` of /tmp as this process sees it. */
   tmp(): string;
   sleep(ms: number): Promise<void>;
@@ -120,6 +131,7 @@ export const kernelProbes: BindProbes = {
     }
   },
   connect: connectTo,
+  loopback6: hasLoopback6,
   tmp() {
     const st = statSync("/tmp", { bigint: true });
     return `${st.dev}:${st.ino}`;
@@ -143,8 +155,9 @@ const DECOY_MS = 2000;
 const refused = (result: string) => result === "EPERM" || result === "EACCES";
 
 /**
- * The checks, on 127.0.0.1 and ::1; throws on the first that fails, `PolicyNotInForce` when a bind came out other
- * than the policy says (a refusal for a taken port is no proof either way). Returns this process's /tmp.
+ * The checks, on 127.0.0.1 and ::1 (where the computer has it); throws on the first that fails, `PolicyNotInForce`
+ * when a bind came out other than the policy says (a refusal for a taken port is no proof either way). Returns this
+ * process's /tmp.
  */
 export async function verifyBrowserBindPolicy(c: BindCheck, probes: BindProbes = kernelProbes): Promise<string> {
   // A PAM session (pam_systemd) moved it into someone's sessions: no slice policy holds there, and no re-execution
@@ -156,6 +169,12 @@ export async function verifyBrowserBindPolicy(c: BindCheck, probes: BindProbes =
     );
   }
   for (const host of ["127.0.0.1", "::1"]) {
+    const decoy = c.decoys[host === "::1" ? 1 : 0];
+    if (decoy === 0) {
+      // Root found no ::1. The agent must find none either: nobody can listen there, so there is nothing to isolate.
+      if (!probes.loopback6() && (await probes.bind(host, 0)).result !== "bound") continue;
+      throw new Error(`Root found no ${host} to listen on, but the agent has one`);
+    }
     for (const port of c.forbidden) {
       const { result } = await probes.bind(host, port);
       if (refused(result)) continue;
@@ -184,7 +203,6 @@ export async function verifyBrowserBindPolicy(c: BindCheck, probes: BindProbes =
       own = await probes.ownConnect(host, 1000);
     }
     if (own !== "connected") throw new Error(`An agent can't reach its own listener on ${host}: ${own}`);
-    const decoy = c.decoys[host === "::1" ? 1 : 0];
     if ((await probes.connect(host, decoy, DECOY_MS)) === "connected") {
       throw new Error(`An agent reached root's listener on ${host}:${decoy}: the loopback guard isn't holding`);
     }

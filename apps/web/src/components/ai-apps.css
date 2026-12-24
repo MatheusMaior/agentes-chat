@@ -23,7 +23,7 @@
   display: grid;
   gap: var(--space-2);
 }
-@media (max-width: 560px) {
+@media (max-width: 640px) {
   .ac-card.apps-server {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -86,7 +86,7 @@ html:not([data-pointer]) .apps-client:focus-visible {
 .apps-client .ac-mediarow__head > .small {
   flex-basis: 100%;
 }
-@media (max-width: 520px) {
+@media (max-width: 640px) {
   .apps-clients {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -182,7 +182,7 @@ html:not([data-pointer]) .apps-client:focus-visible {
 }
 .consent__title {
   margin: 0;
-  font-size: 20px;
+  font-size: var(--text-h2);
   line-height: 26px;
   font-weight: 500;
   overflow-wrap: anywhere;

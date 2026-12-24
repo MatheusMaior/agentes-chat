@@ -45,6 +45,7 @@ import {
   rightHandStandIn,
   thinkingAgent,
 } from "../right-hand";
+import { type RoutineModel, withRoutineModel } from "../routine-brief";
 import { inConversationRun } from "../run-scope";
 import { runState } from "../run-state";
 import { runnerUpdateWay } from "../runner-update";
@@ -376,6 +377,47 @@ export async function forgetModelLimit(db: Executor, orgId: string, accountId: s
     )
     .returning({ id: machineAccounts.id });
   return gone.length > 0;
+}
+
+/**
+ * A plan's refusal (`plan_limit`): whose limit it is (`refusalScope`), kept where the next turns look: the account's in
+ * this process's cache, a model's own on its account.
+ */
+export async function notePlanRefusal(
+  db: Executor,
+  orgId: string,
+  machineId: string,
+  plan: Pick<BrainPlan, "kind" | "model" | "account">,
+  error: { message: string; resetsAt?: string },
+): Promise<Pick<BrainUnavailability, "scope" | "resetsAt">> {
+  const account = plan.account;
+  const ownModel = ownLimitsModel(account?.provider, plan.model);
+  if (!account || !ownModel) return error.resetsAt ? { resetsAt: error.resetsAt } : {};
+  const stored = await storedPlanUsage(db, orgId, machineId, plan.kind, account.id).catch(() => null);
+  const found = refusalScope(account.provider, plan.model, error.message, stored);
+  const resetsAt = error.resetsAt ?? (found.scope === "account" ? undefined : found.resetsAt);
+  if (found.scope === "account") {
+    notePlanLimit(machineId, plan.kind, resetsAt, Date.now(), account.id);
+    return resetsAt ? { resetsAt } : {};
+  }
+  // The region a model needs, the model switched off for the key, or no subscription: nothing resets them.
+  const fixed = found.scope === "region" || found.scope === "off" || found.scope === "inactive";
+  await noteModelLimit(
+    db,
+    orgId,
+    account.id,
+    ownModel.id,
+    found.scope === "region"
+      ? { region: true }
+      : found.scope === "off"
+        ? { off: true }
+        : found.scope === "inactive"
+          ? { inactive: true }
+          : resetsAt
+            ? { until: resetsAt }
+            : {},
+  ).catch(() => {});
+  return { scope: found.scope, ...(!fixed && resetsAt ? { resetsAt } : {}) };
 }
 
 /**
@@ -1051,15 +1093,21 @@ export async function resolveBrain(
     thinker?: Agent;
     peek?: boolean;
     codeSession?: CodeSessionContext | null;
-    /** The right hand's person, for a run with no row yet (a warm start while they type); else read from the run. */
+    /**
+     * Who the turn answers, for a run with no row (a warm start while they type, words spoken in a call): the right
+     * hand's person, and whom any other agent's plan must take (`replyRefusal`). Absent: read from the run.
+     */
     person?: string | null;
+    /** A routine's own model (ADR 0331): `given` has it, and the right hand's is read again from its person's AI. */
+    routineModel?: RoutineModel | null;
   } = {},
 ): Promise<BrainPlan> {
   const mission: MissionTurn | null = await missionTurnFor(deps.db, run).catch(() => null);
   // The right hand: the AI of the person whose DM this is, else the workspace's; on a plan, its computer and owner.
   const person =
     options.person !== undefined && isRightHand(given) ? options.person : await rightHandPerson(deps.db, given, run);
-  const agent = options.thinker ?? (await thinkingAgent(deps.db, given, person));
+  const agent =
+    options.thinker ?? withRoutineModel(await thinkingAgent(deps.db, given, person), options.routineModel ?? null);
   const kind = brainFor(agent, run, mission);
   const base = mission ? { missionId: mission.missionId } : {};
   if (kind === "model") {
@@ -1094,7 +1142,7 @@ export async function resolveBrain(
     (isRightHand(agent) && (agent.brainAccountId || agent.machineId)
       ? await rightHandPlanRefusal(agent, person, status)
       : null) ??
-    (account && !isRightHand(agent) ? await replyRefusal(deps.db, agent, account.id, run) : null) ??
+    (account && !isRightHand(agent) ? await replyRefusal(deps.db, agent, account.id, run, options.person) : null) ??
     (machineId && !deps.machines
       ? null
       : computerBrainUnavailable(

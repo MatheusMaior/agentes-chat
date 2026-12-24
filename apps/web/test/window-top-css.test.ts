@@ -120,7 +120,7 @@ test("the app's bar moves the floating panels down by its own height", async () 
 test("sign-in: the logo, the language and the column start under a Mac window's buttons, never under its drag strip", async () => {
   const auth = await web("components/auth.css");
   const css = topLevel(auth);
-  const phone = atRule(auth, "@media (max-width: 560px)");
+  const phone = atRule(auth, "@media (max-width: 640px)");
   // One line for both: when only the logo moved under the buttons, the strip over the window's top took the
   // language select's clicks.
   expect(value(css, ".auth__lang", "top")).toEqual(value(css, ".auth__logo", "top"));

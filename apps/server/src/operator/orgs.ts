@@ -6,6 +6,7 @@ import {
   operatorOrg,
   operatorUser,
   PROCESS_LIVE_MS,
+  RUN_CLAIM_LATE_MS,
   RUN_CLAIM_WINDOW_MS,
   removeOrgLogo,
   runClaimWaits,
@@ -159,6 +160,12 @@ const Vitals = z
         windowSeconds: z.number().int(),
         runs: z.number().int().openapi({ description: "Runs claimed in the window plus runs still waiting." }),
         queued: z.number().int().openapi({ description: "Runs still waiting for a worker." }),
+        queuedLate: z
+          .number()
+          .int()
+          .openapi({
+            description: `Of \`queued\`: those waiting over ${RUN_CLAIM_LATE_MS / 1000} seconds. At a busy hour many runs claimed at once keep \`p95Ms\` low while these wait.`,
+          }),
         p50Ms: ms("Of `runs`: how long each waited from its creation to its claim, or until now if still waiting."),
         p95Ms: ms("The same, 95th percentile. Null: no run."),
         oldestQueuedMs: ms("How long the run waiting longest has waited. Null: none waits."),

@@ -60,6 +60,14 @@ test("which image models a workspace can use: those whose provider has a key, it
   expect(viaPlatform).toEqual(IMAGE_MODEL_IDS.filter((id) => id.startsWith("gpt-image")));
 });
 
+test("a retired image model maps to its replacement, which is the OpenAI default", async () => {
+  f = await setup({ platform: envPlatformCredentials({ openai: { apiKey: "sk-platform" } }) });
+  expect(await f.gateway.availableImageModels(f.org.id)).toEqual(["gpt-image-2.5-flare", "gpt-image-2"]);
+  const result = await ask(f, {}, { model: "gpt-image-1-mini" });
+  expect(result.model).toBe("gpt-image-2.5-flare");
+  expect(f.openaiProvider.imageCalls.at(-1)?.request.model).toBe("gpt-image-2.5-flare");
+});
+
 test("an agent's pictures: the image provider's key, never its chat key; one image row with cost, run and person", async () => {
   f = await setup();
   await gemini(f);

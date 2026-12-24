@@ -29,7 +29,7 @@ function platformOf(host: string): MeetingLink["platform"] | null {
 
 const PATHS = { meet: MEET, teams: TEAMS, zoom: ZOOM };
 
-/** The meeting an address opens; null for anything that isn't a Google Meet, Teams or Zoom meeting over https. */
+/** The meeting an address opens; null for anything that isn't a Google Meet, Teams or Zoom meeting. Always over https. */
 export function meetingLink(raw: string): MeetingLink | null {
   const text = raw.trim();
   if (!text || text.length > LINK_MAX) return null;
@@ -39,7 +39,8 @@ export function meetingLink(raw: string): MeetingLink | null {
   } catch {
     return null;
   }
-  if (url.protocol !== "https:" || url.username || url.password || url.port) return null;
+  if (!/^https?:$/.test(url.protocol) || url.username || url.password || url.port) return null;
+  url.protocol = "https:";
   const platform = platformOf(url.hostname);
   if (!platform || !PATHS[platform].test(url.pathname)) return null;
   // Teams' own links come both with and without `%3a` for `:`.
@@ -59,4 +60,14 @@ export function meetingLinksIn(text: string): MeetingLink[] {
     while (end && ".,;:!?*_".includes(word[end - 1] as string)) end--;
     return meetingLink(word.slice(0, end).replace(/^[*_]+/, "")) ?? [];
   });
+}
+
+/** An event's place holds a meeting's link, and Teams' own run past 250 characters. */
+export const LOCATION_MAX = 1000;
+
+/** The Google Meet or Teams meeting a calendar event is held in, read from its place; null: it is held in neither. */
+export function eventMeeting(location: string | null | undefined) {
+  for (const { platform, ...link } of meetingLinksIn(location ?? ""))
+    if (platform !== "zoom") return { platform, ...link };
+  return null;
 }

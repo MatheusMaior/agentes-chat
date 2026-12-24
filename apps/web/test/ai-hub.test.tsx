@@ -411,11 +411,11 @@ describe("Contas: who uses each AI is its row's button", () => {
     expect(screen().getByText("1 agente mudou.")).toBeTruthy();
   });
 
-  test("the agents with no AI are a row of their own, and Escolher IA gives them one that is here", async () => {
+  test("the agents with no AI are a row of their own, and Conectar uma IA gives them one that is here", async () => {
     await hub({ accounts: [{ ...WORK, usedBy: ["Ada"] }, HOME], idle: [ATLAS_ID] });
     const idle = row("Sem IA") as HTMLElement;
     expect(idle.textContent).toContain("Atlas");
-    await click(button(idle, "Escolher IA"));
+    await click(button(idle, "Conectar uma IA"));
     expect(within(dialog()).getByRole("combobox", { name: "Conta" })).toBeTruthy();
   });
 

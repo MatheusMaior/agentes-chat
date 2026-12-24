@@ -128,6 +128,7 @@ test("a failed run's one fix: a key for a missing, revoked or wrong one, another
   expect(failedRunFix("run.provider_model_unavailable", everyone)).toBe("changeModel");
   for (const code of ["rate_limit", "down", "timeout", "unreachable", "said"])
     expect(failedRunFix(`run.provider_${code}`, everyone)).toBeNull();
+  expect(failedRunFix("run.provider_said", everyone, { why: "small_context" })).toBe("changeModel");
   expect(failedRunFix("run.model_unlisted", everyone)).toBe("changeModel");
   // A model that wrote no words even when asked: another model, as its line says.
   for (const code of ["run.empty_reply", "run.empty_reply_limit"])
@@ -244,6 +245,16 @@ describe("a failed run as one line (runFailureLine)", () => {
     expect(runFailureLine(real, "Ada", { code: "run.provider_said", params }, "pt-BR")).toBe(
       "Ada não conseguiu responder: a resposta de OpenRouter: Insufficient credits",
     );
+    // A model server's window too small for an agent: the cause and the way out, not the server's words.
+    const small = {
+      code: "run.provider_said",
+      params: { ...params, provider: "127.0.0.1:8080", why: "small_context" },
+    };
+    const line =
+      "Ada não conseguiu responder: o servidor de modelos em 127.0.0.1:8080 dá a este modelo pouco contexto para um agente. Aumente o tamanho do contexto lá (recomendamos pelo menos 32.000 tokens) ou escolha outro modelo";
+    expect(runFailureLine(real, "Ada", small, "pt-BR")).toBe(line);
+    const parts = runFailureParts(real, "Ada", small, "pt-BR");
+    expect(`${parts.lead} ${parts.why}`).toBe(line);
     const note = { bodyCode: "provider_wait_rate_limit", bodyParams: params };
     expect(serverBody(real, "fallback", note)).toBe(
       "OpenRouter está limitando os pedidos desta chave agora. Respondo assim que liberar.",

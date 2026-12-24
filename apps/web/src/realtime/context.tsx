@@ -46,6 +46,7 @@ import {
   type BrowserInputEvent,
   type BrowserLiveStatus,
   type BrowserLiveUnavailable,
+  type BrowserRefusal,
   type ConnectionStatus,
   type ConsultsState,
   type CountedPointer,
@@ -1173,6 +1174,11 @@ export interface BrowserLiveState {
   status: BrowserLiveStatus | null;
   /** Why nothing is shown now (cleared by the next frame or status). */
   unavailable: { reason: BrowserLiveUnavailable; message?: string } | null;
+  /**
+   * What the computer last said with `unavailable`, kept until a page comes or the person tries again: every watch
+   * that retries gets a status before it is refused again.
+   */
+  refusal: BrowserRefusal | null;
   ended: boolean;
   /** How it ended (cleared with `ended`): Parar says who and when. */
   endedBy: { reason: "stopped" | "closed" | "error"; userId?: string; at?: string } | null;
@@ -1188,6 +1194,7 @@ const EMPTY_LIVE: BrowserLiveState = {
   frame: null,
   status: null,
   unavailable: null,
+  refusal: null,
   ended: false,
   endedBy: null,
   error: null,
@@ -1225,12 +1232,33 @@ export function useBrowserLive(agentId: string, enabled = true, maxFps?: number,
       open: opens.current,
       // An answer means the watch went through: an earlier refusal (too many browsers) no longer holds.
       onFrame: (frame) =>
-        setState((s) => ({ ...s, frame, unavailable: null, ended: false, endedBy: null, error: null })),
+        setState((s) => ({
+          ...s,
+          frame,
+          unavailable: null,
+          refusal: null,
+          ended: false,
+          endedBy: null,
+          error: null,
+        })),
       onStatus: (status) =>
-        setState((s) => ({ ...s, status, unavailable: null, ended: false, endedBy: null, error: null })),
+        setState((s) => ({
+          ...s,
+          status,
+          unavailable: null,
+          // Hidden: a person holds the page, so it opened, and no frame comes here to say so.
+          refusal: status.hidden ? null : s.refusal,
+          ended: false,
+          endedBy: null,
+          error: null,
+        })),
       onPointer: (pointer) => setState((s) => ({ ...s, pointer: nextPointer(s.pointer, pointer) })),
-      onUnavailable: (reason, message) =>
-        setState((s) => ({ ...s, unavailable: { reason, ...(message ? { message } : {}) } })),
+      onUnavailable: (reason, refusal) =>
+        setState((s) => ({
+          ...s,
+          unavailable: { reason, ...(refusal.message ? { message: refusal.message } : {}) },
+          refusal,
+        })),
       onEnded: (reason, _message, by) =>
         setState((s) => ({
           ...s,
@@ -1266,7 +1294,10 @@ export function useBrowserLive(agentId: string, enabled = true, maxFps?: number,
     liveRef.current?.setOpen(open);
   }, [open]);
   const sendInput = useCallback((events: BrowserInputEvent[]) => liveRef.current?.sendInput(events) ?? false, []);
-  const retry = useCallback(() => liveRef.current?.retry(), []);
+  const retry = useCallback(() => {
+    setState((s) => ({ ...s, refusal: null }));
+    liveRef.current?.retry();
+  }, []);
   /** The page's selection the next copy or cut keys sent bring back. */
   const nextCopied = useCallback(() => nextCopy(copies), []);
   return { ...state, sendInput, retry, nextCopied };

@@ -31,13 +31,13 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {};
 export const Pressed: Story = { args: { pressed: true } };
 const agent = (
-  <>
-    <Avatar kind="agent" name="Ada" size="sm" />
-    <span className="ac-option__text">
-      <span className="ac-option__title">Ada</span>
-      <span className="ac-option__desc">Answers customer questions from the Acme help center.</span>
+  <span className="ac-option__text">
+    <span className="ac-option__title ac-who" data-lead="">
+      <Avatar kind="agent" name="Ada" size="sm" />
+      <b>Ada</b>
     </span>
-  </>
+    <span className="ac-option__desc">Answers customer questions from the Acme help center.</span>
+  </span>
 );
 export const Agent: Story = { args: { agent: true, children: agent } };
 export const AgentPressed: Story = { name: "Agent, pressed", args: { agent: true, pressed: true, children: agent } };

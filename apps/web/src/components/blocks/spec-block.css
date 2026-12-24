@@ -8,7 +8,7 @@
   gap: 14px;
   padding: 6px 16px 16px;
   color: var(--ink);
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 1.5;
   overflow-wrap: break-word;
 }
@@ -17,7 +17,7 @@
 }
 .spec-block__heading {
   margin: 0;
-  font-size: 15.5px;
+  font-size: var(--text-base);
   line-height: 22px;
   font-weight: 650;
   letter-spacing: -0.01em;
@@ -30,7 +30,7 @@
 }
 .spec-block__note {
   margin: 0;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--faint);
   text-wrap: pretty;
@@ -51,7 +51,7 @@
   justify-content: space-between;
   gap: 12px;
   margin-bottom: var(--space-2);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 550;
   color: var(--muted);
 }
@@ -62,7 +62,7 @@
 }
 .spec-block__title {
   margin-bottom: var(--space-2);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 550;
   color: var(--muted);
 }
@@ -131,7 +131,7 @@ html:not([data-pointer]) .spec-block__slider input[type="range"]:focus-visible {
   justify-content: space-between;
   gap: 12px;
   min-height: 30px;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   font-weight: 550;
   color: var(--ink2);
 }
@@ -152,13 +152,13 @@ html:not([data-pointer]) .spec-block__slider input[type="range"]:focus-visible {
 }
 .spec-block__stat span {
   display: block;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 .spec-block__stat b {
   display: block;
   margin-top: 1px;
-  font-size: 21px;
+  font-size: var(--text-h2);
   line-height: 27px;
   font-weight: 650;
   letter-spacing: -0.01em;
@@ -167,7 +167,7 @@ html:not([data-pointer]) .spec-block__slider input[type="range"]:focus-visible {
 }
 .spec-block__stat small {
   display: block;
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 17px;
   color: var(--faint);
   font-variant-numeric: tabular-nums;
@@ -189,12 +189,12 @@ html:not([data-pointer]) .spec-block__slider input[type="range"]:focus-visible {
 }
 .spec-block__result span {
   display: block;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 .spec-block__result b {
   display: block;
-  font-size: 20px;
+  font-size: var(--text-h2);
   line-height: 28px;
   font-weight: 650;
   letter-spacing: -0.01em;
@@ -248,7 +248,7 @@ html:not([data-pointer]) .spec-block__slider input[type="range"]:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--muted);
 }
@@ -297,11 +297,11 @@ html:not([data-pointer]) .spec-block__card:focus-visible {
   gap: 0 10px;
 }
 .spec-block__card-head b {
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 650;
 }
 .spec-block__card-head small {
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 17px;
   color: var(--faint);
 }
@@ -334,11 +334,11 @@ html:not([data-pointer]) .spec-block__card:focus-visible {
   flex-direction: column;
 }
 .live-block__gate b {
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 .live-block__gate small {
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 17px;
   color: var(--muted);
   text-wrap: pretty;

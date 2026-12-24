@@ -111,7 +111,7 @@ export function createFakeBrowser(
       log("browser.cancel", orgId, handoffId);
       return end(handoffId, "cancelled");
     },
-    takeover: async (orgId, agentId, runId, screen, seat, callId) => {
+    takeover: async (orgId, agentId, runId, screen, seat, callId, from) => {
       log(
         "browser.takeover",
         orgId,
@@ -120,7 +120,10 @@ export function createFakeBrowser(
         ...(screen ? [screen] : []),
         ...(seat ? [seat] : []),
         ...(callId ? [callId] : []),
+        ...(from ? [`from ${from}`] : []),
       );
+      for (const [id, h] of handoffs)
+        if (from && h.agentId === agentId && h.controllerUserId === from) handoffs.delete(id);
       const h: BrowserHandoff = {
         id: `takeover-${handoffs.size + 1}`,
         agentId,

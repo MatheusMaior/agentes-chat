@@ -123,7 +123,7 @@ export function AppsPickerDialog({
           clearLabel={t("filters.clearSearch")}
         />
         {groups.length === 0 ? (
-          <p className="small muted">{t("connectors.empty", { q: q.trim() })}</p>
+          <p className="small muted">{t("common.noMatch", { q: q.trim() })}</p>
         ) : (
           groups.map((group) => (
             <section key={group.id} className="nac-pick__group" aria-labelledby={`nac-pick-${group.id}`}>

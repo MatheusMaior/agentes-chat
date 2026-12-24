@@ -1,5 +1,11 @@
 import type { Machine } from "@agenteschat/client";
-import { commandInReason, machineReasonText, oneClickTerminal, screensLack } from "@agenteschat/client/lib/machines";
+import {
+  commandInReason,
+  desktopsInstalling,
+  machineReasonText,
+  oneClickTerminal,
+  screensLack,
+} from "@agenteschat/client/lib/machines";
 import { Card, CardHeader, Chip, Icon } from "@agenteschat/ui";
 import { useTranslation } from "react-i18next";
 import { MachineToolButtons, useToolOneClick } from "../devices/ToolOneClick";
@@ -25,6 +31,7 @@ export function MachineDesktopUseCard({ machine: m }: { machine: Machine }) {
   const lack = use.available ? null : screensLack(m);
   const reason = lack && machineReasonText(t, lack.info, lack.install);
   const command = lack && commandInReason(lack.info.reason);
+  const installing = desktopsInstalling(m);
   return (
     <Card aria-labelledby="sec-machine-desktop-use">
       <CardHeader
@@ -34,7 +41,9 @@ export function MachineDesktopUseCard({ machine: m }: { machine: Machine }) {
         hint={{ name: t("common.about", { label: t("desktop.use.title") }), text: t("desktop.use.description") }}
       />
       <div className="brw-status">
-        {!use.available ? (
+        {installing ? (
+          <Chip icon="spinner">{t("desktop.use.installing")}</Chip>
+        ) : !use.available ? (
           <Chip icon="dash">{t("desktop.use.unavailable")}</Chip>
         ) : off ? (
           <Chip icon="dash">{t("desktop.use.off")}</Chip>
@@ -71,7 +80,7 @@ export function MachineDesktopUseCard({ machine: m }: { machine: Machine }) {
       )}
       {reason && (
         <div className="brw-note ac-iconline">
-          <Icon name="alert" size={16} />
+          <Icon name={installing ? "computer" : "alert"} size={16} />
           <div style={{ flex: 1, minWidth: 0 }}>
             {reason}
             {command && <CommandBlock command={command} />}

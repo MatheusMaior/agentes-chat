@@ -19,8 +19,8 @@ const { agents, approvalRules, approvals, auditLog } = schema;
 /**
  * Branches that aren't the agent's own (ADR 0024, addendum of 2026-10-31): a person approves deleting them
  * (`delete_branches`, on GitHub's API) or pushing to one (`request_branch_push`, then a plain push through the
- * proxy), and GitHub is asked first that none is the default branch or protected. Shared by the git tools and the
- * proxy.
+ * proxy), unless the agent never asks (ADR 0173), and GitHub is asked first that none is the default branch or
+ * protected. Shared by the git tools and the proxy.
  */
 export const DELETE_BRANCHES_TOOL = "delete_branches";
 export const BRANCH_PUSH_TOOL = "request_branch_push";
@@ -79,12 +79,14 @@ export async function connectionToken(connectors: ConnectorDeps, connection: Con
   return (await connectionHeaders(connectors, connection)).authorization?.replace(/^Bearer\s+/i, "") || null;
 }
 
-export type PushGrant = { approvalId: string } | { ruleId: string };
+/** Why a push to someone else's branch goes, as the audit keeps it: an approval, a rule, or an agent that never asks. */
+export type PushGrant = { approvalId: string } | { ruleId: string } | { approvalsLevel: "never" };
 
 /**
- * What lets an agent push to branches that aren't its own through the proxy, by grant key: a rule someone approved
- * for good (read only while the agent doesn't always ask), or a person's approval of `request_branch_push` decided in the last 24 h (its params read through the
- * same key) and after that key's rule was last removed. The proxy has no run, so any of the agent's runs may use it.
+ * What lets an agent that asks push to branches that aren't its own through the proxy, by grant key: a rule someone
+ * approved for good (read only while the agent doesn't always ask), or a person's approval of `request_branch_push`
+ * decided in the last 24 h (its params read through the same key) and after that key's rule was last removed. The
+ * proxy has no run, so any of the agent's runs may use it.
  * A key nothing grants is left out. Three queries at most, whatever the number of keys.
  */
 export async function pushGrants(

@@ -357,6 +357,8 @@ export interface TakeoverInput {
   screen?: ScreenKind;
   /** A desktop taken from this live call: the people in it go on watching. */
   callId?: string;
+  /** Who has control of it in that call now, taken over from them. */
+  from?: string;
 }
 
 /** "Pronto" or "Devolver" with what the person wants the agent to know (it reads it as their words). */
@@ -427,7 +429,7 @@ export function useBrowserHandoffMutations(orgId: string) {
       mutationFn: (v: string | TakeoverInput) =>
         typeof v === "string"
           ? api.browser.takeover(orgId, v, undefined, undefined, seatOf(v))
-          : api.browser.takeover(orgId, v.agentId, v.runId, v.screen, seatOf(v.agentId), v.callId),
+          : api.browser.takeover(orgId, v.agentId, v.runId, v.screen, seatOf(v.agentId), v.callId, v.from),
       meta: { silent: true },
       onSuccess: apply,
     }),
@@ -455,12 +457,13 @@ export function useBrowserHandoffActions(orgId: string) {
     done: (handoffId: string, note?: string) => m.done.mutateAsync(note ? { handoffId, note } : handoffId),
     failed: (handoffId: string, note?: string) => m.failed.mutateAsync({ handoffId, ...(note ? { note } : {}) }),
     cancel: (handoffId: string) => m.cancel.mutateAsync(handoffId),
-    takeover: (agentId: string, runId?: string, screen?: ScreenKind, callId?: string) =>
+    takeover: (agentId: string, runId?: string, screen?: ScreenKind, callId?: string, from?: string) =>
       m.takeover.mutateAsync({
         agentId,
         ...(runId ? { runId } : {}),
         ...(screen ? { screen } : {}),
         ...(callId ? { callId } : {}),
+        ...(from ? { from } : {}),
       }),
     stop: (agentId: string) => m.stop.mutateAsync(agentId),
     /** Not in `pending`, as `open`: the browser may take a while to come back. */

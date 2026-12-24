@@ -21,6 +21,7 @@
     "check:licenses": "bun scripts/check-licenses.ts",
     "check:migrations": "bun scripts/check-migrations.ts",
     "check:geometry": "bun scripts/geometry/check.ts",
+    "check:geometry:stories": "bun scripts/geometry/stories.ts --site tools/catalog/dist",
     "check:shifts": "bun scripts/geometry/shifts.ts",
     "check:inbox": "bun scripts/inbox-e2e.ts",
     "check:work-conversation": "bun scripts/work-conversation-e2e.ts",

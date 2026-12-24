@@ -552,6 +552,18 @@ describe("agents installing and updating skills", () => {
       .from(schema.agentSkills)
       .where(and(eq(schema.agentSkills.orgId, f.org.id), eq(schema.agentSkills.agentId, f.agent.id)));
     expect(on.map((r) => [r.skillId, r.enabled])).toEqual([[skill.id, true]]);
+    // The agent whose card it was hears it, in the run that posted it.
+    const told = async () =>
+      (await f.db.select({ meta: schema.messages.meta }).from(schema.messages)).flatMap((m) =>
+        m.meta.notice ? [m.meta.notice as { kind: string; text: string; refs: Record<string, string> }] : [],
+      );
+    expect(await told()).toMatchObject([
+      {
+        kind: "proposal_result",
+        text: expect.stringMatching(/ installed it: deploy\. On for you now\.$/),
+        refs: { messageId: (await cardsOf(f))[0]?.id, runId: ctx.runId },
+      },
+    ]);
 
     // A member reads the file but doesn't install for the team.
     const member = await addMember(f.db, f.org.id, "member");

@@ -8,7 +8,7 @@ import { nextLabel } from "@agenteschat/client/lib/format";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
 import { notification } from "./fakes/notifications";
-import { renderApp, screen, settle } from "./render";
+import { openRoutine, renderApp, screen, settle } from "./render";
 
 afterEach(() => cleanup());
 
@@ -248,12 +248,7 @@ describe("an action approved ahead, on its routine's page", () => {
     };
     await renderApp(`/org/${ORG_ID}/routines`, { api });
     await settle(8);
-    await click(
-      within(screen().getByRole("article", { name: "Post de lançamento" })).getByRole("button", {
-        name: "Post de lançamento",
-      }),
-    );
-    const panel = screen().getByRole("dialog", { name: "Post de lançamento" });
+    const panel = await openRoutine("Post de lançamento");
     const section = within(panel).getByText("Preparado para depois").closest("section") as HTMLElement;
     expect(section.textContent).toContain(SHOWN);
     // On its routine's page, in the routine's zone like the rest of its times.

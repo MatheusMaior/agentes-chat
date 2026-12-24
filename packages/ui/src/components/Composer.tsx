@@ -184,7 +184,7 @@ export interface ComposerProps {
   disabled?: boolean;
   id?: string;
   className?: string;
-  /** Lets the parent focus the box or insert text (e.g. "Chamar um agente"). */
+  /** Lets the parent focus the box or insert text (e.g. "Mencionar um agente"). */
   textareaRef?: React.Ref<HTMLTextAreaElement>;
   /** Esc in the box means something here (stopping an agent): a panel beside it doesn't close on it. */
   keepsEsc?: boolean;
@@ -253,7 +253,7 @@ export interface ComposerAddLabels {
   button: string;
   /** Its hover tip, what is in the menu ("Anexar, emoji, agente ou comando"); the name when absent. */
   tip?: string;
-  /** With `mentions`: the item that puts an "@" at the caret ("Chamar um agente"). */
+  /** With `mentions`: the item that puts an "@" at the caret ("Mencionar um agente"). */
   mention?: string;
 }
 
@@ -744,7 +744,7 @@ export function Composer({
     const { start, end } = selection();
     edit(insertText(value, start, end, e));
   };
-  /** "Chamar um agente": an "@" at the caret (a space before it after a word), which opens the list as typing it does. */
+  /** "Mencionar um agente": an "@" at the caret (a space before it after a word), which opens the list as typing it does. */
   const callAgent = () => {
     const { start, end } = selection();
     const before = value.slice(0, start);

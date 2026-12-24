@@ -388,7 +388,7 @@ function StickerTab({
           {sections.length === 0 ? (
             <EmptyState
               size="inline"
-              title={t("media.stickers.empty")}
+              title={t(dir.agents.length === 0 ? "media.stickers.noAgents" : "media.stickers.empty")}
               {...(query.trim()
                 ? {
                     action: (

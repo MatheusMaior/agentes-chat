@@ -1,6 +1,6 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import type { EventEmitter } from "node:events";
-import { rmSync } from "node:fs";
+import { mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { CommandProfile } from "@agenteschat/adapters/command-policy";
@@ -25,9 +25,11 @@ import {
   chatFolder,
   codexProfileOf,
   codexThreadKey,
+  SPOKEN_STOP_MS,
+  type SpokenAnswer,
 } from "./brain-codex";
 import { opencodeBridge, opencodePrompt } from "./brain-opencode";
-import { clearDevinProject, prepareDevinHome, writeDevinTurnConfig } from "./devin-home";
+import { clearDevinProject, devinCredentialsFile, prepareDevinHome, writeDevinTurnConfig } from "./devin-home";
 import { RunnerError } from "./errors";
 import { killTree } from "./exec";
 import { DEVIN_BIN, resolveCommand } from "./executors";
@@ -200,11 +202,18 @@ export function devinPermission(
  */
 export const DEVIN_CHAT_NOTE = `Your own tools (files, shell, web search and fetch) are turned off here. Use the ${CODEX_MCP_SERVER} MCP server's tools instead: mcp__${CODEX_MCP_SERVER}__web_search and mcp__${CODEX_MCP_SERVER}__web_fetch for the web, and its other tools for everything else.`;
 
-/** A `chat` turn's guard: a tool that isn't our server's and ran (the CLI's rules refused it not) stops it. */
-export function devinChatBreach(name: string, input: unknown): string | null {
-  return isOurDevinTool(name, input)
+/** The same for an answer in a live call, which has no tool at all. */
+export const DEVIN_SPOKEN_NOTE =
+  "You have no tools here: every one the CLI offers is turned off. Answer in words alone.";
+
+/**
+ * A `chat` turn's guard: a tool that isn't our server's and ran (the CLI's rules refused it not) stops it. Without a
+ * `bridge` no tool is ours.
+ */
+export function devinChatBreach(name: string, input: unknown, bridge = true): string | null {
+  return bridge && isOurDevinTool(name, input)
     ? null
-    : `The Devin CLI used a tool of its own (${name.slice(0, 64)}), so the turn stopped.`;
+    : `The Devin CLI used a tool${bridge ? " of its own" : ""} (${name.slice(0, 64)}), so the turn stopped.`;
 }
 
 const DEVIN_LIMIT =
@@ -270,7 +279,7 @@ export class DevinTurnReader {
   private readonly tools = new Map<string, { name: string; cliName: string; input: unknown; output?: string }>();
   private afterTool = false;
 
-  constructor(private readonly opts: { chat?: boolean; redact?: (text: string) => string } = {}) {}
+  constructor(private readonly opts: { chat?: boolean; bridge?: boolean; redact?: (text: string) => string } = {}) {}
 
   private clean(text: string) {
     return this.opts.redact ? this.opts.redact(text) : text;
@@ -317,13 +326,14 @@ export class DevinTurnReader {
         if (status !== "completed" && !failed) return [];
         this.running.delete(id);
         this.tools.delete(id);
-        if (isOurDevinTool(tool.cliName, tool.input)) {
+        if (this.opts.bridge !== false && isOurDevinTool(tool.cliName, tool.input)) {
           this.worked = true;
           return [];
         }
         // A `chat` turn: one its rules refused did nothing; one that ran stops the turn, and says nothing of it.
         if (this.opts.chat) {
-          if (!failed && !this.breach) this.breach = devinChatBreach(tool.cliName || "tool", tool.input) ?? undefined;
+          if (!failed && !this.breach)
+            this.breach = devinChatBreach(tool.cliName || "tool", tool.input, this.opts.bridge) ?? undefined;
           return [];
         }
         this.worked = true;
@@ -384,6 +394,8 @@ export interface DevinTurnInput {
   profile?: CommandProfile;
   /** The team's right hand (`cwd` its empty `chatFolder`): stopped at a tool of the CLI's own. */
   chat?: boolean;
+  /** Said in a live call: no bridge, any tool at all stops it, and nothing of it is kept. */
+  spoken?: SpokenAnswer;
   /** The folders a `work` turn may write and read besides `cwd` (the agent's own, its allowed ones). */
   roots?: string[];
 }
@@ -397,9 +409,10 @@ export interface DevinTurnOptions {
   runnerHome: string;
   env?: Record<string, string>;
   redact?: (text: string) => string;
-  /** Tests: the executable, how it starts, the silence limit, the exit grace and the clock. */
+  /** Tests: the executable, how it starts, the system, the silence limit, the exit grace and the clock. */
   bin?: string;
   spawn?: Spawn;
+  platform?: NodeJS.Platform;
   silenceMs?: number;
   exitGraceMs?: number;
   now?: () => number;
@@ -447,6 +460,13 @@ export async function runDevinTurn(input: DevinTurnInput, opts: DevinTurnOptions
   const base: NodeJS.ProcessEnv = { ...(chat ? withoutSignIns(process.env) : process.env), ...(opts.env ?? {}) };
   const env = accountEnv("devin", input.account.home, base);
   env.PWD = input.cwd;
+  if (input.spoken) {
+    // Devin keeps every session beside its sign-in: this one's goes with the answer's folder.
+    env.XDG_DATA_HOME = path.join(input.spoken.dir, ".local", "share");
+    const credentials = devinCredentialsFile(input.spoken.dir);
+    mkdirSync(path.dirname(credentials), { recursive: true, mode: 0o700 });
+    symlinkSync(devinCredentialsFile(input.account.home), credentials);
+  }
   const redact = opts.redact;
   const variant = input.variant ?? input.model;
   // The turn's own settings: the account's, with its profile's rules.
@@ -470,7 +490,9 @@ export async function runDevinTurn(input: DevinTurnInput, opts: DevinTurnOptions
       cwd: input.cwd,
       env,
       stdio: ["pipe", "pipe", "pipe"],
-      detached: true,
+      // Its own process group (posix). On Windows it would have no console, so each command it runs would open a window.
+      detached: (opts.platform ?? process.platform) !== "win32",
+      windowsHide: true,
     });
   } catch (err) {
     const missing = (err as NodeJS.ErrnoException).code === "ENOENT";
@@ -485,7 +507,11 @@ export async function runDevinTurn(input: DevinTurnInput, opts: DevinTurnOptions
   child.stderr?.on("data", (c: Buffer) => {
     stderr = (stderr + c.toString("utf8")).slice(-4000);
   });
-  const reader = new DevinTurnReader({ ...(chat ? { chat: true } : {}), ...(redact ? { redact } : {}) });
+  const reader = new DevinTurnReader({
+    ...(chat ? { chat: true } : {}),
+    bridge: !input.spoken,
+    ...(redact ? { redact } : {}),
+  });
   const sessionKey = devinSessionKey(input.sessionId, input.account.id, input.cwd);
   const roots = [input.cwd, ...(input.roots ?? []), tmpdir()];
   const s = {
@@ -557,7 +583,10 @@ export async function runDevinTurn(input: DevinTurnInput, opts: DevinTurnOptions
     if (s.stopping) return;
     s.stopping = why;
     if (s.sessionId) conn.notify("session/cancel", { sessionId: s.sessionId });
-    s.killTimer = setTimeout(() => killTree(child, "SIGKILL"), why === "breach" ? 0 : STOP_WAIT_MS);
+    s.killTimer = setTimeout(
+      () => killTree(child, "SIGKILL"),
+      why === "breach" ? 0 : input.spoken ? SPOKEN_STOP_MS : STOP_WAIT_MS,
+    );
   }
   const onAbort = () => stop("canceled");
   if (opts.signal.aborted) onAbort();
@@ -602,6 +631,8 @@ export async function runDevinTurn(input: DevinTurnInput, opts: DevinTurnOptions
       runnerHome: opts.runnerHome,
     });
 
+    const mcpServers = input.spoken ? [] : [bridge];
+
     // A stored session that ran this variant is loaded; any other starts over, with the context.
     const stored = storedOf(opts.sessions.get(sessionKey));
     let opened: Record<string, unknown> | null = null;
@@ -611,7 +642,7 @@ export async function runDevinTurn(input: DevinTurnInput, opts: DevinTurnOptions
         conn.request<Record<string, unknown> | null>("session/load", {
           sessionId: stored.id,
           cwd: input.cwd,
-          mcpServers: [bridge],
+          mcpServers,
         }),
       ).then(
         (r) => r ?? {},
@@ -625,9 +656,7 @@ export async function runDevinTurn(input: DevinTurnInput, opts: DevinTurnOptions
     if (stored && !opened) opts.sessions.delete(sessionKey);
     const fresh = !opened;
     if (fresh && !s.stopping) {
-      opened = await setup(
-        conn.request<Record<string, unknown> | null>("session/new", { cwd: input.cwd, mcpServers: [bridge] }),
-      );
+      opened = await setup(conn.request<Record<string, unknown> | null>("session/new", { cwd: input.cwd, mcpServers }));
       s.sessionId = str(opened?.sessionId) || null;
       if (!s.sessionId) throw new Error("The Devin CLI didn't start a session");
     }
@@ -654,7 +683,7 @@ export async function runDevinTurn(input: DevinTurnInput, opts: DevinTurnOptions
           {
             type: "text",
             // A `chat` turn's note leads every prompt: a loaded session may predate it.
-            text: chat ? `${DEVIN_CHAT_NOTE}\n\n${turnText}` : turnText,
+            text: chat ? `${input.spoken ? DEVIN_SPOKEN_NOTE : DEVIN_CHAT_NOTE}\n\n${turnText}` : turnText,
           },
         ],
       })
@@ -730,6 +759,8 @@ export interface DevinBrainContext {
   /** The model families the accounts here listed, with their variants (`AccountManager.listedModels`). */
   listed?: () => CursorModelInfo[] | undefined;
   spawn?: Spawn;
+  /** One answer in a live call: a `chat` turn in this folder, with no bridge. */
+  spoken?: SpokenAnswer;
 }
 
 const sessionStores = new Map<string, CodexThreads>();
@@ -748,7 +779,7 @@ export async function handleDevinBrainTurn(
   if (typeof req.session?.id !== "string" || !/^[a-zA-Z0-9-]{8,64}$/.test(req.session.id)) {
     throw new RunnerError("bad_request", "session.id is invalid");
   }
-  if (typeof req.mcp?.token !== "string" || !req.mcp.token)
+  if (!ctx.spoken && (typeof req.mcp?.token !== "string" || !req.mcp.token))
     throw new RunnerError("bad_request", "mcp.token is required");
   if (typeof req.model === "string" && req.model && !/^[\w.:-]{1,80}$/.test(req.model)) {
     throw new RunnerError("bad_request", "model is a Devin model's name");
@@ -787,7 +818,7 @@ export async function handleDevinBrainTurn(
   }
   try {
     const chat = req.permissions?.mode === "chat";
-    const folder = chat ? chatFolder(ctx.runnerHome, String(req.agent.id)) : ctx.folder;
+    const folder = ctx.spoken ? ctx.spoken.cwd : chat ? chatFolder(ctx.runnerHome, String(req.agent.id)) : ctx.folder;
     if (!chat) clearDevinProject(folder);
     let cwd = folder;
     if (!chat && typeof req.cwd === "string" && req.cwd.trim() !== "") {
@@ -815,6 +846,7 @@ export async function handleDevinBrainTurn(
         account: { id: accountId, home: signIn.home },
         profile: codexProfileOf(req),
         ...(chat ? { chat } : {}),
+        ...(ctx.spoken ? { spoken: ctx.spoken } : {}),
         roots: chat ? [] : [folder, ...(ctx.grants ?? [])],
       },
       {

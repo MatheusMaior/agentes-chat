@@ -335,11 +335,25 @@ export type ProviderCause =
   | "down"
   | "timeout"
   | "unreachable"
-  | "too_many_tools";
+  | "too_many_tools"
+  | "small_context";
 
 /** A provider's words refusing a request for the number of tools it listed ("Too many tools: at most 150 per request"). */
 export const TOO_MANY_TOOLS =
   /too many tools|tools?\W.{0,60}(?:at most|maximum|too long|exceed|limit)|(?:at most|maximum of|limit of) \d+ tools/i;
+
+/** The context an agent's prompt, tools and reply need, as we recommend it for a person's own model server. */
+const AGENT_CONTEXT = 32_000;
+/** The window a model server names when a request is over it: llama.cpp's words, then vLLM's. */
+const CONTEXT_WINDOW = /available context size \((\d+) tokens|maximum context length is (\d+) tokens/i;
+/** Ollama's words, which name no window. */
+const OLLAMA_CONTEXT = /prompt is longer than the context length currently available/i;
+
+/** A model server refusing a request over a window no agent fits. A long conversation over a large window is not that. */
+function smallContext(words: string) {
+  const window = CONTEXT_WINDOW.exec(words);
+  return window ? Number(window[1] ?? window[2]) < AGENT_CONTEXT : OLLAMA_CONTEXT.test(words);
+}
 
 const NO_CREDIT =
   /no prepaid credit|insufficient[ _](?:credits?|quota|balance|funds)|credit balance|requires more credits|exceeded your current quota|key limit exceeded|quota used up|api usage limits|billing (?:hard )?limit/i;
@@ -360,6 +374,7 @@ export function providerCause(error: Pick<ProviderError, "status" | "message" | 
   // OpenRouter's 403 is also its moderation refusing the text: no key fixes that, its words say why.
   if (status === 403) return /moderation|flagged/i.test(words) ? null : "no_access";
   if ([400, 413, 422].includes(status) && TOO_MANY_TOOLS.test(words.slice(0, 2000))) return "too_many_tools";
+  if ([400, 413, 422].includes(status) && smallContext(words)) return "small_context";
   if (status === 429 || /rate.?limit|too many requests/i.test(words)) return "rate_limit";
   if (status === 408 || status === 504 || status === 524 || /timed? ?out/i.test(words)) return "timeout";
   if (status >= 500 || /overloaded/i.test(words)) return "down";

@@ -882,7 +882,6 @@
       "edit": "编辑",
       "pickTitle": "谁可以使用这台 {{device}}",
       "search": "搜索成员",
-      "noMatch": "没有匹配的人",
       "ownerAlways": "作为所有者，你始终可以使用。",
       "save": "保存",
       "saved": "已保存",
@@ -1065,7 +1064,6 @@
       "app": "应用设置",
       "search": "搜索设置",
       "clearSearch": "清除搜索",
-      "noResults": "未找到设置",
       "needs_other": "{{count}} 项等你处理"
     },
     "away": {
@@ -1259,7 +1257,7 @@
     "servers": "服务器",
     "file": "文件",
     "newChannel": "新建频道",
-    "newAgent": "新建智能体",
+    "newAgent": "创建智能体",
     "search": "搜索或提问",
     "print": "打印",
     "closeWindow": "关闭窗口",

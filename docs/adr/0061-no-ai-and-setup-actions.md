@@ -1,6 +1,6 @@
 # 0061. No AI connected, and agents that set up the workspace
 
-- Status: Accepted; amended 2026-11-04 (§5, a plan's panel never waits with no end; §5, the real reason a plan can't sign in yet); addendum 2026-12-21 (one flow to add an AI and to say who uses it, which supersedes §5's Connect dialog wherever no agent waits for an AI)
+- Status: Accepted; amended 2026-11-04 (§5, a plan's panel never waits with no end; §5, the real reason a plan can't sign in yet); addendum 2026-12-21 (one flow to add an AI and to say who uses it, which supersedes §5's Connect dialog wherever no agent waits for an AI); addendum 2026-12-23 ("Connect" always opens Connect)
 - Date: 2026-10-24
 - Extends: ADR 0032 (brains and the fallback to the model), ADR 0037 (act with undo), ADR 0041 (plan sign-ins on a computer), ADR 0043 (tool groups chosen by the judge), ADR 0053 (who is behind a run)
 - Out of scope for now: invitation and app cards, agents creating agents or changing their own brain, plan sign-in from the phone app
@@ -161,3 +161,9 @@ With nobody to ask about (no agent yet), it says the AI is connected and offers 
 **Changing an AI ends in the same place.** "Quem pensa" for one agent, and "Mudar IA" for the ones picked on Equipe or in IA e uso › Agentes, choose among what is there. "Adicionar IA" at the foot of their list opens the flow above for those agents, and its last step answers what they asked. A link to an agent's AI that asks for another one (`brain=add`, `add:<plan>`, `key`, `key:<provider>`) opens it too.
 
 Consequences: the arrival's stage, Connect's plain dialog, "Quem pensa"'s add screens and the phone's screens for one agent's plan and key are gone (ADR 0160 and ADR 0032 say which). An account can still have nobody on it, by choice.
+
+## Addendum (2026-12-23): "Connect" opens one thing
+
+"Connect" on an agent with no AI opened its "Quem pensa" for who manages it, Connect for anyone else, and "Adicionar IA" when the message named a plan. Now every chip, banner, card, receipt, widget, setup step and the agent's page open Connect for that agent, as the phone does, on the plan the message asked for when it named one. A key asked for by a message keeps "Adicionar IA" on the key's step, and a failed run of an agent with no AI opens Connect on it. "Quem pensa" is for an agent that has an AI, or whose account its provider holds. This supersedes "a notice about one agent" (ADR 0032, addenda of 2026-12-08 and 2026-12-21).
+
+The words follow: "Conectar uma IA" for an agent that waits for one, "Adicionar IA" for one more account.

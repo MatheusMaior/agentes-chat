@@ -39,6 +39,7 @@ import { useDirectory } from "@/hooks/useDirectory";
 import { useLineFit } from "@/hooks/useLineFit";
 import { useAgentPresence } from "@/hooks/usePresence";
 import { usePageTitle } from "@/lib/page-title";
+import { prefetchConversation } from "@/lib/prefetch";
 import { ChannelPage, ChannelSkeleton, type DmSideControl } from "./ChannelPage";
 
 /** A direct message with an agent or a person: the channel layout with its own header and empty state. */
@@ -56,6 +57,8 @@ export function DmPage({ target, focusMessageId }: { target: DmTarget; focusMess
       const res = await api.dms.open(org.id, target);
       // A DM opened for the first time is in the DM list from its own answer: its search holds to it.
       if (res.dm) addDm(qc, org.id, res.dm);
+      // Its messages now, not once the page has everyone's names too.
+      prefetchConversation(qc, api, org.id, res.channelId);
       return res;
     },
     staleTime: Number.POSITIVE_INFINITY,
@@ -184,7 +187,7 @@ export function DmPage({ target, focusMessageId }: { target: DmTarget; focusMess
             {/* The sidebar has the computer: only a line of turns waiting for it still shows here. A viewer of its
                 public card gets the sidebar's head alone, so the way in stays for one who may still watch it. */}
             {agent && <ComputerButton agent={agent} queueOnly={side?.docked && seesDetails(agent)} />}
-            {!noDm && <CallButton channelId={dm.data.channelId} name={name} />}
+            {!noDm && <CallButton channelId={dm.data.channelId} name={name} agentId={agent?.id} />}
             {/* The same field as a channel's, held to this DM. */}
             <HeaderSearch channelId={dm.data.channelId} onOpen={onSearch} searching={searching} dm />
             {/* Its own list, as its right click elsewhere, with this conversation's background. */}

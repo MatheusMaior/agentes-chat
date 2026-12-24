@@ -47,6 +47,21 @@ export interface PushMessage {
    * iPhone's communication notification, Android's conversation). Absent: the app's icon, as before.
    */
   from?: PushFrom;
+  /**
+   * The name of the workspace it came from, for a device that hears more than one (ADR 0071, addendum of 2026-12-23):
+   * an iPhone shows it under the title, Android beside the sender's name or in the notification's header.
+   */
+  workspace?: string;
+}
+
+/** A workspace's name on a push, in characters. */
+export const PUSH_WORKSPACE_MAX = 60;
+
+/** A push's `workspace` as the phones take it: trimmed, on one line; null when it isn't text, is blank or too long. */
+export function pushWorkspaceOf(input: unknown): string | null {
+  if (typeof input !== "string") return null;
+  const name = input.replace(/\s+/g, " ").trim();
+  return name && name.length <= PUSH_WORKSPACE_MAX ? name : null;
 }
 
 /**

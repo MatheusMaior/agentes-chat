@@ -265,13 +265,11 @@ describe("Equipe, a tile of the tool column", () => {
 });
 
 describe("bringing agents from another app, where agents are made", () => {
-  const toImport = () => screen().queryByRole("link", { name: "Trazer agentes de outro app" });
-
   const importButton = () => screen().queryByRole("button", { name: "Trazer agentes de outro app" });
 
-  test("Equipe links to Importar e exportar for who creates agents; Criar agente opens the import in place", async () => {
+  test("Equipe and Criar agente open the import in place for who creates agents", async () => {
     await go(as("owner"), "team");
-    expect(toImport()?.getAttribute("href")).toBe(`/org/${ORG_ID}/settings/import`);
+    expect(importButton()).not.toBeNull();
     cleanup();
     await go(as("owner"), "agents/new");
     expect(importButton()).not.toBeNull();
@@ -279,11 +277,10 @@ describe("bringing agents from another app, where agents are made", () => {
 
   test("members, who don't create agents, get neither", async () => {
     await go(as("member"), "team");
-    expect(toImport()).toBeNull();
+    expect(importButton()).toBeNull();
     cleanup();
     await go(as("member"), "agents/new");
     expect(screen().getByText(/Só admins e donos criam agentes/)).toBeTruthy();
-    expect(toImport()).toBeNull();
     expect(importButton()).toBeNull();
   });
 });

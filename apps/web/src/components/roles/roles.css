@@ -110,7 +110,7 @@ html:not([data-pointer]) .roles-row__grip:focus-visible {
   column-gap: var(--space-3);
   row-gap: 2px;
   padding: var(--space-3) var(--space-4) var(--space-3) var(--space-3);
-  font-size: 14.5px;
+  font-size: var(--text-md);
   line-height: 20px;
   cursor: pointer;
 }
@@ -153,7 +153,7 @@ html:not([data-pointer]) .roles-row__open:focus-visible {
   justify-content: flex-end;
   gap: var(--space-2);
   min-width: 64px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -163,7 +163,7 @@ html:not([data-pointer]) .roles-row__open:focus-visible {
 /* "Nenhum cargo ainda.": a line of the list, as tall as a row with one line. */
 .roles-row--note {
   padding: var(--space-3) var(--space-4);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 20px;
   color: var(--muted);
 }
@@ -251,7 +251,7 @@ html:not([data-pointer]) .roles-row__open:focus-visible {
   min-width: 0;
   margin-inline-start: -16px;
   clip-path: inset(-4px -4px -4px 12px);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--muted);
 }
@@ -263,7 +263,7 @@ html:not([data-pointer]) .roles-row__open:focus-visible {
   color: var(--faint);
 }
 .roles-glance {
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
 }
 .roles-glance button {
@@ -291,7 +291,7 @@ html:not([data-pointer]) .roles-glance button:focus-visible {
   padding: 0 var(--space-2) 0 var(--space-1);
   margin-left: calc(-1 * var(--space-1));
   border-radius: var(--space-2);
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   font-weight: 600;
   color: var(--muted);
   cursor: pointer;
@@ -336,7 +336,7 @@ html:not([data-pointer]) .roles-back:focus-visible {
   min-width: 0;
   margin-inline: 0;
   margin-block-end: 0;
-  font-size: 28px;
+  font-size: var(--text-h1);
   line-height: 36px;
   font-weight: 650;
   letter-spacing: -0.02em;
@@ -398,7 +398,7 @@ html:not([data-pointer]) .roles-head__name:focus-visible {
   border-radius: 12px 12px 12px 3px;
   background: var(--card-well);
   box-shadow: var(--card-well-shadow);
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 .roles-note .ac-icon {
@@ -420,13 +420,13 @@ html:not([data-pointer]) .roles-head__name:focus-visible {
 }
 .roles-tabline {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
   color: var(--ink2);
 }
 .roles-empty {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 20px;
   color: var(--muted);
 }
@@ -441,7 +441,7 @@ html:not([data-pointer]) .roles-head__name:focus-visible {
   border-radius: 14px 14px 14px 4px;
   background: var(--card-well);
   box-shadow: var(--card-well-shadow);
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
   color: var(--ink2);
 }
@@ -450,7 +450,7 @@ html:not([data-pointer]) .roles-head__name:focus-visible {
 }
 .roles-agentnote {
   margin: 0 var(--space-1);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--muted);
 }
@@ -516,14 +516,14 @@ html:not([data-pointer]) .roles-head__name:focus-visible {
   align-items: baseline;
   column-gap: var(--space-2);
   min-width: 0;
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
   font-weight: 600;
   color: var(--ink);
   overflow-wrap: anywhere;
 }
 .roles-check__name small {
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 400;
   color: var(--muted);
 }
@@ -555,7 +555,7 @@ html:not([data-pointer]) .roles-head__name:focus-visible {
   .roles-person > .ac-mediarow__head > b {
     grid-area: 1 / 2;
     align-self: center;
-    font-size: 14px;
+    font-size: var(--text-md);
     line-height: 20px;
     overflow-wrap: anywhere;
   }
@@ -573,7 +573,7 @@ html:not([data-pointer]) .roles-head__name:focus-visible {
   flex-wrap: wrap;
   align-items: baseline;
   column-gap: var(--space-2);
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
 }
 .roles-person__who b {
@@ -581,7 +581,7 @@ html:not([data-pointer]) .roles-head__name:focus-visible {
   overflow-wrap: anywhere;
 }
 .roles-person__who span {
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
   overflow-wrap: anywhere;
 }
@@ -606,7 +606,7 @@ html:not([data-pointer]) .roles-head__name:focus-visible {
 }
 .roles-tick__note {
   margin-left: auto;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--muted);
   white-space: nowrap;
@@ -617,7 +617,7 @@ html:not([data-pointer]) .roles-head__name:focus-visible {
 }
 .roles-line {
   margin: 0;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   line-height: 20px;
   color: var(--muted);
 }
@@ -674,7 +674,7 @@ html:not([data-pointer]) .roles-names__more:focus-visible {
 .roles-mail__text {
   display: grid;
   min-width: 0;
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
 }
 .roles-mail__text b {
@@ -682,7 +682,7 @@ html:not([data-pointer]) .roles-names__more:focus-visible {
   overflow-wrap: anywhere;
 }
 .roles-mail__text span {
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--muted);
 }
@@ -694,7 +694,7 @@ html:not([data-pointer]) .roles-names__more:focus-visible {
   padding: var(--space-3);
   border-radius: 12px;
   background: var(--surface-sunken);
-  font-size: 14.5px;
+  font-size: var(--text-md);
   /* Its words' own line fits inside the 32px mark's, so the name's line is the mark's height and the box keeps 12 above
      and below both; a long name's next lines are 28. */
   line-height: 28px;
@@ -721,12 +721,12 @@ html:not([data-pointer]) .roles-names__more:focus-visible {
   color: color-mix(in oklab, var(--msg-name-dark, var(--ink)) 85%, white);
 }
 .roles-preview__where {
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 .roles-look__status {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 /* A color is the mark's own circle; the chosen one's ring (2 of gap, 2 of ink) stays inside the 8 between them. */

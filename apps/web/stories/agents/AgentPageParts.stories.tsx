@@ -3,13 +3,14 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, within } from "storybook/test";
 import { type FakeState, fakeMachinesOf } from "../../test/fake-api";
 import { ADA_ID, ENG_ID, NOW, ORG_ID, screen } from "../app";
+import { dialogOpen, press } from "../plays";
 
 const meta = {
   title: "Web/Agents/Agent page parts",
   parameters: {
     covers: {
       route: "/org/$orgId/agents/$agentId/",
-      files: ["pages/agent/Repos.tsx", "pages/agent/SaveBar.tsx", "chat/AccountRef.tsx"],
+      files: ["components/AgentSecrets.tsx", "pages/agent/Repos.tsx", "pages/agent/SaveBar.tsx", "chat/AccountRef.tsx"],
     },
   },
 } satisfies Meta;
@@ -181,6 +182,29 @@ const switched: Run = {
     cause: "limit",
   },
 };
+
+/** Taking a secret off the agent's computer asks first. */
+export const RemoveSecret: StoryObj = screen(page("?tab=settings"), {
+  state: (s) => {
+    s.agentSecrets = {
+      [ADA_ID]: [
+        {
+          name: "STAGING_KEY",
+          label: "Staging key",
+          target: { kind: "env" },
+          machineId: "machine_1",
+          deliveredByUserId: "u-walter",
+          deliveredAt: at(60),
+        },
+      ],
+    };
+    return s;
+  },
+  play: async () => {
+    await press("Remove Staging key");
+    await dialogOpen("Remove Staging key?");
+  },
+});
 
 /** A run that left its computer's own sign-in at its limit: that sign-in reads as the computer's account. */
 export const AccountSwitchFromOwnSignIn: StoryObj = screen(page("?tab=activity"), {

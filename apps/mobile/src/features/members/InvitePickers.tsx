@@ -141,7 +141,7 @@ function CargoPick({ draft, change }: PickProps) {
           </GroupedFooter>
         </>
       ) : (
-        <NoMatch text={t("rolesPage.noMatch", { q: query.trim() })} clear={() => setQuery("")} />
+        <NoMatch text={t("common.noMatch", { q: query.trim() })} clear={() => setQuery("")} />
       )}
     </SettingsPage>
   );
@@ -167,7 +167,7 @@ function ChannelsPick({ draft, change }: PickProps) {
         <PickSearch value={query} onChange={setQuery} label={t("rolesPage.channels.search")} />
       ) : null}
       {query && groups.length === 0 ? (
-        <NoMatch text={t("rolesPage.channels.noMatch", { q: query.trim() })} clear={() => setQuery("")} />
+        <NoMatch text={t("common.noMatch", { q: query.trim() })} clear={() => setQuery("")} />
       ) : null}
       {groups.map((g) => (
         // The one group without a title keeps its key while a search takes the cargo's group away above it.
@@ -293,7 +293,7 @@ function AgentsPick({ draft, change }: PickProps) {
       ) : null}
       {listed.length === 0 ? <GroupedFooter>{t("invites.noAgents")}</GroupedFooter> : null}
       {query && !rightShown && fromCargo.length + others.length === 0 ? (
-        <NoMatch text={t("rolesPage.agents.noMatch", { q: query.trim() })} clear={() => setQuery("")} />
+        <NoMatch text={t("common.noMatch", { q: query.trim() })} clear={() => setQuery("")} />
       ) : null}
     </SettingsPage>
   );

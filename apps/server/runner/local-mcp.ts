@@ -293,6 +293,7 @@ export function serveLocal(socket: Socket, spawnDef: LocalSpawn, cwd: string, re
     cwd,
     env: { ...process.env, ...spawnDef.env },
     stdio: ["pipe", "pipe", "ignore"],
+    windowsHide: true,
   });
   const hide = hidden(spawnDef.secrets);
   let buf = "";

@@ -15,8 +15,8 @@ export interface FilterMenuChip {
 
 /**
  * "Filtro" and the filters in use: one menu holds every filter (the page's checkbox items under their headings), and
- * each filter in use is a chip that opens the same menu, with a × to take it off. With a chip there the button keeps
- * only its icon.
+ * each filter in use is a chip after it that opens the same menu, with a × to take it off. With a chip there the button
+ * keeps only its icon. It leads the row, so chips that wrap never leave it on a line of its own.
  */
 export function FilterMenu({
   label,
@@ -34,6 +34,16 @@ export function FilterMenu({
 }) {
   return (
     <span className="ac-filterbar">
+      <Menu
+        label={label}
+        trigger={
+          <Button size="sm" icon="filter" iconOnly={chips.length > 0} aria-label={buttonText}>
+            {buttonText}
+          </Button>
+        }
+      >
+        {children}
+      </Menu>
       {chips.map((c) => (
         <span key={c.key} className="ac-filter ac-filter--active">
           <Menu
@@ -52,16 +62,6 @@ export function FilterMenu({
           </button>
         </span>
       ))}
-      <Menu
-        label={label}
-        trigger={
-          <Button size="sm" icon="filter" iconOnly={chips.length > 0} aria-label={buttonText}>
-            {buttonText}
-          </Button>
-        }
-      >
-        {children}
-      </Menu>
     </span>
   );
 }

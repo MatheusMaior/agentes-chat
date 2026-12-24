@@ -73,6 +73,8 @@ export function InlineName({
     el?.focus();
     // All of it chosen, the caret at its start: a name longer than its field shows from its first letter, not its end.
     el?.setSelectionRange(0, el.value.length, "backward");
+    // Chrome keeps the scroll the focus left at the name's end.
+    if (el) el.scrollLeft = 0;
     // Ahead of any layer's own Esc (a dialog closes on it from the document): this one only goes back to the name.
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || document.activeElement !== field.current) return;

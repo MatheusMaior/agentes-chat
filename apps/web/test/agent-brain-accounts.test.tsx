@@ -263,7 +263,7 @@ describe("Quem pensa: the account on the computer and the effort (ADR 0041)", ()
     const d = await brainDialog();
     expect(notes(d)).toContain("Espera a conta renovar.");
     // Only whoever adds sign-ins on the MacBook adds one: no way out here.
-    expect(within(d).queryByRole("button", { name: "Adicionar outra conta" })).toBeNull();
+    expect(within(d).queryByRole("button", { name: "Adicionar IA" })).toBeNull();
     expect(mainButton(d)?.textContent).toBe("Concluído");
     expect(within(d).queryByRole("button", { name: /^Usar / })).toBeNull();
     expect(within(d).queryByRole("button", { name: "Esperar" })).toBeNull();
@@ -436,7 +436,7 @@ describe("Quem pensa: the account on the computer and the effort (ADR 0041)", ()
     const { state } = await onMac({ account: "acct_work", accounts: [{ ...work, usedBy: ["Ada"], usage: full }] });
     const d = await brainDialog();
     expect(notes(d)).toContain("Espera a conta renovar.");
-    expect(within(d).getByRole("button", { name: "Adicionar outra conta" })).toBeTruthy();
+    expect(within(d).getByRole("button", { name: "Adicionar IA" })).toBeTruthy();
     await click(mainButton(d) as HTMLElement);
     expect(screen().queryByRole("dialog")).toBeNull();
     expect(brainCalls(state)).toEqual([]);
@@ -465,7 +465,7 @@ describe("Quem pensa: the account on the computer and the effort (ADR 0041)", ()
     let d = await brainDialog();
     expect(notes(d)).toContain("No limite, segue com Pessoal.");
     // Going on, nothing to do: no way out offered.
-    expect(within(d).queryByRole("button", { name: "Adicionar outra conta" })).toBeNull();
+    expect(within(d).queryByRole("button", { name: "Adicionar IA" })).toBeNull();
     cleanup();
     await onMac({
       account: "acct_work",
@@ -488,7 +488,7 @@ describe("Quem pensa: the account on the computer and the effort (ADR 0041)", ()
     });
     const d = await brainDialog();
     expect(notes(d)).toContain("Enquanto isso, segue com Pessoal.");
-    expect(within(d).queryByRole("button", { name: "Adicionar outra conta" })).toBeNull();
+    expect(within(d).queryByRole("button", { name: "Adicionar IA" })).toBeNull();
   });
 
   test("on the computer's own sign-in: it goes on with the accounts added beside it", async () => {
@@ -510,7 +510,7 @@ describe("Quem pensa: the account on the computer and the effort (ADR 0041)", ()
     const d = await brainDialog();
     expect(notes(d)).toContain("No limite, espera a conta renovar.");
     // The person has two accounts already: never a third to add here.
-    expect(within(d).queryByRole("button", { name: "Adicionar outra conta" })).toBeNull();
+    expect(within(d).queryByRole("button", { name: "Adicionar IA" })).toBeNull();
     await click(within(d).getByRole("button", { name: "Usar primeiro a conta deste computador" }));
     await settle(6);
     expect(brainCalls(state).at(-1)).toMatchObject({ account: null });
@@ -535,10 +535,10 @@ describe("Quem pensa: the account on the computer and the effort (ADR 0041)", ()
     const d = await brainDialog();
     expect(notes(d)).toContain("Espera a conta renovar.");
     expect(within(d).queryByRole("button", { name: "Usar primeiro a conta deste computador" })).toBeNull();
-    expect(within(d).getByRole("button", { name: "Adicionar outra conta" })).toBeTruthy();
+    expect(within(d).getByRole("button", { name: "Adicionar IA" })).toBeTruthy();
   });
 
-  test("alone on its plan: it waits at its limit, and Add another account signs in one that comes after its own", async () => {
+  test("alone on its plan: it waits at its limit, and Add AI signs in one that comes after its own", async () => {
     const chatgpt = (id: string, label: string) => forAll(id, label, 20, { kind: "codex", plan: "Plus" });
     const { state, api } = await onMac({
       brain: "codex",
@@ -556,7 +556,7 @@ describe("Quem pensa: the account on the computer and the effort (ADR 0041)", ()
     };
     const d = await brainDialog();
     expect(notes(d)).toContain("No limite, espera a conta renovar.");
-    await click(within(d).getByRole("button", { name: "Adicionar outra conta" }));
+    await click(within(d).getByRole("button", { name: "Adicionar IA" }));
     await settle(6);
     // The one flow, straight on ChatGPT's sign-in: one more account, nobody moved onto it.
     const flow = screen().getByRole("dialog", { name: "Seu plano do ChatGPT" });

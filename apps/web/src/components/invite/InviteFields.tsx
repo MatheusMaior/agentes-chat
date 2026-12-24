@@ -321,7 +321,7 @@ export function ChannelsField({
           if (open) setListed(true);
         }}
         listLabel={label}
-        empty={(query) => (query ? t("invites.noChannel", { query }) : t("invites.noChannels"))}
+        empty={(query) => (query ? t("common.noMatch", { q: query }) : t("invites.noChannels"))}
         aria-describedby={refused ? lineId : undefined}
       />
       {refused && (
@@ -501,7 +501,7 @@ export function AgentsField({
           else choices.set("agentIds", o.value, !o.picked);
         }}
         listLabel={label}
-        empty={(query) => (query ? t("invites.noAgent", { query }) : t("invites.noAgents"))}
+        empty={(query) => (query ? t("common.noMatch", { q: query }) : t("invites.noAgents"))}
         disabled={!reach.talks}
         aria-describedby={refused || !reach.talks || notes.length ? lineId : undefined}
       />

@@ -265,7 +265,7 @@ function Setup({ orgId, busy, submit, back }: Controls & { orgId: string }) {
                   labels={{
                     search: t("repos.search"),
                     searchPlaceholder: t("repos.search"),
-                    noResults: t("repos.none"),
+                    empty: t("repos.none"),
                     list: t("wiki.gitSync.repository"),
                   }}
                   footer={(close) => (

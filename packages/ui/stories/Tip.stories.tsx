@@ -10,7 +10,7 @@ const meta = {
   args: { tip: "Sent Oct 14, 13:44 · 1,204 tokens", look: "ac-msg__tip", children: <span>13:44</span> },
   decorators: [
     (Story) => (
-      <div style={{ padding: "96px 200px" }}>
+      <div style={{ padding: "96px min(200px, 20vw)" }}>
         <Story />
       </div>
     ),

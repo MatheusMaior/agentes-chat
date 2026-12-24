@@ -6,6 +6,7 @@ import {
   PHONE_TEXT_MAX,
   type PhoneScreenState,
   personInControl,
+  phoneCantType,
   phoneCloseState,
   phoneScreenAway,
   phoneScreenCover,
@@ -178,6 +179,10 @@ export function PhoneLive({
     const socket = socketRef.current;
     if (mode === "control" && socket?.readyState === 1) socket.send(JSON.stringify(frame));
   };
+  const type = (text: string) => {
+    if (phoneCantType(p, text)) toast.show(t("devices.screen.plainOnly", { name }), "error");
+    else send({ type: "text", text });
+  };
   const at = (e: PointerEvent<HTMLCanvasElement>) => {
     const box = e.currentTarget.getBoundingClientRect();
     return { x: (e.clientX - box.left) / box.width, y: (e.clientY - box.top) / box.height, at: e.timeStamp };
@@ -198,7 +203,7 @@ export function PhoneLive({
     if (!inControl || e.target !== e.currentTarget || e.metaKey || e.ctrlKey || e.altKey) return;
     const key = KEYS[e.key];
     if (key) send({ type: "key", key });
-    else if (e.key.length === 1) send({ type: "text", text: e.key });
+    else if (e.key.length === 1) type(e.key);
     else return;
     e.preventDefault();
   };
@@ -266,7 +271,7 @@ export function PhoneLive({
           const text = e.clipboardData.getData("text").slice(0, PHONE_TEXT_MAX);
           if (!inControl || !text) return;
           e.preventDefault();
-          send({ type: "text", text });
+          type(text);
         }}
       >
         <div className="dv-screen__frame" style={{ "--dv-ratio": shape.width / shape.height } as CSSProperties}>

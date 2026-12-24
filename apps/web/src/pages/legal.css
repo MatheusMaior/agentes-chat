@@ -26,12 +26,12 @@
 .legal__date {
   margin: 0;
   color: var(--faint);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .legal__courtesy {
   margin: 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .legal__toc ol {
   margin: 0;
@@ -39,7 +39,7 @@
   list-style: none;
   columns: 2 220px;
   column-gap: 24px;
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
 }
 /* Entries a step apart, a wrapped line closer: a second line never reads as an entry of its own. */
@@ -68,17 +68,21 @@
 }
 .legal__doc h2 {
   margin-top: 16px;
-  font-size: 18px;
+  font-size: var(--text-h3);
   line-height: 24px;
   scroll-margin-top: 24px;
 }
 .legal__doc li + li {
   margin-top: 6px;
 }
+/* A written-out address is wider than a small phone. */
+.legal__doc a {
+  overflow-wrap: anywhere;
+}
 .legal__foot {
   padding-top: 16px;
   border-top: 1px solid var(--line);
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 @media (max-width: 640px) {
   .legal__bar {

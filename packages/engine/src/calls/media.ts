@@ -3,10 +3,10 @@ import { and, eq, schema } from "@agenteschat/db";
 import { ConflictError, ForbiddenError, ValidationError } from "../errors";
 import {
   type CallsDeps,
-  callFor,
-  JOIN_GRACE_MS,
+  callHere,
   MEETING_NAME,
   meetingIdentity,
+  notInCall,
   outsideMeetingOf,
   PERSON_PUBLISH,
   personLeft,
@@ -16,6 +16,7 @@ import {
 } from "./calls";
 import { MEETING_PUBLISH, type MeetingRow, meetingAuth } from "./meetings";
 import { recorderAuth } from "./recordings";
+import { JOIN_GRACE_MS } from "./seats";
 import type { CallMediaList, MediaRequest, MediaResponse } from "./types";
 
 const { callParticipants } = schema;
@@ -32,7 +33,7 @@ export async function callMediaStep(
   callId: string,
   request: MediaRequest,
 ): Promise<MediaResponse> {
-  const { call } = await callFor(deps, userId, orgId, callId);
+  const { call } = await callHere(deps, userId, orgId, callId);
   if (call.state !== "live") throw new ConflictError("This call has ended", "call.ended");
   const people = await deps.db
     .select({
@@ -44,7 +45,7 @@ export async function callMediaStep(
     .where(and(eq(callParticipants.callId, call.id), eq(callParticipants.kind, "person")));
   const me = people.find((p) => p.userId === userId);
   // A join on its way (`joining`) takes its steps too: its first `open` is how it reaches the call.
-  if (me?.state !== "in" && me?.state !== "joining") throw new ForbiddenError("You aren't in this call", "call.not_in");
+  if (me?.state !== "in" && me?.state !== "joining") throw notInCall();
   const meeting = await outsideMeetingOf(deps.db, call);
   // People from outside see that camera: only who sent the agent there turns it on, anyone here turns it off.
   if (meeting && request.op === "agent_camera" && request.on && meeting.byUserId !== userId)

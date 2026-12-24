@@ -11,8 +11,7 @@ import { errorText } from "@agenteschat/client/lib/errors";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { makesAgents } from "@agenteschat/client/lib/permissions";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
-import { Button, Card, EmptyState, Icon, PageHeader, Segmented } from "@agenteschat/ui";
-import { Link } from "@tanstack/react-router";
+import { Button, Card, EmptyState, Icon, PageHeader, Tabs } from "@agenteschat/ui";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
@@ -30,7 +29,7 @@ import { usePageTitle } from "@/lib/page-title";
 import { STORAGE_KEYS, storage } from "@/lib/storage";
 import { useToast } from "@/lib/toast";
 import "./team.css";
-import { CreateAgentButton } from "@/components/new-agent/new-agent-context";
+import { CreateAgentButton, useNewAgent } from "@/components/new-agent/new-agent-context";
 
 const VIEWS = ["list", "chart", "map", "sectors", "usage"] as const;
 type TeamView = (typeof VIEWS)[number];
@@ -86,13 +85,12 @@ export function TeamPage({ view: asked }: { view?: string } = {}) {
   const look = useRightHandLook();
   // Its words match its button: one who may not make agents now (a workspace being deleted) reads a viewer's.
   const maker = makesAgents(org);
+  const newAgent = useNewAgent();
   // The empty state takes over the head's buttons: one way in, in the middle of the page.
   const makes = maker && (
     <>
-      <Button asChild icon="archiveBox">
-        <Link to="/org/$orgId/settings/$section" params={{ orgId: org.id, section: "import" }}>
-          {t("shell.importAgents")}
-        </Link>
+      <Button icon="archiveBox" onClick={() => newAgent?.importAgents()}>
+        {t("shell.importAgents")}
       </Button>
       <CreateAgentButton />
     </>
@@ -111,12 +109,14 @@ export function TeamPage({ view: asked }: { view?: string } = {}) {
         }
         actions={!noAgents && makes}
       >
-        <Segmented
+        <Tabs
           value={view}
           onValueChange={pick}
           label={t("team.viewLabel")}
-          options={VIEWS.map((v) => ({ value: v, label: t(`team.view.${v}`) }))}
-        />
+          items={VIEWS.map((v) => ({ value: v, label: t(`team.view.${v}`) }))}
+        >
+          {null}
+        </Tabs>
       </PageHeader>
       {view !== "usage" &&
         (team.isLoading || (data && agents.length > 0 && !lookupFailed && lookups.some((q) => q.isPending))) && (

@@ -1,4 +1,5 @@
 import { sameDay } from "@agenteschat/client/lib/calendar";
+import type { CalKind } from "@agenteschat/client/lib/calendar-kind";
 import { dateFormat, toYmd } from "@agenteschat/client/lib/format";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -11,15 +12,21 @@ import {
   View,
 } from "react-native";
 import { CHROME_MAX_SCALE, PressScale, Text, useTheme, weights } from "@/ui";
-import { monthWeeks } from "./logic";
+import { SPACE } from "@/ui/rhythm";
+import { KindIcon } from "./KindIcon";
+import { monthWeeks, whereText } from "./logic";
 
 /** The weekday letters, Sunday first (the shared `recurrence.wd.*.short`: "D S T Q Q S S"). */
-export const LETTERS = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"] as const;
+const LETTERS = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"] as const;
 /** The number's circle: today filled in ink, the chosen day on the plate. */
-const DAY = 34;
-/** A week's row: the circle, its dot and the room between rows. */
-const ROW = 46;
-const DOT = 4;
+const DAY = 30;
+/** The icons under it, as small as three of them fit a seventh of the narrowest phone. */
+const KIND = 12;
+const ICON_GAP = 2;
+/** A week's row: the circle, its icons and the room between rows. */
+const ROW = 48;
+
+type DayKinds = ReadonlyMap<string, readonly CalKind[]>;
 
 export interface MonthGridProps {
   /** Every month the grid pages through, oldest first (`pagerMonths`). */
@@ -28,8 +35,8 @@ export interface MonthGridProps {
   month: Date;
   today: Date;
   selected: Date;
-  /** The days that have something, by `YYYY-MM-DD`: one quiet dot each. */
-  busy: ReadonlySet<string>;
+  /** What each day of the month holds, by `YYYY-MM-DD` (`monthKinds`). */
+  kinds: DayKinds;
   /** A swipe landed on another month (stable). */
   onMonth: (month: Date) => void;
   /** A day tapped (stable). */
@@ -38,12 +45,12 @@ export interface MonthGridProps {
 
 /**
  * The month under its large title, as the system's calendar draws it: the weekday letters, then its weeks (only the
- * month's own days, the rest blank), today in the ink circle, the chosen day on the plate, one quiet dot under a day
- * that has something (never an agent's color: the list says whose). A swipe pages to the next or the last month, the
- * system's own paging scroll on the native thread; a tap on a day shows that day under the grid. The pager is as tall
+ * month's own days, the rest blank), today in the ink circle, the chosen day on the plate, and under a day the icons of
+ * what it holds, three at most; the days behind today are faded. A swipe pages to the next or the last month, the
+ * system's own paging scroll on the native thread; a tap on a day starts the schedule under the grid there. The pager is as tall
  * as the shown month's weeks.
  */
-export function MonthGrid({ months, month, today, selected, busy, onMonth, onDay }: MonthGridProps) {
+export function MonthGrid({ months, month, today, selected, kinds, onMonth, onDay }: MonthGridProps) {
   const { t } = useTranslation();
   const [width, setWidth] = useState(0);
   const list = useRef<FlatList<Date>>(null);
@@ -79,11 +86,11 @@ export function MonthGrid({ months, month, today, selected, busy, onMonth, onDay
         width={width}
         today={today}
         selected={toYmd(item) === shownYmd ? selected : null}
-        busy={toYmd(item) === shownYmd ? busy : NONE}
+        kinds={toYmd(item) === shownYmd ? kinds : NONE}
         onDay={onDay}
       />
     ),
-    [width, today, selected, busy, shownYmd, onDay],
+    [width, today, selected, kinds, shownYmd, onDay],
   );
   const height = monthWeeks(month).length * ROW;
   return (
@@ -119,22 +126,23 @@ export function MonthGrid({ months, month, today, selected, busy, onMonth, onDay
   );
 }
 
-const NONE: ReadonlySet<string> = new Set();
+const NONE: DayKinds = new Map();
+const NO_KINDS: readonly CalKind[] = [];
 
-/** One month's weeks. Drawn again only when the chosen day, today or its dots change. */
+/** One month's weeks. Drawn again only when the chosen day, today or its icons change. */
 const MonthPage = memo(function MonthPage({
   month,
   width,
   today,
   selected,
-  busy,
+  kinds,
   onDay,
 }: {
   month: Date;
   width: number;
   today: Date;
   selected: Date | null;
-  busy: ReadonlySet<string>;
+  kinds: DayKinds;
   onDay: (day: Date) => void;
 }) {
   return (
@@ -148,7 +156,8 @@ const MonthPage = memo(function MonthPage({
                 day={d}
                 isToday={sameDay(d, today)}
                 chosen={selected !== null && sameDay(d, selected)}
-                busy={busy.has(toYmd(d))}
+                isPast={d < today}
+                kinds={kinds.get(toYmd(d)) ?? NO_KINDS}
                 onDay={onDay}
               />
             ) : (
@@ -162,26 +171,26 @@ const MonthPage = memo(function MonthPage({
   );
 });
 
-/** The week shows its weekday above each number. The month has one row of letters for the whole grid. */
-export function DayCell({
+function DayCell({
   day,
-  letter,
   isToday,
+  isPast,
   chosen,
-  busy,
+  kinds,
   onDay,
 }: {
   day: Date;
-  letter?: (typeof LETTERS)[number];
   isToday: boolean;
+  isPast: boolean;
   chosen: boolean;
-  busy: boolean;
+  kinds: readonly CalKind[];
   onDay: (day: Date) => void;
 }) {
   const { t, i18n } = useTranslation();
   const { colors: c } = useTheme();
-  const said = dateFormat(i18n.language, { weekday: "long", day: "numeric", month: "long" }).format(day);
-  // Android can flatten an unpainted view. Send its radius with the fill when selection or busy days change.
+  const date = dateFormat(i18n.language, { weekday: "long", day: "numeric", month: "long" }).format(day);
+  const said = [isToday && t("calendar.today"), date, ...new Set(kinds.map((kind) => whereText(t, kind)))];
+  // Android can flatten an unpainted view. Send its radius with the fill when selection changes.
   const fill = isToday ? c.ink : chosen ? c.plate : null;
   return (
     <PressScale
@@ -189,46 +198,45 @@ export function DayCell({
       fill={false}
       onPress={() => onDay(day)}
       accessibilityRole="button"
-      accessibilityLabel={isToday ? `${t("calendar.today")}, ${said}` : said}
+      accessibilityLabel={said.filter(Boolean).join(", ")}
       accessibilityState={{ selected: chosen }}
       style={styles.cell}
-      contentStyle={letter ? [styles.cellIn, styles.weekCell] : styles.cellIn}
+      contentStyle={styles.cellIn}
     >
-      {letter && (
-        <Text variant="caption" tone="faint" style={styles.weekLetter}>
-          {t(`recurrence.wd.${letter}.short`)}
-        </Text>
-      )}
       <View style={[styles.num, fill && { backgroundColor: fill, borderRadius: DAY / 2 }]}>
         {/* Grown only as far as the fixed circle and the week's row hold it, as the weekday letters are. */}
         <Text
-          variant="body"
+          variant="callout"
           maxFontSizeMultiplier={CHROME_MAX_SCALE}
           style={[
             styles.digits,
-            isToday ? { color: c.bg, fontWeight: weights.semibold } : chosen ? { fontWeight: weights.semibold } : null,
+            { color: isToday ? c.bg : isPast ? c.muted : c.ink },
+            isToday || chosen ? { fontWeight: weights.semibold } : null,
           ]}
         >
           {day.getDate()}
         </Text>
       </View>
-      <View style={[styles.dot, busy && { backgroundColor: c.label3, borderRadius: DOT / 2 }]} />
+      <View style={styles.kinds}>
+        {kinds.map((kind, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: two of a kind on one day
+          <KindIcon key={i} kind={kind} size={KIND} faded={isPast} />
+        ))}
+      </View>
     </PressScale>
   );
 }
 
 const styles = StyleSheet.create({
-  letters: { flexDirection: "row", paddingHorizontal: 8, paddingTop: 6 },
+  letters: { flexDirection: "row", paddingHorizontal: SPACE[2], paddingTop: SPACE[1] },
   letter: { flex: 1, textAlign: "center", lineHeight: 22, fontWeight: weights.semibold },
-  page: { paddingHorizontal: 8 },
+  page: { paddingHorizontal: SPACE[2] },
   week: { flexDirection: "row", height: ROW },
   cell: { flex: 1 },
   // The column's target, a finger's 44 at least (the screen's seventh is wider on every phone).
-  cellIn: { alignItems: "center", gap: 2, minHeight: 44 },
-  weekCell: { minHeight: 62 },
-  weekLetter: { fontWeight: weights.semibold },
+  cellIn: { alignItems: "center", gap: ICON_GAP, minHeight: 44 },
   num: { width: DAY, height: DAY, alignItems: "center", justifyContent: "center" },
   // Centred in its circle on Android too: no extra font padding under the digits (the kit's `countBadge`).
   digits: { fontVariant: ["tabular-nums"], includeFontPadding: false, textAlignVertical: "center" },
-  dot: { width: DOT, height: DOT },
+  kinds: { flexDirection: "row", gap: ICON_GAP, height: KIND },
 });

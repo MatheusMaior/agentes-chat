@@ -1,8 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect, userEvent, within } from "storybook/test";
 import { type FakeState, fakeDevicesOf } from "../../test/fake-api";
 import { acmeDevices } from "../../test/fixtures/devices";
 import { ADA_ID, ENG_ID, NOW, ORG_ID, screen } from "../app";
-import { openMenu } from "../plays";
+import { onPage, press } from "../plays";
 
 const meta = {
   title: "Web/Chat/Waiting for a device",
@@ -54,12 +55,17 @@ const inEng = (state: "waiting" | "back", play?: StoryObj["play"]) =>
     play,
   });
 
-/** Waiting: Try now, Use another device, Stop waiting, and why it waits. */
+/** Waiting: what it waits for and why, and a ⋯ with what can be done about it. */
 export const Waiting: StoryObj = inEng("waiting");
 
-/** Use another device: the devices that can take the work now. */
+/** Use another device, in the line's ⋯: the devices that can take the work now. */
 export const UseAnotherDevice: StoryObj = inEng("waiting", async () => {
-  await openMenu("Use another device");
+  const line = await onPage('article[data-message-id="m-wait"] .rq-open');
+  await userEvent.click(within(line).getByRole("button", { name: "More options" }));
+  await press("Use another device", "menuitem");
+  await expect(
+    await within(document.body).findByRole("menuitem", { name: "Sam's MacBook Pro" }, { timeout: 5000 }),
+  ).toBeVisible();
 });
 
 /** The device came back: one quiet line in place of the buttons. */

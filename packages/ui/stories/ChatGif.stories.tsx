@@ -17,6 +17,7 @@ const meta = {
     height: 180,
     label: "GIF: dancing cat",
     title: "Dancing cat",
+    gone: "GIF no longer available",
     mark: "GIF",
     source: "GIPHY",
   },

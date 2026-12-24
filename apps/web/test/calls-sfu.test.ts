@@ -588,6 +588,31 @@ describe("call media through the forwarding unit (web)", () => {
     media.disconnect();
   });
 
+  test("a shared screen zoomed in comes at its full size whatever its tile's, and at its tile's own again after", async () => {
+    const { server, media } = await join([
+      mic("u:bo"),
+      { identity: "u:bo", name: "screen", gen: 1, muted: false, layers: ["h", "f"] },
+    ]);
+    const el = document.createElement("video");
+    Object.defineProperty(el, "clientWidth", { value: 420 });
+    const detach = media.attachVideo("u:bo", "screen", el);
+    await settle();
+    const layers = () => server.requests.flatMap((r) => (r.op === "layer" ? [r.layer] : []));
+    el.setAttribute("data-zoomed", "true");
+    await settle();
+    expect(layers()).toEqual(["f"]);
+    el.removeAttribute("data-zoomed");
+    await settle();
+    expect(layers()).toEqual(["f", "h"]);
+    detach();
+    // Shown again while zoomed, it is asked for at its full size at once.
+    el.setAttribute("data-zoomed", "true");
+    media.attachVideo("u:bo", "screen", el);
+    await settle();
+    expect(layers()).toEqual(["f", "h", "f"]);
+    media.disconnect();
+  });
+
   test("a camera nobody sees stops streaming over its last picture, and streams again once seen", async () => {
     const page = pageSight();
     try {

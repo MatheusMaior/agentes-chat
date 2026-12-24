@@ -174,3 +174,6 @@ export function redactSecrets(text: string, secrets: { name: string; value: stri
   }
   return out;
 }
+
+/** Whether `text` holds a label `redactSecrets` left: all a model ever sees of a secret, never what it stands for. */
+export const hasSecretLabel = (text: string) => /\[secret:[^[\]]+\]/.test(text);

@@ -882,7 +882,6 @@
       "edit": "편집",
       "pickTitle": "이 {{device}}를 사용할 수 있는 사람",
       "search": "사람 검색",
-      "noMatch": "일치하는 사람이 없어요",
       "ownerAlways": "소유자로서 언제든지 사용할 수 있어요.",
       "save": "저장",
       "saved": "저장했어요",
@@ -1065,7 +1064,6 @@
       "app": "앱 설정",
       "search": "설정 검색",
       "clearSearch": "검색어 지우기",
-      "noResults": "설정을 찾을 수 없습니다",
       "needs_other": "{{count}}건이 나를 기다려요"
     },
     "away": {
@@ -1259,7 +1257,7 @@
     "servers": "서버",
     "file": "파일",
     "newChannel": "새 채널",
-    "newAgent": "새 에이전트",
+    "newAgent": "에이전트 만들기",
     "search": "검색 또는 질문",
     "print": "프린트",
     "closeWindow": "창 닫기",

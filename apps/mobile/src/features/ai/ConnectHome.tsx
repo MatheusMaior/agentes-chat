@@ -263,7 +263,6 @@ function AllHave({ f, one }: { f: Flow; one: Agent }) {
             }}
             placeholder={t("connectAi.chat.search")}
             searchLabel={t("connectAi.chat.search")}
-            noResults={t("connectAi.chat.none")}
             notes={groups.flatMap((g) => (g.note ? [{ key: g.key, text: g.note }] : []))}
           />
         </Locked>

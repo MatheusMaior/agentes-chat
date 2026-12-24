@@ -1,27 +1,15 @@
 import type { RunStatus } from "@agenteschat/client/lib/routine-view";
-import {
-  AGENT_GRADIENTS,
-  type AgentColorName,
-  bodyTones,
-  mixHex,
-  type SkyPair,
-  spriteGrid,
-} from "@agenteschat/ui/agent/engine";
+import { AGENT_GRADIENTS, type AgentColorName, bodyTones, mixHex } from "@agenteschat/ui/agent/engine";
 import { CellGrid, type CellRun, column } from "../browser/trail-pixels";
 
 /**
- * A routine's runs in pixels on the phone, the web's drawings (`RunStrip` and `RunLane` in `@agenteschat/ui`
- * `RunPixels.tsx`) as cell lists a Skia canvas replays (./RunPixels.tsx): each run a dithered column in the
- * agent's tones as tall as its cost (`weight`), nothing new a stub, a failure in the danger tone, a skip a short
- * warm one; a run at work flickers in the sky's light. On the horizon, a lane per agent: a dotted line, the
- * past runs as small columns, the next ones as pixels and the agent itself on its next run. Same grid, tones and
- * Bayer order as the web. Pure TypeScript, so it runs in `bun test`.
+ * A routine's runs in pixels on the phone, the web's drawing (`RunStrip` in `@agenteschat/ui` `RunPixels.tsx`) as cell
+ * lists a Skia canvas replays (./RunPixels.tsx): each run a dithered column in the agent's tones as tall as its cost
+ * (`weight`), nothing new a stub, a failure in the danger tone, a skip a short warm one; a run at work flickers in the
+ * sky's light. Same grid, tones and Bayer order as the web. Pure TypeScript, so it runs in `bun test`.
  */
 
 export type { CellRun };
-
-const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
-const bayer = (x: number, y: number) => BAYER[((y & 3) << 2) | (x & 3)] ?? 0.5;
 
 /** Points per cell (the web's 2 px cells). */
 export const RUN_CELL = 2;
@@ -47,7 +35,6 @@ interface Palette {
   failed: string[];
   skipped: string[];
   dot: string;
-  future: string;
 }
 
 function paletteFor(color: AgentColorName, tones: RunTones): Palette {
@@ -59,7 +46,6 @@ function paletteFor(color: AgentColorName, tones: RunTones): Palette {
     failed: [tones.danger, tones.danger, mixHex(tones.danger, tones.raised, 0.45)],
     skipped: [tones.warn, mixHex(tones.warn, tones.raised, 0.4)],
     dot: tones.dot,
-    future: mixHex(at(3), tones.raised, 0.25),
   };
 }
 
@@ -127,99 +113,4 @@ export function stripRunAt(x: number, count: number, slots: number, running: boo
   const slot = Math.floor(x / ((COLUMN_W + COLUMN_GAP) * RUN_CELL));
   const k = Math.min(drawn - 1, Math.max(0, slot - (slots - drawn)));
   return running && k === drawn - 1 ? -1 : shown - 1 - k;
-}
-
-// ── A lane of the horizon ───────────────────────────────────────────────────
-
-/** A lane's height in cells, and the row its line sits on. */
-export const LANE_ROWS = 15;
-export const LANE_BASE = 11;
-/** The agent's sprite: 9 cells a side, standing on the line. */
-export const SPRITE = 9;
-
-/** The lane's width in cells for a track `width` points wide. */
-export const laneWidth = (width: number) => Math.max(10, Math.round(width / RUN_CELL));
-
-/** The cell an instant falls on, across a lane `w` cells wide from `from` to `to`. */
-export function laneX(at: string | Date, from: Date, to: Date, w: number): number {
-  const span = to.getTime() - from.getTime() || 1;
-  return Math.round(((new Date(at).getTime() - from.getTime()) / span) * (w - 1));
-}
-
-/**
- * The still part of a lane: the dotted line, the past runs as small columns, the coming runs as single pixels
- * in the agent's light tone (the next one is the agent itself, `spriteX`, unless it is running).
- */
-export function laneCells(
-  w: number,
-  from: Date,
-  to: Date,
-  past: readonly RunPixel[],
-  future: readonly string[],
-  color: AgentColorName,
-  tones: RunTones,
-  running: boolean,
-): CellRun[] {
-  const p = paletteFor(color, tones);
-  const out = new CellGrid();
-  for (let x = 0; x < w; x += 2) out.put(x, LANE_BASE + 1, p.dot);
-  for (const run of past) drawRun(out, p, laneX(run.at, from, to, w) - 1, 2, 8, LANE_BASE, run);
-  const next = running ? undefined : future[0];
-  for (const d of future) if (d !== next) out.put(laneX(d, from, to, w), LANE_BASE, p.future);
-  return out.runs();
-}
-
-/** Where the agent stands: at "now" while it runs, else on its next run (never on "now"); null with none. */
-export function spriteX(
-  w: number,
-  from: Date,
-  to: Date,
-  now: Date,
-  future: readonly string[],
-  running: boolean,
-): number | null {
-  const at = laneX(now, from, to, w) + 6;
-  if (running) return at;
-  const next = future[0];
-  return next === undefined ? null : Math.max(laneX(next, from, to, w), at);
-}
-
-/** The sprite's hop and blink at `t` seconds, as the web's (`still`: reduced motion, neither). */
-export function spritePose(
-  t: number,
-  look: { color: string; eyes: string },
-  running: boolean,
-  still: boolean,
-): { hop: 0 | 1; blink: boolean } {
-  const seed = look.color.length + look.eyes.length;
-  return {
-    hop: !running && !still && (t * 1.3 + seed) % 3 < 0.35 ? 1 : 0,
-    blink: !still && (t + seed * 0.7) % 4.2 < 0.14,
-  };
-}
-
-/** The agent as a 9×9 sprite: its body dithered in its tones, its eyes (writing while it runs, or blinking). */
-export function spriteCells(
-  color: AgentColorName | SkyPair,
-  eyes: string,
-  running: boolean,
-  blink: boolean,
-): CellRun[] {
-  const tones = bodyTones(color);
-  const out = new CellGrid();
-  spriteGrid(SPRITE, eyes).forEach((row, y) => {
-    for (let x = 0; x < row.length; x++) {
-      const c = row[x];
-      if (c === ".") continue;
-      if (c === "o") {
-        const ink = tones[1] ?? "#000000";
-        out.put(x, y, running ? (y === 4 ? "#ffffff" : ink) : blink ? ink : "#ffffff");
-        continue;
-      }
-      const s = (1 - y / 8) * 3;
-      const b = Math.floor(s);
-      out.put(x, y, tones[Math.min(4, 1 + (s - b > bayer(x, y) ? b + 1 : b))] ?? "#888888");
-    }
-  });
-  return out.runs();
 }

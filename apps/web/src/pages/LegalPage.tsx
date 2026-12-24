@@ -1,6 +1,6 @@
 import { useAuthConfig } from "@agenteschat/client";
 import { supportLineOf } from "@agenteschat/client/lib/errors";
-import { type LegalBlock, type LegalKind, legalDocument, legalInline } from "@agenteschat/i18n/legal";
+import { type LegalBlock, type LegalKind, legalEn, legalInline, loadLegal } from "@agenteschat/i18n/legal/load";
 import { Button, Disclosure, Logo, PHONE_QUERY, Select, useMatchMedia } from "@agenteschat/ui";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
@@ -9,18 +9,31 @@ import { NoticeScreen } from "@/components/ErrorScreen";
 import { SupportLine } from "@/components/Standing";
 import { type LocaleCode, locales, usePageT } from "@/i18n";
 import { useDocumentTitle } from "@/lib/desktop";
+import { useToast } from "@/lib/toast";
 import "./legal.css";
 
 /**
  * agentes.chat Cloud's Terms of Use and Privacy Policy (`/terms`, `/privacy` on the Cloud): public pages, the same
- * text as the landing page's (`@agenteschat/i18n/legal`). They open in English wherever the reader is, and the
- * switch shows Portuguese here only.
+ * text as the landing page's (`@agenteschat/i18n/legal`). They open in English wherever the reader is, and another
+ * language is downloaded when it is picked.
  */
 export function LegalPage({ kind }: { kind: LegalKind }) {
-  const [lang, setLang] = useState<LocaleCode>("en");
+  const [{ lang, pages }, setShown] = useState<{ lang: LocaleCode; pages: typeof legalEn }>({
+    lang: "en",
+    pages: legalEn,
+  });
+  const [loading, setLoading] = useState<LocaleCode | null>(null);
   const t = usePageT(lang);
-  const doc = legalDocument(kind, lang);
-  const other = legalDocument(kind === "terms" ? "privacy" : "terms", lang);
+  const toast = useToast();
+  const show = (picked: LocaleCode) => {
+    setLoading(picked);
+    loadLegal(picked)
+      .then((pages) => setShown({ lang: picked, pages }))
+      .catch(() => toast.show(t("common.loadFailed"), "error"))
+      .finally(() => setLoading(null));
+  };
+  const doc = pages[kind];
+  const other = pages[kind === "terms" ? "privacy" : "terms"];
   const updated = new Intl.DateTimeFormat(lang, { dateStyle: "long", timeZone: "UTC" }).format(
     new Date(`${doc.updated}T00:00:00Z`),
   );
@@ -59,8 +72,9 @@ export function LegalPage({ kind }: { kind: LegalKind }) {
         <Select
           size="sm"
           aria-label={t("shell.language")}
-          value={lang}
-          onValueChange={(v) => setLang(v as LocaleCode)}
+          value={loading ?? lang}
+          disabled={loading !== null}
+          onValueChange={(v) => show(v as LocaleCode)}
           options={locales.map((l) => ({ value: l.code, label: l.label }))}
         />
       </header>

@@ -372,11 +372,18 @@ export function AgentScreen({
     if (!offer) setAsking(false);
   }, [offer]);
 
+  // In someone else's hands from this same call: whoever may drive the computer takes it over from them, from the dock
+  // alone. A tap on the screen never does.
+  const from =
+    callId && status?.canControl && status.controlShared && status.controllerUserId !== userId
+      ? (status.controllerUserId ?? undefined)
+      : undefined;
+
   // Pressed through a `Button` or the dock's `PressScale`, which give the press's haptic.
   const take = async () => {
     setTaking(true);
     try {
-      if (callId && status?.canControl) await actions.takeover(agentId, run?.runId, "desktop", callId);
+      if (callId && status?.canControl) await actions.takeover(agentId, run?.runId, "desktop", callId, from);
       else if (waiting) await actions.takeControl(waiting.id);
       else if (status?.canControl) await actions.takeover(agentId, run?.runId, "desktop");
       // Whoever may take over the agent's browser but not its screen takes the browser, as on the web.
@@ -405,7 +412,7 @@ export function AgentScreen({
 
   // What can be done with the screen now, on the capsule across its bottom edge (sideways, the side dock has it):
   // in control the keyboard, laying it down, a note and the way out; watching, taking control.
-  const mayTake = live && !status?.controllerUserId && !waiting && canTakeOver && words.mayTake;
+  const mayTake = live && (!status?.controllerUserId || from) && !waiting && canTakeOver && words.mayTake;
   const dock = inControl ? (
     <>
       <DockIcon icon="keyboard" label={t("desktop.keyboard.label")} onPress={() => setTyping("screen")} />

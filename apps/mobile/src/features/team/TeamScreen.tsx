@@ -501,7 +501,7 @@ function ChannelCard({
       <Text variant="title" numberOfLines={1}>
         {`#${name}`}
       </Text>
-      <FacePile size={AGENT} ground={c.raised} more={more}>
+      <FacePile size={AGENT} ground={c.raised} more={more} atWork={agents.map((a) => a.busy)}>
         {agents.slice(0, CHANNEL_FACES).map((a) => (
           <AgentFace key={a.id} agentId={a.id} size={AGENT} mode={a.busy ? "run" : "idle"} live={false} />
         ))}

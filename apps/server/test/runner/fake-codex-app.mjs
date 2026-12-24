@@ -7,7 +7,8 @@
 // The turn's prompt drives the app-server: "TOOLS" (a command, an edit, our
 // bridge's call, a message whole and one streamed), "WAIT" (stays in progress
 // until steered or interrupted), "WAIT_END" (ends the turn when steered, then
-// refuses the steer as the real CLI does), "LIMIT" (usage limit), "CRASH"
+// refuses the steer as the real CLI does), "LIMIT" (usage limit), "ROUTING_401"
+// (ChatGPT refuses the sign-in before the model request), "CRASH"
 // (exits mid-turn), "APPROVE <command>" (asks the runner to approve the
 // command, answers with the decision), "APPROVE_FILE <path>" (the same for a
 // change of that file), "RATE" (the plan's windows moved:
@@ -312,6 +313,13 @@ function appServer() {
           return complete("failed", {
             message: "You've hit your usage limit. Try again later.",
             codexErrorInfo: "usageLimitExceeded",
+            additionalDetails: null,
+          });
+        }
+        if (/\bROUTING_401\b/.test(prompt)) {
+          return complete("failed", {
+            message: "workspace routing discovery unauthorized (401)",
+            codexErrorInfo: "other",
             additionalDetails: null,
           });
         }

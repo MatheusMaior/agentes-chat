@@ -19,7 +19,7 @@ import {
 import { announceAgentStatus } from "./agent-status";
 import { agentsOnlyIn, viewerFacts } from "./agent-work";
 import { managesAgent, ownsAgent, REACH_COLUMNS } from "./audience";
-import { runAuthority } from "./authority";
+import { mailFed, messageRoot, runAuthority, samePrincipal } from "./authority";
 import { askStillOpen, unrequested } from "./brakes";
 import { caches } from "./cache";
 import { requireChannelAccess } from "./channels";
@@ -35,8 +35,9 @@ import { cutText, cutTextEnd, numberRefs } from "./format";
 import type { Judge } from "./judge";
 import { getMessage, insertMessage, type Message, messageView } from "./messages";
 import { isWithdrawnHandoff } from "./open-requests";
-import { can } from "./organizations";
+import { can, getMembership } from "./organizations";
 import { enqueue } from "./outbox";
+import { isMailRoomKey } from "./routine-brief";
 import { personCanPost } from "./routine-state";
 import { deliverNoticeToRun, lateNoticeSent } from "./run-resume";
 import { runColumns } from "./run-state";
@@ -706,10 +707,14 @@ export function createFollowUpToolSource(deps: { pubsub?: PubSub }): ToolSource 
         if (!run) return refused("Only a conversation's run has follow-ups.");
         const id = str(input.id);
         const place = await returnPlaceOf(ctx.db, run);
-        const personId = place.personId ?? (await runAuthority(ctx.db, run)).personId;
-        const pending: { id: string }[] = (await pendingFollowUps(ctx.db, run, place, place.personId)).filter(
-          (p) => !id || p.id === id,
+        const authority = await runAuthority(ctx.db, run);
+        const personId = place.personId ?? authority.personId;
+        const waiting = (await pendingFollowUps(ctx.db, run, place, place.personId)).filter((p) => !id || p.id === id);
+        // An email's room holds a member's returns and a stranger's: each cancels its own.
+        const its = await Promise.all(
+          waiting.map((p) => !mailFed(authority) || samePrincipal(ctx.db, run.orgId, run.triggerMessageId, p.runId)),
         );
+        const pending: { id: string }[] = waiting.filter((_, i) => its[i]);
         // One of its returns in another conversation, for the same person: done or moot here, it ends there too.
         if (pending.length === 0 && id && personId && (await cancelsElsewhere(ctx.db, run, personId, id)))
           pending.push({ id });
@@ -822,8 +827,12 @@ export async function wakeFollowUp(deps: { db: Database; pubsub?: PubSub }, orgI
 async function stillHere(tx: Executor, run: AgentRun, channelId: string) {
   // An agents' DM no person reads (`returnPlaceOf`'s last place): its agent is all it needs.
   const channel = await getChannelCached(tx, run.orgId, channelId);
-  if (channel && isAgentOnlyDm(channel))
+  if (channel && isAgentOnlyDm(channel)) {
+    // In an email's room it comes back for who wrote: nobody, once that member left the workspace.
+    const root = isMailRoomKey(channel.dmKey) ? await messageRoot(tx, run.orgId, run.triggerMessageId) : null;
+    if (root?.kind === "app" && root.memberId && !(await getMembership(tx, root.memberId, run.orgId))) return false;
     return (await eligibleChannelAgents(tx, run.orgId, channelId, [run.agentId])).length > 0;
+  }
   const personId = (await runAuthority(tx, run)).personId;
   const agents = await eligibleChannelAgents(
     tx,

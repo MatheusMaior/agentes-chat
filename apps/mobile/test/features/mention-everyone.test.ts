@@ -41,4 +41,10 @@ describe("@todos on the phone", () => {
     expect(mentionsReader({ body: "@todos deploy", meta: {} }, "ana")).toBe(false);
     expect(mentionsReader({ body: "oi @ana", meta: null }, "ana")).toBe(true);
   });
+
+  test("an agent's note to itself mentions nobody, whoever it names", () => {
+    const notice = { kind: "routine_handoff", text: "ask @ana" };
+    expect(mentionsReader({ body: "ask @ana", meta: { notice } }, "ana")).toBe(false);
+    expect(mentionsReader({ body: "ask @ana", meta: {} }, "ana")).toBe(true);
+  });
 });

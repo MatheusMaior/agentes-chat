@@ -153,11 +153,11 @@ describe("the right hand's settings", () => {
 describe("the AI that answers me", () => {
   test("with nobody to answer them, any member is asked to connect their own plan, there and on its page", async () => {
     await show(<RightHandSettingsScreen />, { state: team([]) });
-    expect(offered("Connect my plan")).toBe(true);
+    expect(offered("Connect an AI")).toBe(true);
     await show(<AgentProfileScreen id={LODI_ID} />, { state: team([]) });
     // Why it is theirs alone is behind its ⓘ.
-    expect(controls().find((name) => name.startsWith("Connect my plan"))).toContain("only yours does");
-    await press("Connect my plan, Nobody answers you here yet");
+    expect(controls().find((name) => name.startsWith("Connect an AI"))).toContain("only yours does");
+    await press("Connect an AI, Nobody answers you here yet");
     expect(phone.opened).toEqual([expect.stringContaining(`agentId=${LODI_ID}`)]);
   });
 
@@ -169,7 +169,7 @@ describe("the AI that answers me", () => {
         api.agents.brain = async (_org, id) => fakeAgentBrain(id, { scope: "mine", workspaceAi });
       },
     });
-    expect([offered("Account"), offered("Connect my plan")]).toEqual([true, false]);
+    expect([offered("Account"), offered("Connect an AI")]).toEqual([true, false]);
   });
 
   test("with a plan of mine, it is one choice: the workspace's first, connecting another last, saved for me alone", async () => {

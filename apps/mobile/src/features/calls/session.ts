@@ -1,3 +1,4 @@
+import { callRemovedIn } from "@agenteschat/client";
 import { heardVolume, type MicTrouble } from "@agenteschat/client/lib/call-audio";
 import { applyFaceEvent, type CaptionLine, FACE_IDLE, withoutWaitsBefore } from "@agenteschat/client/lib/call-faces";
 import {
@@ -22,7 +23,6 @@ import {
   RING_BACK_FIRST_MS,
   RING_EVERY_MS,
   RING_GIVE_UP_MS,
-  ringsBack,
 } from "@agenteschat/client/lib/call-sounds";
 import { receiveCaption } from "@agenteschat/client/lib/call-store";
 import { mediaViews } from "@agenteschat/client/lib/call-views";
@@ -84,6 +84,8 @@ export interface CallSession {
   orgId: string;
   callId: string;
   channelId: string;
+  /** I am a guest in it: in the call alone, never in the conversation it is of. */
+  guest: boolean;
   /** This person's own identity in the room (`u:<id>`). */
   me: string;
   startedAt: number;
@@ -135,10 +137,6 @@ let api: CallsApi | null = null;
 let lastPosted: number | null = null;
 let idleTimer: ReturnType<typeof setInterval> | null = null;
 const listeners = new Set<() => void>();
-/** The call's kind when this phone started it (a DM rings back until someone comes), else null. */
-let startedKind: string | null = null;
-/** Someone besides me was in the room: no more ringing back, even if they leave. */
-let met = false;
 let ringBack: { first: ReturnType<typeof setTimeout>; every: ReturnType<typeof setInterval> } | null = null;
 /** Our own rejoin while it runs. */
 let rejoiner: Rejoiner | null = null;
@@ -151,13 +149,15 @@ let networkWatch: { remove(): void } | null = null;
 /** For the whole call: the phone offline shows Reconnecting at once, though the media may not have noticed yet. */
 let offlineWatch: { remove(): void } | null = null;
 let offline = false;
+/** For the whole call, a rejoin included: someone taking me out is told on my own events. */
+let removedWatch: (() => void) | undefined;
 /** The media's own last word was Reconnecting: the phone back online doesn't end the drop by itself. */
 let mediaDown = false;
 /** The microphone as it was when the person deafened: it comes back so. */
 let micBeforeDeafen = true;
 
-/** The caller's ring, while I wait alone in a DM I called (stops by itself when the server would have given up). */
-function ringBackWhile(on: boolean) {
+/** The caller's ring, while a direct call I placed is calling someone (it stops by itself after the server's limit). */
+export function ringBackWhile(on: boolean) {
   if (on === (ringBack !== null)) return;
   if (ringBack) {
     clearTimeout(ringBack.first);
@@ -190,8 +190,7 @@ const set = (patch: Partial<CallSession>) => {
     stopDropSounds?.(current.status === "connected");
     stopDropSounds = null;
   }
-  if (current.members.some((m) => m.identity !== current?.me)) met = true;
-  ringBackWhile(!met && ringsBack(startedKind, current, current.me));
+  if (current.status === "ended") ringBackWhile(false);
   for (const l of listeners) l();
 };
 
@@ -276,6 +275,8 @@ export async function joinCall(input: {
   join: CallJoin;
   /** The call's kind, when this phone started it. */
   kind?: string;
+  /** I am a guest in it (`CallView.guest`). */
+  guest?: boolean | undefined;
   /** The workspace's realtime connection: the call's media list and room events come over it. */
   realtime?: CallRealtime | null;
 }) {
@@ -287,14 +288,13 @@ export async function joinCall(input: {
   realtime = input.realtime ?? null;
   api = input.calls;
   lastPosted = null;
-  startedKind = input.kind ?? null;
-  met = false;
   connecting = null;
   const now = Date.now();
   current = {
     orgId: input.orgId,
     callId: input.callId,
     channelId: input.channelId,
+    guest: input.guest === true,
     me: `u:${input.meId}`,
     startedAt: now,
     started: input.kind !== undefined,
@@ -321,6 +321,9 @@ export async function joinCall(input: {
   };
   for (const l of listeners) l();
   const callId = input.callId;
+  removedWatch = realtime?.onUserEvent((event) => {
+    if (callRemovedIn(event, callId)) void leaveCall("removed");
+  });
   // Left (or another call joined) while this one waited: it must not take the room or the audio session back.
   const stale = () => current?.callId !== callId || current.status === "ended";
   const mic = await requestRecordingPermissionsAsync().catch(() => ({ granted: false }));
@@ -373,7 +376,7 @@ function connectMedia(join: CallJoin, mic: boolean, muted = false): Promise<Room
       if (!live() || !now) return;
       if (status === "moved") void leaveCall("moved");
       else if (status === "removed") {
-        if (api) void whyLetGo(api, now.orgId, now.callId, now.me, () => !live());
+        if (api) void whyLetGo(api, now, () => !live());
         else void leaveCall("ended");
       }
       // While a rejoin runs, a room that failed to connect is that try's failure, not a new drop.
@@ -400,6 +403,7 @@ function connectMedia(join: CallJoin, mic: boolean, muted = false): Promise<Room
       join,
       callId: call.callId,
       channelId: call.channelId,
+      guest: call.guest,
       me: call.me,
       mic,
       muted,
@@ -545,10 +549,11 @@ export function reconnectCall() {
 }
 
 /** Let go by the media server: taken out by an owner or admin, or my other device took the seat (no removal). */
-async function whyLetGo(calls: CallsApi, orgId: string, callId: string, me: string, stale: () => boolean) {
-  const why = await calls.get(orgId, callId).then(
-    (now): CallEnd => (takenOut(now, me) ? "removed" : "moved"),
-    (): CallEnd => "ended",
+async function whyLetGo(calls: CallsApi, was: CallSession, stale: () => boolean) {
+  const why = await calls.get(was.orgId, was.callId).then(
+    (now): CallEnd => (takenOut(now, was.me) ? "removed" : "moved"),
+    // A guest taken out sees nothing of the call any more; its end comes as `ended`.
+    (): CallEnd => (was.guest ? "removed" : "ended"),
   );
   if (!stale()) await leaveCall(why);
 }
@@ -574,6 +579,8 @@ async function letGo(was: CallSession, reason: CallEnd) {
   stopRejoin();
   offlineWatch?.remove();
   offlineWatch = null;
+  removedWatch?.();
+  removedWatch = undefined;
   set({ status: "ended", end: reason, idle: "awake", droppedAt: null });
   const r = room;
   const calls = api;

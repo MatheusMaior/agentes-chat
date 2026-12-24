@@ -134,5 +134,6 @@ up for the computer), so the job queue's wait and the context build came before 
 right after the commit (`wakeForRuns`, a `run` want as any other): for an agent that thinks with a command-line brain
 on a computer, never one on the API (its run never waits on the computer), a held agent or a workspace that can't work
 (`standingRefusal`, as the run's own start refuses them). Fire and forget: the post's answer waits for nothing, and on
-warm caches an agent on the API reads nothing more. The right hand (no computer of its own; a person's plan picks one)
-still asks where it lines up.
+warm caches an agent on the API reads nothing more. Every other run (an agent's
+message, a task, a routine) asks as it is picked up, before its context is built. The right hand has no computer of its
+own: its run's is where the plan that thinks for its person is signed in (`thinkingAgent`), for a guess too.

@@ -7,7 +7,7 @@ import { type MachineCaller, MachineRequestError } from "../machine-hub";
 import { MachineOfflineError } from "../machines";
 import { type NotificationDeps, notify } from "../notifications";
 import { can, requireActiveMembership, requireChangePermission, requirePermission } from "../organizations";
-import { BROWSER_HANDOFF_TOPIC, openRefusal, type PageMove, pageCommand } from "./handoff";
+import { BROWSER_HANDOFF_TOPIC, browserElsewhere, openRefusal, type PageMove, pageCommand } from "./handoff";
 
 const { agents, agentRuns, browserProfiles, browserProfileGrants, machines, organizationMembers, users } = schema;
 
@@ -504,7 +504,11 @@ export async function requestBrowserProfile(deps: NotificationDeps, actorId: str
     .select({
       name: agents.name,
       handle: agents.handle,
-      machineId: sql<string | null>`coalesce(${agents.browserMachineId}, ${agents.machineId})`,
+      id: agents.id,
+      orgId: agents.orgId,
+      builtin: agents.builtin,
+      machineId: agents.machineId,
+      browserMachineId: agents.browserMachineId,
       ...REACH_COLUMNS,
     })
     .from(agents)
@@ -513,7 +517,8 @@ export async function requestBrowserProfile(deps: NotificationDeps, actorId: str
   if (!managesAgent(agent, actorId, membership) && !ownsAgent(agent, actorId, membership.roleIds)) {
     throw new ForbiddenError("Only an admin or the agent's owner can ask for a profile");
   }
-  if (agent.machineId) await requireSingleMode(deps.db, orgId, agent.machineId);
+  const machineId = (await browserElsewhere(deps.db, agent)) ?? agent.machineId;
+  if (machineId) await requireSingleMode(deps.db, orgId, machineId);
   const members = await deps.db
     .select({ userId: organizationMembers.userId, role: organizationMembers.role })
     .from(organizationMembers)

@@ -101,7 +101,7 @@ export function TeamWelcome({
       done: ai !== null,
       text:
         ai === null
-          ? t("onboarding.celebrate.connect")
+          ? t("connectAi.title.any")
           : ai
             ? t("onboarding.celebrate.aiDone", { label: ai })
             : t("onboarding.celebrate.aiDoneAny"),

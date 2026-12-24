@@ -38,6 +38,7 @@ import { useSent } from "@/components/EditInPlace";
 import { useOrg } from "@/components/org-context";
 import { useNow } from "@/hooks/useNow";
 import { useToast } from "@/lib/toast";
+import { AllowWidgetDialog } from "./AllowWidgetDialog";
 import { EditWidgetDialog } from "./EditWidgetDialog";
 import { failureText, OPEN_WIDGET_SIZE, useWidgetAgent, useWidgetCardParts, widgetTitle } from "./parts";
 import { RemoveWidgetDialog } from "./RemoveWidgetDialog";
@@ -237,13 +238,16 @@ function PanelBody({ orgId, widget }: { orgId: string; widget: WidgetDetail }) {
   const refresh = useRefreshWidget(orgId);
   useBuildOnceAi(orgId, widget, widget.canEdit);
   const say = (e: unknown) => toast.show(errorText(t, e, i18n.language), "error");
+  const [allowing, setAllowing] = useState(false);
   const { name, color, status, ...parts } = useWidgetCardParts(widget, {
     now,
     resolving: refresh.isPending,
     onResolve: widget.canEdit ? () => refresh.mutate(widget.id, { onError: say }) : undefined,
+    onAllow: widget.canEdit ? () => setAllowing(true) : undefined,
   });
   return (
     <>
+      <AllowWidgetDialog orgId={orgId} widget={widget} open={allowing} onClose={() => setAllowing(false)} />
       <WidgetCard
         className="wd__big"
         inPanel

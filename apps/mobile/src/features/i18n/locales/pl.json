@@ -401,7 +401,6 @@
     "switchAgents": "Agenci",
     "switchChannels": "Kanały",
     "switchPeople": "Osoby",
-    "switchNone": "Brak rozmowy o tej nazwie.",
     "switchWorking": "pracuje",
     "join": "Dołącz do kanału",
     "sending": "Wysyłanie…",
@@ -1193,7 +1192,6 @@
     "filter": {
       "all": "Wszystko"
     },
-    "nothing": "Nic dla „{{q}}”.",
     "filters": "Filtry",
     "filterWord": {
       "from": "Od",
@@ -1408,8 +1406,7 @@
       "search": "Szukaj miasta albo strefy",
       "useOrg": "Użyj strefy czasowej przestrzeni roboczej",
       "suggested": "Sugerowane",
-      "all": "Wszystkie",
-      "none": "Brak strefy czasowej o tej nazwie"
+      "all": "Wszystkie"
     }
   },
   "delete": {
@@ -1506,7 +1503,6 @@
     "viewList": "Lista",
     "viewBoard": "Tablica",
     "search": "Szukaj zadań",
-    "noMatch": "Brak zadania o tej nazwie.",
     "list": {
       "mine": "Dla ciebie",
       "in_progress": "W toku",
@@ -1629,7 +1625,6 @@
     "all": "Wszystko",
     "recent": "Świeżo nauczone",
     "mostUsed": "Najczęściej używane",
-    "noMatch": "Brak wspomnień z tą frazą.",
     "gone": "To wspomnienie już nie istnieje.",
     "of": "Pamięć: {{name}}",
     "uses_one": "Użyte {{count}} raz",
@@ -1706,30 +1701,34 @@
   },
   "calendar": {
     "proposalBy": "Propozycja {{name}}",
+    "withNames": "Uczestnicy: {{names}}",
     "confirm": "Potwierdź",
-    "due": "termin",
+    "tomorrow": "Jutro",
+    "earlier": "Wcześniej dzisiaj",
+    "line": "{{what}}, {{more}}",
+    "event": "Wydarzenie",
+    "call": "Rozmowa",
+    "callIn": "Rozmowa w {{place}}",
+    "callWith": "Rozmowa z: {{name}}",
+    "taskDue": "Termin zadania",
     "allDay": "cały dzień",
-    "until": "do {{time}}",
+    "areIn_one": "W rozmowie jest {{names}}",
+    "areIn_few": "W rozmowie są {{names}}",
+    "areIn_many": "W rozmowie są {{names}}",
+    "areIn_other": "W rozmowie są {{names}}",
+    "lodiJoins": "{{name}} dołącza",
+    "callInChannel": "Rozmowa na kanale",
     "nothingThatDay": "Nic nie zaplanowano.",
-    "after": "Później",
-    "showWeek": "Pokaż tylko tydzień",
-    "showMonth": "Pokaż miesiąc",
-    "day": "Dzień",
-    "time": "Godzina",
     "repeats": "Powtarza się",
     "going": "Będziesz?",
-    "participantsCount": "Uczestnicy · {{count}}",
     "timeRange": "Od {{from}} do {{to}}",
     "dayRange": "Od {{from}} do {{to}}",
     "noAnswer": "Brak odpowiedzi",
-    "agentPrepares": "Przygotowuje podsumowanie przed rozpoczęciem",
     "task": "Zadanie",
     "conversation": "Rozmowa",
-    "deleteEvent": "Usuń wydarzenie",
     "deleteAsk": "Usunąć to wydarzenie?",
     "starts": "Początek",
     "ends": "Koniec",
-    "noRepeat": "Nie powtarza się",
     "addPeople": "Dodaj osobę lub agenta"
   },
   "coding": {
@@ -2371,7 +2370,6 @@
     "search": "Szukaj albo wklej adres",
     "connected": "Połączone",
     "seeAll": "Zobacz wszystkie",
-    "noResults": "Brak aplikacji o tej nazwie. Spróbuj jej adresu.",
     "soon": "Wkrótce",
     "adminsOnly": "Aplikacje łączy tylko administrator {{org}}. Poproś któregoś z nich.",
     "adminsOnlyPersonal": "Aplikacje łączy tylko osoba, która prowadzi tę przestrzeń roboczą. Poproś ją.",
@@ -2416,7 +2414,6 @@
       "canTitle": "Co agenci z tym robią",
       "address": "Adres"
     },
-    "fromAgent": "Połącz aplikację",
     "githubApp": {
       "createInBrowser": "Utwórz w przeglądarce"
     },
@@ -2635,7 +2632,6 @@
     "down": "Przesuń {{name}} w dół",
     "orderChanged": "Lista ról zmieniła się, gdy ją przestawiałeś. Odśwież i spróbuj ponownie.",
     "none": "Nie ma jeszcze ról. Utwórz jedną, żeby dać niektórym osobom więcej.",
-    "noMatch": "Żadna rola nie pasuje do „{{q}}”.",
     "tooMany": "Ta przestrzeń robocza ma już 100 ról. Usuń jedną, aby utworzyć kolejną.",
     "loadFailed": "Nie udało się wczytać ról. {{cause}}",
     "nobody": "Nikt",
@@ -2687,7 +2683,6 @@
     "everyoneCan": "Wszyscy mogą",
     "only": "Tylko {{names}}",
     "notHeld": "Nie masz tego uprawnienia.",
-    "noPermissionMatch": "Żadne uprawnienie nie pasuje do „{{q}}”.",
     "advanced": "Zaawansowane",
     "peopleOnly": "Role dotyczą osób. Każdy agent ma własne uprawnienia, na swojej stronie.",
     "nowAbove": "Ta rola jest teraz wyżej niż twoja. Zmienić ją może tylko ktoś wyżej.",
@@ -2748,7 +2743,6 @@
       "openAllText": "Cała historia staje się widoczna dla przestrzeni roboczej.",
       "admin": "Z Administratorem kto ma {{name}}, widzi wszystkie kanały.",
       "onlyGeneral": "Na razie jest tylko #general.",
-      "noMatch": "Żaden kanał nie pasuje do „{{q}}”.",
       "ungrouped": "Kanały",
       "whoSees": "Kto widzi",
       "invited": "Tylko dodane osoby",
@@ -2789,7 +2783,6 @@
   "vault": {
     "newItem": "Nowy element",
     "search": "Szukaj w Vault",
-    "noResults": "Nic nie pasuje do „{{q}}”.",
     "missing": "Brak",
     "usedAt": "użyto {{when}}",
     "neverUsed": "jeszcze nieużywany",
@@ -3085,7 +3078,6 @@
     },
     "agentPick": {
       "search": "Szukaj agentów",
-      "noMatch": "Brak agenta o tej nazwie lub roli.",
       "note": "Każdy agent czyta tylko aplikacje, do których ma dostęp.",
       "reads": "Czyta: {{apps}}",
       "noApps": "Brak połączonych aplikacji"
@@ -3237,7 +3229,7 @@
       "text": "Połącz aplikację i ustaw tutaj dostęp każdego agenta.",
       "viewerTitle": "Tutaj pojawia się dostęp każdego agenta",
       "viewerText": "Osoba zarządzająca aplikacjami połączy pierwszą aplikację.",
-      "action": "Połącz aplikację"
+      "action": "Dodaj aplikację"
     },
     "board": {
       "title": "Zobacz to, co ważne, na jednym panelu",
@@ -3653,7 +3645,6 @@
       "thinking": "Myśli",
       "working": "Pracuje",
       "ringing": "Dzwoni",
-      "joining": "{{name}} zaraz dołączy",
       "sharing": "Udostępnia ekran"
     },
     "watchScreen": "Zobacz ekran: {{name}}",

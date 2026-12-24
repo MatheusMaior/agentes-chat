@@ -1151,6 +1151,11 @@
             "type": "string",
             "pattern": "^u:[A-Za-z0-9_-]{1,64}$",
             "description": "The person whose turn this answers: the turn's date and time are in their zone."
+          },
+          "lang": {
+            "type": "string",
+            "maxLength": 20,
+            "description": "The language the call is in (`pt`, `en`), for the line an agent says when its AI can't answer. Without it, the speaker's."
           }
         },
         "required": ["callId", "agentId", "system", "messages", "maxTokens"]
@@ -1173,6 +1178,35 @@
         },
         "required": ["speaker", "mediaType", "data"],
         "description": "The latest picture of the screen a person (`speaker`) shares in the call, base64. A spoken answer sees it and keeps nothing; handed-over work keeps it as a file only when it is the speaker's own."
+      },
+      "VoiceWarm": {
+        "type": "object",
+        "properties": {
+          "callId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "agentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "system": {
+            "type": "string",
+            "maxLength": 40000,
+            "default": "",
+            "description": "As in its answers."
+          },
+          "own": {
+            "type": "string",
+            "maxLength": 40000,
+            "description": "The agent's own prompt, the first of its answers' messages. Left out in an outside meeting."
+          },
+          "end": {
+            "type": "boolean",
+            "description": "The agent left the call: what was made ready is closed."
+          }
+        },
+        "required": ["callId", "agentId"]
       },
       "VoiceWhoAnswer": {
         "type": "object",
@@ -1332,9 +1366,23 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4000
+          },
+          "speaker": {
+            "type": "string",
+            "pattern": "^u:[A-Za-z0-9_-]{1,64}$",
+            "description": "Whom it is for: a guest reads it in their own conversation with the agent. Absent: the call's."
           }
         },
         "required": ["callId", "agentId", "text"]
+      },
+      "VoiceKept": {
+        "type": "object",
+        "properties": {
+          "kept": {
+            "type": "boolean"
+          }
+        },
+        "required": ["kept"]
       },
       "VoiceControl": {
         "type": "object",
@@ -1354,14 +1402,19 @@
           },
           "action": {
             "type": "string",
-            "enum": ["record", "stop_recording", "invite", "stop_work"],
-            "description": "`stop_work`: what the agent does for this call, asked by them (or by anyone, when they may stop it)."
+            "enum": ["record", "stop_recording", "invite", "stop_work", "pace"],
+            "description": "`stop_work`: what the agent does for this call, asked by them (or by anyone, when they may stop it). `pace`: keep the agent's `pace` for every call."
           },
           "name": {
             "type": "string",
             "minLength": 1,
             "maxLength": 200,
             "description": "`invite`: whom, as said aloud."
+          },
+          "pace": {
+            "type": "string",
+            "enum": ["slower", "normal", "faster"],
+            "description": "`pace`: how fast the agent speaks from now on."
           }
         },
         "required": ["callId", "agentId", "speaker", "action"]
@@ -1477,7 +1530,7 @@
             }
           },
           "409": {
-            "description": "The call ended (`call.ended`); no answer on who answers (`call.who_failed`, `call.who_off`)",
+            "description": "The call ended (`call.ended`); no answer on who answers (`call.who_failed`, `call.who_off`); the agent's own AI can't answer (`call.ai`, on `/reply` alone, before any word: `params.ai` is why, `params.say` the line to say for it, empty for none, `params.forYou` whether it is only for the speaker)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1556,7 +1609,7 @@
             }
           },
           "409": {
-            "description": "The call ended (`call.ended`); no answer on who answers (`call.who_failed`, `call.who_off`)",
+            "description": "The call ended (`call.ended`); no answer on who answers (`call.who_failed`, `call.who_off`); the agent's own AI can't answer (`call.ai`, on `/reply` alone, before any word: `params.ai` is why, `params.say` the line to say for it, empty for none, `params.forYou` whether it is only for the speaker)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1644,7 +1697,7 @@
             }
           },
           "409": {
-            "description": "The call ended (`call.ended`); no answer on who answers (`call.who_failed`, `call.who_off`)",
+            "description": "The call ended (`call.ended`); no answer on who answers (`call.who_failed`, `call.who_off`); the agent's own AI can't answer (`call.ai`, on `/reply` alone, before any word: `params.ai` is why, `params.say` the line to say for it, empty for none, `params.forYou` whether it is only for the speaker)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1660,7 +1713,7 @@
       "post": {
         "tags": ["Voice"],
         "summary": "An agent's spoken answer, streamed as it is written",
-        "description": "NDJSON: one `{\"delta\":\"…\"}` line per piece of text, then `{\"done\":true,\"costNanoUsd\":n}`; the first also has `screen`: whether the agent's screen can show in the call now (as in its context, which a person's permission or switch may have changed since it joined); a failure after the first line ends with `{\"error\":\"<code>\"}`. Refused before any line when the call isn't live, the agent isn't in it, or the workspace can't work now.",
+        "description": "NDJSON: one `{\"delta\":\"…\"}` line per piece of text, then `{\"done\":true,\"costNanoUsd\":n}` (0 when the agent's own AI answered); the first also has `screen`: whether the agent's screen can show in the call now (as in its context, which a person's permission or switch may have changed since it joined); a failure after the first line ends with `{\"error\":\"<code>\"}`. Refused before any line when the call isn't live, the agent isn't in it, or the workspace can't work now.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1723,7 +1776,86 @@
             }
           },
           "409": {
-            "description": "The call ended (`call.ended`); no answer on who answers (`call.who_failed`, `call.who_off`)",
+            "description": "The call ended (`call.ended`); no answer on who answers (`call.who_failed`, `call.who_off`); the agent's own AI can't answer (`call.ai`, on `/reply` alone, before any word: `params.ai` is why, `params.say` the line to say for it, empty for none, `params.forYou` whether it is only for the speaker)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/warm": {
+      "post": {
+        "tags": ["Voice"],
+        "summary": "An agent will speak in the call, or no longer: its own AI is made ready, or let go",
+        "description": "Answered at once. An agent whose AI can't get ready is found out by its first answer (`call.ai`), never here.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoiceWarm"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceOk"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong bridge token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed (`call.agent_not_in`, `call.speaker`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such call (`call.not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The call ended (`call.ended`); no answer on who answers (`call.who_failed`, `call.who_off`); the agent's own AI can't answer (`call.ai`, on `/reply` alone, before any word: `params.ai` is why, `params.say` the line to say for it, empty for none, `params.forYou` whether it is only for the speaker)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1802,7 +1934,7 @@
             }
           },
           "409": {
-            "description": "The call ended (`call.ended`); no answer on who answers (`call.who_failed`, `call.who_off`)",
+            "description": "The call ended (`call.ended`); no answer on who answers (`call.who_failed`, `call.who_off`); the agent's own AI can't answer (`call.ai`, on `/reply` alone, before any word: `params.ai` is why, `params.say` the line to say for it, empty for none, `params.forYou` whether it is only for the speaker)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1880,7 +2012,7 @@
             }
           },
           "409": {
-            "description": "The call ended (`call.ended`); no answer on who answers (`call.who_failed`, `call.who_off`)",
+            "description": "The call ended (`call.ended`); no answer on who answers (`call.who_failed`, `call.who_off`); the agent's own AI can't answer (`call.ai`, on `/reply` alone, before any word: `params.ai` is why, `params.say` the line to say for it, empty for none, `params.forYou` whether it is only for the speaker)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1958,7 +2090,7 @@
             }
           },
           "409": {
-            "description": "The call ended (`call.ended`); no answer on who answers (`call.who_failed`, `call.who_off`)",
+            "description": "The call ended (`call.ended`); no answer on who answers (`call.who_failed`, `call.who_off`); the agent's own AI can't answer (`call.ai`, on `/reply` alone, before any word: `params.ai` is why, `params.say` the line to say for it, empty for none, `params.forYou` whether it is only for the speaker)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1973,8 +2105,8 @@
     "/control": {
       "post": {
         "tags": ["Voice"],
-        "summary": "A call control an agent moves when someone asks it out loud: start or stop the recording, invite someone, stop its work",
-        "description": "Moves as the person who asked, with their permissions: a refusal (`recording.forbidden`, `call.invitee_not_found`, …) comes back with a message the agent can say. Starting a recording already on, or stopping one that is off or work already over, is done.",
+        "summary": "A call control an agent moves when someone asks it out loud: start or stop the recording, invite someone, stop its work, keep its pace",
+        "description": "Moves as the person who asked, with their permissions: a refusal (`recording.forbidden`, `call.invitee_not_found`, …) comes back with a message the agent can say. Starting a recording already on, or stopping one that is off or work already over, is done. `pace` answers `kept`: false when who asked can't change the agent, so it holds for this call alone.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1991,7 +2123,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/VoiceOk"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/VoiceOk"
+                    },
+                    {
+                      "$ref": "#/components/schemas/VoiceKept"
+                    }
+                  ]
                 }
               }
             }
@@ -2037,7 +2176,7 @@
             }
           },
           "409": {
-            "description": "The call ended (`call.ended`); no answer on who answers (`call.who_failed`, `call.who_off`)",
+            "description": "The call ended (`call.ended`); no answer on who answers (`call.who_failed`, `call.who_off`); the agent's own AI can't answer (`call.ai`, on `/reply` alone, before any word: `params.ai` is why, `params.say` the line to say for it, empty for none, `params.forYou` whether it is only for the speaker)",
             "content": {
               "application/json": {
                 "schema": {
@@ -2127,7 +2266,7 @@
             }
           },
           "409": {
-            "description": "The call ended (`call.ended`); no answer on who answers (`call.who_failed`, `call.who_off`)",
+            "description": "The call ended (`call.ended`); no answer on who answers (`call.who_failed`, `call.who_off`); the agent's own AI can't answer (`call.ai`, on `/reply` alone, before any word: `params.ai` is why, `params.say` the line to say for it, empty for none, `params.forYou` whether it is only for the speaker)",
             "content": {
               "application/json": {
                 "schema": {

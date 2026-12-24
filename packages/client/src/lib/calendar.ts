@@ -1,7 +1,10 @@
+import { eventMeeting } from "@agenteschat/ui/meeting-link";
 import { offsetMinutes } from "@agenteschat/ui/timezones";
 import type { TFunction } from "i18next";
 import type { Actor, CalendarEvent, CalendarProposal, CalendarRange, RoutineTarget } from "../api/types";
-import { formatTime, joinNames, toYmd, uses12h } from "./format";
+import type { MeetingPlatform } from "../calls/types";
+import { MEETING_PLATFORMS } from "./call-card";
+import { clockHour, dateFormat, formatTime, joinNames, relativeDay, toYmd, upperFirst, uses12h } from "./format";
 import { can } from "./permissions";
 import { timezoneName } from "./routines";
 
@@ -18,13 +21,55 @@ export const shortDay = (locale: string, d: Date) =>
 export const slotText = (locale: string, start: string, end: string) =>
   `${shortDay(locale, new Date(start))}, ${formatTime(locale, start)}–${formatTime(locale, end)}`;
 
+/** The hour as short as the language says it, with its half of the day apart: "2" and "PM", "14:30" and "". */
+function clockParts(locale: string, d: Date) {
+  const exact = uses12h(locale) && d.getMinutes() === 0;
+  const parts = dateFormat(locale, {
+    hour: clockHour(locale),
+    ...(exact ? {} : { minute: "2-digit" }),
+  }).formatToParts(d);
+  const period = parts.find((p) => p.type === "dayPeriod")?.value ?? "";
+  const first = parts[0]?.type === "dayPeriod";
+  const time = parts
+    .filter((p) => p.type !== "dayPeriod")
+    .map((p) => p.value)
+    .join("")
+    .trim();
+  return { time, period, first };
+}
+
+/** "2 PM", "2:30 PM", "14:00": a time in the calendar, where a round hour needs no minutes. */
+export function clockText(locale: string, d: Date) {
+  const { time, period, first } = clockParts(locale, d);
+  return (first ? [period, time] : [time, period]).filter(Boolean).join(" ");
+}
+
+/** "2 to 2:45 PM", "11:30 AM to 12:30 PM", "14:00 to 14:45": the half of the day once when both ends share it. */
+export function clockRange(t: TFunction, locale: string, start: Date, end: Date) {
+  const [from, to] = [clockParts(locale, start), clockParts(locale, end)];
+  const once = from.period && from.period === to.period;
+  return t("calendar.timeRange", {
+    from: once && !from.first ? from.time : clockText(locale, start),
+    to: once && from.first ? to.time : clockText(locale, end),
+  });
+}
+
 type ProposalParts = Pick<CalendarProposal, "start" | "end" | "participants">;
 
-/** "ter, 20 out, 15:00–15:30 · Ana e Bruno": when an agent's event proposal is and who goes, its time alone with nobody. */
-export function proposalDetail(t: TFunction, locale: string, p: ProposalParts, nameOf: (a: Actor) => string) {
+/**
+ * "ter, 20 out, 15:00–15:30 · Ana e Bruno · Google Meet": when an agent's event proposal is, who goes and `place`, what
+ * it is held in (`placeText`). Its time alone with neither.
+ */
+export function proposalDetail(
+  t: TFunction,
+  locale: string,
+  p: ProposalParts,
+  nameOf: (a: Actor) => string,
+  place = "",
+) {
   const when = slotText(locale, p.start, p.end);
-  if (p.participants.length === 0) return when;
-  return t("calendar.proposalDetail", { when, people: joinNames(p.participants.map(nameOf), t) });
+  const who = p.participants.length > 0 && joinNames(p.participants.map(nameOf), t);
+  return [who ? t("calendar.proposalDetail", { when, people: who }) : when, place].filter(Boolean).join(" · ");
 }
 
 /**
@@ -50,9 +95,18 @@ export const proposalConfirmedText = (
 
 export type RsvpStatus = CalendarEvent["rsvp"][number]["status"];
 
-/** The viewer's answer to an event they're invited to; null when they aren't. */
-export const myRsvp = (event: Pick<CalendarEvent, "rsvp"> | undefined, userId: string) =>
-  event?.rsvp.find((r) => r.type === "person" && r.id === userId)?.status ?? null;
+/** The viewer's answer to an event they're invited to; null when they aren't, or when it is their own. */
+export const myRsvp = (event: Pick<CalendarEvent, "rsvp" | "createdBy"> | undefined, userId: string) =>
+  event?.createdBy.type === "person" && event.createdBy.id === userId
+    ? null
+    : (event?.rsvp.find((r) => r.type === "person" && r.id === userId)?.status ?? null);
+
+/** Mirrors the engine's `CALL_EARLY_MS`: who is in an event's call is told, and its agents come, from then on. */
+const CALL_EARLY_MS = 5 * 60_000;
+
+/** Whether an event has a way in now: until it is over, and for a call here not days before it. */
+export const mayJoin = (e: { start: Date | string; end: Date | string; call?: boolean }, now: Date) =>
+  new Date(e.end) > now && (!e.call || new Date(e.start).getTime() - CALL_EARLY_MS <= now.getTime());
 
 /** Mirrors the calendar's requireEventEditor for both the editor and the drag handles. */
 export const canEditEvent = (org: Parameters<typeof can>[0], creator: Actor | undefined, meId: string | null) =>
@@ -83,8 +137,8 @@ export function eventZoneNote(
   return different ? ` · ${timezoneName(viewZone, locale)}` : "";
 }
 
-/** Pixels per hour in the day/week grid. */
-export const HOUR_PX = 44;
+/** Pixels per hour in the week's grid. */
+export const HOUR_PX = 64;
 /** Snap for drag-to-create, move and resize. */
 export const SNAP_MIN = 15;
 
@@ -122,9 +176,57 @@ export interface CalItem {
   people: Actor[];
   description?: string;
   location?: string | null;
+  /** Held as a call in `channelId`; null too for a channel the viewer may not see. */
+  call?: boolean;
+  channelId?: string | null;
+  /** Who was in that call as the calendar was read. */
+  inCall?: Actor[];
   /** A reminder: the conversation it is posted in. */
   target?: RoutineTarget;
 }
+
+/** What an item is, as its icon says it: a call here, a meeting elsewhere, an event with neither, a moment, a task. */
+export type ItemMark = "call" | MeetingPlatform | "event" | "reminder" | "task";
+
+export function itemMark(it: Pick<CalItem, "kind" | "call" | "location">): ItemMark {
+  if (it.kind === "reminder") return "reminder";
+  if (it.kind === "deadline") return "task";
+  return it.call ? "call" : (eventMeeting(it.location)?.platform ?? "event");
+}
+
+/** The channel an event's call is in, as the viewer knows it (`dm`: named by who is on the other side). */
+export interface CallPlace {
+  name: string;
+  dm?: boolean;
+  voice?: boolean;
+}
+
+/**
+ * Where it is held, in words: "Call in #launch", a voice channel by its name, "Google Meet", else the place as typed.
+ * "" for nowhere. A call whose channel the viewer may not see (`channel` null) says only that it is one.
+ */
+export function placeText(
+  t: TFunction,
+  at: { call?: boolean; location?: string | null; meeting?: MeetingPlatform | null },
+  channel?: CallPlace | null,
+) {
+  if (at.call) {
+    if (!channel) return t("calendar.mark.call");
+    if (channel.dm) return t("call.withName", { name: channel.name });
+    return channel.voice ? channel.name : t("calendar.callIn", { channel: channel.name });
+  }
+  const platform = at.meeting ?? eventMeeting(at.location)?.platform;
+  if (platform) return MEETING_PLATFORMS[platform].name;
+  return eventLink(at.location)?.label ?? at.location ?? "";
+}
+
+/** On now: an event with a time that has started and not ended. */
+export const isOnNow = (it: Pick<CalItem, "kind" | "allDay" | "start" | "end">, now: Date) =>
+  it.kind === "event" && !it.allDay && it.start <= now && it.end > now;
+
+/** A moment (a reminder) is over once its time came; anything else once it ended. */
+export const isOver = (it: Pick<CalItem, "kind" | "start" | "end">, now: Date) =>
+  it.kind === "reminder" ? it.start <= now : it.end <= now;
 
 // ── Dates (local days) ──────────────────────────────────────────────────────
 
@@ -134,60 +236,20 @@ export const addMinutes = (d: Date, n: number) => new Date(d.getTime() + n * 60_
 /** The same wall-clock time `n` days later (addDays drops the time). */
 export const shiftDays = (d: Date, n: number) =>
   new Date(d.getFullYear(), d.getMonth(), d.getDate() + n, d.getHours(), d.getMinutes(), d.getSeconds());
-export function mondayOf(d: Date) {
-  return addDays(startOfDay(d), -((d.getDay() + 6) % 7));
-}
+/** The first day of `d`'s week, weeks starting on `weekStart` (0 Sunday, 1 Monday). */
+export const startOfWeek = (d: Date, weekStart: 0 | 1 = 1) =>
+  addDays(startOfDay(d), -((d.getDay() + 7 - weekStart) % 7));
 export const sameDay = (a: Date, b: Date) =>
   a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 export const minutesOfDay = (d: Date) => d.getHours() * 60 + d.getMinutes();
-export const isWeekend = (d: Date) => d.getDay() === 0 || d.getDay() === 6;
-
-/** The days a view shows around `focus`. */
-export function viewDays(view: CalendarView, focus: Date, businessOnly = false): Date[] {
-  if (view === "day") return [startOfDay(focus)];
-  if (view === "week") {
-    const monday = mondayOf(focus);
-    return Array.from({ length: 7 }, (_, i) => addDays(monday, i)).filter((d) => !businessOnly || !isWeekend(d));
-  }
-  if (view === "month") {
-    const first = new Date(focus.getFullYear(), focus.getMonth(), 1);
-    const start = mondayOf(first);
-    return Array.from({ length: 42 }, (_, i) => addDays(start, i));
-  }
-  return Array.from({ length: 30 }, (_, i) => addDays(startOfDay(focus), i));
-}
 
 /** The range to fetch for a view: [from, to). */
-export function viewRange(view: CalendarView, focus: Date): { from: Date; to: Date } {
-  if (view === "day") return { from: startOfDay(focus), to: addDays(startOfDay(focus), 1) };
-  if (view === "week") return { from: mondayOf(focus), to: addDays(mondayOf(focus), 7) };
-  const days = viewDays(view, focus);
-  return { from: days[0] as Date, to: addDays(days[days.length - 1] as Date, 1) };
-}
-
-/** Moves the focus one step of the view (−1 / +1). */
-export function stepFocus(view: CalendarView, focus: Date, dir: number): Date {
-  if (view === "day") return addDays(focus, dir);
-  if (view === "week") return addDays(focus, 7 * dir);
-  if (view === "month") return new Date(focus.getFullYear(), focus.getMonth() + dir, 1);
-  return addDays(focus, 30 * dir);
-}
-
-/** "12–18 de outubro de 2026", "28 de setembro – 4 de outubro de 2026", "outubro de 2026". */
-export function rangeLabel(locale: string, view: CalendarView, days: Date[], focus: Date) {
-  if (view === "month") return new Intl.DateTimeFormat(locale, { month: "long", year: "numeric" }).format(focus);
-  const first = days[0] ?? focus;
-  const last = days[days.length - 1] ?? focus;
-  if (view === "day")
-    return new Intl.DateTimeFormat(locale, { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(
-      first,
-    );
-  try {
-    return new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", year: "numeric" }).formatRange(first, last);
-  } catch {
-    const f = new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", year: "numeric" });
-    return `${f.format(first)} – ${f.format(last)}`;
-  }
+export function viewRange(view: CalendarView, focus: Date, weekStart: 0 | 1 = 1): { from: Date; to: Date } {
+  const day = startOfDay(focus);
+  if (view === "day") return { from: day, to: addDays(day, 1) };
+  if (view === "agenda") return { from: day, to: addDays(day, 30) };
+  const from = startOfWeek(view === "week" ? day : new Date(day.getFullYear(), day.getMonth(), 1), weekStart);
+  return { from, to: addDays(from, view === "week" ? 7 : 42) };
 }
 
 // ── Items ───────────────────────────────────────────────────────────────────
@@ -265,6 +327,9 @@ export function toItems(range: CalendarRange | undefined): CalItem[] {
         people: e.participants,
         description: e.description,
         location: e.location ?? null,
+        call: Boolean(e.call),
+        channelId: e.channelId,
+        inCall: e.inCall,
       };
     }),
     ...(range.reminders ?? []).map(
@@ -309,15 +374,41 @@ export function toItems(range: CalendarRange | undefined): CalItem[] {
   ];
 }
 
-/** Everyone an item counts for: a due task's assignees, else its one owner. */
-export const itemOwners = (it: Pick<CalItem, "owner" | "owners">): Actor[] => it.owners ?? (it.owner ? [it.owner] : []);
-
 /** All-day, or crossing midnight: drawn as a bar above the hour grid. */
 export const isBarItem = (it: CalItem) =>
   it.allDay || it.end.getTime() - startOfDay(it.start).getTime() > 86_400_000 + 60_000;
 
 /** Whether an item touches a day. */
 export const onDay = (it: CalItem, d: Date) => it.start < addDays(startOfDay(d), 1) && it.end > startOfDay(d);
+
+/** "Today", "Tomorrow", else "Thu, Nov 19". */
+function dayText(locale: string, d: Date, now: Date) {
+  const near = ([0, 1] as const).find((n) => sameDay(d, addDays(now, n)));
+  return upperFirst(near === undefined ? shortDay(locale, d) : relativeDay(locale, near), locale);
+}
+
+/** "Today, 2 to 2:45 PM": when an item is. All day it is its day, or its first to its last; a moment has one time. */
+export function itemWhen(
+  t: TFunction,
+  locale: string,
+  it: Pick<CalItem, "kind" | "start" | "end" | "allDay">,
+  now: Date,
+) {
+  const day = (d: Date) => dayText(locale, d, now);
+  const at = (d: Date) => `${day(d)}, ${clockText(locale, d)}`;
+  if (it.kind === "reminder") return at(it.start);
+  const last = it.allDay ? addDays(it.end, -1) : it.end;
+  if (sameDay(it.start, last))
+    return it.allDay ? day(it.start) : `${day(it.start)}, ${clockRange(t, locale, it.start, it.end)}`;
+  const write = it.allDay ? day : at;
+  return `${write(it.start)} – ${write(last)}`;
+}
+
+/** When a new event on `day` starts: at the next whole hour today, at 9 on another day. */
+export function newEventStart(day: Date, now: Date) {
+  const hour = sameDay(day, now) ? Math.min(23, now.getHours() + 1) : 9;
+  return new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour);
+}
 
 // ── Layout ──────────────────────────────────────────────────────────────────
 
@@ -327,134 +418,86 @@ export interface Placed {
   top: number;
   /** How long it is in minutes. */
   height: number;
-  /** Side by side when overlapping: column and how many share the cluster. */
-  col: number;
-  cols: number;
+  /** Where it stands across the column: 0 to 1. */
+  left: number;
+  width: number;
+  /** It lies over one that is still on. */
+  over: boolean;
+  /** It stands for these too, which its hour has no room to name. */
+  more?: CalItem[];
 }
 
-/** Pixels in the day/week grid → minutes. */
-const toMinutes = (px: number) => (px / HOUR_PX) * 60;
+/** An item's line needs about 20 minutes of the grid, however short it is. */
+const LINE_MIN = 20;
+/** How far one that lies over another is stepped in, and how deep that goes. */
+const STEP = 0.2;
+const STEPS = 2;
+/** How far apart two that start near each other may be and still share the width. */
+const NEAR_MIN = 30;
+/** Names side by side in one day of the week: past these the hour folds into "3 more". */
+const ABREAST = 2;
 
 /**
- * The grid's measured heights (px, by key) after a new measure: each only grows, by more than half a pixel; the same
- * map when none did. The layout follows these heights and they follow the layout (`layoutDay`), and it isn't
- * monotonic: a block pushed beside another is drawn narrower, so its title wraps and it grows taller, which can push
- * the next one aside too. With heights allowed to shrink, such a layout flips back and forth on every render, forever.
+ * Timed items of one day. Those that start within half an hour of each other share the width; one that starts later
+ * lies over what is still on, stepped in, so both names stay readable.
  */
-export function grownHeights(
-  heights: ReadonlyMap<string, number>,
-  drawn: ReadonlyMap<string, number>,
-): ReadonlyMap<string, number> {
-  let grown: Map<string, number> | null = null;
-  for (const [key, height] of drawn)
-    if (height > (heights.get(key) ?? 0) + 0.5) {
-      grown ??= new Map(heights);
-      grown.set(key, height);
-    }
-  return grown ?? heights;
-}
-
-/** An item as `dayItemsKey` holds it. */
-type HeldItem = [key: string, start: number, end: number, title: string];
-
-/**
- * What a day's column holds, as far as its measured heights go: each timed item's key, times and title
- * (`keptHeights`). From what is shown alone, never from what is measured: a key that followed the layout would measure
- * again on every render, and a layout that changes how tall it is drawn would flip forever (`grownHeights`).
- */
-export const dayItemsKey = (items: CalItem[], day: Date) =>
-  JSON.stringify(
-    items
-      .filter((it) => !isBarItem(it) && onDay(it, day))
-      .map((it): HeldItem => [it.key, it.start.getTime(), it.end.getTime(), it.title]),
-  );
-
-/**
- * A day's measured heights once what it holds went from `was` to `now` (`dayItemsKey`). Heights that only grow would
- * keep an item made shorter or renamed as tall as it was, and what it pushed aside beside it, so each cluster with an
- * item that came, went, or has other times or another title, as the day was and as it is, is measured again from
- * nothing. A cluster as `layoutDay` makes one: what starts before the end of what came before, by its times or by how
- * tall it was drawn. Every other item keeps its height, and so its place and its elements: details open on an item
- * elsewhere on the day stay open.
- */
-export function keptHeights(
-  heights: ReadonlyMap<string, number>,
-  was: string,
-  now: string,
-): ReadonlyMap<string, number> {
-  if (was === now) return heights;
-  const before = JSON.parse(was) as HeldItem[];
-  const after = JSON.parse(now) as HeldItem[];
-  const wasIds = new Set(before.map((it) => JSON.stringify(it)));
-  const nowIds = new Set(after.map((it) => JSON.stringify(it)));
-  // Each item as it was and as it is: the same span twice when it didn't change.
-  const spans = [...before, ...after]
-    .map((it) => {
-      const [key, start, end] = it;
-      const id = JSON.stringify(it);
-      // Half an hour at the least, as a reminder (`layoutDay`).
-      const drawn = Math.max(toMinutes(heights.get(key) ?? 0), 30);
-      return { key, start, reach: Math.max(end, start + drawn * 60_000), changed: !wasIds.has(id) || !nowIds.has(id) };
-    })
-    .sort((a, b) => a.start - b.start);
-  const dropped = new Set<string>();
-  let cluster: typeof spans = [];
-  let reach = Number.NEGATIVE_INFINITY;
-  const flush = () => {
-    if (cluster.some((span) => span.changed)) for (const { key } of cluster) dropped.add(key);
-    cluster = [];
-  };
-  for (const span of spans) {
-    if (span.start >= reach) flush();
-    cluster.push(span);
-    reach = Math.max(reach, span.reach);
-  }
-  flush();
-  return new Map([...heights].filter(([key]) => !dropped.has(key)));
-}
-
-/**
- * Timed items of one day laid out side by side when they overlap: each
- * cluster of overlapping items splits the width into as many columns as it
- * needs (greedy, by start). `heights` (px, by key) are what the page
- * measured: a block whose title wraps past its slot reaches as far as it is
- * drawn, and whatever starts under it goes beside it.
- */
-export function layoutDay(items: CalItem[], day: Date, heights: ReadonlyMap<string, number> = new Map()): Placed[] {
+export function layoutDay(items: CalItem[], day: Date): Placed[] {
   const dayStart = startOfDay(day).getTime();
-  const dayEnd = dayStart + 86_400_000;
+  const dayEnd = addDays(startOfDay(day), 1).getTime();
   const timed = items
     .filter((it) => !isBarItem(it) && onDay(it, day))
     .map((item) => {
       const s = Math.max(item.start.getTime(), dayStart);
-      const e = Math.min(Math.max(item.end.getTime(), s + (item.kind === "reminder" ? 30 : 15) * 60_000), dayEnd);
-      const drawn = s + toMinutes(heights.get(item.key) ?? 0) * 60_000;
-      return { item, s, e, reach: Math.min(Math.max(e, drawn), dayEnd) };
+      const e = Math.min(item.end.getTime(), dayEnd);
+      return { item, s, e, reach: Math.max(e, s + LINE_MIN * 60_000) };
     })
-    .sort((a, b) => a.s - b.s || b.reach - a.reach);
-  const out: Placed[] = [];
-  let cluster: ((typeof timed)[number] & { col: number })[] = [];
-  let clusterEnd = -1;
-  const flush = () => {
-    const cols = Math.max(1, ...cluster.map((c) => c.col + 1));
-    for (const c of cluster)
-      out.push({ item: c.item, top: (c.s - dayStart) / 60_000, height: (c.e - c.s) / 60_000, col: c.col, cols });
-    cluster = [];
-  };
-  for (const t of timed) {
-    if (cluster.length > 0 && t.s >= clusterEnd) flush();
-    const colEnds: number[] = [];
-    for (const c of cluster) colEnds[c.col] = Math.max(colEnds[c.col] ?? 0, c.reach);
-    let col = colEnds.findIndex((end) => end <= t.s);
-    if (col < 0) col = colEnds.length;
-    cluster.push({ ...t, col });
-    clusterEnd = Math.max(clusterEnd, t.reach);
+    .sort((a, b) => a.s - b.s || b.e - a.e);
+  interface Group {
+    s: number;
+    reach: number;
+    level: number;
+    cols: (typeof timed)[];
   }
-  if (cluster.length > 0) flush();
-  return out;
+  const groups: Group[] = [];
+  for (const it of timed) {
+    let group = groups.at(-1);
+    if (!group || it.s >= group.reach || it.s - group.s >= NEAR_MIN * 60_000) {
+      const under = groups.filter((g) => g.reach > it.s);
+      const level = under.length > 0 ? Math.min(STEPS, Math.max(...under.map((g) => g.level)) + 1) : 0;
+      group = { s: it.s, reach: 0, level, cols: [] };
+      groups.push(group);
+    }
+    const free = group.cols.find((col) => (col.at(-1)?.reach ?? 0) <= it.s);
+    if (free) free.push(it);
+    else group.cols.push([it]);
+    group.reach = Math.max(group.reach, it.reach);
+  }
+  return groups.flatMap(({ s: from, level, cols }) => {
+    const abreast = Math.min(cols.length, ABREAST);
+    const left = level * STEP;
+    const width = (1 - left) / abreast;
+    const place = ({ item, s, e }: (typeof timed)[number], col: number): Placed => ({
+      item,
+      top: (s - dayStart) / 60_000,
+      height: (e - s) / 60_000,
+      left: left + col * width,
+      width,
+      over: level > 0,
+    });
+    if (cols.length <= ABREAST) return cols.flatMap((col, i) => col.map((it) => place(it, i)));
+    const rest = cols.slice(ABREAST - 1).flat();
+    return [
+      ...cols.slice(0, ABREAST - 1).flatMap((col, i) => col.map((it) => place(it, i))),
+      // Only as tall as its group's start, so the next group's own never lies over it.
+      ...rest.slice(0, 1).map((it) => ({
+        ...place({ ...it, s: from, e: from + NEAR_MIN * 60_000 }, ABREAST - 1),
+        more: rest.map((r) => r.item),
+      })),
+    ];
+  });
 }
 
-/** A row of a day in the month and the agenda. */
+/** A row of a day in the month and the schedule. */
 export interface DayEntry {
   key: string;
   item: CalItem;
@@ -572,20 +615,11 @@ export function dragRange(day: Date, y0: number, y1: number, hourPx = HOUR_PX) {
 
 /** Where the week opens: around 07:00, or a little before the first timed item. */
 export function initialScrollMinutes(items: CalItem[], days: Date[]) {
-  const firsts = days.flatMap((d) => layoutDay(items, d).map((p) => p.top));
-  if (firsts.length === 0) return 7 * 60;
-  return Math.max(0, Math.min(7 * 60, Math.min(...firsts) - 30));
+  const firsts = days.flatMap((d) => layoutDay(items, d).map((p) => p.top - 30));
+  return Math.max(0, Math.min(7 * 60, ...firsts));
 }
 
-/** The next `n` items from `now` (for "Próximos"). */
-export function upcomingItems(items: CalItem[], now: Date, n = 5) {
-  return items
-    .filter((it) => it.kind !== "deadline" && it.end > now)
-    .sort((a, b) => a.start.getTime() - b.start.getTime())
-    .slice(0, n);
-}
-
-/** The grid's hour label: "1 AM" … "12 PM" in 12-hour locales, "01:00" … "23:00" otherwise. */
+/** An hour's label: "1 AM" … "12 PM" in 12-hour locales, "01:00" … "23:00" otherwise. */
 export function hourLabel(locale: string, h: number) {
   if (uses12h(locale)) return new Intl.DateTimeFormat(locale, { hour: "numeric" }).format(new Date(2000, 0, 1, h));
   return `${String(h).padStart(2, "0")}:00`;

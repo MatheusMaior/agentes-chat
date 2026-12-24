@@ -9,7 +9,7 @@ import { can, getMembership } from "./organizations";
 import type { RolePermission } from "./permissions";
 import { placeName } from "./places";
 import { type LodiLane, type LodiSwitch, liveLodiSwitches, lodiPromptBlocks } from "./right-hand-lane";
-import type { SeatState } from "./right-hand-seats";
+import type { seatPlace } from "./right-hand-seats";
 import { accountInUse, isBillingHold, orgStanding } from "./standing";
 import { agentBudgetsThisMonth } from "./usage";
 import { isPersonalWorkspace } from "./workspace-mode";
@@ -143,23 +143,57 @@ export async function rightHandPrompt(
     inChannel?: boolean;
     /** The lanes whose blocks and switches it reads (default: every lane the server has). */
     lanes?: LodiLane[];
-    /** What this run has of a computer (`seatPlace`); absent, none. */
-    computer?: SeatState;
-    /** The workspace's computer runs every agent as one OS user (`seatPlace`). */
-    oneUser?: boolean;
+    /** What this run has of a computer (`seatPlace`), read beside this; absent, none. */
+    seat?: ReturnType<typeof seatPlace>;
   },
 ): Promise<string> {
   const { db } = deps;
   const { orgId, agent, personId } = input;
-  const membership = personId ? await getMembership(db, personId, orgId) : null;
-  const [person, team, people, channels, budgets, apps, workspace, computers, self, personal] = await Promise.all([
+  const memberRead = personId ? getMembership(db, personId, orgId) : Promise.resolve(null);
+  const channelsRead = personId
+    ? listChannels(db, personId, orgId)
+    : db
+        .select({ id: schema.channels.id, name: schema.channels.name, visibility: schema.channels.visibility })
+        .from(schema.channels)
+        .where(
+          and(
+            eq(schema.channels.orgId, orgId),
+            eq(schema.channels.kind, "channel"),
+            eq(schema.channels.visibility, "public"),
+            isNull(schema.channels.archivedAt),
+          ),
+        )
+        .orderBy(schema.channels.createdAt, schema.channels.id)
+        .execute();
+  const teamRead = db
+    .select()
+    .from(agents)
+    .where(and(eq(agents.orgId, orgId), isNull(agents.archivedAt), isNull(agents.builtin)))
+    .orderBy(agents.createdAt)
+    .limit(SNAPSHOT_MAX)
+    .execute();
+  const ai = deps.ai ? { db, ...deps.ai } : null;
+  const [
+    membership,
+    person,
+    team,
+    people,
+    channels,
+    budgets,
+    apps,
+    workspace,
+    computers,
+    self,
+    personal,
+    laneBlocks,
+    roleNames,
+    seats,
+    anyAi,
+    aiStates,
+  ] = await Promise.all([
+    memberRead,
     personId ? db.select({ name: users.name }).from(users).where(eq(users.id, personId)) : [],
-    db
-      .select()
-      .from(agents)
-      .where(and(eq(agents.orgId, orgId), isNull(agents.archivedAt), isNull(agents.builtin)))
-      .orderBy(agents.createdAt)
-      .limit(SNAPSHOT_MAX),
+    teamRead,
     db
       .select({ name: users.name, handle: organizationMembers.handle, role: organizationMembers.role })
       .from(organizationMembers)
@@ -167,20 +201,7 @@ export async function rightHandPrompt(
       .where(and(eq(organizationMembers.orgId, orgId), accountInUse))
       .orderBy(organizationMembers.createdAt)
       .limit(SNAPSHOT_MAX + 1),
-    personId
-      ? listChannels(db, personId, orgId)
-      : db
-          .select({ id: schema.channels.id, name: schema.channels.name, visibility: schema.channels.visibility })
-          .from(schema.channels)
-          .where(
-            and(
-              eq(schema.channels.orgId, orgId),
-              eq(schema.channels.kind, "channel"),
-              eq(schema.channels.visibility, "public"),
-              isNull(schema.channels.archivedAt),
-            ),
-          )
-          .orderBy(schema.channels.createdAt, schema.channels.id),
+    channelsRead,
     agentBudgetsThisMonth(db, orgId),
     db
       .select({ label: connectorConnections.label })
@@ -209,10 +230,39 @@ export async function rightHandPrompt(
       .where(and(eq(agents.orgId, orgId), eq(agents.id, agent.id))),
     // A personal workspace (ADR 0159): one person and their agents, so no team words and no nudge to invite people.
     isPersonalWorkspace(db, orgId),
+    // What each of its own features adds while it talks to this person alone (`right-hand-lane.ts`).
+    input.inDm && personId ? lodiPromptBlocks(db, { orgId, agentId: agent.id, personId }, input.lanes) : [],
+    memberRead.then(async (member) =>
+      member?.roleIds.length
+        ? (
+            await db
+              .select({ name: schema.orgRoles.name })
+              .from(schema.orgRoles)
+              .where(and(eq(schema.orgRoles.orgId, orgId), inArray(schema.orgRoles.id, member.roleIds)))
+          ).map((r) => r.name)
+        : [],
+    ),
+    channelsRead.then((rows) => {
+      const ids = rows.slice(0, SNAPSHOT_MAX).map((c) => c.id);
+      return ids.length
+        ? db
+            .select({
+              channelId: channelMembers.channelId,
+              agentId: channelMembers.agentId,
+              userId: channelMembers.userId,
+            })
+            .from(channelMembers)
+            .where(and(eq(channelMembers.orgId, orgId), inArray(channelMembers.channelId, ids)))
+        : [];
+    }),
+    ai ? orgHasAi(ai, orgId) : null,
+    ai
+      ? Promise.all([teamRead, memberRead]).then(([rows, member]) => {
+          const ids = rows.filter((a) => seesAgentDetails(a, personId ?? "", member)).map((a) => a.id);
+          return agentAiStates(ai, orgId, ids);
+        })
+      : null,
   ]);
-  // What each of its own features adds while it talks to this person alone (`right-hand-lane.ts`).
-  const laneBlocks =
-    input.inDm && personId ? await lodiPromptBlocks(db, { orgId, agentId: agent.id, personId }, input.lanes) : [];
   // Changes that are always a card someone reads first, named once the catalog has them. Loaded here: the catalog
   // imports what builds a run's context, which imports this file.
   const { workspaceAction } = await import("./workspace-actions");
@@ -221,48 +271,14 @@ export async function rightHandPrompt(
     workspaceAction("invite_people") ? "inviting people" : "",
     removesKeys ? "removing an API key" : "",
   ].filter(Boolean);
-  const roleNames = membership?.roleIds.length
-    ? (
-        await db
-          .select({ name: schema.orgRoles.name })
-          .from(schema.orgRoles)
-          .where(and(eq(schema.orgRoles.orgId, orgId), inArray(schema.orgRoles.id, membership.roleIds)))
-      ).map((r) => r.name)
-    : [];
   const seen = team.filter((a) => seesAgentDetails(a, personId ?? "", membership));
   const open = channels.slice(0, SNAPSHOT_MAX);
-  const seats = open.length
-    ? await db
-        .select({ channelId: channelMembers.channelId, agentId: channelMembers.agentId, userId: channelMembers.userId })
-        .from(channelMembers)
-        .where(
-          and(
-            eq(channelMembers.orgId, orgId),
-            inArray(
-              channelMembers.channelId,
-              open.map((c) => c.id),
-            ),
-          ),
-        )
-    : [];
   // In a channel others read the reply: only the channels everyone may see are named there.
   const named = input.inDm ? open : open.filter((c) => c.visibility === "public");
   const channelName = new Map(named.map((c) => [c.id, c.name]));
   const seatsOf = (agentId: string) => seats.filter((s) => s.agentId === agentId);
   const channelsOf = (agentId: string) =>
     seatsOf(agentId).flatMap((s) => (channelName.has(s.channelId) ? [`#${channelName.get(s.channelId)}`] : []));
-  const ai = deps.ai ? { db, ...deps.ai } : null;
-  const [anyAi, aiStates] = ai
-    ? await Promise.all([
-        orgHasAi(ai, orgId),
-        agentAiStates(
-          ai,
-          orgId,
-          seen.map((a) => a.id),
-        ),
-      ])
-    : [null, null];
-
   const may = POWERS.filter(([key]) => can(membership, key)).map(([, what]) => what);
   const mayNot = POWERS.filter(([key]) => !can(membership, key)).map(([, what]) => what);
   const name = person[0]?.name ?? "this person";
@@ -345,6 +361,7 @@ export async function rightHandPrompt(
           .where(and(eq(organizationInvitations.orgId, orgId), isNull(organizationInvitations.acceptedAt)))
           .limit(1)
       : [];
+  const place = await input.seat;
   // A personal workspace's card keeps what the person wants help with and their agents, which only a team's
   // onboarding asks (ADR 0162), and has no people row (`PERSONAL_FIRST_RUN_STEPS`; the client's `personal` power).
   const cardOpen =
@@ -369,7 +386,7 @@ export async function rightHandPrompt(
         : [...firstThings, ...laterThings, ...teamThings];
 
   // Only a run with no computer hands on the work that needs one (`RIGHT_HAND_COMPUTER` says what it has).
-  const noComputer = (input.computer ?? "none") === "none" ? " or needs a computer" : "";
+  const noComputer = (place?.state ?? "none") === "none" ? " or needs a computer" : "";
   const gender = genderLine(agent.name);
   return [
     personal
@@ -427,7 +444,7 @@ export async function rightHandPrompt(
       "- What you post here on your own (these cards, a line that you'll write less often, a question nobody asked) is yours, marked so in the conversation: asked about one, say what it is, why it went out and what they can change. Never disown it, call it a mistake or say you didn't send it.",
     ].join("\n"),
     ...laneBlocks,
-    rightHandTools(input.computer ?? "none", input.oneUser),
+    rightHandTools(place?.state ?? "none", place?.oneUser),
     input.inDm
       ? "# Where you are\nYour private conversation with this person: answer every message. Nobody else reads it."
       : input.inChannel === false

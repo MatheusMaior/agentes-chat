@@ -174,7 +174,7 @@ export function FilesPane({
         label={t("codeSessions.files.search")}
         placeholder={t("codeSessions.files.searchPlaceholder")}
         listLabel={t("codeSessions.files.label")}
-        emptyText={(query) => t("codeSessions.files.noMatch", { query: query.trim() })}
+        emptyText={(query) => t("common.noMatch", { q: query.trim() })}
       />
       <div className="code-fscroll">
         {list.isPending ? (

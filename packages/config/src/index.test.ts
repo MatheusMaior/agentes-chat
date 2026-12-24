@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { generateKeyPairSync } from "node:crypto";
 import {
+  agentMailOf,
   ConfigError,
   envVars,
   loadConfig,
@@ -212,6 +213,39 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ ...valid, OPERATOR_API_TOKEN: full, OPERATOR_API_READ_TOKEN: "short" })).toThrow(
       /OPERATOR_API_READ_TOKEN: must be at least 32 characters/,
     );
+  });
+
+  test("agents' email: its four settings go together, and it may start with some workspaces", () => {
+    const mail = {
+      AGENT_MAIL_API_KEY: "test-key-not-real",
+      AGENT_MAIL_API_URL: "https://mail.example.com",
+      AGENT_MAIL_WEBHOOK_SECRET: "test-secret-not-real",
+      AGENT_MAIL_DOMAIN: "agents.example.com",
+    };
+    const on = loadConfig({ ...valid, ...mail });
+    expect(agentMailOf(on)).toEqual({
+      apiKey: "test-key-not-real",
+      baseUrl: "https://mail.example.com",
+      webhookSecret: "test-secret-not-real",
+      domain: "agents.example.com",
+      onlyOrgs: null,
+    });
+    expect(redactConfig(on).AGENT_MAIL_API_KEY).toBe("********");
+    expect(redactConfig(on).AGENT_MAIL_WEBHOOK_SECRET).toBe("********");
+    expect(agentMailOf(loadConfig(valid))).toBeNull();
+    for (const name of Object.keys(mail)) {
+      expect(() => loadConfig({ ...valid, ...mail, [name]: undefined })).toThrow(new RegExp(`set ${name} too`));
+    }
+    for (const domain of ["Agents.example.com", "ada@agents.example.com", "https://agents.example.com"]) {
+      expect(() => loadConfig({ ...valid, ...mail, AGENT_MAIL_DOMAIN: domain })).toThrow(/AGENT_MAIL_DOMAIN/);
+    }
+
+    const [one, two] = ["0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b", "7eeb9517-aed7-40d7-ad65-500be42ed147"];
+    const some = loadConfig({ ...valid, ...mail, AGENT_MAIL_ONLY_ORGS: ` ${one.toUpperCase()}, ${two} ` });
+    expect(agentMailOf(some)?.onlyOrgs).toEqual([one, two]);
+    expect(() => loadConfig({ ...valid, ...mail, AGENT_MAIL_ONLY_ORGS: "acme" })).toThrow(/AGENT_MAIL_ONLY_ORGS/);
+    // Alone it turns nothing on, and it is no half of a set.
+    expect(agentMailOf(loadConfig({ ...valid, AGENT_MAIL_ONLY_ORGS: one }))).toBeNull();
   });
 
   test("calls: the voice service's address and both tokens go together, and the bridge token is its own", () => {

@@ -1,6 +1,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import type { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import type { CommandProfile } from "@agenteschat/adapters/command-policy";
@@ -15,6 +16,8 @@ import {
   chatFolder,
   codexProfileOf,
   codexThreadKey,
+  forgetAnswer,
+  type SpokenAnswer,
 } from "./brain-codex";
 import { ConsoleDecoder } from "./console-text";
 import { RunnerError } from "./errors";
@@ -161,12 +164,17 @@ export const CURSOR_CHAT_PERMISSIONS = {
   },
 };
 
+/** The same with no tool of ours either: every MCP server denied. */
+export const CURSOR_SPOKEN_PERMISSIONS = {
+  permissions: { allow: [], deny: [...CURSOR_CHAT_PERMISSIONS.permissions.deny, "Mcp(*:*)"] },
+};
+
 /**
  * The runtime kill of a `chat` turn: a `tool_call` (started or completed) that isn't a call to our bridge
  * (`mcpToolCall` named `<server>-<tool>` or from our `providerIdentifier`, or a `function` named for our server) is a
- * breach. Null for anything else.
+ * breach. Null for anything else. Without a `bridge` no tool is ours.
  */
-export function cursorChatBreach(ev: Record<string, unknown>): string | null {
+export function cursorChatBreach(ev: Record<string, unknown>, bridge = true): string | null {
   if (ev.type !== "tool_call") return null;
   const call = isRecord(ev.tool_call) ? ev.tool_call : {};
   const key = Object.keys(call)[0] ?? "";
@@ -177,8 +185,8 @@ export function cursorChatBreach(ev: Record<string, unknown>): string | null {
     name.startsWith(`${CODEX_MCP_SERVER}-`) ||
     name.startsWith(`mcp_${CODEX_MCP_SERVER}`) ||
     (key === "mcpToolCall" && str(args.providerIdentifier) === CODEX_MCP_SERVER);
-  if ((key === "mcpToolCall" || key === "function") && ours) return null;
-  return `Cursor used a tool of its own (${(key.replace(/ToolCall$/, "") || "unknown").slice(0, 64)}), so the turn stopped.`;
+  if (bridge && (key === "mcpToolCall" || key === "function") && ours) return null;
+  return `Cursor used a tool${bridge ? " of its own" : ""} (${(key.replace(/ToolCall$/, "") || "unknown").slice(0, 64)}), so the turn stopped.`;
 }
 
 /** Whether `--approve-mcps` may go: `cwd` is `folder` or under it, with no `.cursor/mcp.json` but ours on the way. */
@@ -441,6 +449,8 @@ export interface CursorTurnInput {
   profile?: CommandProfile;
   /** Protocol 41: the team's right hand (`cwd` and `folder` its empty `chatFolder`), killed at a tool of Cursor's own. */
   chat?: boolean;
+  /** Said in a live call: no bridge, any tool at all stops it, and nothing of it is kept. */
+  spoken?: SpokenAnswer;
 }
 
 export interface CursorTurnOptions {
@@ -466,9 +476,15 @@ export async function runCursorTurn(input: CursorTurnInput, opts: CursorTurnOpti
     opts.emit({ type: "error", code, message, ...(retryable ? { retryable } : {}) });
   const platform = opts.platform ?? process.platform;
   try {
-    writeCursorMcp(input.folder, cursorMcpEntry(input.mcp.url ? { url: input.mcp.url } : { command: opts.mcpCommand }));
+    if (input.spoken) mkdirSync(path.join(input.folder, ".cursor"), { recursive: true });
+    else
+      writeCursorMcp(
+        input.folder,
+        cursorMcpEntry(input.mcp.url ? { url: input.mcp.url } : { command: opts.mcpCommand }),
+      );
     if (input.chat) {
-      writeFileSync(path.join(input.folder, ".cursor", "cli.json"), JSON.stringify(CURSOR_CHAT_PERMISSIONS), {
+      const rules = input.spoken ? CURSOR_SPOKEN_PERMISSIONS : CURSOR_CHAT_PERMISSIONS;
+      writeFileSync(path.join(input.folder, ".cursor", "cli.json"), JSON.stringify(rules), {
         mode: 0o600,
       });
     }
@@ -485,16 +501,20 @@ export async function runCursorTurn(input: CursorTurnInput, opts: CursorTurnOpti
     ...(chat ? { chat } : {}),
     ...(input.model ? { model: input.model } : {}),
     profile: input.profile ?? "work",
-    approveMcps: cursorMayApproveMcps(input.folder, input.cwd),
+    approveMcps: !input.spoken && cursorMayApproveMcps(input.folder, input.cwd),
     ...(input.chat ? { locked: true } : {}),
   });
   const base: NodeJS.ProcessEnv = {
     ...withoutContainers(input.chat ? withoutSignIns(process.env) : process.env),
     ...(opts.env ?? {}),
-    [CURSOR_RUN_ENV]: input.runId,
-    [CODEX_MCP_ENV[0]]: input.mcp.token,
-    ...(opts.socketPath ? { [CODEX_MCP_ENV[1]]: opts.socketPath } : {}),
-    ...(opts.runnerHome ? { [CODEX_MCP_ENV[2]]: opts.runnerHome } : {}),
+    ...(input.spoken
+      ? {}
+      : {
+          [CURSOR_RUN_ENV]: input.runId,
+          [CODEX_MCP_ENV[0]]: input.mcp.token,
+          ...(opts.socketPath ? { [CODEX_MCP_ENV[1]]: opts.socketPath } : {}),
+          ...(opts.runnerHome ? { [CODEX_MCP_ENV[2]]: opts.runnerHome } : {}),
+        }),
   };
   const env = input.account ? accountEnv("cursor", input.account.home, base, platform) : base;
   const key = input.account?.key;
@@ -536,7 +556,7 @@ export async function runCursorTurn(input: CursorTurnInput, opts: CursorTurnOpti
     if (input.chat) {
       try {
         const ev = JSON.parse(line) as unknown;
-        breach = isRecord(ev) ? cursorChatBreach(ev) : null;
+        breach = isRecord(ev) ? cursorChatBreach(ev, !input.spoken) : null;
       } catch {
         breach = null;
       }
@@ -601,6 +621,8 @@ export interface CursorBrainContext {
   grants?: string[];
   accounts?: { accountDir(kind: "cursor", id: string): string | null };
   spawn?: Spawn;
+  /** One answer in a live call: a `chat` turn in this folder, with no bridge. */
+  spoken?: SpokenAnswer;
 }
 
 const chatStores = new Map<string, CodexThreads>();
@@ -619,11 +641,11 @@ export async function handleCursorBrainTurn(
   if (typeof req.session?.id !== "string" || !/^[a-zA-Z0-9-]{8,64}$/.test(req.session.id)) {
     throw new RunnerError("bad_request", "session.id is invalid");
   }
-  if (typeof req.mcp?.token !== "string" || !req.mcp.token)
+  if (!ctx.spoken && (typeof req.mcp?.token !== "string" || !req.mcp.token))
     throw new RunnerError("bad_request", "mcp.token is required");
   // A `chat` turn starts in an empty folder of its own (then our `.cursor` alone), whatever the request names.
   const chat = req.permissions?.mode === "chat";
-  const folder = chat ? chatFolder(ctx.runnerHome, String(req.agent.id)) : ctx.folder;
+  const folder = ctx.spoken ? ctx.spoken.cwd : chat ? chatFolder(ctx.runnerHome, String(req.agent.id)) : ctx.folder;
   let cwd = folder;
   if (!chat && typeof req.cwd === "string" && req.cwd.trim() !== "") {
     const resolved = await resolveForAgent(folder, ctx.grants, req.cwd);
@@ -661,6 +683,7 @@ export async function handleCursorBrainTurn(
       ...(account ? { account } : {}),
       profile: codexProfileOf(req),
       ...(chat ? { chat } : {}),
+      ...(ctx.spoken ? { spoken: ctx.spoken } : {}),
     },
     {
       chats,
@@ -674,4 +697,9 @@ export async function handleCursorBrainTurn(
       ...(ctx.spawn ? { spawn: ctx.spawn } : {}),
     },
   );
+  if (ctx.spoken) {
+    const home = account?.home ?? process.env.CURSOR_CONFIG_DIR ?? path.join(homedir(), ".cursor");
+    const session = chats.get(codexThreadKey(req.session.id, account?.id));
+    await forgetAnswer(ctx.spoken, session, [path.join(home, "chats"), path.join(home, "projects")]);
+  }
 }

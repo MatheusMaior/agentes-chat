@@ -51,7 +51,7 @@
   gap: var(--space-2);
   min-height: var(--rv-line);
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .newag__rv-v {
   display: flex;
@@ -84,7 +84,7 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
   color: var(--ink2);
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   white-space: pre-line;
 }
 /* The preview: the agent, live. It comes in with the first role picked, in the column `.newag__work` keeps for it from
@@ -172,7 +172,7 @@
 }
 .newag__pv-name > span {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .newag__pv-role {
   display: none;
@@ -187,7 +187,7 @@
   overflow: hidden;
   margin: 0;
   color: var(--ink2);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .newag__pv-sec {
   display: flex;
@@ -196,21 +196,21 @@
 }
 .newag__pv-label {
   color: var(--faint);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 .newag__empty {
   color: var(--faint);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 .newag__asks {
   display: flex;
   align-items: center;
   gap: 6px;
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 /* The created moment: the agent on its own sky */
 .newag--done .newag__main {

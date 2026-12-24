@@ -187,7 +187,7 @@ export function RolePeople({
         </p>
       ) : shown.length === 0 && !agent ? (
         <p className="roles-empty ac-actline">
-          <span>{t("rolesPage.holders.noMatch", { q: query.trim() })}</span>
+          <span>{t("common.noMatch", { q: query.trim() })}</span>
           <Button size="sm" variant="ghost" onClick={() => setQuery("")}>
             {t("filters.clearSearch")}
           </Button>
@@ -337,7 +337,7 @@ export function AddPeopleDialog({
               )}
               {shown.length === 0 ? (
                 <p className="roles-empty">
-                  {listed.length === 0 ? emptyText : t("rolesPage.holders.noMatch", { q: query.trim() })}
+                  {listed.length === 0 ? emptyText : t("common.noMatch", { q: query.trim() })}
                 </p>
               ) : (
                 <div className="roles-pick">

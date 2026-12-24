@@ -20,7 +20,7 @@ import {
 } from "./fake-api";
 import type { FakeDashboards } from "./fakes/dashboards";
 import { pick } from "./new-agent-flow";
-import { renderApp, screen, settle } from "./render";
+import { openRoutine, renderApp, routineRow, screen, settle } from "./render";
 
 afterEach(() => cleanup());
 
@@ -487,7 +487,7 @@ const routine = (over: Partial<Routine> & Pick<Routine, "id" | "name">): Routine
 });
 
 describe("Routines: a widget's routine", () => {
-  test("reads as its widget, tagged; Open widget instead of Edit; no copy; its fields stay as they are", async () => {
+  test("reads as its widget; Open widget instead of Edit; no copy; its fields stay as they are", async () => {
     const s = setup();
     const list = [
       routine({
@@ -499,14 +499,11 @@ describe("Routines: a widget's routine", () => {
     const api = { ...s.api, routines: { ...s.api.routines, list: async () => structuredClone(list) } };
     const view = await renderApp(`/org/${ORG_ID}/routines`, { api });
     await settle(8);
-    const card = screen().getByRole("article", { name: "PRs esperando revisão" });
-    // Two lines: its name, then when it runs; no "Widget" chip (the trigger's icon is the widget's grid).
-    expect(card.textContent).toContain("A cada hora");
-    expect(card.querySelector(".ac-chip")).toBeNull();
-    expect(card.textContent).not.toContain("Drive");
-    const trigger = within(card).getByRole("button", { name: "Mais ações: PRs esperando revisão" });
-    trigger.focus();
-    await key(trigger, "Enter");
+    const row = routineRow("PRs esperando revisão");
+    expect(row.textContent).toContain("A cada hora");
+    expect(row.querySelector(".ac-chip")).toBeNull();
+    expect(row.textContent).not.toContain("Drive");
+    await act(async () => fireEvent.contextMenu(row));
     const menu = screen().getByRole("menu");
     expect(within(menu).queryByRole("menuitem", { name: "Editar" })).toBeNull();
     expect(within(menu).queryByRole("menuitem", { name: "Duplicar" })).toBeNull();
@@ -528,13 +525,7 @@ describe("Routines: a widget's routine", () => {
     const api = { ...s.api, routines: { ...s.api.routines, list: async () => structuredClone(list) } };
     await renderApp(`/org/${ORG_ID}/routines`, { api });
     await settle(8);
-    await click(
-      within(screen().getByRole("article", { name: "PRs esperando revisão" })).getByRole("button", {
-        name: "PRs esperando revisão",
-      }),
-    );
-    await settle(6);
-    const page = screen().getByRole("dialog", { name: "PRs esperando revisão" });
+    const page = await openRoutine("PRs esperando revisão");
     expect(page.textContent).toContain("O widget “PRs esperando revisão”");
     expect(page.textContent).toContain("Atualiza o widget dela, sem mensagem");
     expect(page.textContent).toContain("O que mostra, quando atualiza e quem cuida mudam pelo widget.");

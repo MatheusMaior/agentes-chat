@@ -543,7 +543,9 @@ export function DesktopView({
   const settled = SETTLED.includes(shown);
   // A cover only a person's own step changes (`SETTLED`): the window's foot keeps no line under it.
   const final = settled && !live;
-  useEffect(() => setPoll(settled ? 30_000 : 5_000), [settled]);
+  // Hidden for its agent's other work alone, it comes back as that ends.
+  const rests = settled && s?.reason !== "busy_elsewhere";
+  useEffect(() => setPoll(rests ? 30_000 : 5_000), [rests]);
   const held = shown === "held";
   useEffect(() => onHeld?.(held), [held, onHeld]);
   // Before paint: a card that leaves a refused view for its frames never shows this view's cover first.

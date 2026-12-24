@@ -1,15 +1,17 @@
 import { randomUUID } from "node:crypto";
 import type { PubSub } from "@agenteschat/adapters";
 import { and, type Database, type Executor, eq, inArray, isNull, lt, ne, or, schema, sql } from "@agenteschat/db";
+import { mailNote, mailOf, mailText } from "./agent-mail/prompt";
 import type { SteerMessage, SteerReply } from "./brains/types";
 import { confidentialThread, isConfidential, stubOf, thinksAsThread, unsealed } from "./confidential";
-import { attachedLine, taskNotice } from "./context";
+import { appWho, attachedLine, taskNotice } from "./context";
 import { publishChannelEvent } from "./events";
 import { ACTIVE_RUN_STATUSES, BOUNDARY_IN_FLIGHT, releaseInbox, returnInFlight, stoppedToSend } from "./run-inbox";
 import { type RunRow, runColumns } from "./run-state";
 import { type AgentRun, addRunStep } from "./runs";
 import { sayNowApplies } from "./say-now";
 import { outsideContextNote } from "./surfaces/outside-posts";
+import { newMessageBlock } from "./untrusted";
 
 const { agentRuns, agentRunSteps, messages, users, agents } = schema;
 
@@ -171,6 +173,7 @@ export async function renderSteered(
     .select({
       id: messages.id,
       threadId: messages.threadId,
+      authorType: messages.authorType,
       body: messages.body,
       meta: messages.meta,
       name: sql<string | null>`coalesce(${users.name}, ${agents.name})`,
@@ -201,14 +204,16 @@ export async function renderSteered(
   // One line takes all that wait (`linesOwed`, `say-now.ts`): asked once, after the last of them.
   const askAfter = rows.filter((m) => sayHow.has(m.id)).at(-1)?.id;
   return rows.map((m) => {
-    const name = m.name ?? "someone";
+    const mail = mailOf(m);
+    const name = mail ? appWho(mail.app) : (m.name ?? "someone");
+    const body = mail ? `${mailText(m.body)}\n(${mailNote(mail)})` : m.body;
     const works = m.meta.steeredWorkIds;
     const passedOn = Boolean(options.workId) && Array.isArray(works) && works.includes(options.workId);
     const line = passedOn
-      ? `${NEW_MESSAGE_LEAD}${name}, passed on to your background work, while you were working]: ${m.body}`
+      ? `${NEW_MESSAGE_LEAD}${name}, passed on to your background work, while you were working]: ${body}`
       : options.beforeStart
-        ? `[${name}]: ${m.body}`
-        : `${NEW_MESSAGE_LEAD}${name}, while you were working]: ${m.body}`;
+        ? `[${name}]: ${body}`
+        : `${NEW_MESSAGE_LEAD}${name}, while you were working]: ${body}`;
     const notice = taskNotice({ body: m.body, meta: m.meta }, true, false, true);
     const posts = notice ? "" : outsideContextNote(m.meta, options.wholePosts ? {} : { cutFor: m.id });
     const after = passedOn ? `\n${PASSED_ON_NOTE}` : m.id === askAfter ? `\n${SAY_HOW_YOU_TAKE_IT}` : "";
@@ -228,6 +233,9 @@ export async function renderSteered(
  */
 export const BOUNDARY_TRIAGE_MS = 10_000;
 
+/** How long a tool boundary waits for the turn to take live what waits: its call holds the CLI meanwhile. */
+const BOUNDARY_LIVE_WAIT_MS = 1000;
+
 /** What the executing instance hears when the bridge handed a run's messages to its turn (`readAtToolBoundary`). */
 const BOUNDARY_EVENT = "run.steer.boundary";
 
@@ -237,9 +245,10 @@ const BOUNDARY_EVENT = "run.steer.boundary";
  * person who writes during a long turn is read in seconds, by the agent itself on its own plan, instead of at the
  * turn's end. A person's message is taken once its triage said how, or after `BOUNDARY_TRIAGE_MS`; anything else at
  * once. The people's messages it takes get one acknowledgement between them: one line of its own (`say_now`), or
- * the fast reply that already answered one of them.
- * Taken messages wait on the run (`BOUNDARY_IN_FLIGHT`) until the executing instance confirms them as a live read
- * (`run.steer.boundary`); unconfirmed, the turn's end or the stale-run sweep puts them back in the inbox, and the run's
+ * the fast reply that already answered one of them. A turn that takes messages live gets them that way, as messages
+ * sent to it, and nothing on the result: a notice (a colleague's reply) was never offered to it so before. Any other
+ * reads each in a block of the server's own (`newMessageBlock`). Taken messages wait on the run (`BOUNDARY_IN_FLIGHT`)
+ * until the executing instance confirms them as a live read (`run.steer.boundary`); unconfirmed, the turn's end or the stale-run sweep puts them back in the inbox, and the run's
  * ending folds them into it (`transitionRun`). Returns the text to add to the tool's result, or null.
  */
 export async function readAtToolBoundary(
@@ -248,31 +257,26 @@ export async function readAtToolBoundary(
   now = new Date(),
 ): Promise<string | null> {
   const [peek] = await deps.db
-    .select({ status: agentRuns.status, pending: agentRuns.pendingMessageIds })
+    .select({
+      id: agentRuns.id,
+      orgId: agentRuns.orgId,
+      status: agentRuns.status,
+      pendingMessageIds: agentRuns.pendingMessageIds,
+    })
     .from(agentRuns)
     .where(eq(agentRuns.id, runId));
-  if (peek?.status !== "running" || peek.pending.length === 0) return null;
+  if (peek?.status !== "running" || peek.pendingMessageIds.length === 0) return null;
   const cutoff = new Date(now.getTime() - BOUNDARY_TRIAGE_MS);
+  const last = peek.pendingMessageIds.at(-1);
+  // The live path takes the whole inbox: not while one of them still waits for its triage.
+  if (deps.pubsub && last && (await readyNow(deps.db, peek, cutoff)).length === peek.pendingMessageIds.length) {
+    const live = { db: deps.db, pubsub: deps.pubsub, waitMs: BOUNDARY_LIVE_WAIT_MS };
+    if (await deliverLive(live, peek, { messageId: last, urgent: false })) return null;
+  }
   const taken = await deps.db.transaction(async (tx) => {
     const [run] = await tx.select(runColumns).from(agentRuns).where(eq(agentRuns.id, runId)).for("update");
     if (run?.status !== "running" || run.pendingMessageIds.length === 0) return null;
-    // A triage that says "after the task" or "for someone else" is written before the message leaves the inbox.
-    const settled = await tx
-      .select({ id: messages.id, authorType: messages.authorType, createdAt: messages.createdAt })
-      .from(messages)
-      .where(
-        and(
-          eq(messages.orgId, run.orgId),
-          inArray(messages.id, run.pendingMessageIds),
-          or(
-            ne(messages.authorType, "person"),
-            lt(messages.createdAt, cutoff),
-            sql`exists (select 1 from ${agentRunSteps} where ${agentRunSteps.runId} = ${run.id}
-              and ${agentRunSteps.data}->'steerTriage'->>'messageId' = ${messages.id}::text
-              and coalesce(${agentRunSteps.data}->>'reason', '') not in ('queue', 'elsewhere'))`,
-          ),
-        ),
-      );
+    const settled = await readyNow(tx, run, cutoff);
     const ready = new Set(settled.map((m) => m.id));
     const ids = run.pendingMessageIds.filter((id) => ready.has(id));
     if (ids.length === 0) return null;
@@ -301,8 +305,30 @@ export async function readAtToolBoundary(
   });
   if (!taken?.length) return null;
   await deps.pubsub?.publish(steerTopic(runId), { type: BOUNDARY_EVENT, runId }).catch(() => {});
-  return taken.map((r) => r.text).join("\n\n");
+  return taken.map((r) => newMessageBlock(r.text)).join("\n\n");
 }
+
+/**
+ * The messages of a run's inbox its turn may read now. A triage that says "after the task" or "for someone else" is
+ * written before the message leaves the inbox.
+ */
+const readyNow = (db: Executor, run: Pick<RunRow, "id" | "orgId" | "pendingMessageIds">, cutoff: Date) =>
+  db
+    .select({ id: messages.id, authorType: messages.authorType, createdAt: messages.createdAt })
+    .from(messages)
+    .where(
+      and(
+        eq(messages.orgId, run.orgId),
+        inArray(messages.id, run.pendingMessageIds),
+        or(
+          ne(messages.authorType, "person"),
+          lt(messages.createdAt, cutoff),
+          sql`exists (select 1 from ${agentRunSteps} where ${agentRunSteps.runId} = ${run.id}
+              and ${agentRunSteps.data}->'steerTriage'->>'messageId' = ${messages.id}::text
+              and coalesce(${agentRunSteps.data}->>'reason', '') not in ('queue', 'elsewhere'))`,
+        ),
+      ),
+    );
 
 /** The agent's fast reply (`talker.ts`) already answered one of these messages on this run. */
 async function fastReplied(db: Executor, runId: string, messageIds: string[]) {

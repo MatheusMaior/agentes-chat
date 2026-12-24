@@ -325,6 +325,48 @@ test("with every tool listed, a listed tool under a better match shows its input
   );
 });
 
+test("the best match shows all of its description and input; a cut one says how to see the rest, which its name brings", async () => {
+  f = await setup();
+  const long = (name: string, about: string) =>
+    noteTool(name, {
+      description: `${about} ${"It says how it is used. ".repeat(20)}The end of ${name}.`,
+      inputSchema: {
+        type: "object",
+        properties: {
+          ...Object.fromEntries(
+            Array.from({ length: 40 }, (_, i) => [`field_${i}`, { type: "string", description: "What goes in it." }]),
+          ),
+          last_field: { type: "string", description: `The last one of ${name}.` },
+        },
+      },
+    });
+  const tools = createToolGateway({
+    sources: [
+      {
+        name: "fake",
+        tools: async () => [long("page_do", "Zebra zebra zebra pages."), long("sheet_do", "Zebra sheets.")],
+      },
+    ],
+  });
+  const ctx = await ctxOf(f);
+  const find = async (query: string) => {
+    const r = await tools.invoke(
+      { ...ctx, loadedGroups: [EVERY_TOOL] },
+      { toolUseId: `tu_${Math.random()}`, name: "find_tools", input: { query } },
+    );
+    return r.type === "result" ? r.output.content : "";
+  };
+  const first = await find("zebra pages");
+  expect(first).toContain("The end of page_do.");
+  expect(first).toContain("The last one of page_do.");
+  expect(first).not.toContain("The last one of sheet_do.");
+  expect(first).toContain("An input that ends in … is cut");
+  // Asked by its name, among words that fit the other one better.
+  const second = await find("sheet_do zebra pages");
+  expect(second).toContain("The last one of sheet_do.");
+  expect(second).not.toContain("The last one of page_do.");
+});
+
 test("a schema over the cut keeps what is required", () => {
   const properties = Object.fromEntries(
     Array.from({ length: 60 }, (_, i) => [`field_${i}`, { type: "string", description: "A long enough field." }]),

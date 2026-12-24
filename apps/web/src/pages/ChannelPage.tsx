@@ -298,7 +298,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { useInCall } from "@/calls/CallProvider";
 import { ConversationCall } from "@/calls/ConversationCall";
@@ -514,7 +514,7 @@ import { useVoiceSetup } from "@/components/VoiceSetupDialog";
 import { ApprovalSource, WaitingLine } from "@/components/WaitingLine";
 import { PushAskContext, PushAskInline, usePushAsk } from "@/components/WebPush";
 import { renderWikiLink } from "@/components/WikiLinks";
-import { BarPhrase, BarStep, ConsultClock, TypingMark, WorkingStack } from "@/components/WorkingLine";
+import { BarPhrase, BarStep, ConsultClock, TypingMark } from "@/components/WorkingLine";
 import { ReplyWidgets } from "@/components/widgets/ReplyWidgets";
 import { useChannelSearch } from "@/hooks/useChannelSearch";
 import { type DraftStore, useComposerDraft, useDraftText } from "@/hooks/useComposerDraft";
@@ -528,6 +528,7 @@ import { useAgentLines } from "@/hooks/usePresence";
 import { useRightHandLook } from "@/hooks/useRightHandLook";
 import { useSearchCarry } from "@/hooks/useWorkspaceSearch";
 import { TYPED_VALUES } from "@/i18n";
+import { Trans } from "@/i18n/Trans";
 import { queryVisible } from "@/lib/activity-dom";
 import { onAgentPanel, takeAgentPanel } from "@/lib/agent-panel-ask";
 import { onChannelDetails, takeChannelDetails } from "@/lib/channel-details";
@@ -780,7 +781,7 @@ function DraftComposer({
 function QuoteBar({ name, onCancel }: { name: string; onCancel: () => void }) {
   const { t } = useTranslation();
   return (
-    <div className="composer-quote" data-esc-layer="">
+    <div className="composer-quote ac-iconline" data-esc-layer="">
       <Icon name="reply" size={16} />
       <span className="composer-quote__who">{t("channel.replyingTo", { name })}</span>
       <button type="button" className="composer-reply__close" aria-label={t("channel.cancelReply")} onClick={onCancel}>
@@ -1463,7 +1464,7 @@ function ChannelView({
     [t],
   );
   useChannelRealtime(org.id, channel.id, readable);
-  useNoAiAutoOpen(channel.id, isMember, chrome?.panel ? outerPanel : openAgentPanel);
+  useNoAiAutoOpen(channel.id, isMember);
 
   const channelAgents = useMemo(
     () =>
@@ -1948,6 +1949,8 @@ function ChannelView({
   const autoScrollUntil = useRef(0);
   // Where the last glide down was headed (its end then): the end moving past it is what the glide missed.
   const glideEnd = useRef(0);
+  // Until when the list lands at its end instead of gliding there (`toBottom`, sent from far up).
+  const landUntil = useRef(0);
   // The last wheel/touch/key/pointer on the list: scroll events without one are layout, not the person.
   const lastGesture = useRef(0);
   const markGesture = () => {
@@ -2146,7 +2149,8 @@ function ChannelView({
         return;
       }
     }
-    if (smooth && !reducedMotionRef.current && typeof el.scrollTo === "function") {
+    const lands = Date.now() < landUntil.current;
+    if (smooth && !lands && !reducedMotionRef.current && typeof el.scrollTo === "function") {
       autoScrollUntil.current = Date.now() + 600;
       glideEnd.current = el.scrollHeight - el.clientHeight;
       el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
@@ -2295,8 +2299,11 @@ function ChannelView({
   const previousLastKey = useRef(lastKey);
   // A glide down from far up, asked for (`toBottom`): it starts once the list is back to its latest page.
   const [leapAsked, setLeapAsked] = useState(0);
-  /** The person asked for the end (the round button, "Fim da resposta", a correction sent). */
-  const toBottom = (smooth = false) => {
+  /**
+   * The person asked for the end (the round button, "Fim da resposta", a correction sent). From far up, what they just
+   * sent (`sent`) is there at once: a glide would keep it under the fold for about a second.
+   */
+  const toBottom = (smooth = false, sent = false) => {
     const el = scroller.current;
     const glide = smooth && !reducedMotion && typeof el?.scrollTo === "function";
     // Far from the end, or away from the latest page, a glide would run through every row in the way, each drawn and
@@ -2309,6 +2316,7 @@ function ChannelView({
     markRead();
     setFar(false);
     if (leap) {
+      landUntil.current = sent ? Date.now() + 600 : 0;
       revealTo.current = null;
       anchor.current = null;
       setDrawnTop(null);
@@ -2386,6 +2394,11 @@ function ChannelView({
     markRead();
     stick.current = true;
     setHold(false);
+    if (Date.now() < landUntil.current) {
+      autoScrollUntil.current = 0;
+      el.scrollTop = el.scrollHeight;
+      return;
+    }
     el.scrollTop = el.scrollHeight - 2 * el.clientHeight;
     autoScrollUntil.current = Date.now() + 600;
     glideEnd.current = el.scrollHeight - el.clientHeight;
@@ -2894,7 +2907,7 @@ function ChannelView({
         });
       return;
     }
-    toBottom(true);
+    toBottom(true, true);
     setDraft("");
     const meta = localMeta(quote, quote ? dir.authorName(quote.author, quote.meta) : "", attached);
     setQuote(null);
@@ -2930,7 +2943,7 @@ function ChannelView({
   // at once like any message I send. The tabs read the latest handler, so they stay the same across keystrokes.
   const sendMediaNow = useRef<(media: MessageMedia) => void>(() => {});
   sendMediaNow.current = (media) => {
-    toBottom(true);
+    toBottom(true, true);
     const meta: Record<string, unknown> = {
       ...localMeta(quote, quote ? dir.authorName(quote.author, quote.meta) : "", []),
       media,
@@ -2975,7 +2988,7 @@ function ChannelView({
             const typed = draft.get().trim();
             const found = looksLikeApiKey(typed);
             const text = found ? "" : typed;
-            toBottom(true);
+            toBottom(true, true);
             setQuote(null);
             if (found) setKeyAsk({ text: typed, found });
             else if (text) setDraft("");
@@ -3311,7 +3324,7 @@ function ChannelView({
     seeRequest: (id) => seeAsk(id),
     requestCorrection: (message, text) => {
       const handle = message.author.type === "agent" ? dir.agentById.get(message.author.id ?? "")?.handle : undefined;
-      toBottom(true);
+      toBottom(true, true);
       send(
         handle ? `@${handle} ${text}` : text,
         thread ? thread.id : (message.threadId ?? null),
@@ -3893,7 +3906,7 @@ function ChannelView({
                                   handed={handed}
                                   uploading={uploading}
                                   finishingHint={
-                                    <div className="composer-quote" role="note">
+                                    <div className="composer-quote ac-iconline" role="note">
                                       <Icon name="edit" size={16} />
                                       <span className="composer-quote__who">{t("teamPlan.firstTask.finish")}</span>
                                     </div>
@@ -4973,6 +4986,7 @@ function StoppedLine({
         {owner && (
           <FailedRunFix
             code={workContinuable(message?.meta)?.code}
+            params={workContinuable(message?.meta)?.params}
             agentId={owner.agentId}
             className="ac-receipt__action"
           />
@@ -5295,7 +5309,8 @@ function ActivityBar({
  * the agent at work in its face's column, in its aura, with the app it is in now as a mark on the face's corner
  * (`barApp`), then one line that says only what it does now ("Nina consultando o Email · 12 s"), a light running
  * across its words. No stop (the composer's is there) and no trail of what it did: its reply's block shows that once
- * it posts. With several at work the line says them all and each face wears its own aura, all in the same tile. Only
+ * it posts. With several at work the line says them all and their faces stand as one group in that column, each a
+ * little over the one before it in its own aura. Only
  * agents: people typing are the line above the composer (`ActivityBar`). A question or hand-off out keeps its own
  * phrase, time and "Ver". Long work whose card is further up has its "Ver" too, to that card (`worksBelow`).
  */
@@ -5339,19 +5354,20 @@ function WorkingTail({ onSeeAsk, ...here }: WorkHere & { onSeeAsk: (id: string) 
   const codeOpen = Boolean(code) && codeOpenFor === solo?.runId;
   if (entries.length === 0) return null;
   // The face's column holds whoever does the work, in its aura while it works: the agent at work, or the one a
-  // question or hand-off went to (its own wait holds it still). The line names both and never repeats a face: its
-  // small faces are the others at it.
+  // question or hand-off went to (its own wait holds it still). The line names both and never repeats a face: the
+  // others in its group are the others at it.
   const worker = consult ? { id: consult.to, name: consult.toName } : lead;
   const atWork = consult ? !consult.yours && !consult.wait : Boolean(lead);
   const faces = barFaces(entries).filter((e) => e !== lead);
   // Compacta's rows have small faces (18): its faces take that size, on the rows' columns (`chat/looks.css`).
-  const small = look?.style === "compact";
+  const size = look?.style === "compact" ? "xs" : undefined;
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the globe button inside is the keyboard way; the row is a bigger target
     // biome-ignore lint/a11y/useKeyWithClickEvents: same
     <div
       className="working-tail"
       data-browser={openBrowser ? true : undefined}
+      data-several={faces.length > 0 ? true : undefined}
       onClick={
         openBrowser
           ? (e) => {
@@ -5365,12 +5381,18 @@ function WorkingTail({ onSeeAsk, ...here }: WorkHere & { onSeeAsk: (id: string) 
       <div className="working-tail__face" aria-hidden="true">
         {worker && (
           <span className="working-tail__who">
-            <AgentAvatar
-              agentId={worker.id}
-              name={worker.name}
-              size={small ? "xs" : undefined}
-              state={atWork ? (consult ? "thinking" : "writing") : consult?.yours ? "waiting" : "idle"}
-            />
+            <AvatarStack framed>
+              <AgentAvatar
+                key={worker.id}
+                agentId={worker.id}
+                name={worker.name}
+                size={size}
+                state={atWork ? (consult ? "thinking" : "writing") : consult?.yours ? "waiting" : "idle"}
+              />
+              {faces.map((e) => (
+                <AgentAvatar key={e.id} agentId={e.id} name={e.name} size={size} state="writing" />
+              ))}
+            </AvatarStack>
             {app && <WorkingApp key={app.service ?? app.app} app={app} />}
           </span>
         )}
@@ -5385,7 +5407,6 @@ function WorkingTail({ onSeeAsk, ...here }: WorkHere & { onSeeAsk: (id: string) 
           {/* What it says, wrapping whole pieces when short of room; its globe and "Ver" end the line, never wrapped
               away alone. */}
           <span className="working-tail__words">
-            <WorkingStack entries={entries} faces={faces} small={small} />
             {/* The phrase turns: the old one leaves upward, the new one comes from below. Names in ink. */}
             <span className="ac-typing__text" title={consultTip}>
               {step !== null && lead ? <BarStep name={lead.name} step={step} /> : <BarPhrase entries={entries} />}
@@ -6097,7 +6118,9 @@ export const TimelineMessage = memo(function TimelineMessage({
                         : t("channel.runFailedNoReason", { agent: name }))}
                   </span>
                 </p>
-                {live.agentId && <FailedRunFix code={live.errorCode} agentId={live.agentId} />}
+                {live.agentId && (
+                  <FailedRunFix code={live.errorCode} params={live.errorParams} agentId={live.agentId} />
+                )}
                 <CloseButton onClick={() => dismissRun(live.runId)} />
               </div>
             )}
@@ -6634,7 +6657,7 @@ function ChannelDetails({
       searchLabel={t("channel.detailsSearch")}
       searchPlaceholder={t("channel.detailsSearch")}
       isEmpty={roster.isSuccess && shown.length === 0 && Boolean(needle)}
-      emptyText={t("channel.detailsEmpty", { q })}
+      emptyText={t("common.noMatch", { q })}
     >
       <p className="member-caption">
         {t(channel.visibility === "public" ? "channelMembers.captionOpen" : "channelMembers.caption")}

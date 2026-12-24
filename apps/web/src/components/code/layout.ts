@@ -95,7 +95,7 @@ export const LIST_WIDTH = { min: 220, max: 460, start: 296 } as const;
 export const TALK_WIDTH = { min: 360, max: 1100, start: 620 } as const;
 
 /** A phone's narrow window: every section starts folded there, for the page only (a live screen costs data). */
-const NARROW_WINDOW = "(max-width: 600px)";
+const NARROW_WINDOW = "(max-width: 640px)";
 
 // ── The arrangement ─────────────────────────────────────────────────────────────────────────────────────────────────
 

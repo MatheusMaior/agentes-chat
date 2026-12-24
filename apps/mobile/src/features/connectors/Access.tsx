@@ -499,7 +499,7 @@ function WhoPickList({ item, fresh }: { item: ConnectedItem; fresh: boolean }) {
           })}
         </GroupedList>
       ) : (
-        <GroupedFooter>{t("agentPicker.empty", { q })}</GroupedFooter>
+        <GroupedFooter>{t("common.noMatch", { q })}</GroupedFooter>
       )}
     </>
   );

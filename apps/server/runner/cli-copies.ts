@@ -16,7 +16,13 @@ import {
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
-import type { CliFetchFailure, CliFetchState, FetchName, RunnerClisInfo } from "@agenteschat/adapters/machine-protocol";
+import {
+  CLI_FETCH_WORDS,
+  type CliFetchFailure,
+  type CliFetchState,
+  type FetchName,
+  type RunnerClisInfo,
+} from "@agenteschat/adapters/machine-protocol";
 import {
   CLI_NO_SELF_UPDATE,
   CLI_PINS,
@@ -145,15 +151,6 @@ function failureOf(err: unknown): CliFetchFailure {
   if ((err as { name?: unknown } | null)?.name === "TimeoutError" || err instanceof TypeError) return "offline";
   return "failed";
 }
-
-/** The words a failure reads as in the runner's log and a turn's error. */
-const FAILURE_WORDS: Record<CliFetchFailure, string> = {
-  offline: "this computer couldn't reach the download",
-  hash_mismatch: "the download didn't match the vendor's build, so it wasn't used",
-  no_build: "there is no build of it for this computer's system",
-  disk_full: "the disk is full",
-  failed: "the download didn't finish",
-};
 
 export interface CliCopiesOptions {
   /** The runner's home: copies go in `clis/<cli>-<version>/`, the server's pins in `cli-pins.json`. */
@@ -346,7 +343,7 @@ export class CliCopies {
     const file = this.file(cli);
     if (!file) {
       if (own) return;
-      throw new RunnerError("not_found", `${cliName(cli)} isn't on this computer, and ${FAILURE_WORDS.no_build}.`);
+      throw new RunnerError("not_found", `${cliName(cli)} isn't on this computer, and ${CLI_FETCH_WORDS.no_build}.`);
     }
     // A pin moved past the copy every turn ran until now (the runner's earlier copy, still picked or, after a restart,
     // the one that last ran; system mode without one: the agents' own), so this turn runs it while the new one
@@ -365,7 +362,7 @@ export class CliCopies {
       await this.use(cli, got.file, got.pin);
     } catch (err) {
       if (own) return;
-      const why = FAILURE_WORDS[failureOf(err)];
+      const why = CLI_FETCH_WORDS[failureOf(err)];
       throw new RunnerError("internal", `Couldn't get ${cliName(cli)} ready on this computer: ${why}.`);
     }
   }

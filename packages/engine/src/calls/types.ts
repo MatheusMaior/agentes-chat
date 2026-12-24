@@ -2,16 +2,31 @@
 
 import type { CallMediaList } from "@agenteschat/adapters";
 import type { LiveKind } from "@agenteschat/live";
+import type { NoAiReason } from "../ai-status";
 
 export type CallKind = "dm" | "channel";
 export type CallParticipantState = "ringing" | "joining" | "in" | "left" | "declined" | "missed";
 export type CallEndReason = "empty" | "idle" | "service" | "deleted" | "stale";
 export type CallVoice = "on" | "capped";
 
+/**
+ * Why an agent's AI can't answer in a call now. `not_yours`: its plan doesn't answer that person; `getting_ready`: its
+ * computer is coming back; `offline`: its computer is off; `failing`: it gave no answer.
+ */
+export type CallAiCode = "no_ai" | "limit" | "budget" | "not_yours" | "getting_ready" | "offline" | "failing";
+
+/** `reason`: the cause in more detail; `resetsAt` (ISO): when a limit ends; `people`: the only user ids it can't answer (absent: everyone). */
+export type CallAgentAi = { code: CallAiCode; reason?: NoAiReason; resetsAt?: string; people?: string[] };
+
 export type CallParticipantView = {
   kind: "person" | "agent";
   id: string;
   state: CallParticipantState;
+  /**
+   * When they first came in, kept as they come back from a drop; null: not yet. An agent `joining` without it is still
+   * being called.
+   */
+  joinedAt: string | null;
   /** Agents only: `capped` once the workspace's voice time for the month is used up. */
   voice: CallVoice | null;
   /** Agents only: its office group (`officeGroups`); null keeps its own room. */
@@ -20,6 +35,10 @@ export type CallParticipantView = {
   screenAsked?: boolean;
   /** Agents only: the person in control of its desktop from this call; null while nobody is. */
   controlledBy?: string | null;
+  /** Agents only: why its AI can't answer now; null while it can. */
+  ai?: CallAgentAi | null;
+  /** People only: brought into a direct conversation's call from outside it. */
+  guest?: true;
 } & CallMediaView;
 
 /**
@@ -41,6 +60,8 @@ export type CallView = {
   kind: CallKind;
   state: "live" | "ended";
   startedAt: string;
+  /** Who started it (null: their account or agent is gone, or a guest who reads this doesn't see them in it). */
+  startedBy: { kind: "person" | "agent"; id: string } | null;
   endedAt: string | null;
   endReason: CallEndReason | null;
   participants: CallParticipantView[];
@@ -49,6 +70,8 @@ export type CallView = {
   recording: { id: string; startedAt: string | null; state: "starting" | "recording" } | null;
   /** The call is an outside meeting (`CallMeetingCard` has the rest): people only watch it. Null: an ordinary call. */
   meetingId: string | null;
+  /** Whoever reads this is a guest of the call: `participants` and `work` are only what they may see. */
+  guest?: true;
 };
 
 /** Someone in a live call; `channelId` only for a channel the asker reads (a DM is never named). */

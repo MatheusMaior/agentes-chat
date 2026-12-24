@@ -20,6 +20,7 @@ import { ACCOUNT_SIGNED_OUT, type AccountManager } from "./accounts";
 import { ACCOUNT_STORES, type AccountUsers, type AgentUser, accountLauncher } from "./agent-users";
 import { BrainManager, type DelegatedFrame, type DelegatedTurn, neutralizeCliInput, redactTokenShapes } from "./brain";
 import { routeWithPlan } from "./brain-route";
+import { VoiceBrains, withVoice } from "./brain-voice";
 import type { ClaudeSharedLogin } from "./config";
 import type { DelegatedBridge } from "./delegated-tools";
 import { RunnerError } from "./errors";
@@ -124,15 +125,22 @@ export interface AccountBrainsOptions {
 
 export class AccountBrains {
   readonly brains: BrainManager;
+  /** The agents of such a sign-in that speak in live calls. */
+  private readonly voice: VoiceBrains;
   /** Tasks whose CLI runs now. */
   private readonly tasks = new Map<string, { agentId: string; stop: AbortController }>();
   /** What ends each turn on purpose (`dropTurns`). */
   private readonly turns = new Set<{ agentId: string; drop: (err: RunnerError) => void }>();
 
   constructor(private readonly o: AccountBrainsOptions) {
+    const accounts = {
+      accountDir: () => null,
+      noteRateLimit: (key: string, info: unknown) => o.accounts.noteRateLimit(key, info),
+    };
+    this.voice = new VoiceBrains({ root: path.join(o.root, "voice"), accounts, ...(o.log ? { log: o.log } : {}) });
     this.brains = new BrainManager({
       root: o.root,
-      accounts: { accountDir: () => null, noteRateLimit: (key, info) => o.accounts.noteRateLimit(key, info) },
+      accounts,
       ...(o.idleMs !== undefined ? { idleMs: o.idleMs } : {}),
       ...(o.maxProcesses !== undefined ? { maxProcesses: o.maxProcesses } : {}),
       ...(o.deltaMs !== undefined ? { deltaMs: o.deltaMs } : {}),
@@ -187,7 +195,18 @@ export class AccountBrains {
 
   /** Whether the session `key` (`brainKey`) has an open CLI here. */
   warm(key: string) {
-    return this.brains.warm(key);
+    return this.brains.warm(key) || this.voice.warm(key);
+  }
+
+  /** The accounts an agent thinks with now: its idle CLIs on any other close, a busy one once its turn ends. */
+  keepAccount(account: string | null, also: readonly string[] | undefined, agentId: string) {
+    this.brains.keepAccount(account, also, agentId);
+    this.voice.keepAccount(account, also, agentId);
+  }
+
+  close() {
+    this.brains.close();
+    this.voice.close();
   }
 
   /**
@@ -241,7 +260,7 @@ export class AccountBrains {
     const held = { agentId: agent.id, drop };
     this.turns.add(held);
     try {
-      const final = await this.brains.turn(req, {
+      const final = await (req.voice ? this.voice : this.brains).turn(req, {
         agent,
         folder: "",
         signal: stop.signal,
@@ -271,7 +290,7 @@ export class AccountBrains {
     const account = String(req.account);
     if ((await this.readiness(account, agent, scope.signal)) !== "ready") return { open: false, started: false };
     const user = await this.o.workers.agentReady(agent, scope.signal);
-    return this.brains.prewarm(req, {
+    return (req.voice ? this.voice : this.brains).prewarm(req, {
       agent,
       folder: "",
       signal: scope.signal,
@@ -363,7 +382,11 @@ export class AccountBrains {
       chmodSync(room, 0o750);
       const reply = await routeWithPlan(
         { ...req, prompt: neutralizeCliInput(req.prompt) },
-        { brains: this.brains, signal, shared: { home: d.configDir, dir: room, launch: () => d.launch(at.cwd) } },
+        {
+          brains: withVoice(this.brains, this.voice),
+          signal,
+          shared: { home: d.configDir, dir: room, launch: () => d.launch(at.cwd) },
+        },
       );
       return redactDeep(reply, redactTokenShapes) as typeof reply;
     } finally {

@@ -39,7 +39,7 @@ import { isQuietNotice } from "./notices";
 import { can, requirePermission } from "./organizations";
 import { enqueue } from "./outbox";
 import { rightHandId } from "./right-hand";
-import { isRoutineRoomKey } from "./routine-brief";
+import { isHiddenRoomKey, isRoutineRoomKey } from "./routine-brief";
 import { openOrg } from "./standing";
 import { adminChannelSql, fileSeenSql, fileSharedSql, taskSeenSql } from "./task-access";
 import { visibleWikiPageIds } from "./wiki-links";
@@ -289,7 +289,7 @@ export async function agentSearchChannels(db: Database, orgId: string, agentId: 
       (r) =>
         r.id === currentChannelId ||
         r.id === reports ||
-        (r.visibility === "public" && r.kind === "channel" && !isRoutineRoomKey(r.dmKey)),
+        (r.visibility === "public" && r.kind === "channel" && !isHiddenRoomKey(r.dmKey)),
     )
     .map((r) => r.id);
 }
@@ -534,21 +534,20 @@ export async function searchVisible(
   // A list by date ranks by no vector: no embedding to pay for. A provider that fails or is slow leaves the words.
   const embedded =
     !input.wordsOnly && input.text.trim() && (input.sort ?? "relevance") === "relevance"
-      ? await (input.queryEmbedding?.() ??
-          deps.gateway
-            .embed({
-              orgId: input.orgId,
-              texts: [input.text],
-              inputType: "query",
-              kinds: input.messages ? ["message"] : input.kinds,
-            })
-            .catch(() => null))
-      : null;
+      ? (input.queryEmbedding?.() ??
+        deps.gateway
+          .embed({
+            orgId: input.orgId,
+            texts: [input.text],
+            inputType: "query",
+            kinds: input.messages ? ["message"] : input.kinds,
+          })
+          .catch(() => null))
+      : undefined;
   const index = await deps.search.forOrg(input.orgId);
   return index.query({
     text: input.text,
-    embedding: embedded?.vectors[0] ?? null,
-    embeddingModel: embedded?.model,
+    embedded,
     visibleChannelIds: input.visibleChannelIds,
     visibleIssueScopes: input.visibleIssueScopes,
     visibleFileScopes: input.visibleFileScopes,

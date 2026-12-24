@@ -42,8 +42,10 @@ deliberate rise (a revert) through. `bun scripts/ui-counters.ts --base "$(git me
 - A new screen, dialog, menu or state gets a story in `stories/<area>/<Screen>.stories.tsx` (title
   `Web/<Area>/<Screen>`): `screen()` in `stories/app.tsx` mounts the real router on the tests' fake server, and `covers`
   names the route and the files whose dialogs and menus the story opens. Look at it in the catalog before calling it done.
-  How: `tools/catalog/README.md`. [CI's `catalog` job fails on a story that no longer compiles or is missing from the
-  catalog; that a story still renders what its name says is checked by nothing]
+  How: `tools/catalog/README.md`. [a route, dialog or menu with no story fails
+  `scripts/catalog/coverage.test.ts`, but for those in `uncovered.json`, which shrinks; the layout rules and the words'
+  contrast run on every story, CI's `geometry-stories` job; that a story renders what its name says is checked by
+  nothing]
 - Change the phone twin (`apps/mobile/src/features`) too, or say why with a `Phone:` line. [advisory]
 
 `bun scripts/ui-check.ts <files>` prints what a change adds against these rules. To run it after each edit, put this in

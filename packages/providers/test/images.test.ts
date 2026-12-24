@@ -5,6 +5,7 @@ import {
   createGeminiProvider,
   createOpenAIProvider,
   createOpenRouterProvider,
+  currentImageModelId,
   IMAGE_ASPECTS,
   IMAGE_CATALOG,
   IMAGE_MODEL_IDS,
@@ -125,11 +126,10 @@ describe("the image catalog", () => {
   });
 
   test("an aspect a model doesn't take goes to its nearest; pixels are steps of 16 with the right shape", () => {
-    const mini = IMAGE_CATALOG["gpt-image-1-mini"];
-    if (!mini) throw new Error("missing gpt-image-1-mini");
-    expect(nearestAspect(mini, "16:9")).toBe("3:2");
-    expect(nearestAspect(mini, "9:16")).toBe("2:3");
-    expect(nearestAspect(mini, "1:1")).toBe("1:1");
+    const three = { aspects: ["1:1", "3:2", "2:3"] as const };
+    expect(nearestAspect(three, "16:9")).toBe("3:2");
+    expect(nearestAspect(three, "9:16")).toBe("2:3");
+    expect(nearestAspect(three, "1:1")).toBe("1:1");
     expect(imagePixels("1:1")).toBe("1024x1024");
     expect(imagePixels("3:2")).toBe("1536x1024");
     expect(imagePixels("16:9")).toBe("1536x864");
@@ -142,6 +142,23 @@ describe("the image catalog", () => {
       expect((w ?? 0) % 16).toBe(0);
       expect((h ?? 0) % 16).toBe(0);
     }
+  });
+
+  test("a retired model is gone from the catalog; a stored selection maps to its replacement", () => {
+    expect(IMAGE_CATALOG["gpt-image-1-mini"]).toBeUndefined();
+    expect(IMAGE_MODEL_IDS).not.toContain("gpt-image-1-mini");
+    expect(imageModelInfo("gpt-image-1-mini")).toBeUndefined();
+    expect(currentImageModelId("gpt-image-1-mini")).toBe("gpt-image-2.5-flare");
+    expect(currentImageModelId("gpt-image-2")).toBe("gpt-image-2");
+  });
+
+  test("models with an announced retirement are marked, and the OpenAI default is not one", () => {
+    expect(IMAGE_CATALOG["gpt-image-2"]?.deprecated).toEqual({
+      on: "2027-02-10",
+      replacement: "gpt-image-2.5-flare",
+    });
+    expect(IMAGE_CATALOG["openrouter:openai/gpt-image-2"]?.deprecated?.on).toBe("2027-02-10");
+    expect(IMAGE_MODEL_IDS.indexOf("gpt-image-2.5-flare")).toBeLessThan(IMAGE_MODEL_IDS.indexOf("gpt-image-2"));
   });
 });
 
@@ -294,7 +311,7 @@ describe("OpenAI (GPT Image)", () => {
   test("the first GPT Image models get their nearest fixed size", async () => {
     const { fetcher, sent } = answers(json(imagesResponse()));
     await createOpenAIProvider({ fetch: fetcher, maxRetries: 0 }).generateImage?.(
-      request({ model: "gpt-image-1-mini", aspect: "16:9" }),
+      request({ model: "gpt-image-1", aspect: "16:9" }),
       { apiKey: "sk-test" },
     );
     expect((sent[0]?.body as Record<string, unknown> | undefined)?.size).toBe("1536x1024");

@@ -97,12 +97,19 @@ describe("fcmMessage", () => {
     expect(fcmMessage(msg("tok-1")).message.data).not.toHaveProperty("sender");
   });
 
+  test("the workspace's name goes in `subtitle`, where every version of the app reads it", () => {
+    expect(fcmMessage({ ...msg("tok-1"), workspace: " Acme\n Labs " }).message.data.subtitle).toBe("Acme Labs");
+    for (const workspace of [undefined, "  ", "x".repeat(61)]) {
+      expect(fcmMessage({ ...msg("tok-1"), workspace }).message.data).not.toHaveProperty("subtitle");
+    }
+  });
+
   test("never a data key FCM reserves: it refuses the whole message", () => {
     for (const key of ["from", "notification", "message_type", "google.c.a.e", "gcm.n.e"]) {
       expect(FCM_RESERVED_DATA_KEY.test(key)).toBe(true);
     }
     const from = { id: "agent-1", kind: "agent" as const, name: "Ada", line: "replied" };
-    const fullest = { ...msg("tok-1", "high"), from, ring: true };
+    const fullest = { ...msg("tok-1", "high"), from, ring: true, workspace: "Acme" };
     for (const m of [msg("tok-1"), fullest]) {
       const keys = Object.keys(fcmMessage(m).message.data);
       expect(keys.filter((k) => FCM_RESERVED_DATA_KEY.test(k))).toEqual([]);

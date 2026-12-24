@@ -1,5 +1,6 @@
 {
   "apps/desktop/src/styles.css": 5,
+  "apps/web/src/calls/calls.css": 1,
   "apps/web/src/components/agent-setup.css": 1,
   "apps/web/src/components/agents/agent-picker.css": 1,
   "apps/web/src/components/agora.css": 4,

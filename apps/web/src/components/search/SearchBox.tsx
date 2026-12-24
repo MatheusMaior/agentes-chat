@@ -402,9 +402,7 @@ export function SearchBox({
             </label>
           )}
           {typing && !DATE_OPS.has(typing.op) && options.length === 0 && (
-            <p className="search-box__none small muted">
-              {typing.op === "in" ? t("searchPage.noPlace") : t("searchPage.noMatch")}
-            </p>
+            <p className="search-box__none small muted">{t("common.noMatch", { q: typing.value })}</p>
           )}
           {options.map((o, i) => {
             const heading = o.group && o.group !== lastGroup;

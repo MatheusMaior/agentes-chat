@@ -1,4 +1,4 @@
-import { and, type Database, eq, gte, inArray, isNull, schema, sql } from "@agenteschat/db";
+import { and, type Database, eq, gte, inArray, isNotNull, isNull, or, schema, sql } from "@agenteschat/db";
 import { caches } from "./cache";
 import { can, getMembership, requirePermission } from "./organizations";
 import { readRefusal } from "./standing";
@@ -104,7 +104,12 @@ export async function agentSpendThisMonth(db: Database, orgId: string, agentId: 
       and(
         eq(usageRecords.orgId, orgId),
         eq(usageRecords.agentId, agentId),
-        inArray(usageRecords.kind, BUDGET_KINDS),
+        or(
+          inArray(usageRecords.kind, BUDGET_KINDS),
+          // What it says in calls on the workspace's key, for a person. Never the server's own (no credential), nor the
+          // calls' model on that key (`gateway.complete`, for nobody).
+          and(eq(usageRecords.kind, "voice"), isNotNull(usageRecords.credentialId), isNotNull(usageRecords.personId)),
+        ),
         gte(usageRecords.createdAt, monthStartUtc(now)),
       ),
     );
@@ -145,19 +150,17 @@ export async function usageSummary(db: Database, actorId: string, orgId: string,
 }
 
 /**
- * Recomputes an agent's spend counter for this month from its usage records
- * (when a budget is set or changed, so earlier spend counts). Open
- * reservations are kept.
+ * Makes sure an agent's spend counter for this month exists (when it is made, or its budget changes), starting from
+ * its usage records. A counter already there stays: the gateway adds every billed call to it, and the records can't
+ * give it back. A right hand's spoken answers on the workspace's key have no person, as the calls' own model has none,
+ * and a call settled between the sum and the write would be lost.
  */
-export async function resyncBudgetCounter(db: Database, orgId: string, agentId: string, now = new Date()) {
+export async function ensureBudgetCounter(db: Database, orgId: string, agentId: string, now = new Date()) {
   const spent = await agentSpendThisMonth(db, orgId, agentId, now);
   await db
     .insert(schema.agentBudgetPeriods)
-    .values({ orgId, agentId, periodStart: monthStartUtc(now).toISOString().slice(0, 10), spentNanoUsd: spent })
-    .onConflictDoUpdate({
-      target: [schema.agentBudgetPeriods.agentId, schema.agentBudgetPeriods.periodStart],
-      set: { spentNanoUsd: spent, updatedAt: now },
-    });
+    .values({ orgId, agentId, periodStart: budgetPeriodOf(now), spentNanoUsd: spent })
+    .onConflictDoNothing();
 }
 
 /** Reserved and spent amounts of an agent this month (from the gateway's counter). */

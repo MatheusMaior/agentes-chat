@@ -54,11 +54,16 @@ export const WALLPAPER_CLOUDS: readonly (readonly [number, number, number, numbe
   [0.17, 0.9, 0.3, 0.05, 0.8],
 ];
 
+/** The field's part that is the same across a row: the top and the horizon, without the clouds. */
+function skyRow(v: number, dark: boolean): number {
+  const t = (v - 0.72) / 0.28;
+  const horizon = 1.7 * (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+  return (dark ? 2.7 : 2.45) * Math.max(0, 1 - v / 0.46) ** 1.25 + horizon;
+}
+
 /** The sky's field at (u, v), fractions of the screen: strong at the top, almost the page in the middle, a horizon. */
 export function wallpaperSkyField(u: number, v: number, dark: boolean): number {
-  let f = (dark ? 2.7 : 2.45) * Math.max(0, 1 - v / 0.46) ** 1.25;
-  const t = (v - 0.72) / 0.28;
-  f += 1.7 * (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+  let f = skyRow(v, dark);
   for (const [cx, cy, rx, ry, a] of WALLPAPER_CLOUDS) {
     const d = ((u - cx) / rx) ** 2 + ((v - cy) / ry) ** 2;
     if (d < 1) f += a * (1 - d) ** 1.2;
@@ -72,6 +77,40 @@ export function wallpaperSkyIndex(x: number, y: number, w: number, h: number, da
   const lo = Math.floor(f);
   const i = f - lo > bayerAt(x, y) ? lo + 1 : lo;
   return Math.max(0, Math.min(levels - 1, i));
+}
+
+let skyIndexes: { key: string; indexes: Uint8Array } | null = null;
+
+/**
+ * `wallpaperSkyIndex` of every pixel of a `w`×`h` sky, row by row. No color changes it, so the last one is kept: each
+ * agent's DM has its own color, and opening the next one only colors it again. What a row shares is worked out once,
+ * and a cloud only over the rows it is in.
+ */
+export function wallpaperSkyIndexes(w: number, h: number, dark: boolean): Uint8Array {
+  const key = `${w}x${h}:${dark}`;
+  if (skyIndexes?.key === key) return skyIndexes.indexes;
+  const indexes = new Uint8Array(w * h);
+  const row = new Float64Array(w);
+  const max = dark ? 3.7 : 3.4;
+  for (let y = 0; y < h; y++) {
+    const v = y / h;
+    row.fill(skyRow(v, dark));
+    for (const [cx, cy, rx, ry, a] of WALLPAPER_CLOUDS) {
+      const dy = ((v - cy) / ry) ** 2;
+      if (dy >= 1) continue;
+      for (let x = 0; x < w; x++) {
+        const d = ((x / w - cx) / rx) ** 2 + dy;
+        if (d < 1) row[x] = (row[x] ?? 0) + a * (1 - d) ** 1.2;
+      }
+    }
+    for (let x = 0; x < w; x++) {
+      const f = Math.min(row[x] ?? 0, max);
+      const lo = Math.floor(f);
+      indexes[y * w + x] = f - lo > bayerAt(x, y) ? lo + 1 : lo;
+    }
+  }
+  skyIndexes = { key, indexes };
+  return indexes;
 }
 
 /** Glints, a sky pixel cross each: [u, v, big] (big: arms of 2), away from the bar's buttons. */

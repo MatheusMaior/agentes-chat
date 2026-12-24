@@ -387,7 +387,6 @@
     "switchAgents": "Agentes",
     "switchChannels": "Canales",
     "switchPeople": "Personas",
-    "switchNone": "No hay ninguna conversación con ese nombre.",
     "switchWorking": "trabajando",
     "join": "Unirte al canal",
     "sending": "Enviando…",
@@ -1110,7 +1109,6 @@
     "filter": {
       "all": "Todo"
     },
-    "nothing": "Nada para “{{q}}”.",
     "filters": "Filtros",
     "filterWord": {
       "from": "De",
@@ -1318,8 +1316,7 @@
       "search": "Busca una ciudad o zona",
       "useOrg": "Usar la zona horaria del espacio de trabajo",
       "suggested": "Sugeridas",
-      "all": "Todas",
-      "none": "No hay ninguna zona horaria con ese nombre"
+      "all": "Todas"
     }
   },
   "delete": {
@@ -1412,7 +1409,6 @@
     "viewList": "Lista",
     "viewBoard": "Tablero",
     "search": "Buscar tareas",
-    "noMatch": "No hay ninguna tarea con ese nombre.",
     "list": {
       "mine": "Para ti",
       "in_progress": "En curso",
@@ -1534,7 +1530,6 @@
     "all": "Todos",
     "recent": "Recién aprendido",
     "mostUsed": "Más usados",
-    "noMatch": "No hay ningún recuerdo con eso.",
     "gone": "Este recuerdo ya no existe.",
     "of": "Memoria de {{name}}",
     "uses_one": "Usado {{count}} vez",
@@ -1606,30 +1601,33 @@
   },
   "calendar": {
     "proposalBy": "Propuesta de {{name}}",
+    "withNames": "Con {{names}}",
     "confirm": "Confirmar",
-    "due": "plazo",
+    "tomorrow": "Mañana",
+    "earlier": "Más temprano hoy",
+    "line": "{{what}}, {{more}}",
+    "event": "Evento",
+    "call": "Llamada",
+    "callIn": "Llamada en {{place}}",
+    "callWith": "Llamada con {{name}}",
+    "taskDue": "Vence la tarea",
     "allDay": "todo el día",
-    "until": "hasta las {{time}}",
+    "areIn_one": "{{names}} está en la llamada",
+    "areIn_many": "{{names}} están en la llamada",
+    "areIn_other": "{{names}} están en la llamada",
+    "lodiJoins": "{{name}} participa",
+    "callInChannel": "Llamada en un canal",
     "nothingThatDay": "Nada programado.",
-    "after": "Después",
-    "showWeek": "Mostrar solo la semana",
-    "showMonth": "Mostrar el mes",
-    "day": "Día",
-    "time": "Horario",
     "repeats": "Se repite",
     "going": "¿Vas a ir?",
-    "participantsCount": "Participantes · {{count}}",
     "timeRange": "De {{from}} a {{to}}",
     "dayRange": "Del {{from}} al {{to}}",
     "noAnswer": "Aún no respondió",
-    "agentPrepares": "Prepara un resumen antes de empezar",
     "task": "Tarea",
     "conversation": "Conversación",
-    "deleteEvent": "Eliminar evento",
     "deleteAsk": "¿Eliminar este evento?",
     "starts": "Empieza",
     "ends": "Termina",
-    "noRepeat": "No se repite",
     "addPeople": "Añadir persona o agente"
   },
   "coding": {
@@ -2258,7 +2256,6 @@
     "search": "Busca o pega una dirección",
     "connected": "Conectados",
     "seeAll": "Ver todos",
-    "noResults": "No hay ninguna app con ese nombre. Prueba con su dirección.",
     "soon": "Pronto",
     "adminsOnly": "Solo un admin de {{org}} conecta apps. Pídeselo a alguno.",
     "adminsOnlyPersonal": "Solo quien gestiona este espacio de trabajo conecta apps. Pídeselo.",
@@ -2302,7 +2299,6 @@
       "canTitle": "Lo que los agentes hacen con él",
       "address": "Dirección"
     },
-    "fromAgent": "Conectar una app",
     "githubApp": {
       "createInBrowser": "Crear en el navegador"
     },
@@ -2421,7 +2417,7 @@
     "rowKeys_many": "{{count}} claves",
     "rowKeys_other": "{{count}} claves",
     "taskNoAi": "{{name}} todavía no tiene IA: la tarea espera hasta que se conecte una.",
-    "connect": "Conectar una IA",
+    "connect": "Conecta una IA",
     "moveHere": "Moverla aquí",
     "audience": "A quién atiende",
     "audience_female": "A quién atiende",
@@ -2517,7 +2513,6 @@
     "down": "Bajar {{name}}",
     "orderChanged": "La lista de roles cambió mientras la movías. Recarga e inténtalo de nuevo.",
     "none": "Todavía no hay roles. Crea uno para darles más a algunas personas.",
-    "noMatch": "Ningún rol coincide con “{{q}}”.",
     "tooMany": "Este espacio de trabajo ya tiene 100 roles. Elimina uno para crear otro.",
     "loadFailed": "No pude cargar los roles. {{cause}}",
     "nobody": "Nadie",
@@ -2566,7 +2561,6 @@
     "everyoneCan": "Todos pueden",
     "only": "Solo {{names}}",
     "notHeld": "No tienes este permiso.",
-    "noPermissionMatch": "Ningún permiso coincide con “{{q}}”.",
     "advanced": "Avanzado",
     "peopleOnly": "Los roles son para personas. Cada agente tiene sus propios permisos, en su página.",
     "nowAbove": "Este rol ahora está por encima del tuyo. Solo alguien más arriba lo cambia.",
@@ -2625,7 +2619,6 @@
       "openAllText": "Todo el historial queda abierto para el espacio de trabajo.",
       "admin": "Con Administrador, quien tiene {{name}} ve todos los canales.",
       "onlyGeneral": "Por ahora solo existe #general.",
-      "noMatch": "Ningún canal coincide con “{{q}}”.",
       "ungrouped": "Canales",
       "whoSees": "Quién ve",
       "invited": "Solo quien sea agregado",
@@ -2665,7 +2658,6 @@
   "vault": {
     "newItem": "Nuevo elemento",
     "search": "Buscar en el Vault",
-    "noResults": "Nada coincide con “{{q}}”.",
     "missing": "Ya no está",
     "usedAt": "usado {{when}}",
     "neverUsed": "aún sin usar",
@@ -2949,7 +2941,6 @@
     },
     "agentPick": {
       "search": "Buscar agentes",
-      "noMatch": "Ningún agente con ese nombre o rol.",
       "note": "Cada agente lee solo las apps a las que tiene acceso.",
       "reads": "Lee {{apps}}",
       "noApps": "Ninguna app conectada"
@@ -3098,7 +3089,7 @@
       "text": "Conecta una app y define aquí el acceso de cada agente.",
       "viewerTitle": "El acceso de cada agente aparece aquí",
       "viewerText": "Quien gestiona las aplicaciones conecta la primera app.",
-      "action": "Conectar una app"
+      "action": "Agregar una app"
     },
     "board": {
       "title": "Ve lo que importa en un solo panel",
@@ -3499,7 +3490,6 @@
       "thinking": "Pensando",
       "working": "Trabajando",
       "ringing": "Llamando",
-      "joining": "{{name}} se unirá en un momento",
       "sharing": "Compartiendo su pantalla"
     },
     "watchScreen": "Ver la pantalla de {{name}}",

@@ -40,6 +40,7 @@ function KitText({ children }: { children: ReactNode }) {
       keepEditing: t("common.keepEditing"),
       about: (label: string) => t("common.about", { label }),
       resizeHint: t("common.resizeHint"),
+      noMatch: (q: string) => t("common.noMatch", { q }),
     }),
     [t],
   );

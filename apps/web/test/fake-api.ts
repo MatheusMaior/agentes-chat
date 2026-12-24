@@ -179,6 +179,7 @@ import { createFakeSandbox } from "./fakes/sandbox";
 import { createFakeSkills } from "./fakes/skills";
 import { createMockStorage } from "./fakes/storage";
 import { createFakeThreads } from "./fakes/threads";
+import { withParts } from "./fakes/usage-parts";
 import { createFakeWiki } from "./fakes/wiki";
 
 export const NOW = new Date("2026-10-14T13:44:00.000Z");
@@ -331,7 +332,7 @@ export function fakeUsageOverview(money: boolean, period: UsageOverview["period"
       cacheWrite: Math.round((opus + sonnet) * 0.05),
     },
     responses: 40 * days.length,
-    before: null,
+    before: Math.round((opus + sonnet) * 0.86),
     ...(money ? { usd: 77, billedUsd: 1 } : {}),
     models: [
       {
@@ -532,6 +533,18 @@ export function narrowView(view: UsageOverview, key: string): UsageOverview {
   const scale = (n: number) => Math.round(n * share);
   const priced = (usd: number | null | undefined) =>
     usd === undefined ? {} : { usd: usd === null ? null : usd * share };
+  const kinds = (k: UsageOverview["kinds"]) => ({
+    input: scale(k.input),
+    output: scale(k.output),
+    cacheRead: scale(k.cacheRead),
+    cacheWrite: scale(k.cacheWrite),
+  });
+  const parts = (p: Pick<UsageOverview["agents"][number], "tokens" | "responses" | "hours" | "kinds">) => ({
+    tokens: scale(p.tokens),
+    ...(p.responses === undefined ? {} : { responses: scale(p.responses) }),
+    ...(p.hours ? { hours: p.hours.map(scale) } : {}),
+    ...(p.kinds ? { kinds: kinds(p.kinds) } : {}),
+  });
   return {
     ...view,
     account: key,
@@ -543,20 +556,18 @@ export function narrowView(view: UsageOverview, key: string): UsageOverview {
         date: d.date,
         tokens: Object.fromEntries(Object.entries(d.tokens).map(([model, n]) => [model, n * part])),
         sources: mine > 0 ? { [key]: mine } : {},
+        agents: Object.fromEntries(Object.entries(d.agents ?? {}).map(([id, n]) => [id, n * part])),
       };
     }),
     tokens: source?.tokens ?? 0,
-    kinds: {
-      input: scale(view.kinds.input),
-      output: scale(view.kinds.output),
-      cacheRead: scale(view.kinds.cacheRead),
-      cacheWrite: scale(view.kinds.cacheWrite),
-    },
+    kinds: kinds(view.kinds),
     responses: source?.responses ?? 0,
     before: view.before === null ? null : scale(view.before) || null,
     ...(view.money ? { usd: source?.usd ?? null, billedUsd: key === "api" ? (source?.usd ?? 0) : 0 } : {}),
-    models: view.models.map((m) => ({ ...m, tokens: scale(m.tokens), ...priced(m.usd) })).filter((m) => m.tokens > 0),
-    agents: view.agents.map((a) => ({ ...a, tokens: scale(a.tokens), ...priced(a.usd) })).filter((a) => a.tokens > 0),
+    hours: view.hours?.map(scale),
+    ...(view.savedUsd ? { savedUsd: view.savedUsd * share } : {}),
+    models: view.models.map((m) => ({ ...m, ...parts(m), ...priced(m.usd) })).filter((m) => m.tokens > 0),
+    agents: view.agents.map((a) => ({ ...a, ...parts(a), ...priced(a.usd) })).filter((a) => a.tokens > 0),
     outlook: !source ? null : outlookSource(view) === key ? view.outlook : fakeOutlook(source),
     accounts: [],
     api: null,
@@ -3200,7 +3211,7 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
       usageOverview: async (_orgId, period = "month", account = null) => {
         const money = seesCost();
         if (account && state.usageOverviewOf) return state.usageOverviewOf(money, period, account);
-        const view = (state.usageOverview ?? fakeUsageOverview)(money, period);
+        const view = withParts((state.usageOverview ?? fakeUsageOverview)(money, period));
         return account ? narrowView(view, account) : view;
       },
       planUsage: async () =>
@@ -5250,6 +5261,7 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         log("reads.markAllThreadsRead", orgId);
         const n = state.unreadThreads ?? 0;
         state.unreadThreads = 0;
+        state.unreadTasks = [];
         return n;
       },
       unreadTasks: async () => structuredClone(state.unreadTasks ?? []),

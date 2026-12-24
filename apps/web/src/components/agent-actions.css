@@ -34,7 +34,7 @@
   align-items: flex-start;
   gap: var(--icon-gap);
   padding: 7px 12px;
-  font-size: 14px;
+  font-size: var(--text-md);
   color: var(--muted);
 }
 /* The icon sits flat on the card, no tile of its own inside it: its box is its 16px glyph, 12px in from the card's
@@ -84,7 +84,7 @@
   font-weight: 600;
 }
 .ag-rc__by {
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--faint);
   overflow-wrap: anywhere;
 }
@@ -137,7 +137,7 @@ a.ag-rcpop__words:hover {
   text-underline-offset: 2px;
 }
 .ag-rcpop__by {
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--faint);
   overflow-wrap: anywhere;
@@ -155,7 +155,7 @@ a.ag-rcpop__words:hover {
   color: var(--agent);
   font: inherit;
   font-weight: 600;
-  font-size: 14px;
+  font-size: var(--text-md);
   text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
@@ -198,7 +198,7 @@ html:not([data-pointer]) .ag-rc__btn:focus-visible {
   gap: 8px;
   min-height: 40px;
   padding: 4px 12px;
-  font-size: 14px;
+  font-size: var(--text-md);
   color: var(--muted);
 }
 .ag-rcg__hd b {
@@ -212,7 +212,7 @@ html:not([data-pointer]) .ag-rc__btn:focus-visible {
   min-height: 38px;
   padding: 3px 12px;
   border-top: 0.5px solid var(--line2);
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   color: var(--ink2);
 }
 .ag-rcg__ic {
@@ -221,7 +221,7 @@ html:not([data-pointer]) .ag-rc__btn:focus-visible {
   color: var(--muted);
 }
 .ag-rcg__it .ag-rc__btn {
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .ag-rcg__it .ag-rc__btn:enabled {
   color: var(--muted);
@@ -298,7 +298,7 @@ html:not([data-pointer]) .ag-fb__more:focus-visible {
 /* The report is the agent's words, as the email carries them: its lines kept, a long word wrapped. */
 .ag-fb__text {
   margin: 0;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   line-height: 20px;
   color: var(--ink2);
   white-space: pre-wrap;
@@ -306,14 +306,14 @@ html:not([data-pointer]) .ag-fb__more:focus-visible {
 }
 .ag-fb__note {
   margin: 6px 0 0;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--faint);
 }
 /* Under a sent report's pill, the report takes the pill's own opened box: its "Ask before sending" starts a line. */
 .rq__details > .ag-fb__more {
   align-self: flex-start;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 
 /* "A Ada trabalha só para João." and the way to João, where the composer goes: an archived thread's note (threads.css). */
@@ -326,7 +326,7 @@ html:not([data-pointer]) .ag-fb__more:focus-visible {
   border-radius: 16px;
   background: var(--sunken);
   box-shadow: var(--sunken-edge, none);
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 /* Words that need more than a row's width beside the button keep the row, and the button goes under them. */

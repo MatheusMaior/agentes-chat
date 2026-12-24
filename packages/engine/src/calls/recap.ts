@@ -48,7 +48,7 @@ Each line of the transcript is "[m:ss] <speaker id> <name>: <words>"; a person's
 The lines come from speech recognition, which mishears names: a word that sounds like one of the names and products listed before the transcript is that one, written as listed.
 Answer in the language most of the call was spoken in.
 Every action item, decision and section has "at": the time in brackets of the transcript line it comes from, copied as it is there ("4:05"). One that no line says is left out.
-- actionItems: every distinct problem, request, idea to build and to-do raised in the call, each its own item even when nobody took it, at most ${RECAP_ITEMS}, each one short and concrete. It says what its line says and no more: never a cause, a failure or a figure nobody spoke of. Something praised, or said to work, is no problem and no item. Two mentions of the same thing are one item. owner is the speaker id ("u1", "a2") of who said they would do it or agreed when asked, else null: null too when the call says the people in it won't act on it themselves (feedback or reports for someone else). due is a date (YYYY-MM-DD) only when one was said ("Friday" is the first one after the call's date), else null.
+- actionItems: every distinct problem, request, idea to build and to-do raised in the call, each its own item even when nobody took it, at most ${RECAP_ITEMS}, each one short and concrete. It says what its line says and no more: never a cause, a failure or a figure nobody spoke of. Something praised, or said to work, is no problem and no item. Two mentions of the same thing are one item. Something said and then taken back ("actually, leave it", "não, esquece"), and something said as a joke, is no item and no decision: read on for how it ended. owner is the speaker id ("u1", "a2") of who said they would do it or agreed when asked, else null: null too when the call says the people in it won't act on it themselves (feedback or reports for someone else). due is a date (YYYY-MM-DD) only when one was said ("Friday" is the first one after the call's date), else null.
 - decisions: what was decided, at most 10, each text one line.
 - sections: the call's parts in order, at most 8, each with a short title and two or three sentences; its at is the line where it starts.
 Never invent anything that wasn't said.`;
@@ -104,7 +104,7 @@ export function callRecapOf(meta: Record<string, unknown> | null | undefined): C
     : null;
 }
 
-/** Who was in the call, by speaker id, with their names. */
+/** Who was in the call, by speaker id, with their names: an agent called again, that didn't come back, spoke all the same. */
 async function rosterOf(db: Database, callId: string) {
   const rows = await db
     .select({
@@ -118,7 +118,12 @@ async function rosterOf(db: Database, callId: string) {
     .from(callParticipants)
     .leftJoin(users, eq(users.id, callParticipants.userId))
     .leftJoin(agents, eq(agents.id, callParticipants.agentId))
-    .where(and(eq(callParticipants.callId, callId), sql`${callParticipants.joinedAt} is not null`))
+    .where(
+      and(
+        eq(callParticipants.callId, callId),
+        sql`(${callParticipants.joinedAt} is not null or exists (select 1 from ${callUtterances} where ${callUtterances.callId} = ${callParticipants.callId} and ${callUtterances.agentId} = ${callParticipants.agentId}))`,
+      ),
+    )
     .orderBy(asc(callParticipants.joinedAt));
   return rows.map((r) => {
     const kind = r.kind;

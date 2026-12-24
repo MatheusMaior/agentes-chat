@@ -234,7 +234,8 @@ export function useRecordingControl(session: CallSession, call: CallView | undef
   };
   const starting = live?.state === "starting";
   return {
-    shown: records === true || live !== null,
+    // Never a guest's to press: what is recorded stays in the direct conversation.
+    shown: !session.guest && (records === true || live !== null),
     label: t(
       starting
         ? "mobile.phoneCall.recording.starting"

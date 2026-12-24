@@ -108,7 +108,7 @@ describe("Sua conta: your plans' limits", () => {
     expect(plan.querySelector(".ac-setrow__lead .ac-brand")?.getAttribute("data-mark")).toBeTruthy();
     expect(plan.querySelector(".ac-setrow__title")?.textContent).toBe("walt@acme.com");
     // Its tightest windows and one bar for the fullest: the line the agents' facts and AI accounts draw.
-    expect(plan.querySelector(".ac-planmeter__line")?.textContent).toBe("semana 40% · 5h 12%");
+    expect(plan.querySelector(".ac-planmeter__line")?.textContent).toBe("semana 40% · 5h 12% usado");
     expect(
       within(plan)
         .getAllByRole("meter")

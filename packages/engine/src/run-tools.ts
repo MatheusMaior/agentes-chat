@@ -10,12 +10,7 @@ import { readableChannelIds } from "./channels";
 import { codeSessionContext } from "./code-sessions";
 import { type CodeSuggestion, codeSuggestionOf } from "./code-suggestions";
 import { isConfidential, threadIsConfidential } from "./confidential";
-import {
-  announceConsultationChange,
-  asksThroughAsker,
-  consultationCardThread,
-  consultationOrigin,
-} from "./consultations";
+import { announceConsultationChange, asksThroughAsker, cardOrigin } from "./consultations";
 import { APPROVAL_PAUSE_NEXT, getChannelCached } from "./context";
 import { NotFoundError } from "./errors";
 import { type MemoryUpdate, publishChannelEvent, publishMessageCreated, takeStepWords } from "./events";
@@ -286,6 +281,8 @@ export type ArtifactLink = {
   title: string;
   /** Only on the pending reply: an attached choice card already asks the person (ADR 0124). */
   waitsForChoice?: true;
+  /** Only on the pending reply: an attached vote waits for people's picks. */
+  waitsForVotes?: true;
   /** A picture's size (`pictureSize`): its card's box before it loads. */
   width?: number;
   height?: number;
@@ -1132,7 +1129,7 @@ export async function postPauseCards(tx: Executor, run: RunRow, requests: PauseR
     !brief &&
     requests.questions.length + requests.secretRequestIds.length > 0 &&
     (run.trigger === "dm" || (await asksThroughAsker(tx, run)))
-      ? await consultationOrigin(tx, run.orgId, run.id)
+      ? await cardOrigin(tx, run.orgId, run.id, run.channelId)
       : null;
   const asked = origin ? { channelId: origin.channelId, threadId: origin.threadId } : home;
   // Several works may ask in the same timeline, out of order. Each card points back to its own request.
@@ -1257,13 +1254,11 @@ export async function postPauseCards(tx: Executor, run: RunRow, requests: PauseR
       ...(approval.why ? { why: approval.why } : {}),
       ...(approval.origin ? { origin: approval.origin } : {}),
     };
-    const to =
-      !brief && approval.channelId !== run.channelId
-        ? {
-            channelId: approval.channelId,
-            threadId: await consultationCardThread(tx, run.orgId, run.id, approval.threadRootId),
-          }
-        : home;
+    const elsewhere = !brief && approval.channelId !== run.channelId;
+    const placed = elsewhere ? await cardOrigin(tx, run.orgId, run.id, run.channelId) : null;
+    const to = elsewhere
+      ? { channelId: approval.channelId, threadId: placed ? placed.threadId : approval.threadRootId }
+      : home;
     // Several requests of the agent in one conversation share one card: this one joins it, live. One that asks again
     // for what is still waiting there gets a card of its own instead, at the bottom: the one to decide is the newest,
     // and the older card says it was replaced by the version below. This run's other requests join that new card.
@@ -1294,6 +1289,7 @@ export async function postPauseCards(tx: Executor, run: RunRow, requests: PauseR
         threadRootId,
         // A routine's approval lives where its card is: decided, announced and listed there.
         ...(brief ? { channelId: home.channelId, threadRootId: home.threadId ?? messageId } : {}),
+        ...(placed?.apart ? { threadRootId: messageId } : {}),
       })
       .where(eq(approvals.id, approval.id))
       .returning();

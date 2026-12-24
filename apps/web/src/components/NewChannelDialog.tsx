@@ -414,7 +414,7 @@ export function NewChannelDialog({
             <PeoplePicker
               label={t(modeKey(org, "newChannel.members"))}
               searchLabel={t("newChannel.membersSearch")}
-              emptyText={(q) => t("newChannel.membersEmpty", { q })}
+              emptyText={(q) => t("common.noMatch", { q })}
               selected={selected}
               onChange={setSelected}
               channel

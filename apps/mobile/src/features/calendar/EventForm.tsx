@@ -1,4 +1,12 @@
-import { type Actor, type CalendarEvent, type SeriesScope, useCalendarAction } from "@agenteschat/client";
+import {
+  type Actor,
+  type CalendarEvent,
+  type Channel,
+  type SeriesScope,
+  useCalendarAction,
+  useChannels,
+  useDms,
+} from "@agenteschat/client";
 import {
   type EventFields,
   eventFields,
@@ -14,11 +22,15 @@ import { errorText } from "@agenteschat/client/lib/errors";
 import { FIELD_LIMITS } from "@agenteschat/client/lib/field-limits";
 import { formatWallTime, toYmd } from "@agenteschat/client/lib/format";
 import { workDuration } from "@agenteschat/client/lib/long-work";
+import { can } from "@agenteschat/client/lib/permissions";
+import { rightHandOf } from "@agenteschat/client/lib/right-hand";
 import { browserTimezone, zoneDisplayName } from "@agenteschat/client/lib/routines";
+import { eventMeeting, LOCATION_MAX } from "@agenteschat/ui/meeting-link";
 import { useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
+import { useOrg } from "@/providers/org";
 import {
   EmptyState,
   GROUPED_ROW,
@@ -26,6 +38,7 @@ import {
   GroupedHeader,
   GroupedList,
   GroupedRow,
+  type IconName,
   PressScale,
   SkeletonList,
   Text,
@@ -34,17 +47,21 @@ import {
   useToast,
 } from "@/ui";
 import { goBack, router } from "@/ui/navigation";
+import { SPACE } from "@/ui/rhythm";
+import { useCallsAvailable, useMeetingWays } from "../calls/queries";
 import { ZoneSheet } from "../me/AccountPage";
 import { HALF_HOURS, nextDays } from "../routines/rule";
 import { chooseAction, NEXT_FIELD, SettingsPage, useUnsavedGuard } from "../settings/parts";
 import { Face } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
-import { useDirectory, useMeId, useOrgId } from "../shared/hooks";
+import { useDirectory, useMeId } from "../shared/hooks";
 import { pickOne } from "../shared/PickerSheet";
 import { successHaptic } from "../shared/parts";
 import { overLimit, TextArea } from "../shared/TextArea";
 import { useListedEvent } from "./EventScreen";
-import { dayOfYmd, isSeries, repeatWord, seriesOf, shortDate } from "./logic";
+import { useCallPlaces } from "./hooks";
+import { KindIcon } from "./KindIcon";
+import { dayOfYmd, isSeries, offersLodi, repeatWord, seriesOf, shortDate, whereText } from "./logic";
 import { closePeoplePick, openPeoplePick, sameActor } from "./people-pick";
 
 const DESCRIPTION_LIMIT = { max: FIELD_LIMITS.eventDescription };
@@ -53,6 +70,8 @@ const BACK = "/calendar";
 const DAYS_AHEAD = 120;
 /** A participant's face, filling the grouped row's leading column. */
 const FACE = GROUPED_ROW.lead;
+/** The icon of where it is held. */
+const ICON = 22;
 
 const daysBetween = (a: string, b: string) =>
   Math.round(((dayOfYmd(b)?.getTime() ?? 0) - (dayOfYmd(a)?.getTime() ?? 0)) / 86_400_000);
@@ -82,7 +101,11 @@ export function EditEventRoute() {
   );
 }
 
-/** Event dates, guests and optional details. Edits and series choices use the same rules as the web. */
+/**
+ * An event's title, when, where and who: a place or a pasted meeting link, or a call held in a channel (on a server
+ * with calls); the rest folded. A Google Meet or Teams link this server can send the coordinator to brings its switch,
+ * off at first. Edits and series choices use the same rules as the web.
+ */
 export function EventForm({ event, day }: { event: CalendarEvent | null; day: Date }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.language;
@@ -91,7 +114,8 @@ export function EventForm({ event, day }: { event: CalendarEvent | null; day: Da
   const titleText = useSystemText("title3");
   const dir = useDirectory();
   const meId = useMeId();
-  const action = useCalendarAction(useOrgId());
+  const { orgId, org } = useOrg();
+  const action = useCalendarAction(orgId);
   // A new event starts on the next half hour of today, or at 09:00 on another day; 30 minutes long.
   const [fields, setFields] = useState(() => {
     const zone = browserTimezone() || (meId && dir.memberById.get(meId)?.timezone) || "UTC";
@@ -103,11 +127,26 @@ export function EventForm({ event, day }: { event: CalendarEvent | null; day: Da
     return eventFields({ start, end: new Date(start.getTime() + 30 * 60_000) }, zone);
   });
   const set = (patch: Partial<EventFields>) => setFields((prev) => ({ ...prev, ...patch }));
-  const { title, location, description, allDay, startDay, endDay, startTime, endTime, people } = fields;
-  const [showLocation, setShowLocation] = useState(Boolean(location));
-  const [showDescription, setShowDescription] = useState(Boolean(description));
+  const { title, location, description, allDay, startDay, endDay, startTime, endTime, people, callIn } = fields;
   const [showZone, setShowZone] = useState(false);
   const rule = eventRule(fields);
+  // Folded unless the event already uses one of them.
+  const [more, setMore] = useState(
+    () => allDay || Boolean(description) || rule.timezone !== (browserTimezone() || rule.timezone),
+  );
+  const meeting = eventMeeting(location);
+  const ways = useMeetingWays(meeting !== null);
+  const calls = useCallsAvailable();
+  const channels = useChannels(orgId).data;
+  const dms = useDms(orgId).data;
+  const placeOf = useCallPlaces();
+  const lodi = rightHandOf(dir.agents);
+  const isLodi = (who: Actor) => who.type === "agent" && who.id === lodi?.id;
+  const lodiIn = people.some(isLodi);
+  const lodiSwitch =
+    lodi && !callIn && offersLodi({ location, allDay, ways, on: lodiIn, maySend: can(org, "bring_agents_out") })
+      ? lodi
+      : null;
   const { duration } = eventRange(fields);
   const ready =
     title.trim().length > 0 && duration > 0 && !overLimit(description, DESCRIPTION_LIMIT) && !action.isPending;
@@ -221,6 +260,27 @@ export function EventForm({ event, day }: { event: CalendarEvent | null; day: Da
     openPeoplePick({ value: people, organizer: event?.createdBy, apply: (people) => set({ people }) });
     router.push("/calendar/people" as never);
   };
+  const pickCall = async () => {
+    const icon = (ch: Channel): IconName => (ch.voice ? "sound" : ch.visibility === "private" ? "lock" : "hash");
+    const picked = await pickOne({
+      title: t("mobile.calendar.callInChannel"),
+      value: callIn,
+      options: [
+        ...(channels ?? [])
+          .filter((ch) => ch.isMember && ch.can?.post !== false)
+          .map((ch) => ({ key: ch.id, label: ch.name, leading: { kind: "icon" as const, name: icon(ch) } })),
+        ...(dms ?? []).map((dm) => ({
+          key: dm.channelId,
+          label: dm.with.name,
+          leading:
+            dm.with.type === "agent"
+              ? { kind: "agent" as const, agentId: dm.with.id }
+              : { kind: "person" as const, userId: dm.with.id },
+        })),
+      ],
+    });
+    if (picked) set({ callIn: picked });
+  };
   const nameOf = (who: Actor) => dir.nameOf(who);
   const zone = rule.timezone;
   const override = event?.seriesId && event.seriesId !== event.id;
@@ -262,12 +322,6 @@ export function EventForm({ event, day }: { event: CalendarEvent | null; day: Da
         </GroupedList>
         <View>
           <GroupedList>
-            <GroupedRow
-              key="allDay"
-              label={t("calendar.form.allDay")}
-              toggle={allDay}
-              onPress={() => set({ allDay: !allDay })}
-            />
             <WhenRow key="start" label={t("mobile.calendar.starts")} chips={startChips} />
             <WhenRow key="end" label={t("mobile.calendar.ends")} chips={endChips} />
             {override ? null : (
@@ -279,13 +333,6 @@ export function EventForm({ event, day }: { event: CalendarEvent | null; day: Da
                 onPress={pickRepeat}
               />
             )}
-            <GroupedRow
-              key="timezone"
-              label={t("recurrence.timezone")}
-              value={zoneDisplayName(zone, locale) ?? zone}
-              menu
-              onPress={() => setShowZone(true)}
-            />
           </GroupedList>
           {duration <= 0 ? (
             <GroupedFooter>{t("calendar.form.timeInvalid")}</GroupedFooter>
@@ -293,68 +340,116 @@ export function EventForm({ event, day }: { event: CalendarEvent | null; day: Da
             <GroupedFooter>{workDuration(t, duration)}</GroupedFooter>
           )}
         </View>
+        <GroupedList>
+          {callIn ? (
+            <GroupedRow
+              key="call"
+              leading={<KindIcon kind="call" size={ICON} />}
+              label={whereText(t, "call", null, placeOf(callIn))}
+              labelLines={2}
+              remove={{
+                label: t("common.removeName", { name: whereText(t, "call", null, placeOf(callIn)) }),
+                onPress: () => set({ callIn: null }),
+              }}
+            />
+          ) : null}
+          {callIn && !location ? null : (
+            <View key="location" style={styles.place}>
+              {meeting ? (
+                <View style={styles.placeMark}>
+                  <KindIcon kind={meeting.platform} size={ICON} />
+                </View>
+              ) : null}
+              <View style={styles.placeField}>
+                <TextArea
+                  value={location}
+                  onChangeText={(location) => set({ location })}
+                  placeholder={t("calendar.form.location")}
+                  accessibilityLabel={t("calendar.form.location")}
+                  multiline={false}
+                  minHeight={48}
+                  maxLength={LOCATION_MAX}
+                  autoCapitalize="none"
+                  style={[styles.inGroup, meeting && styles.afterMark]}
+                  {...NEXT_FIELD}
+                />
+              </View>
+            </View>
+          )}
+          {calls && !callIn && !meeting ? (
+            <GroupedRow
+              key="pickCall"
+              accent
+              label={t("mobile.calendar.callInChannel")}
+              onPress={() => void pickCall()}
+            />
+          ) : null}
+        </GroupedList>
         <View>
           <GroupedHeader>{t("calendar.form.participants")}</GroupedHeader>
           <GroupedList>
-            {people.map((p) => (
-              <GroupedRow
-                key={`${p.type}:${p.id}`}
-                leading={<Face who={p} size={FACE} live={false} />}
-                label={nameOf(p)}
-                {...(p.type === "agent" ? { sub: t("mobile.calendar.agentPrepares") } : {})}
-                remove={{
-                  label: t("common.removeName", { name: nameOf(p) }),
-                  onPress: () => set({ people: people.filter((x) => !sameActor(x, p)) }),
-                }}
-              />
-            ))}
+            {people
+              .filter((p) => !lodiSwitch || !isLodi(p))
+              .map((p) => (
+                <GroupedRow
+                  key={`${p.type}:${p.id}`}
+                  leading={<Face who={p} size={FACE} live={false} />}
+                  label={nameOf(p)}
+                  remove={{
+                    label: t("common.removeName", { name: nameOf(p) }),
+                    onPress: () => set({ people: people.filter((x) => !sameActor(x, p)) }),
+                  }}
+                />
+              ))}
             <GroupedRow key="add" accent label={t("mobile.calendar.addPeople")} onPress={addPeople} />
+            {lodiSwitch ? (
+              <GroupedRow
+                key="lodi"
+                leading={<Face who={{ type: "agent", id: lodiSwitch.id }} size={FACE} live={false} />}
+                label={t("mobile.calendar.lodiJoins", { name: lodiSwitch.name })}
+                toggle={lodiIn}
+                onPress={() =>
+                  set({
+                    people: lodiIn
+                      ? people.filter((p) => !isLodi(p))
+                      : [...people, { type: "agent", id: lodiSwitch.id }],
+                  })
+                }
+              />
+            ) : null}
           </GroupedList>
         </View>
-        <GroupedList>
-          {showLocation ? (
-            <TextArea
-              key="location"
-              value={location}
-              onChangeText={(location) => set({ location })}
-              placeholder={t("calendar.form.location")}
-              accessibilityLabel={t("calendar.form.location")}
-              autoFocus={!event?.location}
-              multiline={false}
-              minHeight={48}
-              maxLength={300}
-              style={styles.inGroup}
-              {...NEXT_FIELD}
-            />
-          ) : (
+        {more ? (
+          <GroupedList>
             <GroupedRow
-              key="addLocation"
-              accent
-              label={t("calendar.form.addLocation")}
-              onPress={() => setShowLocation(true)}
+              key="allDay"
+              label={t("calendar.form.allDay")}
+              toggle={allDay}
+              onPress={() => set({ allDay: !allDay })}
             />
-          )}
-          {showDescription ? (
+            <GroupedRow
+              key="timezone"
+              label={t("recurrence.timezone")}
+              value={zoneDisplayName(zone, locale) ?? zone}
+              menu
+              onPress={() => setShowZone(true)}
+            />
             <TextArea
               key="description"
               value={description}
               onChangeText={(description) => set({ description })}
               placeholder={t("calendar.form.description")}
               accessibilityLabel={t("calendar.form.description")}
-              autoFocus={!event?.description}
               minHeight={96}
               limit={DESCRIPTION_LIMIT}
               style={styles.inGroup}
             />
-          ) : (
-            <GroupedRow
-              key="addDescription"
-              accent
-              label={t("calendar.form.addDescription")}
-              onPress={() => setShowDescription(true)}
-            />
-          )}
-        </GroupedList>
+          </GroupedList>
+        ) : (
+          <GroupedList>
+            <GroupedRow key="more" accent label={t("common.more")} onPress={() => setMore(true)} />
+          </GroupedList>
+        )}
       </View>
       <ZoneSheet
         open={showZone}
@@ -411,7 +506,12 @@ function WhenRow({ label, chips }: { label: string; chips: readonly WhenChip[] }
 
 const styles = StyleSheet.create({
   // Under the page's own 4 pt top: the groups 8 under the bar, 12 apart.
-  fields: { paddingTop: 4, gap: 12 },
+  fields: { paddingTop: SPACE[1], gap: SPACE[3] },
+  // The mark of the service a pasted link opens, before the field: the rows' own side.
+  place: { flexDirection: "row", alignItems: "center" },
+  placeField: { flex: 1, minWidth: 0 },
+  placeMark: { paddingStart: GROUPED_ROW.padX },
+  afterMark: { paddingStart: SPACE[3] },
   // A field as a row of its group: the row's own sides, no border, fill or corners of its own.
   inGroup: { borderRadius: 0, borderWidth: 0, backgroundColor: "transparent", paddingHorizontal: GROUPED_ROW.padX },
   // A row's height and sides, the chips at its end.

@@ -62,11 +62,14 @@ export interface ImageModelInfo {
   price: ImagePrice;
   /** The day its price was read on the maker's page (prices change often; each call is priced at its time). */
   pricedAt: string;
+  /**
+   * Its maker's announced retirement: the day it stops answering, and the catalog id that replaces it here. It stays
+   * selectable until then; a stored selection of a retired id maps through `currentImageModelId`.
+   */
+  deprecated?: { on: string; replacement?: string };
 }
 
 const ALL_ASPECTS = IMAGE_ASPECTS;
-/** GPT Image's three fixed sizes (`gpt-image-1-mini`): square, landscape, portrait. */
-const THREE_ASPECTS: readonly ImageAspect[] = ["1:1", "3:2", "2:3"];
 const usd = (value: number) => Math.round(value * 1e9);
 /** USD per million tokens, as nano-USD per token. */
 const perMillion = (value: number) => Math.round(value * 1000);
@@ -75,6 +78,10 @@ const perMillion = (value: number) => Math.round(value * 1000);
  * Image models by id, the default first: a workspace's default is the first one it has a key for (ADR 0197). Prices
  * from each maker's page on 2026-11-17: Gemini per picture by size, OpenAI per token (GPT Image), OpenRouter as it
  * reports each call. Update the table when prices change: usage rows keep the cost of their time.
+ *
+ * OpenAI retired `gpt-image-1-mini` on 2026-12-01: it left the table, and a stored selection maps through
+ * `currentImageModelId` to GPT Image 2.5 Flare, which stands first for OpenAI. `gpt-image-2` (direct and OpenRouter)
+ * retires on 2027-02-10: it is marked deprecated so its transition happens before then.
  */
 export const IMAGE_CATALOG: Record<string, ImageModelInfo> = {
   "gemini-nano-banana-2.1": {
@@ -125,42 +132,6 @@ export const IMAGE_CATALOG: Record<string, ImageModelInfo> = {
     price: { per: "image", bySize: { "1K": usd(0.0336) } },
     pricedAt: "2026-11-17",
   },
-  "gpt-image-2": {
-    provider: "openai",
-    label: "GPT Image 2",
-    apiModel: "gpt-image-2",
-    aspects: ALL_ASPECTS,
-    sizes: ["1K"],
-    maxCount: MAX_IMAGES_PER_REQUEST,
-    perCall: MAX_IMAGES_PER_REQUEST,
-    refs: true,
-    price: {
-      per: "token",
-      textInput: perMillion(5),
-      imageInput: perMillion(8),
-      output: perMillion(30),
-      worstOutputTokens: 8000,
-    },
-    pricedAt: "2026-11-17",
-  },
-  "gpt-image-1-mini": {
-    provider: "openai",
-    label: "GPT Image 1 Mini",
-    apiModel: "gpt-image-1-mini",
-    aspects: THREE_ASPECTS,
-    sizes: ["1K"],
-    maxCount: MAX_IMAGES_PER_REQUEST,
-    perCall: MAX_IMAGES_PER_REQUEST,
-    refs: true,
-    price: {
-      per: "token",
-      textInput: perMillion(2),
-      imageInput: perMillion(2.5),
-      output: perMillion(8),
-      worstOutputTokens: 8000,
-    },
-    pricedAt: "2026-11-17",
-  },
   "gpt-image-2.5-flare": {
     provider: "openai",
     label: "GPT Image 2.5 Flare",
@@ -178,6 +149,25 @@ export const IMAGE_CATALOG: Record<string, ImageModelInfo> = {
       worstOutputTokens: 8000,
     },
     pricedAt: "2026-11-17",
+  },
+  "gpt-image-2": {
+    provider: "openai",
+    label: "GPT Image 2",
+    apiModel: "gpt-image-2",
+    aspects: ALL_ASPECTS,
+    sizes: ["1K"],
+    maxCount: MAX_IMAGES_PER_REQUEST,
+    perCall: MAX_IMAGES_PER_REQUEST,
+    refs: true,
+    price: {
+      per: "token",
+      textInput: perMillion(5),
+      imageInput: perMillion(8),
+      output: perMillion(30),
+      worstOutputTokens: 8000,
+    },
+    pricedAt: "2026-11-17",
+    deprecated: { on: "2027-02-10", replacement: "gpt-image-2.5-flare" },
   },
   "openrouter:google/gemini-2.5-flash-image": {
     provider: "openrouter",
@@ -219,6 +209,7 @@ export const IMAGE_CATALOG: Record<string, ImageModelInfo> = {
     refs: true,
     price: { per: "reported", typical: usd(0.06), worst: usd(0.3) },
     pricedAt: "2026-11-17",
+    deprecated: { on: "2027-02-10" },
   },
   "openrouter:bytedance-seed/seedream-4.5": {
     provider: "openrouter",
@@ -233,6 +224,8 @@ export const IMAGE_CATALOG: Record<string, ImageModelInfo> = {
     pricedAt: "2026-11-17",
   },
 };
+
+export { currentImageModelId, RETIRED_IMAGE_MODELS } from "./image-retirements";
 
 /** A workspace endpoint's image model (ADR 0146): `custom:<credentialId>:<model>`. */
 const CUSTOM_IMAGE_ID = /^custom:([0-9a-f-]{36}):(.+)$/;

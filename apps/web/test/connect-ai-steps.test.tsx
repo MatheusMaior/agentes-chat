@@ -333,7 +333,7 @@ describe("Conectar uma IA: which AI, then its own steps", () => {
     };
     expect(await shown("open")).toEqual(["OpenAI", "OpenRouter"]);
     expect(await shown("nada disso")).toEqual([]);
-    expect(screen().getByText("Nenhum provedor encontrado")).toBeTruthy();
+    expect(screen().getByText(/^Nada encontrado com/)).toBeTruthy();
     await shown("kimi");
     await act(async () => fireEvent.keyDown(field, { key: "Enter" }));
     await settle(4);

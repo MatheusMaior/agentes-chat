@@ -14,7 +14,7 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {};
 export const Colors: Story = {
   render: () => (
-    <div style={{ display: "flex", gap: 8 }}>
+    <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
       {["sky", "indigo", "violet", "rose", "amber", "green", "teal", "graphite"].map((c) => (
         <AppMark key={c} color={c} name={c} />
       ))}

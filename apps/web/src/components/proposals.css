@@ -16,7 +16,7 @@
 }
 /* A MediaRow: the face, the name and how it ended on one line, what changes under them. */
 .proposal-row {
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   line-height: 20px;
 }
 /* Undo is a ghost as tall as a small control: the name's line is as tall as it, so the row keeps as much room above it
@@ -28,11 +28,11 @@
   color: var(--ink-muted);
 }
 .proposal-row__status {
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--ink-muted);
 }
 .proposal-change {
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   line-height: 20px;
   color: var(--ink-muted);
   overflow-wrap: anywhere;

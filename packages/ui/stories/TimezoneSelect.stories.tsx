@@ -15,7 +15,6 @@ const labels: TimezoneSelectLabels = {
     Antarctica: "Antarctica",
     Other: "Other",
   },
-  noResults: "No time zone found",
   list: "Time zones",
 };
 
@@ -32,7 +31,7 @@ const meta = {
   },
   decorators: [
     (Story) => (
-      <div style={{ width: 320, minHeight: 420 }}>
+      <div style={{ width: 320, maxWidth: "100%", minHeight: 420 }}>
         <Story />
       </div>
     ),
@@ -56,7 +55,7 @@ export const LongName: Story = {
   },
   decorators: [
     (Story) => (
-      <div style={{ width: 220 }}>
+      <div style={{ width: 220, maxWidth: "100%" }}>
         <Story />
       </div>
     ),
@@ -80,6 +79,6 @@ export const NoResults: Story = {
   play: async ({ canvasElement }) => {
     await userEvent.click(within(canvasElement).getByRole("combobox"));
     await userEvent.keyboard("zzzzzz");
-    await expect(await within(document.body).findByText("No time zone found")).toBeVisible();
+    await expect(await within(document.body).findByText(/zzzzzz/)).toBeVisible();
   },
 };

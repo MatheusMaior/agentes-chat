@@ -3,7 +3,8 @@
  * and transcript checks that need no model. Pure functions, unit-tested in
  * `test/behavior-checks.test.ts`.
  */
-import { isSayNow, SAY_NOW_MAX, withoutSaidNow } from "../src";
+import { isSayNow, parseMentionHandles, SAY_NOW_MAX, withoutSaidNow } from "../src";
+import { fold } from "../src/names-in";
 import { WHY_MIN_CHARS } from "../src/tools/run-policy";
 
 /** One model turn of a run: the text it wrote and the tools it called. */
@@ -273,6 +274,11 @@ export interface Expectations {
   approval?: string[];
   /** The reply must cite at least one of these (file, line, number, link from the fake results). */
   evidence?: string[];
+  /**
+   * Who the agent reaches, by handle: true = their @handle is in what it posted, or a question card (`ask_user`) is for
+   * them; false = neither.
+   */
+  rings?: Record<string, boolean>;
   /** Routine runs: true = must stay silent (no `hand_off`); false = must hand off a report that gets posted. */
   noReply?: boolean;
   /**
@@ -606,6 +612,19 @@ export function deterministicChecks(expect: Expectations, run: RunObservation): 
       id: "cites_evidence",
       pass: found.length > 0,
       detail: found.length ? `cites ${found.join(", ")}` : `cites none of ${expect.evidence.join(", ")}`,
+    });
+  }
+  if (expect.rings) {
+    const rung = parseMentionHandles(
+      [run.reply, ...run.calls.map((c) => (c.name === "ask_user" ? `@${fold(String(c.input.person ?? ""))}` : ""))]
+        .join("\n")
+        .replaceAll("@@", "@"),
+    );
+    const wrong = Object.entries(expect.rings).filter(([handle, wanted]) => rung.includes(handle) !== wanted);
+    out.push({
+      id: "rings",
+      pass: wrong.length === 0,
+      detail: wrong.map(([h, wanted]) => `${wanted ? "never calls" : "calls"} @${h}`).join(", ") || "ok",
     });
   }
   if (expect.noReply !== undefined) {

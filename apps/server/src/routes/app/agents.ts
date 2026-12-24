@@ -85,6 +85,7 @@ import {
   speakerOf,
   summaryModelReady,
   TEAM_TEMPLATES,
+  tellPace,
   unarchiveAgent,
   undoTeam,
   updateAgentGroup,
@@ -97,6 +98,7 @@ import { contextWindowOf, nanoUsdToUsd, pricesAt, usdToNanoUsd } from "@agentesc
 import { learnedPlanModels } from "@agenteschat/providers/plans";
 import { isCameraScene } from "@agenteschat/ui/camera/catalog";
 import { createRoute, z } from "@hono/zod-openapi";
+import { CallPace } from "./call-schemas";
 import {
   type AppDeps,
   aiCheckOf,
@@ -254,6 +256,10 @@ const AgentFields = z.object({
   }),
   callLook: z.enum(["calm", "natural", "expressive"]).optional().openapi({
     description: "How lively its face is in calls (ADR 0298). Who edits its instructions may change it.",
+  }),
+  callPace: CallPace.optional().openapi({
+    description:
+      "How fast it speaks in calls (ADR 0298). A call it is in now hears it from its next sentence. Who edits its instructions may change it.",
   }),
   cameraScene: z.string().max(64).refine(isCameraScene, "Not a camera room").nullable().optional().openapi({
     description:
@@ -1796,6 +1802,8 @@ export function agentRoutes(deps: AppDeps) {
         editors,
         appearance,
       });
+      const calls = deps.extras?.calls;
+      if (calls && rest.callPace) await tellPace(calls, { orgId, agentId, pace: rest.callPace });
       // Its computer shows its name and look (the desktop app, ADR 0036) and names its folder by its handle, and a new
       // owner may take its plan away.
       if (

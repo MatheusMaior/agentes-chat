@@ -4,8 +4,9 @@ import { ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
 import { formatTime } from "@agenteschat/client/lib/format";
 import { edit, optimistic } from "@agenteschat/client/lib/optimistic";
 import { siteHost } from "@agenteschat/client/lib/secret-requests";
-import { Button } from "@agenteschat/ui";
+import { Button, Dialog, DialogFooter } from "@agenteschat/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { useDirectory } from "@/hooks/useDirectory";
@@ -46,6 +47,7 @@ export function AgentSecretsList({ agent, editable }: { agent: Agent; editable: 
       toast.show(t("agentSecrets.removeFailed"), "error");
     },
   });
+  const [removing, setRemoving] = useState<AgentSecret | null>(null);
   // Nothing to show until someone gave it a secret (the agent asks in the chat when it needs one).
   if (!canManage || !list.data || list.data.length === 0) return null;
   const secrets = list.data;
@@ -79,7 +81,7 @@ export function AgentSecretsList({ agent, editable }: { agent: Agent; editable: 
                 variant="ghost"
                 icon="trash"
                 aria-label={t("agentSecrets.removeLabel", { name: s.label })}
-                onClick={() => remove.mutate(s)}
+                onClick={() => setRemoving(s)}
               >
                 {t("agentSecrets.remove")}
               </Button>
@@ -87,6 +89,29 @@ export function AgentSecretsList({ agent, editable }: { agent: Agent; editable: 
           ))}
         </ul>
       </div>
+      {removing && (
+        <Dialog
+          open
+          onOpenChange={(o) => !o && setRemoving(null)}
+          title={t("agentSecrets.removeTitle", { name: removing.label })}
+          description={t("common.cantUndo")}
+          closeLabel={t("common.close")}
+          size="sm"
+        >
+          <DialogFooter>
+            <Button onClick={() => setRemoving(null)}>{t("common.cancel")}</Button>
+            <Button
+              variant="danger"
+              onClick={() => {
+                remove.mutate(removing);
+                setRemoving(null);
+              }}
+            >
+              {t("agentSecrets.remove")}
+            </Button>
+          </DialogFooter>
+        </Dialog>
+      )}
     </section>
   );
 }

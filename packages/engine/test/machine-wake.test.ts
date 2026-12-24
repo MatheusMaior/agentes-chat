@@ -10,6 +10,7 @@ import {
   createRoutine,
   deleteRoutine,
   enableOperatorEvents,
+  executeRun,
   INTENT_WAKE_EVERY_MS,
   INTENT_WAKES_PER_HOUR,
   insertMessageWithRuns,
@@ -24,13 +25,17 @@ import {
   MOVING_SHOWN_MS,
   machineActivity,
   maintenancePhrase,
+  noteWakeIntent,
+  openDm,
   operatorMachines,
   platformRecovering,
   pollDeviceToken,
   postPersonMessage,
+  RIGHT_HAND,
   type RouterStrategy,
   requireAwakeForPerson,
   resetIntentWakes,
+  resetWakeIntents,
   revokeManagedMachine,
   routeMessage,
   setMachineEgressWaiting,
@@ -53,7 +58,7 @@ import {
   wakeOverdue,
   wantMachine,
 } from "../src";
-import { type Fixture, setup } from "./fixtures";
+import { addMember, type Fixture, setup } from "./fixtures";
 import { pairMachine } from "./machine-fixtures";
 import { until } from "./stream-fixtures";
 
@@ -67,6 +72,7 @@ let hub: MachineHub | null = null;
 afterEach(async () => {
   enableOperatorEvents(false);
   resetIntentWakes();
+  resetWakeIntents();
   await hub?.stop();
   hub = null;
   const current = f;
@@ -1013,6 +1019,73 @@ describe("a run wakes its computer as it is written (WAKE_AT_RUN_START)", () => 
     expect((await machineRow(machineId)).wakeWantedAt).not.toBeNull();
   });
 
+  test("a run nothing asked for as it was written asks as it is picked up", async () => {
+    const machineId = await asleepUnderDev();
+    await post("@dev oi");
+    const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.agentId, f.agent.id));
+    expect(await wakeEvents()).toEqual([]);
+    setWakeAtRunStart(true);
+    // No hub and no Claude Code here: nothing asks later, where the run lines up for the computer, and its turn fails.
+    await executeRun(f.jobDeps, run?.id as string, { finalAttempt: false }).catch(() => {});
+    await until(async () => (await wakeEvents()).length > 0, "the wake asked at the claim");
+    expect(await wakeEvents()).toEqual(asked(machineId));
+  });
+
+  test("one picked up again (it has its context) asks only where it lines up", async () => {
+    await asleepUnderDev();
+    await post("@dev oi");
+    const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.agentId, f.agent.id));
+    await f.db
+      .update(schema.agentRuns)
+      .set({ transcript: { messages: [] } as never })
+      .where(eq(schema.agentRuns.id, run?.id as string));
+    setWakeAtRunStart(true);
+    await executeRun(f.jobDeps, run?.id as string, { finalAttempt: false }).catch(() => {});
+    expect(await wakeEvents()).toEqual([]);
+  });
+
+  test("the right hand's: the computer where the plan that thinks for the person is signed in", async () => {
+    f = await setup({ rightHand: true });
+    enableOperatorEvents();
+    const { machineId } = await managedComputer();
+    const accountId = crypto.randomUUID();
+    await f.db.insert(schema.machineAccounts).values({
+      id: accountId,
+      orgId: f.org.id,
+      machineId,
+      kind: "claude_code",
+      label: "plan",
+      status: "active",
+      createdBy: f.owner.id,
+      useMode: "owner",
+    });
+    const [lodi] = await f.db
+      .update(schema.agents)
+      .set({ brain: "claude_code", brainAccountId: accountId })
+      .where(eq(schema.agents.builtin, RIGHT_HAND))
+      .returning();
+    expect(lodi?.machineId).toBeNull();
+    await setMachineStandby(deps(), f.org.id, machineId, true);
+    setWakeAtRunStart(true);
+    // Not for someone its plan doesn't serve: that run is refused.
+    const bia = await addMember(f.db, f.org.id, "member", "bia");
+    const hers = await openDm(f.db, bia.id, f.org.id, { agentId: lodi?.id as string });
+    const said = await postPersonMessage(deps(), bia.id, f.org.id, hers.id, { body: "oi" });
+    const [refused] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.triggerMessageId, said.id));
+    await wakeForRuns(f.db, f.org.id, said.id, [{ id: refused?.id as string, agentId: lodi?.id as string }]);
+    expect(await wakeEvents()).toEqual([]);
+    const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: lodi?.id as string });
+    await postPersonMessage(deps(), f.owner.id, f.org.id, dm.id, { body: "oi" });
+    await until(async () => (await wakeEvents()).length > 0, "the wake asked at the post");
+    expect(await wakeEvents()).toEqual(asked(machineId));
+    // Opening its conversation is a sign for that computer as well.
+    const woken: string[] = [];
+    const machines = { status: async () => null, wake: async (id: string) => void woken.push(id) };
+    const where = { orgId: f.org.id, userId: f.owner.id, channelId: dm.id };
+    expect(await noteWakeIntent({ db: f.db, machines }, "open", where)).toEqual([machineId]);
+    expect(woken).toEqual([machineId]);
+  });
+
   test("the router's pick asks for it too", async () => {
     const machineId = await asleepUnderDev();
     setWakeAtRunStart(true);
@@ -1044,21 +1117,23 @@ describe("a run wakes its computer as it is written (WAKE_AT_RUN_START)", () => 
     setWakeAtRunStart(true);
     const brain = (value: string) =>
       f.db.update(schema.agents).set({ brain: value }).where(eq(schema.agents.id, f.agent.id));
+    const wake = () =>
+      wakeForRuns(f.db, f.org.id, crypto.randomUUID(), [{ id: crypto.randomUUID(), agentId: f.agent.id }]);
 
     await brain("model");
-    await wakeForRuns(f.db, f.org.id, [f.agent.id]);
+    await wake();
     await brain("claude_code");
     await f.db.update(schema.agents).set({ operatorHoldAt: new Date() }).where(eq(schema.agents.id, f.agent.id));
-    await wakeForRuns(f.db, f.org.id, [f.agent.id]);
+    await wake();
     await f.db.update(schema.agents).set({ operatorHoldAt: null }).where(eq(schema.agents.id, f.agent.id));
     await f.db.update(schema.organizations).set({ standing: "hold" }).where(eq(schema.organizations.id, f.org.id));
-    await wakeForRuns(f.db, f.org.id, [f.agent.id]);
+    await wake();
     expect(await wakeEvents()).toEqual([]);
     expect((await machineRow(machineId)).wakeWantedAt).toBeNull();
 
     // The same agent, free to work: asked.
     await f.db.update(schema.organizations).set({ standing: "active" }).where(eq(schema.organizations.id, f.org.id));
-    await wakeForRuns(f.db, f.org.id, [f.agent.id]);
+    await wake();
     expect(await wakeEvents()).toEqual(asked(machineId));
   });
 });

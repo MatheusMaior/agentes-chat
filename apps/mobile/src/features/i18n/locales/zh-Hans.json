@@ -359,7 +359,6 @@
     "switchAgents": "智能体",
     "switchChannels": "频道",
     "switchPeople": "成员",
-    "switchNone": "没有这个名称的对话。",
     "switchWorking": "工作中",
     "join": "加入频道",
     "sending": "正在发送…",
@@ -944,7 +943,6 @@
     "filter": {
       "all": "全部"
     },
-    "nothing": "没有找到“{{q}}”的结果。",
     "filters": "筛选",
     "filterWord": {
       "from": "来自",
@@ -1147,8 +1145,7 @@
       "search": "搜索城市或时区",
       "useOrg": "使用工作区的时区",
       "suggested": "推荐",
-      "all": "全部",
-      "none": "没有这个名称的时区"
+      "all": "全部"
     }
   },
   "delete": {
@@ -1233,7 +1230,6 @@
     "viewList": "列表",
     "viewBoard": "看板",
     "search": "搜索任务",
-    "noMatch": "没有这个名称的任务。",
     "list": {
       "mine": "给你的",
       "in_progress": "进行中",
@@ -1353,7 +1349,6 @@
     "all": "全部",
     "recent": "刚学到的",
     "mostUsed": "最常用",
-    "noMatch": "没有相关的记忆。",
     "gone": "这条记忆已不存在。",
     "of": "{{name}} 的记忆",
     "uses_other": "已使用 {{count}} 次",
@@ -1418,30 +1413,31 @@
   },
   "calendar": {
     "proposalBy": "{{name}} 的提议",
+    "withNames": "参与者：{{names}}",
     "confirm": "确认",
-    "due": "截止",
+    "tomorrow": "明天",
+    "earlier": "今天早些时候",
+    "line": "{{what}}，{{more}}",
+    "event": "活动",
+    "call": "通话",
+    "callIn": "在{{place}}通话",
+    "callWith": "与{{name}}通话",
+    "taskDue": "任务截止",
     "allDay": "全天",
-    "until": "到 {{time}}",
+    "areIn_other": "{{names}}正在通话",
+    "lodiJoins": "{{name}}参加",
+    "callInChannel": "在频道中通话",
     "nothingThatDay": "没有安排。",
-    "after": "之后",
-    "showWeek": "只显示本周",
-    "showMonth": "显示整月",
-    "day": "日期",
-    "time": "时间",
     "repeats": "重复",
     "going": "你参加吗？",
-    "participantsCount": "参与者 · {{count}}",
     "timeRange": "{{from}} 至 {{to}}",
     "dayRange": "{{from}} 至 {{to}}",
     "noAnswer": "尚未回复",
-    "agentPrepares": "会在开始前准备摘要",
     "task": "任务",
     "conversation": "对话",
-    "deleteEvent": "删除活动",
     "deleteAsk": "删除此活动？",
     "starts": "开始",
     "ends": "结束",
-    "noRepeat": "不重复",
     "addPeople": "添加人员或智能体"
   },
   "coding": {
@@ -2044,7 +2040,6 @@
     "search": "搜索或粘贴地址",
     "connected": "已连接",
     "seeAll": "查看全部",
-    "noResults": "没有这个名称的应用。试试它的地址。",
     "soon": "即将推出",
     "adminsOnly": "只有 {{org}} 的管理员可以连接应用。请联系其中一位。",
     "adminsOnlyPersonal": "只有管理这个工作区的人可以连接应用。请联系对方。",
@@ -2086,7 +2081,6 @@
       "canTitle": "智能体能用它做什么",
       "address": "地址"
     },
-    "fromAgent": "连接应用",
     "githubApp": {
       "createInBrowser": "在浏览器中创建"
     },
@@ -2293,7 +2287,6 @@
     "down": "下移 {{name}}",
     "orderChanged": "你移动时角色列表发生了变化。请重新加载后再试。",
     "none": "还没有角色。创建一个，给部分成员更多权限。",
-    "noMatch": "没有与“{{q}}”匹配的角色。",
     "tooMany": "这个工作区已有 100 个角色。删除一个才能创建新的。",
     "loadFailed": "无法加载角色。{{cause}}",
     "nobody": "无人",
@@ -2336,7 +2329,6 @@
     "everyoneCan": "所有人都可以",
     "only": "仅 {{names}}",
     "notHeld": "你没有此权限。",
-    "noPermissionMatch": "没有与“{{q}}”匹配的权限。",
     "advanced": "高级",
     "peopleOnly": "角色适用于成员。每个智能体有自己的权限，在其页面上。",
     "nowAbove": "这个角色现在比你的高。只有更高级别的人才能修改。",
@@ -2391,7 +2383,6 @@
       "openAllText": "全部历史将向工作区开放。",
       "admin": "有了管理员，拥有 {{name}} 的人可以看到所有频道。",
       "onlyGeneral": "目前只有 #general。",
-      "noMatch": "没有与“{{q}}”匹配的频道。",
       "ungrouped": "频道",
       "whoSees": "谁能看到",
       "invited": "仅被添加的人",
@@ -2429,7 +2420,6 @@
   "vault": {
     "newItem": "新建项目",
     "search": "搜索 Vault",
-    "noResults": "没有与“{{q}}”匹配的内容。",
     "missing": "已丢失",
     "usedAt": "{{when}}使用过",
     "neverUsed": "尚未使用",
@@ -2707,7 +2697,6 @@
     },
     "agentPick": {
       "search": "搜索智能体",
-      "noMatch": "没有这个名称或角色的智能体。",
       "note": "每个智能体只读取它有权访问的应用。",
       "reads": "读取 {{apps}}",
       "noApps": "没有已连接的应用"
@@ -2850,7 +2839,7 @@
       "text": "连接一个应用，然后在这里设置每个智能体的权限。",
       "viewerTitle": "每个智能体的权限会显示在这里",
       "viewerText": "管理应用的人会连接第一个应用。",
-      "action": "连接应用"
+      "action": "添加应用"
     },
     "board": {
       "title": "在一个看板上查看重点",
@@ -3221,7 +3210,6 @@
       "thinking": "正在思考",
       "working": "工作中",
       "ringing": "正在呼叫",
-      "joining": "{{name}} 马上加入",
       "sharing": "正在共享屏幕"
     },
     "watchScreen": "查看{{name}}的屏幕",

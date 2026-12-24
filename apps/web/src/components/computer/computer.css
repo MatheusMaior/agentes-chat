@@ -18,7 +18,7 @@
   flex-direction: column;
 }
 .cmp-entry__t b {
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 600;
 }
 /* The computer's line under its row's title (How it works), its icon (a pause, a clock) on the first line's capitals. */
@@ -78,13 +78,13 @@
   --cmp-line: 22px;
 }
 /* A tablet: in control the line under the screen holds the Keyboard button, a small button, so it is that tall. */
-@media (pointer: coarse) and (min-width: 721px) {
+@media (pointer: coarse) and (min-width: 761px) {
   .ac-dialog.cmp-dialog {
     --cmp-line: var(--control-h-sm);
   }
 }
 /* The desktop app: its title bar is the page's own top 40 px, so the window centres in the work area under it. */
-@media (min-width: 721px) {
+@media (min-width: 761px) {
   html[data-desktop] .ac-dialog.cmp-dialog:not(.is-full) {
     --cmp-bar: var(--titlebar-h);
     top: calc(50% + var(--titlebar-h) / 2);
@@ -105,7 +105,7 @@
   display: none;
 }
 /* A tablet's taller line: the steps on its middle, as the line's words are (desktop.css). */
-@media (min-width: 721px) {
+@media (min-width: 761px) {
   .cmp-body:has(> .dsk) > .cmp-steps-row > .cmp-steps {
     margin-top: calc((var(--cmp-line) - 22px) / 2);
   }
@@ -118,7 +118,7 @@
  * step comes before its first frame, and a line that came with it would move the closed card. The steps come back
  * with the page.
  */
-@media (min-width: 721px) {
+@media (min-width: 761px) {
   .cmp-body:has(> .brw-ac.is-surface) > .cmp-steps-row {
     height: calc(var(--control-h-lg) + 8px);
   }
@@ -651,11 +651,11 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
 }
 .cmp-banner__t span {
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 /* Its button beside words that wrap (a request's whole ask): on their first line, not the middle of the lines. The
    words start as far down as the small button (32) centres a line, so their first runs through its middle. */
@@ -678,7 +678,7 @@
   align-items: center;
   gap: 6px;
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--ink2);
   font-weight: 600;
 }
@@ -692,7 +692,7 @@
   overflow: hidden;
   list-style: none;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 /* The automatic verification's line takes the steps' place: one line, no card padding. */
 .cmp-steps > .brw-captcha {
@@ -775,7 +775,7 @@
  * steps, a banner), and the box and its line sit in the sheet's middle as one block, so a cover with the screen's line
  * under it holds the place the screen opens in.
  */
-@media (max-width: 720px) {
+@media (max-width: 760px) {
   .ac-dialog.cmp-dialog {
     top: 0;
     left: 0;
@@ -893,7 +893,7 @@
   }
 }
 /* A phone held upright: what programs there can see takes two lines under the screen, and its line keeps their room. */
-@media (max-width: 480px) {
+@media (max-width: 640px) {
   .ac-dialog.cmp-dialog {
     --cmp-line: 44px;
   }
@@ -902,12 +902,12 @@
  * The phone's keyboard up (the screen's field or the note has the focus): the screen rises to the sheet's top, over it.
  * Its share of the room glides, not a bound: it rests at its share, under any bound, which a glide would reach early.
  */
-@media (max-width: 720px) and (pointer: coarse) {
+@media (max-width: 760px) and (pointer: coarse) {
   .cmp-dialog > .cmp-body:has(:is(.dsk-keys, .brw-ac__note):focus)::before {
     flex-grow: 0;
   }
 }
-@media (max-width: 720px) and (prefers-reduced-motion: no-preference) {
+@media (max-width: 760px) and (prefers-reduced-motion: no-preference) {
   .cmp-body::before {
     transition: flex-grow 0.2s var(--out);
   }

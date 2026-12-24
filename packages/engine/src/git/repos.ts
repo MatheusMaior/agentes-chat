@@ -423,14 +423,14 @@ export function codePrompt(input: {
     const start = `Read it freely; to change code, create a branch agentes/${input.handle}/<topic> there, push it (git push -u origin agentes/${input.handle}/<topic>)`;
     lines.push(
       onlyGitHub(hosts)
-        ? `${start} and open a PR with open_pull_request. Delete branches with delete_branches; to push to someone else's branch, ask with request_branch_push first.`
+        ? `${start} and open a PR with open_pull_request. Delete branches with delete_branches; to push to someone else's branch, ask with request_branch_push first, unless you never ask: then just push.`
         : `${start} and open a pull or merge request with the tool of the repository's host (${each(hosts, (h) =>
             GIT_HOSTS[h].openPullRequest
               ? gitToolName(h, "open_pull_request")
               : "give the person the link the server prints after the push",
           ).join(
             "; ",
-          )}). Deleting branches (${each(hosts, (h) => (GIT_HOSTS[h].deleteBranch ? gitToolName(h, "delete_branches") : null)).join("; ")}) and pushing to someone else's branch (${each(hosts, (h) => gitToolName(h, "request_branch_push")).join("; ")}) are asked for with the host's tool first.`,
+          )}). Deleting branches (${each(hosts, (h) => (GIT_HOSTS[h].deleteBranch ? gitToolName(h, "delete_branches") : null)).join("; ")}) and pushing to someone else's branch (${each(hosts, (h) => gitToolName(h, "request_branch_push")).join("; ")}) are asked for with the host's tool first; if you never ask, just push to the branch.`,
     );
   }
   const cloneWith = (repos: readonly string[]) => {

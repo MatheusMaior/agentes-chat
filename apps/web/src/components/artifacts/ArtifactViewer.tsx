@@ -31,7 +31,7 @@ import {
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { type ReactNode, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 import { ActorAvatar } from "@/components/AgentAvatar";
 import { MenuEntries } from "@/components/DesktopMenus";
 import { UploadProgress } from "@/components/drive/DriveUploads";
@@ -41,6 +41,7 @@ import { FilePanelContext, openLivePage } from "@/components/live/open";
 import { useOrg } from "@/components/org-context";
 import { PlaceLink } from "@/components/PlaceLink";
 import { useMatchMedia } from "@/hooks/useMatchMedia";
+import { Trans } from "@/i18n/Trans";
 import { copyText, type MenuEntry } from "@/lib/context-menu";
 import { lazyDialog } from "@/lib/lazy-dialog";
 import type { FilePanelPlace } from "@/lib/open-param";

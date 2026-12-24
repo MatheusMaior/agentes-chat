@@ -108,6 +108,8 @@ export interface SfuRoomInput {
   join: SfuJoin;
   callId: string;
   channelId: string;
+  /** I am a guest in the call: its conversation's topic refuses me, and its end comes with my own events. */
+  guest?: boolean;
   /** This person's identity (`u:<id>`). */
   me: string;
   /** Whether this person allowed the microphone. Refused, the call is listen-only. */
@@ -151,7 +153,7 @@ export async function connectSfuRoom(o: SfuRoomInput, h: RoomHandlers): Promise<
   const flowing = new Promise<void>((resolve) => {
     flows = resolve;
   });
-  const end = (why: "ended" | "moved" = "ended") => {
+  const end = (why: "ended" | "moved" | "removed" = "ended") => {
     if (closed) return;
     closed = true;
     h.onStatus(why);
@@ -309,7 +311,7 @@ export async function connectSfuRoom(o: SfuRoomInput, h: RoomHandlers): Promise<
     }),
     sfu.onStatus((status) => {
       // Moved: the person's newer device has the call. Ended here without a leave, which would take it from that one.
-      if (status === "ended" || status === "moved") end(status);
+      if (status === "ended" || status === "moved" || status === "removed") end(status);
       else if (!closed && joined) h.onStatus(status);
     }),
   ];
@@ -324,11 +326,15 @@ export async function connectSfuRoom(o: SfuRoomInput, h: RoomHandlers): Promise<
             members();
           } else h.onData(r.kind, r.from, r.text);
         }
-      }),
-      o.realtime.subscribe(o.channelId, (event) => {
         if (callEndedIn(event, o.callId)) end();
       }),
     );
+    if (!o.guest)
+      offs.push(
+        o.realtime.subscribe(o.channelId, (event) => {
+          if (callEndedIn(event, o.callId)) end();
+        }),
+      );
   }
 
   /** Whether my microphone brings anything while it is on, by the web's rules (`micSenseStep`). */

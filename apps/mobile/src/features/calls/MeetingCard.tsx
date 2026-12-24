@@ -18,7 +18,7 @@ import {
 } from "@agenteschat/client/lib/call-card";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { meetingAskTakesYes } from "@agenteschat/ui/meeting-link";
-import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
@@ -33,7 +33,7 @@ import { useDirectory, useMeId, useNow, useOrgId } from "../shared/hooks";
 import { copyText } from "../shared/parts";
 import { callClock, callRecapOf } from "./logic";
 import { type MeetingAct, meetingActs, meetingClockFrom, meetingThere, meetingWords } from "./meeting";
-import { callKeys } from "./queries";
+import { useMeetingWays } from "./queries";
 import { openRecap } from "./RecapCard";
 
 const LABEL: Record<MeetingAct, string> = {
@@ -278,16 +278,7 @@ function Shown({ shown }: { shown: NonNullable<CallMeetingCard["shown"]> }) {
 /** After a place Lodi can't get into: the other one, only while this server offers it. */
 function OtherPlace({ card }: { card: CallMeetingCard }) {
   const { t } = useTranslation();
-  const api = useApi();
-  const orgId = useOrgId();
-  const ways = useQuery({
-    queryKey: callKeys.meetingWays(orgId),
-    queryFn: () => api.calls.meetingWays(orgId),
-    staleTime: 60_000,
-    retry: false,
-    meta: { quiet: true },
-  });
-  const other = ways.data?.guest.find((p) => p !== card.platform);
+  const other = useMeetingWays().find((p) => p !== card.platform);
   return other ? ` ${t("mobile.phoneCall.meeting.otherWorks", { place: MEETING_PLATFORMS[other].name })}` : null;
 }
 

@@ -79,6 +79,27 @@ test("device flow: pending, slow_down (+5 s), then the token", async () => {
   expect(server.calls.slice(1).every((c) => (c.body as { deviceCode: string }).deviceCode === "dc_secret")).toBe(true);
 });
 
+test("a certificate nobody here vouches for says so, and what usually answers with one", async () => {
+  const code = "SELF_SIGNED_CERT_IN_CHAIN";
+  const info = { name: "Notebook", os: "darwin", arch: "arm64", hostname: "nb", version: "0.9.0" };
+  const said = async (err: Error) => {
+    const failed = await requestDeviceCode(SERVER, info, { fetch: () => Promise.reject(err) }).catch((e: unknown) => e);
+    expect(failed).toMatchObject({ code: "network" });
+    return (failed as Error).message;
+  };
+  const why = "self signed certificate in certificate chain";
+  // Bun puts the code on the error, Node on its cause.
+  for (const err of [
+    Object.assign(new Error(why), { code }),
+    new TypeError("fetch failed", { cause: Object.assign(new Error(why), { code }) }),
+  ]) {
+    expect(await said(err)).toContain(`doesn't trust the certificate that answered for ${SERVER}`);
+  }
+  expect(await said(Object.assign(new Error("refused"), { code: "ECONNREFUSED" }))).toBe(
+    `Couldn't reach ${SERVER}: refused`,
+  );
+});
+
 test("device flow: expired and denied stop with their own code; a network blip is retried", async () => {
   const code: DeviceCode = { deviceCode: "dc", userCode: "ABC234", verificationUrl: "x", expiresIn: 600, interval: 1 };
   const sleep = async () => {};

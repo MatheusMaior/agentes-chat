@@ -432,7 +432,7 @@ export function HaveList({
           found.length > 0 ? (
             found.map((i) => row(i, true))
           ) : (
-            <p className="arrival-have__none">{t("connectAi.chat.none")}</p>
+            <p className="arrival-have__none">{t("common.noMatch", { q: query.trim() })}</p>
           )
         ) : (
           grouped

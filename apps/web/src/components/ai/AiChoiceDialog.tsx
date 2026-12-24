@@ -8,7 +8,7 @@ import { TeamScene } from "@/components/arrival/TeamScene";
 import { FootNote } from "@/components/FootNote";
 import { useOrg } from "@/components/org-context";
 import { BrainLine } from "@/pages/agent/brain/pieces";
-import { AiChoiceFields, rowOfChoice } from "./AiChoice";
+import { type AiChoiceExtra, AiChoiceFields, rowOfChoice } from "./AiChoice";
 import "@/pages/agent/brain/brain-dialog.css";
 
 /** A line under the picker that leads elsewhere ("Mais opções", connecting another AI). */
@@ -24,6 +24,7 @@ export interface AiChoiceLink {
  * trail's end, the title, the one picker (Conta, Modelo, Esforço; each change saved at once), a line or two that lead
  * elsewhere, and who the choice is for in the footer. The account list's foot: "Adicionar IA" where the caller has a
  * way to add one (`onAdd`, after this dialog closes), and "Gerenciar contas" (Settings, IA e uso).
+ * `list`, `extra`: `AiChoiceFields`' `open` and `extra`.
  */
 export function AiChoiceDialog({
   open,
@@ -34,7 +35,10 @@ export function AiChoiceDialog({
   note,
   links = [],
   disabled = false,
+  list = false,
+  extra,
   onAdd,
+  onAgain,
   children,
 }: {
   open: boolean;
@@ -49,6 +53,10 @@ export function AiChoiceDialog({
   disabled?: boolean;
   /** "Adicionar IA": where one is added for this choice, once this dialog has closed. */
   onAdd?: () => void;
+  /** One of the viewer's accounts that signed out, picked: its sign-in again, once this dialog has closed. */
+  onAgain?: (accountId: string) => void;
+  list?: boolean;
+  extra?: readonly AiChoiceExtra[];
   /** Notes over the picker (a billing hold, what the AI can't do now). */
   children?: ReactNode;
 }) {
@@ -70,8 +78,11 @@ export function AiChoiceDialog({
           note={note}
           links={links}
           disabled={disabled}
+          list={list}
           onClose={onClose}
+          {...(extra ? { extra } : {})}
           {...(onAdd ? { onAdd } : {})}
+          {...(onAgain ? { onAgain } : {})}
         >
           {children}
         </Body>
@@ -87,8 +98,11 @@ function Body({
   note,
   links,
   disabled,
+  list,
+  extra,
   onClose,
   onAdd,
+  onAgain,
   children,
 }: {
   agent: { id: string; name: string };
@@ -97,8 +111,11 @@ function Body({
   note: string | undefined;
   links: readonly AiChoiceLink[];
   disabled: boolean;
+  list: boolean;
+  extra?: readonly AiChoiceExtra[];
   onClose: () => void;
   onAdd?: () => void;
+  onAgain?: (accountId: string) => void;
   children?: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -139,6 +156,17 @@ function Body({
             <AiChoiceFields
               state={state}
               disabled={disabled}
+              open={list}
+              {...(extra ? { extra } : {})}
+              {...(onAgain
+                ? {
+                    onAgain: ({ account }) => {
+                      if (!account) return;
+                      onClose();
+                      onAgain(account.id);
+                    },
+                  }
+                : {})}
               {...(onAdd
                 ? {
                     onAdd: () => {

@@ -1,8 +1,9 @@
 import type { ApprovalEmail } from "@agenteschat/client";
 import { Icon } from "@agenteschat/ui";
 import { useRef, useState } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 import { useReveal } from "@/hooks/useReveal";
+import { Trans } from "@/i18n/Trans";
 import "./email-letter.css";
 
 /**

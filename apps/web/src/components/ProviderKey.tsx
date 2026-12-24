@@ -13,7 +13,6 @@ export function ProviderSelect<V extends string>(props: Omit<SearchSelectProps<V
       labels={{
         search: t("connectAi.pick.search"),
         searchPlaceholder: t("connectAi.pick.searchPlaceholder"),
-        noResults: t("connectAi.pick.noResults"),
         list: t("connectAi.pick.list"),
       }}
       renderValue={(o) =>

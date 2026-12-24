@@ -189,6 +189,10 @@ describe("push devices", () => {
     expect((await versioned("<script>")).status).toBe(204);
     expect((await t.db.select().from(schema.pushDevices))[0]?.appVersion).toBeNull();
 
+    // Signed in to another account or server too: its pushes will say which workspace they are from.
+    expect((await register(owner, { ...iphone, elsewhere: true })).status).toBe(204);
+    expect((await t.db.select().from(schema.pushDevices))[0]?.elsewhere).toBe(true);
+
     // Someone else can't remove it; signing in on the same phone moves it to them.
     const other = browser(t);
     await signUp(other, "other@example.com");

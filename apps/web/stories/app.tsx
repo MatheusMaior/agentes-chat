@@ -178,12 +178,21 @@ const clock = performance.now.bind(performance);
  */
 const STILL_AT = 1000;
 
-/** A picture on screen still downloading (an `<img loading="lazy">` below the fold never starts). */
+/** A picture on screen still downloading (an `<img loading="lazy">` out of the window, or of a list's, never starts). */
 const imageLoading = () =>
   [...document.images].some((img) => {
     if (img.complete) return false;
+    if (img.loading !== "lazy") return true;
     const box = img.getBoundingClientRect();
-    return img.loading !== "lazy" || (box.bottom > 0 && box.top < window.innerHeight);
+    let top = 0;
+    let bottom = window.innerHeight;
+    for (let el = img.parentElement; el && el !== document.body; el = el.parentElement)
+      if (getComputedStyle(el).overflowY !== "visible") {
+        const clip = el.getBoundingClientRect();
+        top = Math.max(top, clip.top);
+        bottom = Math.min(bottom, clip.bottom);
+      }
+    return box.bottom > top && box.top < bottom;
   });
 
 /**

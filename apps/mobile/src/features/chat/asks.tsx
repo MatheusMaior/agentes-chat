@@ -1,5 +1,6 @@
 import {
   type AgentProposalCard,
+  type Approval,
   type BrowserHandoff,
   browserHandoffOf,
   handoffIsMine,
@@ -8,9 +9,10 @@ import {
   type LiveRun,
   type Message,
   type SecretRequest,
+  useApprovals,
   useBrowserHandoff,
   useCardProposals,
-  useChatApproval,
+  useChatApprovalCard,
 } from "@agenteschat/client";
 import { agentProposalOf, proposalStatus } from "@agenteschat/client/lib/action-cards";
 import { questionWaitsOn } from "@agenteschat/client/lib/agent-questions";
@@ -239,10 +241,7 @@ const AskProbe = memo(function AskProbe({ message: m, order }: { message: Messag
       : null;
   return (
     <>
-      {/* An approval expires in a day: an older message's can't wait any more, so it isn't asked for. */}
-      {approvalId && approvalMayWait(m.createdAt, Date.now()) ? (
-        <ApprovalProbe id={approvalId} messageId={m.id} order={order} />
-      ) : null}
+      {approvalId ? <ApprovalProbe id={approvalId} messageId={m.id} askedAt={m.createdAt} order={order} /> : null}
       {question ? <Report id={question.id} ask={asked} /> : null}
       {secret ? <SecretProbe request={secret} messageId={m.id} order={order} /> : null}
       {/* The card's own copy says when a request ended (the server keeps it, and live events patch it): only an
@@ -274,16 +273,38 @@ function Report({ id, ask }: { id: string; ask: PendingAsk | null }) {
   return null;
 }
 
-function ApprovalProbe({ id, messageId, order }: { id: string; messageId: string; order: number }) {
+/**
+ * An approval expires in a day, so an older message's own can't wait any more and isn't read, unless the list holds a
+ * request that joined its card later and still waits.
+ */
+function ApprovalProbe({ askedAt, ...card }: { id: string; messageId: string; askedAt: string; order: number }) {
+  const known = useApprovals(useOrgId()).data;
+  const joined = known?.some((a) => a.messageId === card.messageId && a.status === "pending");
+  return joined || approvalMayWait(askedAt, Date.now()) ? <ApprovalCardProbe {...card} /> : null;
+}
+
+/** Every request on the card: one decided leaves the others waiting. */
+function ApprovalCardProbe({ id, messageId, order }: { id: string; messageId: string; order: number }) {
+  const { items } = useChatApprovalCard(useOrgId(), id, messageId);
+  return items.map((a) => <ApprovalItemProbe key={a.id} approval={a} messageId={messageId} order={order} />);
+}
+
+function ApprovalItemProbe({
+  approval: a,
+  messageId,
+  order,
+}: {
+  approval: Approval;
+  messageId: string;
+  order: number;
+}) {
   const { t } = useTranslation();
-  const orgId = useOrgId();
-  const { approval: a } = useChatApproval(orgId, id);
-  const expired = useExpired(a?.expiresAt);
+  const expired = useExpired(a.expiresAt);
   const ask =
-    a && a.status === "pending" && a.canDecide && !expired
-      ? { id, kind: "approval" as const, agentId: a.agentId, what: approvalTitleText(t, a), messageId, order }
+    a.status === "pending" && a.canDecide && !expired
+      ? { id: a.id, kind: "approval" as const, agentId: a.agentId, what: approvalTitleText(t, a), messageId, order }
       : null;
-  return <Report id={id} ask={ask} />;
+  return <Report id={a.id} ask={ask} />;
 }
 
 function SecretProbe({ request: s, messageId, order }: { request: SecretRequest; messageId: string; order: number }) {
@@ -691,12 +712,16 @@ export function AskCard({
   // Alone in the dock, its fold ends the card's first line; stacked, the steps and the fold have the dock's bar.
   const headControls = inDock && store !== null && dock.entries.length <= 1;
   const agentName = useRowDirectory().agentById.get(agentId)?.name;
+  const cardIds = (dockIds ?? [id]).join(",");
   // Only a request still waiting tells the conversation where it is.
   useLayoutEffect(() => {
     const card = slot.current;
     if (!store || !card || ended) return;
-    return store.register(id, card);
-  }, [store, id, ended]);
+    const gone = cardIds.split(",").map((one) => store.register(one, card));
+    return () => {
+      for (const go of gone) go();
+    };
+  }, [store, cardIds, ended]);
   // What its other buttons stand on, and its room: a bubble's or a white card's in a conversation (`CHAT_CARD_EDGES`).
   const keys = useMemo(() => askKey(place, c, scheme, os), [place, c, scheme]);
   // In the dock, on the tray's gray, the other choices are white keys with an outline, so they read beside the ink one.

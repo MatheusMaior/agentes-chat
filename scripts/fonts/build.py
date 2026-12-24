@@ -22,9 +22,12 @@ Needs fontTools with WOFF2 support (`pip install "fonttools[woff]"`).
 """
 
 import hashlib
+import http.client
 import json
 import os
 import sys
+import time
+import urllib.error
 import urllib.request
 from io import BytesIO
 
@@ -39,9 +42,31 @@ def url_of(entry, path):
     return f"https://raw.githubusercontent.com/{entry['repo']}/{entry['commit']}/{path}"
 
 
+def wait_before(attempt, asked):
+    """Seconds before the next try: what the server asked for (at most a minute), else 2, 4, 8, 16."""
+    return min(int(asked), 60) if asked and asked.isdigit() else 2**attempt
+
+
+def download(url):
+    """The host answers 429 when many builds ask at once, so what passes by itself is tried again, 5 times in all."""
+    for attempt in range(1, 6):
+        asked = None
+        try:
+            with urllib.request.urlopen(url, timeout=120) as response:
+                return response.read()
+        except urllib.error.HTTPError as error:
+            why, asked = f"HTTP {error.code}", error.headers.get("Retry-After")
+            again = error.code == 429 or error.code >= 500
+        except (OSError, http.client.HTTPException) as error:
+            why, again = f"{type(error).__name__}: {error}", True
+        if not again or attempt == 5:
+            # An HTTPError holds its open response, which can't cross back from a worker process: say it in words.
+            raise SystemExit(f"{url}: {why}")
+        time.sleep(wait_before(attempt, asked))
+
+
 def fetch(url):
-    with urllib.request.urlopen(url, timeout=120) as response:
-        data = response.read()
+    data = download(url)
     if len(data) > 40 * 1024 * 1024:
         raise SystemExit(f"{url}: over 40 MB")
     return data

@@ -273,7 +273,7 @@ describe("one device's media through the forwarding unit", () => {
     session.setState({ mic: true, camera: false, screen: false });
     await until(() => statuses.length > 0);
     await settle();
-    expect(statuses).toEqual(["ended"]);
+    expect(statuses).toEqual(["removed"]);
     expect(joins).toBe(0);
     expect(server.ops().filter((op) => op === "open")).toHaveLength(1);
   });
@@ -299,7 +299,17 @@ describe("one device's media through the forwarding unit", () => {
     server.failNext = { op: "state", code: "call.not_in" };
     beat();
     await settle();
-    expect(statuses.at(-1)).toBe("ended");
+    expect(statuses.at(-1)).toBe("removed");
+  });
+
+  test("a call that is over, or that answers there is none, ends: nobody is said to have been taken out", async () => {
+    for (const code of ["call.ended", "call.not_found"]) {
+      const { server, statuses, session } = await setup([], { mic: mic() });
+      server.failNext = { op: "state", code };
+      session.setState({ mic: true, camera: false, screen: false });
+      await until(() => statuses.length > 0);
+      expect(statuses).toEqual(["ended"]);
+    }
   });
 
   test("a track asked again is unsubscribed and subscribed anew", async () => {

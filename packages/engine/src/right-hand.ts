@@ -172,7 +172,7 @@ export async function ensureRightHand(db: Executor, orgId: string): Promise<stri
   await followOwner(db, orgId);
   await db
     .insert(agentBudgetPeriods)
-    // The month's counter exists from the start, as for any new agent (`resyncBudgetCounter`): nothing spent yet.
+    // The month's counter exists from the start, as for any new agent (`ensureBudgetCounter`): nothing spent yet.
     .values({ orgId, agentId: made.id, periodStart: sql`date_trunc('month', now() at time zone 'utc')::date` })
     .onConflictDoNothing();
   await db
@@ -237,6 +237,7 @@ export const RIGHT_HAND_EDITABLE: ReadonlySet<string> = new Set([
   "approvalsLevel",
   "voiceId",
   "callLook",
+  "callPace",
   "cameraScene",
   "shareOffice",
 ]);

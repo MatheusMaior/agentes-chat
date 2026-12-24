@@ -56,7 +56,7 @@ import { changeView, proposalWhy, removalOf, reviewWords, settingLineText } from
 import { Button, Icon } from "@agenteschat/ui";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 import { AgentProposalCardView } from "@/components/ActionCard";
 import { ActorWho, AgentAvatar, PersonAvatar } from "@/components/AgentAvatar";
 import { ChangeInChat } from "@/components/ChangeLine";
@@ -72,6 +72,7 @@ import { RemoveMemberDialog } from "@/components/RemoveMember";
 import { type RequestAnswer, RequestCard, RequestNote } from "@/components/RequestCard";
 import { DelegateNote, DelegateUndo, useDelegateLine } from "@/components/RightHandDelegate";
 import { useDirectory } from "@/hooks/useDirectory";
+import { Trans } from "@/i18n/Trans";
 import { inlineWords } from "@/lib/markdown";
 import { useToast } from "@/lib/toast";
 import { SETTINGS_SECTIONS } from "@/pages/settings-sections";

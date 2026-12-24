@@ -245,6 +245,6 @@ describe("the tools step", () => {
     await type(search, "budget_update");
     expect(row("campaign_budget_update")?.textContent).toContain("campaign_budget_update");
     await type(search, "zzz");
-    expect(document.body.textContent).toContain("Nada encontrado para “zzz”.");
+    expect(document.body.textContent).toContain("Nada encontrado com “zzz”.");
   });
 });

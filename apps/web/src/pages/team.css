@@ -3,7 +3,7 @@
   max-width: none;
 }
 .team-eyebrow {
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -51,7 +51,7 @@
   background: var(--tray, var(--sunken));
   color: inherit;
   text-decoration: none;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
 }
 .team-chip--more {
   color: var(--muted);
@@ -88,7 +88,7 @@
    sits in another chunk: a tie would go to whichever sheet the build links last. */
 .team-table .team-table__section th {
   padding-top: 16px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--ink);
   white-space: normal;
   overflow-wrap: anywhere;
@@ -205,7 +205,7 @@
 }
 .team-archived__head h2 {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 650;
 }
 .team-archived__row {
@@ -316,7 +316,7 @@
   background: var(--raised);
   box-shadow: var(--e1);
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--text-sm);
   white-space: nowrap;
   text-decoration: none;
 }
@@ -366,7 +366,7 @@
   color: var(--ink);
   text-decoration: none;
 }
-@media (max-width: 720px) {
+@media (max-width: 760px) {
   .team-lodi-chip {
     position: static;
   }
@@ -494,7 +494,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 16px;
+  font-size: var(--text-lg);
 }
 .team-frame__title b {
   color: color-mix(in srgb, var(--sector) 70%, var(--ink));
@@ -573,7 +573,7 @@
 .team-map__reports-to {
   display: none;
 }
-@media (max-width: 720px) {
+@media (max-width: 760px) {
   .team-map__lines path[data-kind="line"] {
     display: none;
   }
@@ -648,7 +648,7 @@
 }
 .team-map__does {
   margin: 0;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   line-height: 1.4;
 }
 .team-map__facts {
@@ -659,7 +659,7 @@
   padding: 6px 0 0;
   list-style: none;
   border-top: 1px solid var(--line);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .team-map__facts li {
   gap: 6px;
@@ -734,7 +734,7 @@
 }
 .team-sector-card__title h3 {
   margin: 0;
-  font-size: 17px;
+  font-size: var(--text-h3);
   font-weight: 650;
 }
 .team-sector-card__rows {
@@ -790,7 +790,7 @@
   gap: 4px;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 760px) {
   .team-sectors__grid {
     grid-template-columns: 1fr;
   }
@@ -813,7 +813,7 @@
 }
 .team-sector-card__off {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 /* Another sector of the same name: said under the card's head, with Juntar. */
 .team-sector-card__twin {

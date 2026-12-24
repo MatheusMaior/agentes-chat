@@ -126,14 +126,14 @@ describe("where the agents are listed", () => {
     await go(state);
     const part = (id: string) => nav().querySelector(`[data-section="${id}"]`) as HTMLElement | null;
     expect(part("agents")?.querySelector(`[data-agent-row="${ATLAS_ID}"]`)).not.toBeNull();
-    expect(within(part("agents") as HTMLElement).getByRole("button", { name: "Novo agente" })).toBeTruthy();
+    expect(within(part("agents") as HTMLElement).getByRole("button", { name: "Criar agente" })).toBeTruthy();
     const sector = part("sector") as HTMLElement;
     expect(within(sector).getByRole("button", { name: "Produto" })).toBeTruthy();
     expect(sector.querySelector(`[data-agent-row="${ADA_ID}"]`)).not.toBeNull();
     const people = part("people") as HTMLElement;
     expect(people.querySelector("[data-agent-row]")).toBeNull();
     expect(within(people).getByRole("link", { name: /João/ })).toBeTruthy();
-    expect(within(people).queryByRole("button", { name: "Novo agente" })).toBeNull();
+    expect(within(people).queryByRole("button", { name: "Criar agente" })).toBeNull();
   });
 
   test("apart, Só conversas recentes filters the agents too, and its choice is on Agentes' ⋯", async () => {

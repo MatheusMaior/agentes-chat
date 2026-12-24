@@ -845,6 +845,7 @@ test("Update now, Ask for a change, change, move and remove a widget: its board'
   expect((await s.api(s.owner, `/widgets/${widget.id}/change`, { json: { text: "  " } })).status).toBe(400);
   for (const res of [
     await s.api(s.ana, `/widgets/${widget.id}/refresh`, { json: {} }),
+    await s.api(s.ana, `/widgets/${widget.id}/allow`, { json: { keys: ["any"] } }),
     await s.api(s.ana, `/widgets/${widget.id}/change`, { json: { text: "Make it red" } }),
     await s.api(s.ana, `/widgets/${widget.id}`, { method: "PATCH", json: { title: "Mine" } }),
     await s.api(s.ana, `/widgets/${widget.id}`, { method: "DELETE" }),
@@ -852,6 +853,12 @@ test("Update now, Ask for a change, change, move and remove a widget: its board'
     expect(res.status).toBe(403);
     expect(await codeOf(res)).toBe("dashboard.forbidden");
   }
+
+  // "Allow" allows only what the widget says it lacks, as it is now.
+  const nothing = await s.api(s.owner, `/widgets/${widget.id}/allow`, { json: { keys: ["any"] } });
+  expect(nothing.status).toBe(409);
+  expect(await codeOf(nothing)).toBe("widget.allow_changed");
+  expect((await s.api(s.owner, `/widgets/${widget.id}/allow`, { json: { keys: [] } })).status).toBe(400);
 
   const patched = await read<Widget>(
     await s.api(s.owner, `/widgets/${widget.id}`, {
@@ -1043,6 +1050,7 @@ test("the OpenAPI document lists the dashboards routes", async () => {
     [`${org}/widgets/{widgetId}/confirm`, ["post"]],
     [`${org}/widgets/{widgetId}`, ["get", "patch", "delete"]],
     [`${org}/widgets/{widgetId}/refresh`, ["post"]],
+    [`${org}/widgets/{widgetId}/allow`, ["post"]],
     [`${org}/widgets/{widgetId}/change`, ["post"]],
     [`${org}/widgets/{widgetId}/press`, ["post"]],
     [`${org}/widget-cost`, ["get"]],

@@ -88,13 +88,13 @@ html:not([data-pointer]) .onb-start:focus-visible {
 }
 .onb-start__title {
   color: var(--ink);
-  font-size: 15px;
+  font-size: var(--text-base);
   font-weight: 600;
   line-height: 22px;
 }
 .onb-start__line {
   color: var(--muted);
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   line-height: 19px;
   text-wrap: pretty;
 }

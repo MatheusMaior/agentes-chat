@@ -5,6 +5,7 @@ import { EDGE_ROOM } from "../floating";
 import { usePullToFit } from "../hooks/usePullToFit";
 import { matchesWords } from "../search";
 import { useFieldControl } from "./Field";
+import { NoMatch } from "./KitWords";
 import { ChosenValue, type SelectOption } from "./Select";
 import { SearchField } from "./Toolbar";
 
@@ -12,8 +13,7 @@ export interface SearchSelectLabels {
   /** Accessible name of the search field ("Buscar modelos"). */
   search: string;
   searchPlaceholder: string;
-  noResults: string;
-  /** With no option at all and nothing typed; default: `noResults`. */
+  /** With no option at all and nothing typed. */
   empty?: string;
   /** Accessible name of the list ("Modelos"). */
   list: string;
@@ -206,7 +206,8 @@ export function SearchSelect<V extends string = string, O extends SelectOption<V
             sideOffset={4 - fit.pull}
             collisionPadding={EDGE_ROOM}
           >
-            <div className="ac-tz__searchrow">
+            {/* Nothing to pick from: nothing to search either. The field stays in the page for the keys. */}
+            <div className={cx("ac-tz__searchrow", all.length === 0 && "ac-visually-hidden")}>
               <SearchField
                 size="sm"
                 role="combobox"
@@ -225,9 +226,7 @@ export function SearchSelect<V extends string = string, O extends SelectOption<V
               />
             </div>
             <div className="ac-tz__list ac-search__list" role="listbox" id={listId} aria-label={labels.list}>
-              {flat.length === 0 && (
-                <p className="ac-tz__empty">{query.trim() ? labels.noResults : (labels.empty ?? labels.noResults)}</p>
-              )}
+              {flat.length === 0 && <NoMatch query={query} empty={labels.empty} />}
               {groups.map(([group, list], g) => {
                 const rows = list.map((o) => {
                   index += 1;

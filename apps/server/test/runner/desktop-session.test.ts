@@ -273,6 +273,84 @@ test("info: Linux, the runner on Bun 1.3.5 or newer, and the packages (installed
   expect(ask({ uid: 0 }).reason).toContain("never run as root");
 });
 
+/**
+ * A computer without the desktops' packages for `installMissing`: `apt-get` installs them (unless `aptFails`), `sudo -n`
+ * would succeed where `sudo` says so, and every command it was asked to run is in `calls`.
+ */
+function bareComputer(
+  t: ReturnType<typeof setup>,
+  over: { uid?: number; sudo?: boolean; apt?: boolean; aptFails?: boolean },
+) {
+  let installed = false;
+  const calls: string[] = [];
+  const system: DesktopSystem = {
+    ...t.fake.system,
+    uid: over.uid ?? 1000,
+    which: (c) =>
+      (c === "Xtigervnc" && !installed) || (c === "apt-get" && over.apt === false) || (c === "sudo" && !over.sudo)
+        ? null
+        : `/usr/bin/${c}`,
+    spawn(argv) {
+      calls.push(argv.join(" "));
+      let code = 0;
+      if (argv.join(" ") === "sudo -n true") code = over.sudo ? 0 : 1;
+      else if (argv.includes("tigervnc-standalone-server")) {
+        if (over.aptFails) code = 100;
+        else installed = true;
+      }
+      return { pid: 4242, exited: Promise.resolve(code) };
+    },
+  };
+  return { calls, system };
+}
+
+test("installMissing: the runner installs the desktops itself as root (system mode) alone, once", async () => {
+  const t = setup();
+  const apt = "env DEBIAN_FRONTEND=noninteractive apt-get -qq -o DPkg::Lock::Timeout=600";
+  const packages =
+    "tigervnc-standalone-server xauth dbus-x11 xfce4-session xfwm4 xfce4-panel xfdesktop4 xfce4-settings thunar xfce4-terminal adwaita-icon-theme elementary-xfce-icon-theme fonts-noto-core python3 python3-gi python3-xlib xdotool scrot at-spi2-core";
+
+  // System mode: the runner is root, apt runs as it is; the page hears it starts and ends, `info` says so meanwhile.
+  const root = bareComputer(t, { uid: 0 });
+  const desktops = new DesktopSessions({ ...t.opts, system: root.system, agentUsers: true });
+  expect(desktops.info().code).toBe("desktop_install");
+  const seen: (string | undefined)[] = [];
+  const done = desktops.installMissing(() => seen.push(desktops.info().code));
+  expect(desktops.info()).toMatchObject({ available: false, code: "desktop_installing" });
+  await done;
+  expect(root.calls).toEqual([
+    `${apt} update`,
+    `${apt} install -y --no-install-recommends ${packages}`,
+    `${apt} install -y --no-install-recommends orchis-gtk-theme librsvg2-common`,
+    `${apt} install -y --no-install-recommends fonts-noto-cjk`,
+    `${apt} install -y --no-install-recommends xfce4-docklike-plugin`,
+  ]);
+  expect(seen).toEqual(["desktop_installing", undefined]);
+  expect(desktops.info().available).toBe(true);
+
+  // A person's runner never escalates, even where sudo asks no password; nor without apt (not Debian or Ubuntu):
+  // nothing runs, the command stays.
+  for (const over of [{ sudo: true }, { sudo: false }, { apt: false, uid: 0 }]) {
+    const none = bareComputer(t, over);
+    const d = new DesktopSessions({ ...t.opts, system: none.system, agentUsers: over.uid === 0 });
+    let heard = 0;
+    await d.installMissing(() => heard++);
+    expect(none.calls).toEqual([]);
+    expect(heard).toBe(0);
+    expect(d.info().code).toBe("desktop_install");
+  }
+
+  // apt fails: the command to copy again, and no second try while the runner runs.
+  const failing = bareComputer(t, { uid: 0, aptFails: true });
+  const f = new DesktopSessions({ ...t.opts, system: failing.system, agentUsers: true });
+  await f.installMissing(() => undefined);
+  expect(f.info().code).toBe("desktop_install");
+  expect(failing.calls).toHaveLength(2);
+  await f.installMissing(() => undefined);
+  expect(failing.calls).toHaveLength(2);
+  expect(t.logs).toContain("installing the agents' desktops failed: apt-get failed");
+});
+
 test("a runner running as root starts a desktop only through a launcher that runs it as the agent", async () => {
   const t = setup();
   const root = { ...t.fake.system, uid: 0 };

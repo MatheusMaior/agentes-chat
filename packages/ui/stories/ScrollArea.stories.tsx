@@ -2,7 +2,14 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { ScrollArea } from "../src/components/ScrollArea";
 
 const lines = Array.from({ length: 40 }, (_, i) => `Line ${i + 1}: Walter and João read this first.`);
-const box = { height: 200, width: 360, overflow: "auto", padding: 16 } as const;
+const box = {
+  height: 200,
+  width: 360,
+  maxWidth: "calc(100vw - 32px)",
+  boxSizing: "border-box",
+  overflow: "auto",
+  padding: 16,
+} as const;
 
 const meta = {
   title: "Kit/Layout/ScrollArea",

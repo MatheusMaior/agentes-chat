@@ -205,9 +205,14 @@ export type Island = ReturnType<typeof createIsland>;
 
 /**
  * What the closed island shows: the newest one still in its time (else the newest, small), whether it is the small
- * island (everything left is waiting and shrunk) and how many others there are.
+ * island (everything left is waiting and shrunk) and how many others there are. `overCall`: the call's page is on
+ * screen, where the small island would rest over the stage: nothing until the person leaves it (what waits is still in
+ * the inbox, the sidebar and over the call's chat box).
  */
-export function islandLead(items: readonly IslandItem[]): { lead: IslandItem | null; small: boolean; others: number } {
-  const lead = items.find((i) => !i.small) ?? items[0] ?? null;
+export function islandLead(
+  items: readonly IslandItem[],
+  overCall = false,
+): { lead: IslandItem | null; small: boolean; others: number } {
+  const lead = items.find((i) => !i.small) ?? (overCall ? null : items[0]) ?? null;
   return { lead, small: lead !== null && items.every((i) => i.small), others: Math.max(0, items.length - 1) };
 }

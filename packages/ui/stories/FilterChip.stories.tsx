@@ -31,7 +31,7 @@ const meta = {
   parameters: { layout: "centered" },
   decorators: [
     (Story) => (
-      <div style={{ minHeight: 360, minWidth: 320 }}>
+      <div style={{ minHeight: 360, minWidth: "min(320px, 100vw - 32px)", maxWidth: "calc(100vw - 32px)" }}>
         <Story />
       </div>
     ),
@@ -44,7 +44,6 @@ const meta = {
     onChange: fn(),
     clearLabel: "Clear Type",
     searchPlaceholder: "Search",
-    noResults: "Nothing found",
   },
 } satisfies Meta<typeof FilterChip>;
 

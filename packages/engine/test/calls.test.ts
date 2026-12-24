@@ -8,7 +8,9 @@ import {
 } from "@agenteschat/adapters";
 import { and, eq, schema, sql } from "@agenteschat/db";
 import {
+  AGENT_RING_MS,
   applyVoiceEvents,
+  type CallAgentAi,
   type CallRecapCard,
   type CallsEngine,
   callMedia,
@@ -41,6 +43,7 @@ import {
   REJOIN_GRACE_MS,
   RING_MS,
   relayRoomEvents,
+  removeAgent,
   removePerson,
   ringTimedOut,
   STALE_END_MS,
@@ -98,7 +101,7 @@ beforeEach(async () => {
   // A call a test before this one left going on is nobody's here: people would still be in it.
   await f.db.update(schema.calls).set({ state: "ended", endedAt: new Date() }).where(eq(schema.calls.state, "live"));
   forgetVoiceConfig();
-  voice = createFakeVoiceService();
+  voice = createFakeVoiceService({ ownAiOrgs: [] });
   clock = new Date("2026-12-12T15:00:00Z");
   calls = {
     db: f.db,
@@ -207,6 +210,22 @@ test("each one's microphone, camera and screen reach the call's view for the sid
   // Out of the call, nothing a device says sticks.
   await callMedia(calls, f.owner.id, f.org.id, call.id, { micOn: true, cameraOn: true, screenOn: true });
   expect(await seen(f.owner.id)).toMatchObject({ micOn: null });
+  await endCall(calls, call.id, "empty");
+});
+
+test("why an agent's AI can't answer reaches the call's view, on agents only", async () => {
+  const room = await channel("standup-ai");
+  await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: room.id, agentId: f.agent.id });
+  const { call } = await startOrJoinCall(calls, f.owner.id, f.org.id, room.id);
+  await inviteAgent(calls, f.owner.id, f.org.id, call.id, f.agent.id);
+  const seen = async (id: string) =>
+    (await getCall(calls, f.owner.id, f.org.id, call.id)).participants.find((p) => p.id === id);
+  expect((await seen(f.agent.id))?.ai).toBeNull();
+  expect(await seen(f.owner.id)).not.toHaveProperty("ai");
+
+  const ai = { code: "limit", reason: "plan_limit", resetsAt: "2026-12-12T18:00:00.000Z", people: [f.owner.id] };
+  await f.db.update(schema.callParticipants).set({ ai }).where(eq(schema.callParticipants.agentId, f.agent.id));
+  expect((await seen(f.agent.id))?.ai).toEqual(ai as CallAgentAi);
   await endCall(calls, call.id, "empty");
 });
 
@@ -1109,6 +1128,10 @@ test("the recap reads every line, cut ones too, with the workspace's names and p
   const [read] = recapRead;
   expect(read?.system).toContain("every distinct problem");
   expect(read?.system).toContain("Something praised, or said to work, is no problem and no item.");
+  // Taken back or said in fun, it is no next step.
+  expect(read?.system).toContain(
+    'Something said and then taken back ("actually, leave it", "não, esquece"), and something said as a joke, is no item and no decision',
+  );
   expect(read?.content).toContain("I looked at the build logs and the slowest step—");
   const [names] = read?.content.split("\n") ?? [];
   expect(names).toStartWith("Names and products: ");
@@ -1249,10 +1272,19 @@ test("a short call where an agent answered out loud gets its recap", async () =>
       ],
     },
   ]);
+  // Taken out, then called again without picking up: it was in the call all the same.
+  await removeAgent(calls, f.owner.id, f.org.id, call.id, f.agent.id);
+  voice.setAgentAnswer({ state: "joining" });
+  await inviteAgent(calls, f.owner.id, f.org.id, call.id, f.agent.id);
   await endCall(calls, call.id, "empty");
   const [ended] = await f.db.select().from(schema.calls).where(eq(schema.calls.id, call.id));
   // Its card shows at once, writing, and the job fills it in.
   expect(ended?.recapMessageId).not.toBeNull();
+  const [card] = await f.db
+    .select()
+    .from(schema.messages)
+    .where(eq(schema.messages.id, ended?.recapMessageId ?? ""));
+  expect(callRecapOf(card?.meta as Record<string, unknown>)?.participants.map((p) => p.id)).toContain(f.agent.id);
   expect(await postCallRecap({ ...calls, resolveModel: calls.recapModel }, call.id)).toBe(
     ended?.recapMessageId as string,
   );
@@ -1329,15 +1361,33 @@ test("a call in a DM with an agent brings the agent in, and the person's join ne
   expect(heard).toEqual([]);
   expect(await seat(next.call.id)).toBe("left");
 
-  // One the service can't take: the person is in all the same, and its tile goes.
+  // One the service can't take never picked up: the call ends for its caller, as with a person who doesn't answer.
   voice.addAgent = async () => {
     throw new Error("voice service down");
   };
   const alone = await startOrJoinCall(calls, f.owner.id, f.org.id, dm.id);
-  await until(() => heard.includes("call.updated"));
-  expect(heard).toContain("call.updated");
-  expect(await seat(alone.call.id)).toBe("left");
-  await endCall(calls, alone.call.id, "empty");
+  expect(alone.call.state).toBe("live");
+  await until(() => heard.includes("call.ended"));
+  expect(heard.filter((type) => type !== "call.updated")).toEqual(["call.started", "call.ended"]);
+  expect(await seat(alone.call.id)).toBe("missed");
+
+  // The same when it gives up later, and not once it was in: that one left, and the person stays in the call.
+  voice.addAgent = async () => ({ state: "joining", voice: "on", voiceId: "v1" });
+  const says = (callId: string, state: "joined" | "left") =>
+    applyVoiceEvents(calls, [
+      { id: `dm-${callId}-${state}`, type: "agent_state", callId, agentId: f.agent.id, state, voice: "on" },
+    ]);
+  const ended = async (callId: string) => (await getCall(calls, f.owner.id, f.org.id, callId)).state === "ended";
+  const late = await startOrJoinCall(calls, f.owner.id, f.org.id, dm.id);
+  await says(late.call.id, "left");
+  expect(await seat(late.call.id)).toBe("missed");
+  expect(await ended(late.call.id)).toBe(true);
+  const met = await startOrJoinCall(calls, f.owner.id, f.org.id, dm.id);
+  await says(met.call.id, "joined");
+  await says(met.call.id, "left");
+  expect(await seat(met.call.id)).toBe("left");
+  expect(await ended(met.call.id)).toBe(false);
+  await endCall(calls, met.call.id, "empty");
   off();
 });
 
@@ -1404,7 +1454,135 @@ test("an agent the voice service fails to take is never left joining", async () 
     throw new Error("voice service down");
   };
   await expect(inviteAgent(calls, f.owner.id, f.org.id, call.id, f.agent.id)).rejects.toThrow("voice service down");
-  expect((await participants(call.id)).find((p) => p.agentId === f.agent.id)?.state).toBe("left");
+  expect((await participants(call.id)).find((p) => p.agentId === f.agent.id)?.state).toBe("missed");
+  await endCall(calls, call.id, "empty");
+});
+
+test("an agent's seat says when it first came in, kept as it comes back, and a late answer never takes it out", async () => {
+  const room = await channel("standup-pickup");
+  await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: room.id, agentId: f.agent.id });
+  const { call } = await startOrJoinCall(calls, f.owner.id, f.org.id, room.id);
+  const seat = async () =>
+    (await getCall(calls, f.owner.id, f.org.id, call.id)).participants.find((p) => p.id === f.agent.id);
+  let n = 0;
+  const says = (state: "joining" | "joined" | "left") =>
+    applyVoiceEvents(calls, [
+      { id: `pick-${n++}`, type: "agent_state", callId: call.id, agentId: f.agent.id, state, voice: "on" },
+    ]);
+  // Its `joined` comes before the service's own answer to the invitation, which still says joining.
+  voice.addAgent = async () => {
+    later(4000);
+    await says("joined");
+    later(1000);
+    return { state: "joining", voice: "on", voiceId: "v1" };
+  };
+  expect(call.startedBy).toEqual({ kind: "person", id: f.owner.id });
+  await inviteAgent(calls, f.owner.id, f.org.id, call.id, f.agent.id);
+  const first = "2026-12-12T15:00:04.000Z";
+  expect(await seat()).toMatchObject({ state: "in", joinedAt: first });
+  // Its voice restarted: it comes back to the seat it had.
+  later(60_000);
+  await says("joining");
+  expect(await seat()).toMatchObject({ state: "joining", joinedAt: first });
+  expect((await callPresence(calls, f.owner.id, f.org.id)).some((p) => p.id === f.agent.id)).toBe(true);
+  later(3000);
+  await says("joined");
+  expect(await seat()).toMatchObject({ state: "in", joinedAt: first });
+  await says("left");
+  expect(await seat()).toMatchObject({ state: "left", joinedAt: first });
+  // Called again, it hasn't picked up: nobody is told it is in a call.
+  voice.addAgent = async () => ({ state: "joining", voice: "on", voiceId: "v1" });
+  await inviteAgent(calls, f.owner.id, f.org.id, call.id, f.agent.id);
+  expect(await seat()).toMatchObject({ state: "joining", joinedAt: null });
+  expect((await callPresence(calls, f.owner.id, f.org.id)).some((p) => p.id === f.agent.id)).toBe(false);
+  await says("left");
+  expect((await seat())?.state).toBe("missed");
+  await endCall(calls, call.id, "empty");
+});
+
+test("an agent nothing is heard of stops ringing: a direct call ends, a channel's goes on without it", async () => {
+  voice.setAgentAnswer({ state: "joining" });
+  const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id }, { pubsub: f.pubsub });
+  const room = await channel("standup-silent");
+  await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: room.id, agentId: f.agent.id });
+  const seat = async (callId: string) => (await participants(callId)).find((p) => p.agentId === f.agent.id)?.state;
+  const removed: string[] = [];
+  voice.removeAgent = async (_orgId, callId) => {
+    removed.push(callId);
+    throw new Error("voice service down");
+  };
+  for (const [channelId, state] of [
+    [dm.id, "ended"],
+    [room.id, "live"],
+  ] as const) {
+    const { call } = await startOrJoinCall(calls, f.owner.id, f.org.id, channelId);
+    if (state === "live") await inviteAgent(calls, f.owner.id, f.org.id, call.id, f.agent.id);
+    else await until(() => voice.agentsIn.get(call.id)?.has(f.agent.id) === true);
+    await arrive(call.id, f.owner.id);
+    later(AGENT_RING_MS - 1000);
+    await sweepCalls(calls);
+    expect(await seat(call.id)).toBe("joining");
+    later(2000);
+    await sweepCalls(calls);
+    expect(await seat(call.id)).toBe("missed");
+    expect((await getCall(calls, f.owner.id, f.org.id, call.id)).state).toBe(state);
+    expect(removed).toContain(call.id);
+    await endCall(calls, call.id, "empty");
+  }
+  // One that was in and is coming back never rings, however long it takes.
+  const { call } = await startOrJoinCall(calls, f.owner.id, f.org.id, room.id);
+  await inviteAgent(calls, f.owner.id, f.org.id, call.id, f.agent.id);
+  await arrive(call.id, f.owner.id);
+  for (const state of ["joined", "joining"] as const)
+    await applyVoiceEvents(calls, [
+      { id: `silent-${state}`, type: "agent_state", callId: call.id, agentId: f.agent.id, state, voice: "on" },
+    ]);
+  later(AGENT_RING_MS + 1000);
+  await sweepCalls(calls);
+  expect(await seat(call.id)).toBe("joining");
+  await endCall(calls, call.id, "empty");
+});
+
+test("a person who comes back keeps when they first came in", async () => {
+  const room = await channel("standup-came-back");
+  const { call } = await startOrJoinCall(calls, f.owner.id, f.org.id, room.id);
+  const joinedAt = async () =>
+    (await getCall(calls, f.owner.id, f.org.id, call.id)).participants.find((p) => p.id === f.owner.id)?.joinedAt;
+  expect(await joinedAt()).toBeNull();
+  await arrive(call.id, f.owner.id);
+  const first = await joinedAt();
+  expect(first).toBeTruthy();
+  later(5000);
+  await applyVoiceEvents(calls, [
+    {
+      id: "came-back-left",
+      type: "participant",
+      callId: call.id,
+      identity: `u:${f.owner.id}`,
+      joined: false,
+      at: clock.toISOString(),
+    },
+  ]);
+  await callToken(calls, f.owner.id, f.org.id, call.id);
+  later(1000);
+  await arrive(call.id, f.owner.id);
+  expect(await joinedAt()).toBe(first);
+  await endCall(calls, call.id, "empty");
+});
+
+test("an agent taken out while it is still being called didn't miss the call, whatever the service says after", async () => {
+  const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id }, { pubsub: f.pubsub });
+  voice.setAgentAnswer({ state: "joining" });
+  const { call } = await startOrJoinCall(calls, f.owner.id, f.org.id, dm.id);
+  await until(() => voice.agentsIn.get(call.id)?.has(f.agent.id) === true);
+  voice.removeAgent = async () => {
+    await applyVoiceEvents(calls, [
+      { id: "out-1", type: "agent_state", callId: call.id, agentId: f.agent.id, state: "left", voice: "on" },
+    ]);
+  };
+  const view = await removeAgent(calls, f.owner.id, f.org.id, call.id, f.agent.id);
+  expect(view.participants.find((p) => p.id === f.agent.id)?.state).toBe("left");
+  expect(view.state).toBe("live");
   await endCall(calls, call.id, "empty");
 });
 
@@ -1517,8 +1695,11 @@ test("the calls' own model: spoken answers and the recap go to the server's endp
     messages: [{ role: "user" as const, content: "How did the deploy go?" }],
     maxTokens: 300,
   };
-  const usageRow = async (id: string) => {
-    const [row] = await f.db.select().from(schema.usageRecords).where(eq(schema.usageRecords.id, id));
+  const usageRow = async (id: string | null) => {
+    const [row] = await f.db
+      .select()
+      .from(schema.usageRecords)
+      .where(eq(schema.usageRecords.id, id as string));
     return row;
   };
   const summaryIds = async () =>

@@ -2,7 +2,12 @@ import type { PubSub } from "@agenteschat/adapters";
 import { and, type Database, type Executor, eq, gte, inArray, isNull, lte, or, schema, sql } from "@agenteschat/db";
 import { clockHour } from "@agenteschat/i18n/format";
 import { localeInfo } from "@agenteschat/i18n/locale";
+import { eventMeeting, LOCATION_MAX } from "@agenteschat/ui/meeting-link";
 import { currentHandles, getAgent } from "./agents";
+import type { CallsEngine } from "./calls/bridge";
+import { callUnavailable, requireCallPlace } from "./calls/calls";
+import { meetingForbidden, meetingPlatforms } from "./calls/meetings";
+import { publicChannelIds } from "./channels";
 import { zonedParts, zonedTime } from "./cron";
 import { type EmailLocale, emailLocale, modeStamp, queueEmail } from "./email";
 import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
@@ -10,7 +15,8 @@ import { publishChannelEvent, publishListChanged, publishMessageCreated, publish
 import { assigneesOf } from "./issue-assignees";
 import { getOrgSettings } from "./management";
 import { insertMessage, messageView } from "./messages";
-import { can, requireActiveMembership, requirePermission } from "./organizations";
+import { can, getMembership, requireActiveMembership, requirePermission } from "./organizations";
+import { rightHandId } from "./right-hand";
 import { calendarReminders, routineSeer, routineSlots } from "./routines";
 import { endRuleBefore, localDate, normalizeRule, ruleOccurrences, type ScheduleRule } from "./rrule";
 import { bodyCode } from "./run-tools";
@@ -23,6 +29,8 @@ const {
   calendarEvents,
   calendarAttendees,
   calendarProposals,
+  calls,
+  callParticipants,
   channelMembers,
   issues,
   routines,
@@ -64,7 +72,14 @@ export interface CalendarEventView {
   participants: CalendarActor[];
   /** RSVP of each person attending. */
   rsvp: { type: "person" | "agent"; id: string; status: "needs_action" | "accepted" | "declined" }[];
+  /** Null too when the viewer may not see that channel: its id would tell them it exists. */
   channelId: string | null;
+  /** Held as a call in that channel. */
+  call: boolean;
+  /** Who is in the channel's live call, while the event is on (from `CALL_EARLY_MS` before it starts). */
+  inCall: CalendarActor[];
+  /** Why the right hand couldn't go to this date's outside meeting: an error's code. */
+  joinError: string | null;
   issueId: string | null;
   createdBy: CalendarActor;
 }
@@ -82,6 +97,12 @@ export interface CalendarProposalView {
   status: "pending" | "confirmed" | "dismissed";
   /** A repeating proposal. */
   rule: EventRule | null;
+  /** Null when it holds a meeting's link: everyone in the conversation reads the card, and the link opens the meeting. */
+  location: string | null;
+  /** The outside meeting it would be held in. */
+  meeting: "meet" | "teams" | null;
+  /** The channel it would be held in as a call. */
+  callChannelId: string | null;
 }
 
 /** A series rule for events: the `ScheduleRule` fields without times, zone or start (they come from the event). */
@@ -111,6 +132,8 @@ export interface CalendarEventInput {
   location?: string | null;
   participants: CalendarActor[];
   channelId?: string | null;
+  /** Held as a call in `channelId`. */
+  call?: boolean;
   issueId?: string | null;
 }
 
@@ -118,9 +141,18 @@ export interface CalendarDeps {
   db: Database;
   pubsub?: PubSub;
   publicUrl?: string;
+  /** The server's calls; absent: it has none, so no event is held as one and nobody is sent to an outside meeting. */
+  calls?: Pick<CallsEngine, "voice" | "now" | "meetings">;
 }
 
-type EventRow = typeof calendarEvents.$inferSelect;
+/** A call's agents come, and the event says who is in it, from this long before its start. */
+export const CALL_EARLY_MS = 5 * 60_000;
+/** The right hand sent this long before a date's start, or later, was sent to that date: one moved by less isn't knocked on twice. */
+const SENT_EARLY_MS = 10 * 60_000;
+const placeText = (location: string | null | undefined) => location?.trim().slice(0, LOCATION_MAX) || null;
+
+export type EventRow = typeof calendarEvents.$inferSelect;
+export type AttendeeRow = typeof calendarAttendees.$inferSelect;
 type ProposalRow = typeof calendarProposals.$inferSelect;
 
 const RRULES: Record<Recurrence, string | null> = {
@@ -195,7 +227,7 @@ export function occurrences(e: SeriesFields, from: Date, to: Date) {
 }
 
 /** Expands rows (series, single events and edited occurrences) into what the calendar shows. */
-async function expand(db: Database, orgId: string, rows: EventRow[], from: Date, to: Date) {
+export async function expandEvents(db: Database, orgId: string, rows: EventRow[], from: Date, to: Date) {
   // An edited occurrence can be outside this range or have different guests. Its original slot is still taken
   // out of the series. Only read the keys of these exceptions, never show event details to a removed guest.
   const series = rows.filter((r) => !r.overrideOf && storedRule(r)).map((r) => r.id);
@@ -229,14 +261,66 @@ async function attendeesOf(db: Database, eventIds: string[]) {
   return db.select().from(calendarAttendees).where(inArray(calendarAttendees.eventId, eventIds));
 }
 
+type EventDate = { start: Date; end: Date };
+
+/** Whether the right hand was already sent to this date's meeting. */
+export const sentTo = (a: Pick<AttendeeRow, "joinedAt">, date: EventDate) =>
+  a.joinedAt !== null && a.joinedAt.getTime() >= date.start.getTime() - SENT_EARLY_MS && a.joinedAt < date.end;
+
+/** Whether people may be in the event's call now. */
+const callIsOn = (date: EventDate, now: Date) =>
+  date.start.getTime() - CALL_EARLY_MS <= now.getTime() && now < date.end;
+
+/** Events as someone who sees `channels` sees them. */
+async function views(
+  deps: Pick<CalendarDeps, "db" | "calls">,
+  dates: { row: EventRow; start: Date; end: Date; occurrenceStart?: string | null }[],
+  channels: ReadonlySet<string>,
+): Promise<CalendarEventView[]> {
+  const { db } = deps;
+  const now = deps.calls?.now?.() ?? new Date();
+  const attendees = await attendeesOf(db, [...new Set(dates.map((d) => d.row.id))]);
+  const callOf = (d: (typeof dates)[number]) =>
+    d.row.call && d.row.channelId && channels.has(d.row.channelId) && callIsOn(d, now) ? d.row.channelId : null;
+  const on = [...new Set(dates.flatMap((d) => callOf(d) ?? []))];
+  const seated = on.length
+    ? await db
+        .select({ channelId: calls.channelId, userId: callParticipants.userId, agentId: callParticipants.agentId })
+        .from(callParticipants)
+        .innerJoin(calls, eq(calls.id, callParticipants.callId))
+        .where(and(inArray(calls.channelId, on), eq(calls.state, "live"), eq(callParticipants.state, "in")))
+        .orderBy(callParticipants.joinedAt)
+    : [];
+  return dates.map((d) => ({
+    ...view(d, attendees),
+    channelId: d.row.channelId && channels.has(d.row.channelId) ? d.row.channelId : null,
+    inCall: seated.flatMap(({ channelId, userId, agentId }): CalendarActor[] => {
+      if (channelId !== callOf(d)) return [];
+      if (userId) return [{ type: "person", id: userId }];
+      return agentId ? [{ type: "agent", id: agentId }] : [];
+    }),
+  }));
+}
+
+/** The channels of `rows` a person may know of: theirs, and public ones. `theirs`: read already. */
+async function channelsSeen(db: Database, orgId: string, userId: string, rows: EventRow[], theirs?: Set<string>) {
+  const seen = theirs ?? new Set(await userVisibleChannels(db, orgId, userId, { archived: true }));
+  const others = rows.flatMap((r) => (r.channelId && !seen.has(r.channelId) ? [r.channelId] : []));
+  return new Set([...seen, ...(await publicChannelIds(db, orgId, others))]);
+}
+
+/** One event as its editor or guest sees it. */
+async function viewFor(deps: Pick<CalendarDeps, "db" | "calls">, userId: string, row: EventRow) {
+  const channels = await channelsSeen(deps.db, row.orgId, userId, [row]);
+  const [seen] = await views(deps, [{ row, start: row.startAt, end: row.endAt }], channels);
+  return seen as CalendarEventView;
+}
+
 function view(
-  e: EventRow,
-  attendees: (typeof calendarAttendees.$inferSelect)[],
-  occurrence?: { start: Date; end: Date; occurrenceStart?: string | null },
-): CalendarEventView {
+  { row: e, start, end, occurrenceStart }: { row: EventRow; start: Date; end: Date; occurrenceStart?: string | null },
+  attendees: AttendeeRow[],
+): Omit<CalendarEventView, "channelId" | "inCall"> {
   const mine = attendees.filter((a) => a.eventId === e.id);
-  const start = occurrence?.start ?? e.startAt;
-  const end = occurrence?.end ?? e.endAt;
   const rule = e.overrideOf ? null : storedRule(e);
   const full = e.overrideOf ? null : eventRule(e);
   return {
@@ -254,14 +338,15 @@ function view(
     location: e.location ?? null,
     exdates: (e.exdates ?? []).map((d) => localDate(new Date(d), e.timezone)),
     seriesId: e.overrideOf ?? e.id,
-    occurrenceStart: occurrence?.occurrenceStart ?? e.originalStart?.toISOString() ?? null,
+    occurrenceStart: occurrenceStart ?? e.originalStart?.toISOString() ?? null,
     participants: mine.map((a) => ({ type: a.attendeeType as CalendarActor["type"], id: a.attendeeId })),
     rsvp: mine.map((a) => ({
       type: a.attendeeType as CalendarActor["type"],
       id: a.attendeeId,
       status: a.status as CalendarEventView["rsvp"][number]["status"],
     })),
-    channelId: e.channelId,
+    call: e.call,
+    joinError: mine.find((a) => a.joinError && sentTo(a, { start, end }))?.joinError ?? null,
     issueId: e.issueId,
     createdBy: { type: e.createdByType as CalendarActor["type"], id: e.createdById },
   };
@@ -278,19 +363,25 @@ export function uniqueActors(list: CalendarActor[]): CalendarActor[] {
   });
 }
 
-const proposalView = (p: ProposalRow): CalendarProposalView => ({
-  id: p.id,
-  agentId: p.agentId,
-  requesterUserId: p.requesterUserId,
-  title: p.title,
-  start: p.startAt.toISOString(),
-  end: p.endAt.toISOString(),
-  // A stored row may still name someone twice: whoever reads it sees each once.
-  participants: uniqueActors(p.participants as CalendarActor[]),
-  note: p.note,
-  status: p.status as CalendarProposalView["status"],
-  rule: (p.rule as EventRule | null) ?? null,
-});
+const proposalView = (p: ProposalRow): CalendarProposalView => {
+  const meeting = eventMeeting(p.location)?.platform ?? null;
+  return {
+    id: p.id,
+    agentId: p.agentId,
+    requesterUserId: p.requesterUserId,
+    title: p.title,
+    start: p.startAt.toISOString(),
+    end: p.endAt.toISOString(),
+    // A stored row may still name someone twice: whoever reads it sees each once.
+    participants: uniqueActors(p.participants as CalendarActor[]),
+    note: p.note,
+    status: p.status as CalendarProposalView["status"],
+    rule: (p.rule as EventRule | null) ?? null,
+    location: meeting ? null : p.location,
+    meeting,
+    callChannelId: p.callChannelId,
+  };
+};
 
 async function checkParticipants(db: Executor, orgId: string, participants: CalendarActor[]) {
   const people = participants.filter((p) => p.type === "person").map((p) => p.id);
@@ -438,6 +529,52 @@ function checkEventRule(rule: EventRule | null, start: Date, timezone: string): 
   return clean;
 }
 
+/** Where an event is held, for what follows from it: its call's channel and its outside meeting. */
+const heldAt = (e: Pick<EventRow, "call" | "channelId" | "location">) =>
+  `${e.call ? e.channelId : ""} ${eventMeeting(e.location)?.key ?? ""}`;
+
+/** Refused unless this person may put an event in this channel, and hold a call there when it is one. */
+async function requirePlace(
+  deps: Pick<CalendarDeps, "calls">,
+  db: Executor,
+  userId: string,
+  orgId: string,
+  at: Pick<EventRow, "call" | "channelId">,
+) {
+  if (at.call) {
+    if (!at.channelId) throw new ValidationError("A call needs the channel it happens in");
+    if (!deps.calls) throw callUnavailable();
+    return requireCallPlace({ ...deps.calls, db: db as Database }, userId, orgId, at.channelId);
+  }
+  if (!at.channelId) return;
+  const [member] = await db
+    .select({ id: channelMembers.id })
+    .from(channelMembers)
+    .where(and(eq(channelMembers.channelId, at.channelId), eq(channelMembers.userId, userId)));
+  if (!member) throw new NotFoundError("Channel not found");
+}
+
+/**
+ * The right hand, a guest of an event with an outside meeting's link, goes there by itself at each start: having it
+ * there takes the right to send it. Nothing to refuse where this server sends it to none.
+ */
+async function requireMaySend(
+  deps: Pick<CalendarDeps, "calls">,
+  db: Executor,
+  userId: string,
+  orgId: string,
+  location: string | null,
+  guests: CalendarActor[],
+) {
+  const link = eventMeeting(location);
+  if (!link || !deps.calls || !guests.some((g) => g.type === "agent")) return;
+  const lodi = await rightHandId(db, orgId);
+  if (!guests.some((g) => g.type === "agent" && g.id === lodi)) return;
+  if (!(await meetingPlatforms({ ...deps.calls, db: db as Database }, orgId)).includes(link.platform)) return;
+  const membership = await getMembership(db, userId, orgId);
+  if (!membership || !can(membership, "bring_agents_out")) throw meetingForbidden();
+}
+
 /** People create events; attendees (people and agents) are invited, the creator has accepted. */
 export async function createCalendarEvent(
   deps: CalendarDeps,
@@ -457,13 +594,10 @@ export async function createCalendarEvent(
   const rule = checkEventRule(input.rule ?? LEGACY_RULES[recurrence] ?? null, start, timezone);
   const participants = input.participants.filter((p) => !(p.type === "person" && p.id === userId));
   await checkParticipants(db, orgId, participants);
-  if (input.channelId) {
-    const [member] = await db
-      .select({ id: channelMembers.id })
-      .from(channelMembers)
-      .where(and(eq(channelMembers.channelId, input.channelId), eq(channelMembers.userId, userId)));
-    if (!member) throw new NotFoundError("Channel not found");
-  }
+  const place = { channelId: input.channelId ?? null, call: input.call ?? false };
+  const location = placeText(input.location);
+  await requirePlace(deps, db, userId, orgId, place);
+  await requireMaySend(deps, db, userId, orgId, location, participants);
   if (input.issueId) {
     const [issue] = await db
       .select({ id: issues.id })
@@ -482,11 +616,11 @@ export async function createCalendarEvent(
         endAt: end,
         allDay,
         timezone,
-        location: input.location?.trim().slice(0, 300) || null,
+        location,
         recurrence: rule ? presetOf(rule) : "none",
         rrule: rule ? RRULES[presetOf(rule)] : null,
         rule: rule as Record<string, unknown> | null,
-        channelId: input.channelId ?? null,
+        ...place,
         issueId: input.issueId ?? null,
         createdByType: "person",
         createdById: userId,
@@ -512,7 +646,7 @@ export async function createCalendarEvent(
     userId,
     participants.filter((p) => p.type === "person").map((p) => p.id),
   );
-  const result = view(event, await attendeesOf(db, [event.id]));
+  const result = await viewFor(deps, userId, event);
   if (event.channelId) {
     await publishChannelEvent(deps.pubsub, {
       type: "calendar.event_created",
@@ -543,6 +677,9 @@ export interface CalendarEventPatch {
   recurrence?: Recurrence;
   rule?: EventRule | null;
   location?: string | null;
+  /** Null: linked to no channel, and no longer a call. */
+  channelId?: string | null;
+  call?: boolean;
 }
 
 /** The event's creator or admins change or delete it. */
@@ -572,7 +709,7 @@ async function copyAttendees(tx: Executor, orgId: string, fromId: string, toId: 
 }
 
 /** Apply a guest list to the saved event or occurrence. Kept guests keep their RSVP and response time. */
-async function changeGuests(tx: Executor, event: EventRow, participants: CalendarActor[]) {
+async function changeGuests(tx: Executor, event: EventRow, participants: CalendarActor[], userId: string) {
   const { orgId, id: eventId } = event;
   const here = and(eq(calendarAttendees.orgId, orgId), eq(calendarAttendees.eventId, eventId));
   const current = await tx.select().from(calendarAttendees).where(here);
@@ -605,10 +742,11 @@ async function changeGuests(tx: Executor, event: EventRow, participants: Calenda
         attendeeType: p.type,
         attendeeId: p.id,
         status: "needs_action",
+        addedById: userId,
       })),
     );
   }
-  return add.filter((p) => p.type === "person").map((p) => p.id);
+  return add;
 }
 
 /** The occurrence an "only this one / this and following" refers to, checked against the series. */
@@ -624,6 +762,7 @@ function occurrenceOf(series: EventRow, occurrenceStart: string | undefined) {
 /** Fields of a patch, resolved against what the row has. */
 function patched(row: EventRow, patch: CalendarEventPatch, base: { start: Date; end: Date }) {
   const timezone = checkZone(patch.timezone ?? row.timezone);
+  const channelId = patch.channelId !== undefined ? patch.channelId : row.channelId;
   const timesGiven =
     patch.start !== undefined || patch.end !== undefined || patch.startDate !== undefined || patch.allDay !== undefined;
   const times = timesGiven
@@ -640,7 +779,9 @@ function patched(row: EventRow, patch: CalendarEventPatch, base: { start: Date; 
     : { start: base.start, end: base.end, allDay: row.allDay };
   return {
     title: patch.title !== undefined ? patch.title.trim().slice(0, 200) || row.title : row.title,
-    location: patch.location !== undefined ? patch.location?.trim().slice(0, 300) || null : row.location,
+    location: patch.location !== undefined ? placeText(patch.location) : row.location,
+    channelId,
+    call: patch.call ?? (channelId !== null && row.call),
     description: patch.description !== undefined ? patch.description.slice(0, 10_000) : row.description,
     timezone,
     startAt: times.start,
@@ -668,10 +809,27 @@ export async function updateCalendarEvent(
   const scope = patch.scope ?? "all";
   const repeating = !row.overrideOf && storedRule(row) !== null;
   const { result, invited } = await db.transaction(async (tx) => {
-    const finish = async (result: EventRow) => ({
-      result,
-      invited: patch.participants ? await changeGuests(tx, result, patch.participants) : [],
-    });
+    const finish = async (result: EventRow, before: EventRow) => {
+      const added = patch.participants ? await changeGuests(tx, result, patch.participants, userId) : [];
+      if (result.channelId !== before.channelId || (result.call && !before.call))
+        await requirePlace(deps, tx, userId, orgId, result);
+      const moved = heldAt(result) !== heldAt(before);
+      if (moved) {
+        // Held elsewhere now, by this person's word: its agents go there with their rights, and anew.
+        await tx
+          .update(calendarAttendees)
+          .set({ addedById: userId, joinedAt: null, meetingId: null, joinError: null })
+          .where(and(eq(calendarAttendees.eventId, result.id), eq(calendarAttendees.attendeeType, "agent")));
+      }
+      if (moved || added.some((g) => g.type === "agent")) {
+        const guests = await tx
+          .select({ type: calendarAttendees.attendeeType, id: calendarAttendees.attendeeId })
+          .from(calendarAttendees)
+          .where(eq(calendarAttendees.eventId, result.id));
+        await requireMaySend(deps, tx, userId, orgId, result.location, guests as CalendarActor[]);
+      }
+      return { result, invited: added.flatMap((g) => (g.type === "person" ? [g.id] : [])) };
+    };
     // An edited occurrence, or a single event: change it in place.
     if (row.overrideOf || !repeating) {
       const fields = patched(row, patch, { start: row.startAt, end: row.endAt });
@@ -692,7 +850,7 @@ export async function updateCalendarEvent(
         })
         .where(eq(calendarEvents.id, row.id))
         .returning();
-      return finish(updated ?? row);
+      return finish(updated ?? row, row);
     }
     const duration = row.endAt.getTime() - row.startAt.getTime();
     if (scope === "this") {
@@ -714,7 +872,7 @@ export async function updateCalendarEvent(
           .set({ ...fields, updatedAt: new Date() })
           .where(eq(calendarEvents.id, existing.id))
           .returning();
-        return finish(updated ?? existing);
+        return finish(updated ?? existing, existing);
       }
       const { id: _id, createdAt: _c, updatedAt: _u, ...copy } = row;
       const [override] = await tx
@@ -732,7 +890,7 @@ export async function updateCalendarEvent(
         .returning();
       if (!override) throw new Error("override insert returned nothing");
       await copyAttendees(tx, orgId, row.id, override.id);
-      return finish(override);
+      return finish(override, row);
     }
     if (scope === "following") {
       const at = occurrenceOf(row, patch.occurrenceStart);
@@ -784,7 +942,7 @@ export async function updateCalendarEvent(
           .update(calendarEvents)
           .set({ overrideOf: next.id })
           .where(and(eq(calendarEvents.overrideOf, row.id), gte(calendarEvents.originalStart, at)));
-        return finish(next);
+        return finish(next, row);
       }
       // "This and following" from the first one is the whole series.
     }
@@ -802,6 +960,8 @@ export async function updateCalendarEvent(
         title: fields.title,
         description: fields.description,
         location: fields.location,
+        channelId: fields.channelId,
+        call: fields.call,
         timezone: fields.timezone,
         allDay: fields.allDay,
         startAt: new Date(row.startAt.getTime() + shift),
@@ -819,12 +979,13 @@ export async function updateCalendarEvent(
         .set({ originalStart: sql`${calendarEvents.originalStart} + ${`${shift} milliseconds`}::interval` })
         .where(eq(calendarEvents.overrideOf, row.id));
     }
-    return finish(updated ?? row);
+    return finish(updated ?? row, row);
   });
   await notifyInvited(deps, result, userId, invited);
-  const out = view(result, await attendeesOf(db, [result.id]));
-  if (result.channelId) {
-    await publishChannelEvent(deps.pubsub, { type: "calendar.event_updated", channelId: result.channelId, event: out });
+  const out = await viewFor(deps, userId, result);
+  const { channelId } = result;
+  if (channelId) {
+    await publishChannelEvent(deps.pubsub, { type: "calendar.event_updated", channelId, event: { ...out, channelId } });
   }
   await publishListChanged(deps.pubsub, orgId, "calendar");
   return out;
@@ -938,11 +1099,11 @@ export async function respondToEvent(
   const [event] = await db.select().from(calendarEvents).where(eq(calendarEvents.id, eventId));
   if (!event) throw new NotFoundError("Event not found");
   await publishListChanged(deps.pubsub, orgId, "calendar");
-  return view(event, await attendeesOf(db, [eventId]));
+  return viewFor(deps, userId, event);
 }
 
 /** Events a person sees: theirs (invited or created) and those of channels they read. */
-async function visibleEvents(db: Database, userId: string, orgId: string, from: Date, to: Date) {
+async function visibleEvents(db: Database, userId: string, orgId: string, myChannels: string[], from: Date, to: Date) {
   const invited = db
     .select({ id: calendarAttendees.eventId })
     .from(calendarAttendees)
@@ -953,7 +1114,6 @@ async function visibleEvents(db: Database, userId: string, orgId: string, from: 
         eq(calendarAttendees.attendeeId, userId),
       ),
     );
-  const myChannels = await userVisibleChannels(db, orgId, userId, { archived: true });
   return db
     .select()
     .from(calendarEvents)
@@ -972,6 +1132,22 @@ async function visibleEvents(db: Database, userId: string, orgId: string, from: 
     );
 }
 
+/** A person's events between two instants, repeating ones expanded, in order. */
+export async function personEvents(
+  deps: Pick<CalendarDeps, "db" | "calls">,
+  userId: string,
+  orgId: string,
+  from: Date,
+  to: Date,
+) {
+  const { db } = deps;
+  const mine = await userVisibleChannels(db, orgId, userId, { archived: true });
+  const rows = await visibleEvents(db, userId, orgId, mine, from, to);
+  const dates = await expandEvents(db, orgId, rows, from, to);
+  const events = await views(deps, dates, await channelsSeen(db, orgId, userId, rows, new Set(mine)));
+  return events.sort((a, b) => a.start.localeCompare(b.start));
+}
+
 /** The calendar view: events (with recurrences expanded), routine runs, reminders, issue deadlines and my pending proposals. */
 export async function calendarRange(deps: CalendarDeps, userId: string, orgId: string, fromIso: string, toIso: string) {
   const { db } = deps;
@@ -982,14 +1158,7 @@ export async function calendarRange(deps: CalendarDeps, userId: string, orgId: s
     throw new ValidationError("to must be after from");
   }
   if (to.getTime() - from.getTime() > 400 * 86_400_000) throw new ValidationError("The range is too long");
-  const rows = await visibleEvents(db, userId, orgId, from, to);
-  const attendees = await attendeesOf(
-    db,
-    rows.map((r) => r.id),
-  );
-  const events = (await expand(db, orgId, rows, from, to))
-    .map((o) => view(o.row, attendees, o))
-    .sort((a, b) => a.start.localeCompare(b.start));
+  const events = await personEvents(deps, userId, orgId, from, to);
 
   // Being deleted, its routines and reminders run at none of their times, so none shows (ADR 0088 §7).
   const closed = closedRefusal(membership.standing) !== null;
@@ -1085,7 +1254,7 @@ async function busy(db: Database, orgId: string, who: CalendarActor[], from: Dat
         lte(calendarEvents.startAt, to),
       ),
     );
-  return expand(
+  return expandEvents(
     db,
     orgId,
     rows.map((r) => r.event),
@@ -1153,6 +1322,9 @@ export async function proposeCalendarEvent(
     note?: string;
     /** A repeating event (`EventRule`), in the org's time zone. */
     recurrence?: EventRule | null;
+    location?: string;
+    /** Held as a call in this channel. */
+    callChannelId?: string | null;
   },
 ): Promise<CalendarProposalView> {
   const { db } = deps;
@@ -1169,6 +1341,11 @@ export async function proposeCalendarEvent(
   await checkParticipants(db, run.orgId, input.participants);
   const zone = (await getOrgSettings(db, trigger.userId, run.orgId).catch(() => null))?.timezone ?? "UTC";
   const rule = checkEventRule(input.recurrence ?? null, start, zone);
+  const location = placeText(input.location);
+  const callChannelId = input.callChannelId ?? null;
+  // What their yes would be refused for is said now, to the agent, rather than on a card that can't be confirmed.
+  if (callChannelId) await requirePlace(deps, db, trigger.userId, run.orgId, { call: true, channelId: callChannelId });
+  await requireMaySend(deps, db, trigger.userId, run.orgId, location, input.participants);
   const proposal = await db.transaction(async (tx) => {
     const [row] = await tx
       .insert(calendarProposals)
@@ -1184,6 +1361,8 @@ export async function proposeCalendarEvent(
         endAt: end,
         participants: uniqueActors(input.participants),
         rule: rule as Record<string, unknown> | null,
+        location,
+        callChannelId,
         note: input.note?.slice(0, 300) ?? null,
       })
       .returning();
@@ -1255,7 +1434,8 @@ export async function confirmCalendarProposal(deps: CalendarDeps, userId: string
   const agent = await getAgent(deps.db, orgId, p.agentId);
   const participants = [
     ...(p.participants as CalendarActor[]),
-    ...(agent ? [{ type: "agent" as const, id: agent.id }] : []),
+    // Never where being a guest makes it come by itself: only whom the card names was said yes to.
+    ...(agent && !p.callChannelId && !eventMeeting(p.location) ? [{ type: "agent" as const, id: agent.id }] : []),
   ];
   // Claimed before the event is made: two confirmations at once make one event, not two.
   await claimProposal(deps.db, p.id, "confirmed");
@@ -1268,7 +1448,9 @@ export async function confirmCalendarProposal(deps: CalendarDeps, userId: string
       end: p.endAt.toISOString(),
       rule: (p.rule as EventRule | null) ?? null,
       participants,
-      channelId: null,
+      location: p.location,
+      channelId: p.callChannelId,
+      call: p.callChannelId !== null,
     });
   } catch (error) {
     // No event came of it: the proposal can be answered again.
@@ -1298,6 +1480,26 @@ async function claimProposal(db: Database, id: string, status: "confirmed" | "di
 export async function dismissCalendarProposal(deps: CalendarDeps, userId: string, orgId: string, id: string) {
   const p = await decideProposalRow(deps.db, userId, orgId, id);
   await syncProposalCard(deps, await claimProposal(deps.db, p.id, "dismissed"));
+}
+
+/** How each of `actors` is called, by `type:id`: `@handle`, or a person's name without one. */
+export async function actorHandles(db: Executor, orgId: string, actors: CalendarActor[]) {
+  const ids = (type: CalendarActor["type"]) => [...new Set(actors.filter((a) => a.type === type).map((a) => a.id))];
+  const [people, bots] = await Promise.all([
+    db
+      .select({ id: users.id, name: users.name, handle: organizationMembers.handle })
+      .from(organizationMembers)
+      .innerJoin(users, eq(users.id, organizationMembers.userId))
+      .where(and(eq(organizationMembers.orgId, orgId), inArray(users.id, ids("person")))),
+    db
+      .select({ id: agents.id, handle: agents.handle })
+      .from(agents)
+      .where(and(eq(agents.orgId, orgId), inArray(agents.id, ids("agent")))),
+  ]);
+  return new Map([
+    ...people.map((p) => [`person:${p.id}`, p.handle ? `@${p.handle}` : p.name] as const),
+    ...bots.map((b) => [`agent:${b.id}`, `@${b.handle}`] as const),
+  ]);
 }
 
 /** Resolves `@ana` / `@dev` handles (or ids) to people and agents of the org. */
@@ -1331,15 +1533,20 @@ export async function resolveParticipants(db: Database, orgId: string, refs: str
   return out;
 }
 
-/** Events an agent may see: those it attends and those of channels it can read in this run. */
+/**
+ * Events an agent may see in this run: those of channels it can read here, and those it attends, of which it tells
+ * `person` (who it works for) only the ones they see themselves.
+ */
 export async function agentEvents(
-  db: Database,
+  deps: Pick<CalendarDeps, "db" | "calls">,
   orgId: string,
   agentId: string,
   visibleChannelIds: string[],
+  person: string | null,
   from: Date,
   to: Date,
 ) {
+  const { db } = deps;
   const attending = db
     .select({ id: calendarAttendees.eventId })
     .from(calendarAttendees)
@@ -1363,9 +1570,9 @@ export async function agentEvents(
           : inArray(calendarEvents.id, attending),
       ),
     );
-  const attendees = await attendeesOf(
-    db,
-    rows.map((r) => r.id),
-  );
-  return (await expand(db, orgId, rows, from, to)).map((o) => view(o.row, attendees, o));
+  const channels = new Set(visibleChannelIds);
+  const theirs = person ? await userVisibleChannels(db, orgId, person, { archived: true }) : [];
+  const known = person && new Set((await visibleEvents(db, person, orgId, theirs, from, to)).map((r) => r.id));
+  const told = rows.filter((r) => !known || known.has(r.id) || (r.channelId && channels.has(r.channelId)));
+  return views(deps, await expandEvents(db, orgId, told, from, to), channels);
 }

@@ -9,8 +9,9 @@ import {
   formatUsd,
 } from "@agenteschat/client/lib/format";
 import { personAmount } from "@agenteschat/client/lib/person-usage";
-import { burnValue, type OverviewDay } from "@agenteschat/client/lib/usage-overview";
+import { burnValue } from "@agenteschat/client/lib/usage-overview";
 import { colorTones } from "@agenteschat/ui/sky/chart";
+import { type DayPlan, dayAt as dayOf, WEEK_ROWS } from "@agenteschat/ui/usage/days";
 import type { TFunction } from "i18next";
 import { type AgentColor, isSafeId } from "../shared/logic";
 
@@ -45,17 +46,54 @@ export function tabKeys(tab: AiUsageTab, orgId: string, meId: string) {
 export const compactUsage = (width: number, fontScale: number) => width < 360 * fontScale;
 
 /**
- * What Uso shows (ADR 0296, addendum of 2026-12-14): every account, one account's own view (the one the numbers on
- * screen are for, the last view's while the next loads), or, from a server that lists no sources yet, the overview as
- * it was: the answer's chart, the other accounts, the use by model.
+ * The account the numbers on screen are for (the last view's while the next loads); null: every account, also for one
+ * the server no longer lists, until the screen picks every account again.
  */
-export function overviewShown<S extends { key: string }>(
-  view: Pick<UsageOverview, "account" | "sources">,
-  sources: readonly S[],
-): { mode: "legacy" } | { mode: "all" } | { mode: "account"; source: S } {
-  if (view.sources === undefined) return { mode: "legacy" };
-  const source = view.account ? sources.find((s) => s.key === view.account) : undefined;
-  return source ? { mode: "account", source } : { mode: "all" };
+export const shownAccount = <S extends { key: string }>(view: Pick<UsageOverview, "account">, sources: readonly S[]) =>
+  (view.account && sources.find((s) => s.key === view.account)) || null;
+
+/** The dot face's letters are all as wide as this, of the size. */
+const DOT_ADVANCE = 0.6;
+const DOT_MOST = 56;
+/**
+ * How large the page's number is: as wide as its box at most, a little larger for who reads large. Before the box has a
+ * width, its largest: Android refuses to lay out a text of size 0.
+ */
+export function dotSize(words: string, width: number, fontScale: number) {
+  const most = DOT_MOST * Math.min(Math.max(fontScale, 1), 1.3);
+  return Math.floor(width > 0 ? Math.min(most, width / (words.length * DOT_ADVANCE || 1)) : most);
+}
+
+/** A number in the dot face, its full stops apart: each is drawn as a point on the line (`DOT_DROP`). */
+export const dotPieces = (words: string) =>
+  words
+    .split(/(\.)/)
+    .filter(Boolean)
+    .map((text) => ({ text, point: text === "." }));
+
+/** The day under the finger: past the last one, that one; never a day still to come. */
+export function dayUnder(plan: DayPlan, x: number, actual: number) {
+  if (plan.unit <= 0 || actual <= 0) return null;
+  const i = dayOf(plan, Math.min(Math.max(0, x), plan.right - 1));
+  return i === null ? null : Math.min(i, actual - 1);
+}
+
+/** The hour under the finger in the week's squares, as the hours' own index; null off them. */
+export function hourUnder(x: number, y: number, cell: { width: number; height: number }) {
+  const hour = Math.floor(x / cell.width);
+  const row = WEEK_ROWS[Math.floor(y / cell.height)];
+  return row === undefined || hour < 0 || hour > 23 ? null : row + hour;
+}
+
+/** `columns` of squares shared out by size, any use at all with one of its own. */
+export function shareColumns(values: readonly number[], columns: number) {
+  const total = values.reduce((a, b) => a + b, 0);
+  if (total <= 0) return values.map(() => 0);
+  const out = values.map((v) => (v > 0 ? Math.max(1, Math.floor((v / total) * columns)) : 0));
+  // What rounding left goes to the biggest one, and what the small ones took comes from it.
+  const most = values.indexOf(Math.max(...values));
+  out[most] = Math.max(1, (out[most] ?? 0) + columns - out.reduce((a, b) => a + b, 0));
+  return out;
 }
 
 /** "Todas as contas" in the account picker: a key no source has (the web's select says it with "" too). */
@@ -97,7 +135,14 @@ export function peopleMonthLine(
 export const visiblePerson = (id: string, me: string | null, money: boolean) =>
   isSafeId(id) && (money || id === me) ? id : null;
 
-export type UsageDay = Pick<OverviewDay, "date" | "total" | "parts" | "ahead" | "today">;
+/** A day of a person's or an agent's month, by who (or which account) used it. */
+export interface UsageDay {
+  date: string;
+  parts: Record<string, number>;
+  total: number;
+  ahead: boolean;
+  today: boolean;
+}
 export type UsageSeries = { key: string; name: string; color: string };
 
 /** Agents often share the default blue. Use separate chart shades within each agent color (the kit's `colorTones`). */
@@ -166,4 +211,10 @@ export function outlookReading(
 /** VoiceOver and TalkBack start at the latest actual value, and step only through recorded values. */
 export function stepReading(i: number | null, count: number, by: number) {
   return count ? Math.max(0, Math.min(count - 1, (i ?? count - 1) + by)) : null;
+}
+
+/** A picture as large as fits `width` by `height`, whole points. */
+export function fitPoster({ w, h }: { w: number; h: number }, width: number, height: number) {
+  const k = Math.min(width / w, height / h);
+  return { width: Math.round(w * k), height: Math.round(h * k) };
 }

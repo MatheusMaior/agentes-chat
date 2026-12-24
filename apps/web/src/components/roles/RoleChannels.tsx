@@ -228,7 +228,7 @@ export function RoleChannels({ role, data, people }: { role: OrgRole; data: OrgR
         </p>
       ) : groups.length === 0 ? (
         <p className="roles-empty ac-actline">
-          <span>{t("rolesPage.channels.noMatch", { q: query.trim() })}</span>
+          <span>{t("common.noMatch", { q: query.trim() })}</span>
           <Button size="sm" variant="ghost" onClick={() => setQuery("")}>
             {t("filters.clearSearch")}
           </Button>

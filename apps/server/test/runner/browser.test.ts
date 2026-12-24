@@ -818,6 +818,10 @@ test.if(posix)("an action, what it waits for and the look after it start one pro
     const surface = browserSurface({ link });
     await surface.perform({ kind: "press", key: "ArrowRight", count: 5, intervalMs: 50 }, { settle: true });
     expect(t.ran().filter((c) => c === "press GAME")).toHaveLength(5);
+    // Different keys in a row too.
+    const then = Array(9).fill({ key: "ArrowLeft", afterMs: 100 });
+    await surface.perform({ kind: "press", key: "ArrowUp", then }, { settle: true });
+    expect(t.ran().filter((c) => c === "press GAME")).toHaveLength(15);
     await surface.perform({ kind: "open", url: "https://game.example/2" }, { settle: true });
   } finally {
     t.stop();
@@ -975,6 +979,69 @@ test("fill clicks the field, selects it and types over it with a person's gaps; 
       .at(-1)?.stdin ?? "[]",
   ) as string[][];
   expect(asGiven).toEqual([["fill", "@e2", "oi"]]);
+});
+
+describe("several keys sent as one burst", () => {
+  /** Ten arrow keys going in at `keyMs` each, as the server's browser tools send them. */
+  const burst = async (keyMs: number, request: { allowedDomains?: string[]; signal?: AbortSignal } = {}) => {
+    const t = setup();
+    await t.act("open", ["https://game.example/"]);
+    t.page({ keyMs, pressTo: { key: "ArrowDown", url: "https://other.example/" } });
+    const folder = await t.folder();
+    const { signal, ...rest } = request;
+    const link: BrowserLink = {
+      act: () => Promise.reject(new Error("a batch is enough")),
+      batch: async (commands) =>
+        (await t.manager.batch(dev, folder, { op: "browser.batch", commands, ...rest }, signal)).answers.map((a) =>
+          a.success ? { ok: true, data: a.data } : { ok: false, text: a.error ?? "" },
+        ),
+      capture: async () => null,
+    };
+    const judge = { name: "none", ask: () => Promise.reject(new Error("no judge here")) };
+    const keys = (names: string[]) =>
+      runPlan(
+        { judge, orgId: "o", surface: browserSurface({ link, bursts: true }), scope: "s" },
+        names.map((key) => ({ do: "press" as const, key })),
+      );
+    const file = path.join(t.home, "ab-state.json.keys");
+    const pressed = () => (existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean) : []);
+    return { t, keys, pressed };
+  };
+  const TEN = Array<string>(10).fill("ArrowUp");
+
+  test("a person taking control stops it between two keys", async () => {
+    const { t, keys, pressed } = await burst(150);
+    const going = keys(TEN);
+    await waitFor(() => pressed().length === 3);
+    t.manager.setHandoff(dev.id, { status: "active", controller: "Maria" });
+    const report = await going;
+    expect(report.stopped?.reason).toContain("A person took control of your browser");
+    await Bun.sleep(500);
+    // One more at most: the key under way as they took it.
+    expect(pressed().length).toBeLessThanOrEqual(4);
+  });
+
+  test("a stop of the agent's run stops it between two keys", async () => {
+    const stop = new AbortController();
+    const { keys, pressed } = await burst(150, { signal: stop.signal });
+    const going = keys(TEN);
+    await waitFor(() => pressed().length === 3);
+    stop.abort();
+    expect((await going).stopped).toBeDefined();
+    await Bun.sleep(500);
+    expect(pressed().length).toBeLessThanOrEqual(4);
+  });
+
+  test("a key that leaves the agent's sites is the last one, and the page goes back", async () => {
+    const { t, keys, pressed } = await burst(1, { allowedDomains: ["game.example"] });
+    const report = await keys(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
+    expect(pressed()).toEqual(["ArrowUp", "ArrowDown"]);
+    expect(report.stopped).toMatchObject({
+      index: 1,
+      reason: "The page went to other.example, outside the sites this agent may use; it went back",
+    });
+    expect(JSON.parse(readFileSync(path.join(t.home, "ab-state.json"), "utf8")).url).toBe("https://game.example/");
+  });
 });
 
 describe("a person takes control while the agent's pointer and keys are going", () => {
@@ -1469,9 +1536,12 @@ test("a normal Chrome user agent for the platform, and the whole launch line per
   expect(args.at(-1)).toBe("about:blank");
   // Headless: our user agent, as "HeadlessChrome" would be refused. Headed (the agent's desktop): Chrome's own.
   expect(args).toContain("--headless=new");
+  // Nobody hears a headless page, and it would play on the speakers of the person whose computer this is.
+  expect(args).toContain("--mute-audio");
   expect(args.some((a) => a.startsWith("--user-agent=") && a.includes("Chrome/155.0.0.0"))).toBe(true);
   const headed = chromeLaunchArgs(version, "/p", "linux", null, true);
   expect(headed).not.toContain("--headless=new");
+  expect(headed).not.toContain("--mute-audio");
   expect(headed.some((a) => a.startsWith("--user-agent"))).toBe(false);
   // The automation flag's bar hidden; no flag only Chrome for Testing knew, nothing starting Google's updater.
   expect(headed).toContain("--test-type");

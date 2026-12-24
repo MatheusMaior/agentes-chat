@@ -83,9 +83,11 @@ export function registerRecorderRoutes(api: OpenAPIHono, deps: AppDeps) {
     if (!(await deps.adapters.rateLimiter.consume(`recorder-desktop:${secretKey(token)}`, SESSIONS)).allowed) {
       return apiError(c, 429, "rate_limited", "Slow down");
     }
-    const { userId, orgId, recording, shared } = await recorderAgentViewer(engine(), token, c.req.param("agentId"));
+    const agentId = c.req.param("agentId");
+    const { userId, orgId, recording, shared, busy } = await recorderAgentViewer(engine(), token, agentId);
     const desktop = { db: deps.db, hub: deps.extras?.sandbox?.machines?.hub, streams: deps.extras?.streams };
-    return c.json(await desktopStatus(desktop, userId, orgId, c.req.param("agentId"), shared, false, recording), 200);
+    const status = await desktopStatus(desktop, userId, orgId, agentId, shared, false, recording);
+    return c.json(busy ? { ...status, available: false, reason: "busy_elsewhere" } : status, 200);
   });
 
   // The live file on the call's stage: found only while an agent shows it there (`recorderFile`).

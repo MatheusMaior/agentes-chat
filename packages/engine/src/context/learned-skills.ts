@@ -2,7 +2,7 @@ import type { BlobStoreResolver, PubSub } from "@agenteschat/adapters";
 import { and, type Database, desc, eq, gt, inArray, isNull, lt, or, rowsOf, schema, sql } from "@agenteschat/db";
 import { recordAgentActions } from "../agent-actions";
 import { getAgent } from "../agents";
-import { editsAgent } from "../audience";
+import { editsAgent, isPrivateAgent, REACH_COLUMNS } from "../audience";
 import { runCalls } from "../continuation";
 import { dmPeople } from "../dms";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
@@ -606,8 +606,15 @@ export async function promoteHowTos(deps: ContextDeps, orgId: string, skillAfter
 /**
  * Whose skill how-tos make: the one person they were all learned with, when each came only from DMs between that
  * person and agents, and skills here are the team's and each person's (`personalSkillsOn`). Else the team's (null).
+ * What a private agent learned is never the team's: its owner's, or nobody's (undefined: no skill is made).
  */
-async function learnedFor(db: Database, orgId: string, cluster: ContextItem[]) {
+async function learnedFor(db: Database, orgId: string, agentId: string, cluster: ContextItem[]) {
+  const [agent] = await db
+    .select(REACH_COLUMNS)
+    .from(schema.agents)
+    .where(and(eq(schema.agents.orgId, orgId), eq(schema.agents.id, agentId)));
+  if (agent && isPrivateAgent(agent))
+    return (await personalSkillsOn(db, orgId)) ? (agent.ownerUserId ?? undefined) : undefined;
   const ids = [...new Set(cluster.flatMap((n) => n.channelIds))];
   if (ids.length === 0 || cluster.some((n) => n.channelIds.length === 0)) return null;
   const rows = await db
@@ -623,6 +630,8 @@ async function learnedFor(db: Database, orgId: string, cluster: ContextItem[]) {
 
 async function promoteCluster(deps: ContextDeps, orgId: string, agentId: string, cluster: ContextItem[]) {
   const { db } = deps;
+  const owner = await learnedFor(db, orgId, agentId, cluster);
+  if (owner === undefined) return false;
   const notesText = cluster.map((n, i) => `n${i + 1} ${n.title ? `${n.title}: ` : ""}${n.content}`).join("\n\n");
   const result = await deps.gateway.complete({
     orgId,
@@ -651,7 +660,6 @@ async function promoteCluster(deps: ContextDeps, orgId: string, agentId: string,
     .slice(0, 56);
   if (!SKILL_NAME.test(name) || !body || !description || looksLikeSecret(`${description}\n${body}`)) return false;
   if (await changesPermissions(judgeOf(deps), orgId, body)) return false;
-  const owner = await learnedFor(db, orgId, cluster);
   const taken = await db
     .select({ slug: skills.slug })
     .from(skills)

@@ -94,25 +94,21 @@ export interface RoutineSections<T> {
   /** One-offs that already ran: "Concluídos (n)", folded, only under "Todas". */
   done: T[];
   counts: Record<StatusFilter, number>;
-  /** A search, an agent or a status narrows the list (nothing left says "Nenhuma rotina com esses filtros"). */
+  /** A search or a status narrows the list (nothing left says "Nenhuma rotina com esses filtros"). */
   filtered: boolean;
 }
 
 /**
- * The list under the search, the agent and the status, in the server's order: the counts are of what the
- * search and the agent leave (done one-offs apart), as on the web. `whenOf` is the "when" in words (searched).
+ * The list under the search and the status, in the server's order: the counts are of what the search leaves (done
+ * one-offs apart), as on the web. `whenOf` is the "when" in words (searched).
  */
 export function routineSections<T extends Routine>(
   list: readonly T[],
-  filter: { status: StatusFilter; agentId: string | null; query: string },
+  filter: { status: StatusFilter; query: string },
   whenOf: (r: T) => string,
 ): RoutineSections<T> {
   const query = filter.query.trim().toLowerCase();
-  const shown = list.filter(
-    (r) =>
-      (!filter.agentId || r.agentId === filter.agentId) &&
-      (!query || `${r.name} ${r.prompt ?? ""} ${whenOf(r)}`.toLowerCase().includes(query)),
-  );
+  const shown = list.filter((r) => !query || `${r.name} ${r.prompt ?? ""} ${whenOf(r)}`.toLowerCase().includes(query));
   const current = shown.filter((r) => !isDoneOnce(r));
   const byStatus = (r: T) =>
     filter.status === "all" ||
@@ -129,43 +125,8 @@ export function routineSections<T extends Routine>(
       paused: current.filter(isPaused).length,
       event: current.filter(isEventDriven).length,
     },
-    filtered: Boolean(filter.agentId) || query.length > 0 || filter.status !== "all",
+    filtered: query.length > 0 || filter.status !== "all",
   };
-}
-
-/** One agent's routines on the list: its face and name head their section (the web reads them by agent). */
-export interface AgentGroup<T> {
-  agentId: string;
-  routines: T[];
-}
-
-/** One name order per language, made once: `localeCompare` with a language builds a collator on every comparison. */
-const nameOrders = new Map<string, Intl.Collator>();
-const nameOrder = (locale?: string): Intl.Collator => {
-  const key = locale ?? "";
-  let order = nameOrders.get(key);
-  if (!order) {
-    order = new Intl.Collator(locale, { sensitivity: "base" });
-    nameOrders.set(key, order);
-  }
-  return order;
-};
-
-/**
- * The list broken by agent, one section each: the agents A to Z by `nameOf` (in `locale`), each one's routines in the
- * list's order (`routineSections`' live ones before its paused ones).
- */
-export function byAgent<T extends Pick<Routine, "agentId">>(
-  list: readonly T[],
-  nameOf: (agentId: string) => string,
-  locale?: string,
-): AgentGroup<T>[] {
-  const groups = new Map<string, T[]>();
-  for (const r of list) groups.set(r.agentId, [...(groups.get(r.agentId) ?? []), r]);
-  const order = nameOrder(locale);
-  return [...groups]
-    .map(([agentId, routines]) => ({ agentId, routines }))
-    .sort((a, b) => order.compare(nameOf(a.agentId), nameOf(b.agentId)));
 }
 
 // ── Icons (the phone's set) ─────────────────────────────────────────────────
@@ -258,153 +219,6 @@ export function runCaption(r: Pick<Routine, "state" | "recentRuns" | "lastRun">)
 
 /** The strip's slots. */
 export const RUN_SLOTS = 14;
-
-// ── The horizon (the next hours) ────────────────────────────────────────────
-
-/** The horizon: the last 4 hours and the next 20. */
-export const HORIZON_BACK = 4 * 3_600_000;
-export const HORIZON_AHEAD = 20 * 3_600_000;
-
-/** The routines the horizon draws: active, on the clock, not a one-off that already ran. */
-export const horizonLanes = <T extends Routine>(list: readonly T[]) =>
-  list.filter((r) => r.active && !isDoneOnce(r) && !isEventDriven(r));
-
-/** The calendar range asked for the coming runs: from this hour on (asked again once an hour, the calendar caches). */
-export function horizonRange(now: Date): { from: string; to: string } {
-  const start = Math.floor(now.getTime() / 3_600_000) * 3_600_000;
-  return { from: new Date(start).toISOString(), to: new Date(start + HORIZON_AHEAD + 3_600_000).toISOString() };
-}
-
-/** A routine's coming runs on the horizon, from the calendar; before it answers, its next run alone. */
-export function futureRuns(
-  r: Pick<Routine, "id" | "nextRunAt">,
-  slots: readonly { routineId: string; at: string }[],
-  now: Date,
-  to: Date,
-): string[] {
-  const at = slots.filter((s) => s.routineId === r.id && new Date(s.at) > now && new Date(s.at) <= to).map((s) => s.at);
-  if (at.length === 0 && r.nextRunAt && new Date(r.nextRunAt) <= to) return [r.nextRunAt];
-  return at.sort();
-}
-
-/** Where an instant falls across the horizon, 0 to 1. */
-export const horizonPos = (d: Date | string, from: Date, to: Date) =>
-  (new Date(d).getTime() - from.getTime()) / (to.getTime() - from.getTime());
-
-/**
- * The scale's ticks every `every` hours (three by default) on this phone's clock (a midnight says the day), off the
- * edges and "now".
- */
-export function horizonTicks(
-  from: Date,
-  to: Date,
-  now: Date,
-  every = 3,
-  labelShare = 0,
-): { at: Date; day: boolean; pos: number }[] {
-  const out: { at: Date; day: boolean; pos: number }[] = [];
-  const first = new Date(from);
-  first.setMinutes(0, 0, 0);
-  first.setHours(Math.ceil(first.getHours() / every) * every);
-  for (let d = new Date(first); d <= to; d = new Date(d.getTime() + every * 3_600_000)) {
-    const pos = horizonPos(d, from, to);
-    if (pos < 0.03 || pos > 0.97 || Math.abs(d.getTime() - now.getTime()) < 1.2 * 3_600_000) continue;
-    // Keep complete labels inside the scale. When two won't fit, prefer the change of day.
-    if (pos < labelShare / 2 || pos > 1 - labelShare / 2) continue;
-    const day = d.getHours() === 0;
-    const last = out.at(-1);
-    if (last && pos - last.pos < labelShare) {
-      if (!day) continue;
-      out.pop();
-    }
-    out.push({ at: d, day, pos });
-  }
-  return out;
-}
-
-/**
- * The scale's step in hours for a track `track` points wide: the fewest of 3, 6 or 12 that keep each tick's label
- * (`room` points) clear of the next ("12:00 PM" ran into "3:00 PM" on a phone).
- */
-export const tickHours = (track: number, from: Date, to: Date, room: number): number =>
-  [3, 6, 12].find((h) => (track * h * 3_600_000) / (to.getTime() - from.getTime()) >= room) ?? 24;
-
-/** How many agents the horizon shows before "Mostrar todos" (the web's five, one fewer on a phone's height). */
-export const HORIZON_AGENTS = 4;
-
-type RunMark = ReturnType<typeof runPixels>[number];
-
-/** One agent's lane on the horizon. */
-export interface HorizonAgent<T> {
-  agentId: string;
-  /** Its routines on the clock. */
-  routines: T[];
-  running: boolean;
-  /** Its coming runs in the window, soonest first. */
-  future: string[];
-  /** Its finished runs in the window (a failure drawn last in its minute, so it shows). */
-  past: RunMark[];
-  /** Its next run, the routine it is, and how many more of its routines run within half an hour of it. */
-  next: { routine: T; at: string; together: number } | null;
-}
-
-/** Runs within this of the next one are said with it ("Relatório e mais 1"). */
-const TOGETHER_MS = 30 * 60_000;
-
-/**
- * The horizon as the web draws it: one lane per agent, so it doesn't grow with the number of routines. A lane holds
- * the recent runs of all of the agent's routines and its coming ones, the next one named. What is at work comes first,
- * then what runs soonest; an agent with nothing in the window has no lane (`idle` counts them).
- */
-export function horizonAgents<T extends Routine>(
-  lanes: readonly T[],
-  futureOf: (r: T) => string[],
-  from: Date,
-  now: Date,
-): { agents: HorizonAgent<T>[]; idle: number } {
-  const time = (iso: string) => new Date(iso).getTime();
-  const mine = new Map<string, T[]>();
-  for (const r of lanes) mine.set(r.agentId, [...(mine.get(r.agentId) ?? []), r]);
-  const all = [...mine].map(([agentId, routines]): HorizonAgent<T> => {
-    const nexts = routines
-      .flatMap((routine) => {
-        const at = futureOf(routine)[0];
-        return at ? [{ routine, at }] : [];
-      })
-      .sort((x, y) => time(x.at) - time(y.at));
-    const first = nexts[0];
-    return {
-      agentId,
-      routines,
-      running: routines.some(isRunning),
-      future: routines.flatMap(futureOf).sort((x, y) => time(x) - time(y)),
-      past: routines
-        .flatMap((r) =>
-          runPixels(r.recentRuns).filter((x) => time(x.at) >= from.getTime() && time(x.at) <= now.getTime()),
-        )
-        .sort((x, y) => Number(x.status === "failed") - Number(y.status === "failed")),
-      next: first
-        ? { ...first, together: nexts.filter((x) => time(x.at) - time(first.at) < TOGETHER_MS).length - 1 }
-        : null,
-    };
-  });
-  const order = (a: HorizonAgent<T>) => (a.running ? 0 : a.next ? time(a.next.at) : Number.POSITIVE_INFINITY);
-  const agents = all
-    .filter((a) => a.running || a.future.length > 0 || a.past.length > 0)
-    .sort((x, y) => order(x) - order(y));
-  return { agents, idle: all.length - agents.length };
-}
-
-/** The next run's tag on an agent's lane: in minutes within the hour, else its time; none while the agent works. */
-export function laneTag(
-  next: string | undefined,
-  running: boolean,
-  now: Date,
-): { kind: "soon"; minutes: number } | { kind: "at"; at: string } | null {
-  if (!next || running) return null;
-  const ms = new Date(next).getTime() - now.getTime();
-  return ms < 3_600_000 ? { kind: "soon", minutes: Math.max(1, Math.floor(ms / 60_000)) } : { kind: "at", at: next };
-}
 
 // ── Where it delivers (the form) ────────────────────────────────────────────
 

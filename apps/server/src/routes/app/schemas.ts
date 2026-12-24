@@ -22,6 +22,7 @@ import {
 } from "@agenteschat/engine";
 import { CONTEXT_LIMITS, ENDPOINT_STYLES, MODEL_TIERS, PROVIDER_IDS } from "@agenteschat/providers";
 import { z } from "@hono/zod-openapi";
+import { CallPace } from "./call-schemas";
 
 /** What we do to the workspace's own computer (`shownMaintenance`, ADR 0257), which the apps say instead of offline. */
 export const MaintenanceView = z
@@ -737,6 +738,7 @@ export const Agent = z
     callLook: z.enum(["calm", "natural", "expressive"]).optional().openapi({
       description: "How lively its face is in calls: how often it nods and glances.",
     }),
+    callPace: CallPace.optional().openapi({ description: "How fast it speaks in calls." }),
     cameraScene: z.string().nullable().optional().openapi({
       description: "The room its camera shows in calls: the one in use (its default when nobody chose one).",
     }),

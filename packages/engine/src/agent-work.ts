@@ -56,8 +56,8 @@ const OPEN = sql.raw("('queued', 'running', 'waiting_approval', 'waiting_input')
  * For each run still on (of `orgId`, or only `runIds`), the run people see it from, as the CTEs `up` and `anchors`
  * (`run_id`, `anchor_id`, `for_agent`, `handed_at`) after a `with`: up the hand-offs it answers (`agent_consultations`,
  * the latest at each step, at most `MAX_HANDOFF_LINKS`) to the first run outside two agents' DM. A run nobody handed
- * anything is its own anchor, and so is a routine's run (its room is its own). `for_agent` and `handed_at` are the
- * first hand-off's: the agent that asked this run, and when.
+ * anything is its own anchor, and so is a routine's or an email's run (its room is its own). `for_agent` and
+ * `handed_at` are the first hand-off's: the agent that asked this run, and when.
  */
 export const anchorsSql = (orgId: string, runIds?: readonly string[]): SQL => sql`recursive up(run_id, cur, depth,
     for_agent, handed_at) as (
@@ -71,6 +71,7 @@ export const anchorsSql = (orgId: string, runIds?: readonly string[]): SQL => sq
     join agent_runs ur on ur.id = up.cur and not ur.background
     join channels uc on uc.id = ur.channel_id and uc.kind = 'dm' and uc.dm_key is not null
       and uc.dm_key not like '%u:%' and uc.dm_key not like 'routine|%'
+      and uc.dm_key not like 'mail|%'
     cross join lateral (
       select ac.asker_run_id, ac.asker_agent_id, ac.created_at from agent_consultations ac
       where ac.org_id = ${orgId}::uuid and ac.target_run_id = up.cur

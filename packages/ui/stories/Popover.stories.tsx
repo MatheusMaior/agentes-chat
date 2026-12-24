@@ -16,7 +16,7 @@ const meta = {
   parameters: { layout: "centered" },
   decorators: [
     (Story) => (
-      <div style={{ minHeight: 320, minWidth: 360, display: "grid", placeItems: "center" }}>
+      <div style={{ minHeight: 320, minWidth: "min(360px, 100vw - 32px)", display: "grid", placeItems: "center" }}>
         <Story />
       </div>
     ),

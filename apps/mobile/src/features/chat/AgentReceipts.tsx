@@ -95,10 +95,12 @@ export function FilesTextOnlyFix({ message: m }: { message: Message }) {
 export function FailureActions({
   failedAgent,
   code,
+  params,
   runId,
 }: {
   failedAgent: string;
   code: string | undefined;
+  params?: Record<string, unknown>;
   runId: string | undefined;
 }) {
   const { t } = useRowEnv();
@@ -106,11 +108,15 @@ export function FailureActions({
   const meId = useRowMeId();
   const dir = useRowDirectory();
   const held = usePlanHold(orgId, org) !== null;
-  const fix = failedRunFix(code, {
-    keys: can(org, "manage_credentials") && !held,
-    admin: managesAgent(dir.agentById.get(failedAgent)),
-    owner: ownsIn(dir.memberById, meId, dir.agentById.get(failedAgent)),
-  });
+  const fix = failedRunFix(
+    code,
+    {
+      keys: can(org, "manage_credentials") && !held,
+      admin: managesAgent(dir.agentById.get(failedAgent)),
+      owner: ownsIn(dir.memberById, meId, dir.agentById.get(failedAgent)),
+    },
+    params,
+  );
   return (
     <>
       {fix ? (
@@ -271,13 +277,18 @@ export const AgentReceiptLine = memo(function AgentReceiptLine({
         <Button
           variant="ghost"
           size="sm"
-          label={action === "retry" ? t(retrying ? "receipts.retrying" : "receipts.retry") : t("noAi.action")}
+          label={action === "retry" ? t(retrying ? "receipts.retrying" : "receipts.retry") : t("connectAi.title.any")}
           loading={action === "retry" && retrying}
           onPress={act}
         />
       ) : null}
       {failedAgent ? (
-        <FailureActions failedAgent={failedAgent} code={failure?.code} runId={receipt?.runOf?.[failedAgent]} />
+        <FailureActions
+          failedAgent={failedAgent}
+          code={failure?.code}
+          params={failure?.params}
+          runId={receipt?.runOf?.[failedAgent]}
+        />
       ) : null}
       {mine && !held && receipt?.noAi && receipt.server?.kept ? <KeptAnswer messageId={m.id} /> : null}
     </Animated.View>
@@ -453,7 +464,7 @@ const RULE_ICON: Record<Exclude<Extract<DecidedBy, { step: "rule" }>["rule"], "a
 
 /**
  * "Agentes": each agent the message reached and where it is with it (an agent's reaction is its answer), the rule
- * that picked them, and the line's action. When no agent will answer, or every one it was for passed, it says so and offers "Chamar um agente": a tap puts its
+ * that picked them, and the line's action. When no agent will answer, or every one it was for passed, it says so and offers "Mencionar um agente": a tap puts its
  * @handle in the box. When nothing could pick, why, and how agents are picked.
  */
 function ReceiptsSheet({
@@ -544,7 +555,7 @@ function ReceiptsSheet({
         <Button
           variant={action === "connect" ? "primary" : "secondary"}
           wide
-          label={action === "retry" ? t("receipts.retry") : t("noAi.action")}
+          label={action === "retry" ? t("receipts.retry") : t("connectAi.title.any")}
           onPress={onAction}
         />
       ) : null}

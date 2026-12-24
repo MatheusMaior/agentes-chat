@@ -50,7 +50,7 @@ import { recordAudit } from "../audit";
 import { caches, invalidateOrg } from "../cache";
 import { sha256 } from "../crypto";
 import { publishDelivery } from "../delivery";
-import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
+import { ConflictError, cardRefusal, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { publishAgentsChanged, publishUserEvent } from "../events";
 import { cutText } from "../format";
 import type { Judge } from "../judge";
@@ -78,7 +78,7 @@ import {
   type WantedLine,
 } from "../settings-proposals";
 import { editedByAgents, pinBlobs, runsCode, skillFolderFiles, writeSkillBody, writeSkillChange } from "../skills";
-import { ALL_TOOLS } from "../tools/scopes";
+import { ALL_TOOLS, type ScopeGrant } from "../tools/scopes";
 import {
   type ContextItem,
   checkContent,
@@ -748,7 +748,8 @@ export async function decideProposal(
   const reapply = !review && leftOutByReview(p);
   if (!(await mayDecide(db, actorId, p, undefined, !!review || reapply)))
     throw new ForbiddenError("Only the agent's owner or an admin can decide this");
-  if (p.status !== "pending" && !reapply) throw new ConflictError("This proposal was already decided");
+  if (p.status !== "pending" && !reapply)
+    throw new ConflictError("This proposal was already decided", "proposal.decided");
   if (options.finalText !== undefined && isAgentSetting(p))
     throw new ValidationError("Only instructions and the workspace context can be edited before accepting");
   // A person may adjust the text before accepting; it still can't carry secrets or permission rules.
@@ -759,7 +760,10 @@ export async function decideProposal(
   }
   const blobs = options.blobs && p.skillPath ? await pinBlobs(options.blobs, orgId) : options.blobs;
   const events = holdEvents(options.pubsub);
-  const decided = await db.transaction(async (tx) => {
+  /** The open changes this one ended: they change the same thing. */
+  let ended: Proposal[] = [];
+  const deciding = db.transaction(async (tx) => {
+    let was: ScopeGrant[] = [];
     const as = tx as unknown as Database;
     let status: Proposal["status"] = decision === "accept" ? "accepted" : "rejected";
     if (decision === "accept" && p.target === "skill") {
@@ -798,7 +802,10 @@ export async function decideProposal(
           const card = await cardOf(tx, p);
           if (card) await recordSettingsReceipt(tx, p, actorId, card, agent.name, UNDO_WINDOW_MS);
         }
-      } else if (!(await applied(as, actorId, p, agent, finalText))) status = "stale";
+      } else {
+        if (p.target === "agent_access") was = await replaceableGrants(tx, orgId, agent.id);
+        if (!(await applied(as, actorId, p, agent, finalText))) status = "stale";
+      }
     }
     const [row] = await tx
       .update(contextProposals)
@@ -814,7 +821,7 @@ export async function decideProposal(
       .where(and(eq(contextProposals.id, proposalId), eq(contextProposals.status, p.status)))
       .returning();
     // Someone decided it while this waited for the agent: their decision stands.
-    if (!row) throw new ConflictError("This proposal was already decided");
+    if (!row) throw new ConflictError("This proposal was already decided", "proposal.decided");
     if (status !== "stale")
       await recordAudit(tx, {
         orgId,
@@ -831,8 +838,7 @@ export async function decideProposal(
           ...(p.target === "agent_settings" ? { via: p.proposedByAgentId, settings: p.settings } : {}),
         },
       });
-    if (status === "accepted" && (p.target === "agent_instructions" || p.target === "org_context"))
-      await carryOpenRows(tx, p, finalText);
+    if (status === "accepted") ended = await carryOpenRows(tx, p, finalText, was);
     // The lesson now lives in the instructions (or the org context): its memory item leaves memory,
     // or the prompt would carry it twice.
     if (status === "accepted" && p.itemIds.length > 0) {
@@ -847,6 +853,10 @@ export async function decideProposal(
         await enqueue(tx, { orgId, kind: "search.index", payload: { kind: "context_item", sourceId: item.id } });
     }
     return row;
+  });
+  // A text the person edited may be what was refused: that one is theirs to check.
+  const decided = await deciding.catch((error: unknown) => {
+    throw options.finalText === undefined ? cardRefusal(error) : error;
   });
   if (decided.status === "accepted" && decided.agentId) {
     // Cleared inside the transaction too: a run reading in between may have cached the agent as it was.
@@ -883,21 +893,86 @@ export async function decideProposal(
   // Also for a row gone stale: it may be the card's last open one.
   if (!options.quiet) await tellProposer({ db, pubsub: options.pubsub }, decided, options.via).catch(() => {});
   await settled({ db, pubsub: options.pubsub }, decided).catch(() => {});
+  for (const row of ended) {
+    await tellProposer({ db, pubsub: options.pubsub }, row, undefined, true).catch(() => {});
+    await settled({ db, pubsub: options.pubsub }, row).catch(() => {});
+  }
   if (review && decided.status === "accepted")
     await appliedNotice({ db, pubsub: options.pubsub }, decided).catch(() => {});
   if (decided.status === "stale")
-    throw new ConflictError("What this was proposed against changed since, so it can't be applied.");
+    throw new ConflictError(
+      "What this was proposed against changed since, so it can't be applied.",
+      "card.not_applicable",
+    );
   return decided;
 }
 
 const proposerOf = async (db: Database, p: Proposal) =>
   p.proposedByAgentId ? getAgent(db, p.orgId, p.proposedByAgentId) : null;
 
+/** A line's words, whole, once in `text`: where they start in `\n${text}\n`, else -1. */
+function wholeLinesAt(text: string, words: string): number {
+  const all = `\n${text}\n`;
+  const at = all.indexOf(`\n${words}\n`);
+  return at >= 0 && all.includes(`\n${words}\n`, at + 1) ? -1 : at;
+}
+
 /**
- * Accepting one change moves the text the others waiting on it were made against. One that only adds rules still
- * holds, so it moves onto the new text: of several, accepting the first must not end the rest. Any other reads as stale.
+ * The change from `old` to `proposed` made on `now` instead: the lines it changes are swapped where they still stand,
+ * whole and only once. Null when they don't (someone else changed them), or when it only puts lines in between.
  */
-async function carryOpenRows(tx: Executor, p: Proposal, text: string) {
+export function swapCarried(old: string, proposed: string, now: string): string | null {
+  const [from, to] = [old.split("\n"), proposed.split("\n")];
+  while (from.length && to.length && from[0] === to[0]) {
+    from.shift();
+    to.shift();
+  }
+  while (from.length && to.length && from.at(-1) === to.at(-1)) {
+    from.pop();
+    to.pop();
+  }
+  const words = from.join("\n");
+  const at = wholeLinesAt(now, words);
+  if (!words.trim() || at < 0 || wholeLinesAt(old, words) < 0) return null;
+  const all = `\n${now}\n`;
+  return (all.slice(0, at + 1) + to.map((l) => `${l}\n`).join("") + all.slice(at + words.length + 2)).slice(1, -1);
+}
+
+/** An open text row on the text as it is now, or null when it can't be: rules it adds, or lines nobody else changed. */
+function textCarried(r: Proposal, now: string) {
+  const heading = r.target === "org_context";
+  const lines = r.diff.split("\n").filter((l) => /^[+-]/.test(l) && l.slice(1).trim() && l.slice(1) !== LEARNED);
+  const next = lines.every((l) => l.startsWith("+- "))
+    ? lines.reduce((text, l) => withLearnedBullet(text, l.slice(3), heading), now)
+    : swapCarried(beforeOf(r.diff), r.proposedText, now);
+  if (next === null || next === now || next.length > (heading ? TEXT_MAX.context : TEXT_MAX.instructions)) return null;
+  return { baseHash: sha256(now), proposedText: next, diff: lineDiff(now, next) };
+}
+
+/**
+ * An open access row on the grants as they are now, or null when it can't be. It holds when it and what was accepted
+ * (`accepted`, on the grants `was`) come to the same whichever goes first: neither undoes a part of the other.
+ */
+function accessCarried(r: Proposal, accepted: Proposal, was: ScopeGrant[], now: ScopeGrant[]) {
+  const [first, then] = [accepted.access ?? [], r.access ?? []];
+  const inOrder = grantsHash(withAccessLines(withAccessLines(was, first), then));
+  if (inOrder !== grantsHash(withAccessLines(withAccessLines(was, then), first))) return null;
+  const left = then.filter((l) => !lineHolds(now, l));
+  return left.length > 0 ? { baseHash: grantsHash(now), access: left.map((l) => withBefore(now, l)) } : null;
+}
+
+const sameSetting = (a: SettingLine, b: SettingLine) =>
+  a.field === b.field && a.channelId === b.channelId && a.skillId === b.skillId;
+
+/**
+ * Accepting one change moves what the others waiting were made against. One that changes something else still holds,
+ * so it moves onto how things are now: of several, accepting the first must not end the rest. One that changes the
+ * same thing ends as stale (returned, for its agent to hear), so nothing made in between is ever overwritten.
+ * `was`: the agent's grants before an access row was applied.
+ */
+async function carryOpenRows(tx: Executor, p: Proposal, text: string, was: ScopeGrant[]): Promise<Proposal[]> {
+  const settings = p.target === "agent_settings";
+  if (p.target === "skill" || (settings && deletes(p))) return [];
   const open = await tx
     .select()
     .from(contextProposals)
@@ -906,25 +981,38 @@ async function carryOpenRows(tx: Executor, p: Proposal, text: string) {
         eq(contextProposals.orgId, p.orgId),
         eq(contextProposals.target, p.target),
         p.agentId ? eq(contextProposals.agentId, p.agentId) : isNull(contextProposals.agentId),
-        eq(contextProposals.status, "pending"),
-        eq(contextProposals.baseHash, p.baseHash),
+        openChangeSql,
+        // A settings row holds by its own values, not by all of them at once (`settingsHold`).
+        settings ? undefined : eq(contextProposals.baseHash, p.baseHash),
         ne(contextProposals.id, p.id),
       ),
     );
-  const max = p.target === "org_context" ? TEXT_MAX.context : TEXT_MAX.instructions;
+  if (open.length === 0) return [];
+  const now = p.target === "agent_access" && p.agentId ? await replaceableGrants(tx, p.orgId, p.agentId) : [];
+  const [agent] = settings && p.agentId ? await tx.select().from(agents).where(eq(agents.id, p.agentId)) : [undefined];
+  const ended: Proposal[] = [];
   for (const r of open) {
-    const lines = r.diff.split("\n").filter((l) => /^[+-]/.test(l) && l.slice(1).trim() && l.slice(1) !== LEARNED);
-    if (!lines.every((l) => l.startsWith("+- "))) continue;
-    const proposedText = lines.reduce(
-      (next, l) => withLearnedBullet(next, l.slice(3), p.target === "org_context"),
-      text,
-    );
-    if (proposedText === text || proposedText.length > max) continue;
-    await tx
+    if (settings) {
+      const lines = r.settings ?? [];
+      const shared = lines.some((l) => (p.settings ?? []).some((other) => sameSetting(l, other)));
+      if (!shared || deletes(r) || !agent || (await settingsHold(tx, agent, lines))) continue;
+    }
+    const carried =
+      p.target === "agent_access"
+        ? accessCarried(r, p, was, now)
+        : p.target === "agent_instructions" || p.target === "org_context"
+          ? textCarried(r, text)
+          : null;
+    // What the review left out was already told as such.
+    if (!carried && r.status !== "pending") continue;
+    const [row] = await tx
       .update(contextProposals)
-      .set({ baseHash: sha256(text), proposedText, diff: lineDiff(text, proposedText) })
-      .where(eq(contextProposals.id, r.id));
+      .set(carried ?? { status: "stale", decidedAt: new Date() })
+      .where(and(eq(contextProposals.id, r.id), eq(contextProposals.status, r.status)))
+      .returning();
+    if (row && !carried) ended.push(row);
   }
+  return ended;
 }
 
 /**
@@ -1279,7 +1367,8 @@ async function cardResult(db: Executor, proposerId: string, rows: Proposal[], vi
     accepted.lines &&
       `${accepted.who} accepted: ${accepted.lines}. It is already applied and in effect now, even if your instructions above still show the old text (this notice wins until they refresh): don't propose or check it, say so here in a line.`,
     refused.lines && `${refused.who} refused: ${refused.lines}. Don't propose it again unless someone asks.`,
-    stale.lines && `Not applied, what it was made against changed since: ${stale.lines}.`,
+    stale.lines &&
+      `Not applied, what it was made against changed since: ${stale.lines}. If it still makes sense, propose it again on how it is now.`,
   ]
     .filter(Boolean)
     .join("\n");
@@ -1323,9 +1412,10 @@ async function cardOf(db: Executor, p: Proposal) {
 /**
  * Tells the agent that proposed a card what people decided: a proposal suspends no run, so nothing else wakes
  * it (ADR 0092 §6). One notice per card, when its last open row is decided, in the conversation it proposed in.
- * A card that only went stale changed nothing to tell. After the commit.
+ * A card that only went stale changed nothing to tell, unless another change ended it (`overtaken`): nobody clicked it,
+ * so only this says it. After the commit.
  */
-async function tellProposer(deps: { db: Database; pubsub?: PubSub }, p: Proposal, via?: string) {
+async function tellProposer(deps: { db: Database; pubsub?: PubSub }, p: Proposal, via?: string, overtaken = false) {
   const card = await cardOf(deps.db, p);
   if (!card?.runId) return;
   const runId = card.runId;
@@ -1341,7 +1431,7 @@ async function tellProposer(deps: { db: Database; pubsub?: PubSub }, p: Proposal
       .for("update");
     // A person makes a question's rows with one tap, one after the other: told once the last one is made.
     const open = (r: Proposal) => r.status === "pending" || (!!p.decidedByUserId && leftOutByReview(r));
-    if (rows.some(open) || rows.every((r) => r.status === "stale")) return null;
+    if (rows.some(open) || (!overtaken && rows.every((r) => r.status === "stale"))) return null;
     const [run] = await tx
       .select()
       .from(agentRuns)

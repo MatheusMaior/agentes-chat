@@ -29,14 +29,15 @@ describe("migrations", () => {
     // extra hostnames the server answers on (ADR 0194), which belong to its operator, `server_processes` and
     // `server_tasks`, its processes' own vitals and work, `rate_limits`, its endpoints' counts, and
     // `site_icons`, public websites' icons. `managed_captcha_policy` is one installation-wide row, never a tenant's,
-    // `cli_releases` the coding CLIs' vendor releases every computer may be sent, and `learned_models` the models' public
-    // prices.
+    // `cli_releases` the coding CLIs' vendor releases every computer may be sent, `learned_models` the models' public
+    // prices, and `mail_names` the hashes of every name given for agents' email, which outlive their workspaces so none
+    // is given twice (ADR 0333).
     const rows = rowsOf<{ table_name: string }>(
       await db.execute(sql`
         select t.table_name from information_schema.tables t
         where t.table_schema = 'public' and t.table_type = 'BASE TABLE'
           and t.table_name not like 'messages\\_%'
-          and t.table_name not in ('users', 'sessions', 'accounts', 'verifications', 'organizations', 'waitlist_entries', 'partner_waitlist_entries', 'push_devices', 'live_activity_devices', 'live_activity_channels', 'instance_telemetry', 'instance_secrets', 'instance_push', 'push_relay_instances', 'signup_settings', 'claude_auth_settings', 'early_access_invitations', 'oauth_app_clients', 'hosts', 'server_processes', 'server_tasks', 'rate_limits', 'site_icons', 'managed_captcha_policy', 'cli_releases', 'learned_models')
+          and t.table_name not in ('users', 'sessions', 'accounts', 'verifications', 'organizations', 'waitlist_entries', 'partner_waitlist_entries', 'push_devices', 'live_activity_devices', 'live_activity_channels', 'instance_telemetry', 'instance_secrets', 'instance_push', 'push_relay_instances', 'signup_settings', 'claude_auth_settings', 'early_access_invitations', 'oauth_app_clients', 'hosts', 'server_processes', 'server_tasks', 'rate_limits', 'site_icons', 'managed_captcha_policy', 'cli_releases', 'learned_models', 'mail_names')
           and not exists (
             select 1 from information_schema.columns c
             where c.table_name = t.table_name and c.column_name = 'org_id'
@@ -63,6 +64,15 @@ describe("migrations", () => {
   });
 });
 
+test("usage is vacuumed as it grows, a setting only a migration can give", async () => {
+  const rows = rowsOf(
+    await db.execute(sql`select reloptions::text as options from pg_class where relname = 'usage_records'`),
+  );
+  expect(rows).toEqual([
+    { options: "{autovacuum_vacuum_insert_scale_factor=0.01,autovacuum_vacuum_scale_factor=0.02}" },
+  ]);
+});
+
 describe("agents", () => {
   test("a new agent asks only for what is risky", async () => {
     const { org } = await seed();
@@ -77,6 +87,38 @@ describe("agents", () => {
         where table_name = 'agents' and column_name = 'approvals_level'`),
     );
     expect(rows[0]?.is_nullable).toBe("NO");
+  });
+});
+
+describe("agents' email", () => {
+  test("one current address per agent; an email once per address, and in two agents' addresses; its row outlives them", async () => {
+    const { org } = await seed();
+    const agents = await db
+      .insert(schema.agents)
+      .values(["ada", "leo"].map((handle) => ({ orgId: org.id, name: handle, handle, model: "claude-sonnet-5-5" })))
+      .returning();
+    const [ada, leo] = agents.map((a) => a.id) as [string, string];
+    const address = async (agentId: string, name: string, isCurrent = true) => {
+      const values = { orgId: org.id, agentId, address: `${name}.agents.example.com`, isCurrent };
+      const [row] = await db.insert(schema.agentAddresses).values(values).returning();
+      if (!row) throw new Error("no address");
+      return row.id;
+    };
+    const [first, second] = [await address(ada, "ada@acme"), await address(leo, "leo@acme")];
+    await address(ada, "ada@old", false);
+    await expect((async () => address(ada, "ada@new"))()).rejects.toThrow();
+    await expect((async () => address(ada, "leo@acme", false))()).rejects.toThrow();
+
+    const email = { orgId: org.id, direction: "in", state: "received", providerEmailId: "e1", at: new Date() } as const;
+    await db.insert(schema.agentMailItems).values([
+      { ...email, agentId: ada, addressId: first },
+      { ...email, agentId: leo, addressId: second },
+    ]);
+    const again = db.insert(schema.agentMailItems).values({ ...email, agentId: ada, addressId: first });
+    expect(await again.onConflictDoNothing().returning()).toEqual([]);
+    await db.execute(sql`delete from agent_addresses`);
+    const kept = await db.select().from(schema.agentMailItems);
+    expect(kept.map((i) => i.addressId)).toEqual([null, null]);
   });
 });
 

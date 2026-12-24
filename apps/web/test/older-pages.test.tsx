@@ -307,6 +307,24 @@ describe("the round button from far up", () => {
     expect(seen.at(-1)).toEqual({ from: list.scrollHeight - 2 * 500, to: list.scrollHeight });
   }, 15_000);
 
+  test("sending from there: the message is at the end at once, with no glide to wait for", async () => {
+    const c = longChannel(400);
+    await renderApp(`/org/${ORG_ID}/c/${GENERAL_ID}`, { api: c.api });
+    await settle(10);
+    const list = layout();
+    for (let i = 0; i < 20 && (shown()[0] ?? 0) > 100; i++) await up(list);
+    const seen = glides(list);
+    const box = document.querySelector<HTMLTextAreaElement>("[id^=composer-]");
+    if (!box) throw new Error("no composer");
+    await act(async () => fireEvent.change(box, { target: { value: "Sent from far up" } }));
+    await act(async () => fireEvent.keyDown(box, { key: "Enter" }));
+    await settle(6);
+    expect(list.textContent).toContain("Sent from far up");
+    expect(shown()[0]).toBeGreaterThanOrEqual(300);
+    expect(seen).toEqual([]);
+    expect(list.scrollTop).toBe(list.scrollHeight);
+  }, 15_000);
+
   test("a little above the end: it glides from where it is", async () => {
     const c = longChannel(400);
     await renderApp(`/org/${ORG_ID}/c/${GENERAL_ID}`, { api: c.api });

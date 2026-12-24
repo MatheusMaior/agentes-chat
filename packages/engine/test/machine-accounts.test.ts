@@ -2674,6 +2674,57 @@ test("Claude's own login the computer can't run: still settling, or off for a ne
   }
 });
 
+test("a CLI the computer doesn't have, couldn't fetch or got no link from: the refusal says which, and no sign-in stays", async () => {
+  f = await setup();
+  const fetchFailed = (why: string) => `Couldn't get Codex ready on this computer: ${why}.`;
+  for (const [said, message, code] of [
+    // Runners say `internal` for a missing CLI up to 0.1.34, `tool_missing` after it.
+    ["internal", "Codex is not installed on this computer.", "account.cli_missing"],
+    ["tool_missing", "Codex is not installed on this computer.", "account.cli_missing"],
+    ["internal", "Codex didn't show a sign-in link. Update it, or add the account from there.", "account.cli_no_link"],
+    ["internal", fetchFailed("this computer couldn't reach the download"), "account.cli_offline"],
+    ["internal", fetchFailed("the disk is full"), "account.cli_disk_full"],
+    ["internal", fetchFailed("the download didn't finish"), "account.cli_not_fetched"],
+    [
+      "not_found",
+      "Codex isn't on this computer, and there is no build of it for this computer's system.",
+      "account.cli_no_build",
+    ],
+  ] as const) {
+    const { machineId } = await ownedMachine(CLAUDE_AUTH_PROTOCOL);
+    const runner = fakeHub(
+      machineId,
+      (req) => {
+        if (req.action === "begin") throw new MachineRequestError(said, message);
+        return {};
+      },
+      { protocol: CLAUDE_AUTH_PROTOCOL },
+    );
+    await expect(beginAccountLogin(runner.deps, f.owner.id, f.org.id, machineId, "codex")).rejects.toMatchObject({
+      code,
+      params: { program: "Codex", computer: expect.any(String) },
+    });
+    const left = await f.db
+      .select()
+      .from(schema.machineAccounts)
+      .where(eq(schema.machineAccounts.machineId, machineId));
+    expect(left).toHaveLength(0);
+  }
+  // Anything else stays the computer's own error.
+  const { machineId } = await ownedMachine(CLAUDE_AUTH_PROTOCOL);
+  const runner = fakeHub(
+    machineId,
+    (req) => {
+      if (req.action === "begin") throw new MachineRequestError("internal", "The runner is stopping");
+      return {};
+    },
+    { protocol: CLAUDE_AUTH_PROTOCOL },
+  );
+  await expect(beginAccountLogin(runner.deps, f.owner.id, f.org.id, machineId, "codex")).rejects.toBeInstanceOf(
+    MachineRequestError,
+  );
+});
+
 test("a runner that says it signs in for all agents with a token alone is in system mode, whatever the hub kept", async () => {
   f = await setup();
   const { machineId } = await ownedMachine(CLAUDE_AUTH_PROTOCOL);

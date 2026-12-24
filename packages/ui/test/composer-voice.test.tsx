@@ -54,7 +54,6 @@ function setup(start = "", rest: Partial<ComposerProps> = {}) {
           button: "Emoji",
           dialog: "Emojis",
           search: "Buscar emoji",
-          noResults: "Nenhum emoji encontrado.",
           recent: "Usados recentemente",
           results: "Resultados",
           categories: {

@@ -168,7 +168,7 @@ export function RolePermissionsScreen({ roleId }: { roleId: string }) {
       ))}
       {groups.length === 0 ? (
         <>
-          <GroupedFooter>{t("mobile.roles.noPermissionMatch", { q: query.trim() })}</GroupedFooter>
+          <GroupedFooter>{t("common.noMatch", { q: query.trim() })}</GroupedFooter>
           <GroupedList>
             <GroupedRow icon="x" label={t("filters.clearSearch")} onPress={() => setQuery("")} />
           </GroupedList>

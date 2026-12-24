@@ -160,7 +160,6 @@ export function ChannelPermissions({ channelId }: { channelId: string }) {
             labels={{
               search: t("channel.perms.addSearch"),
               searchPlaceholder: t("channel.perms.addSearch"),
-              noResults: t("channel.perms.addNone"),
               list: t("channel.perms.targets"),
             }}
             renderValue={() => (

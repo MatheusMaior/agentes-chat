@@ -29,6 +29,9 @@
   "common.cantUndo": {
     "value": "This can't be undone."
   },
+  "common.noMatch": {
+    "value": "Nothing found for “{{q}}”."
+  },
   "common.removeName": {
     "value": "Remove {{name}}"
   },
@@ -500,9 +503,6 @@
   "rolesPage.noneYet": {
     "value": "No roles yet. Create one to give some people more."
   },
-  "rolesPage.noMatch": {
-    "value": "No role matches “{{q}}”."
-  },
   "rolesPage.full": {
     "value": "This workspace already has {{max}} roles. Delete one to create another."
   },
@@ -598,9 +598,6 @@
   },
   "rolesPage.searchPermission": {
     "value": "Search permissions"
-  },
-  "rolesPage.noPermissionMatch": {
-    "value": "No permission matches “{{q}}”."
   },
   "rolesPage.everyoneTip": {
     "value": "Everyone can. Click to choose who can."
@@ -713,9 +710,6 @@
   "rolesPage.channels.onlyGeneral": {
     "value": "There's only #general for now."
   },
-  "rolesPage.channels.noMatch": {
-    "value": "No channel matches “{{q}}”."
-  },
   "rolesPage.sees.title": {
     "value": "Who sees #{{channel}}"
   },
@@ -755,12 +749,6 @@
   "rolesPage.agents.none": {
     "value": "There are no agents yet."
   },
-  "rolesPage.agents.noMatch": {
-    "value": "No agent matches “{{q}}”."
-  },
-  "rolesPage.talks.title": {
-    "value": "Who talks to {{name}}"
-  },
   "rolesPage.talks.some": {
     "value": "Only some roles and people"
   },
@@ -787,9 +775,6 @@
   },
   "rolesPage.holders.selfText": {
     "value": "You lose what only {{name}} gives. Only someone above you can give it back."
-  },
-  "rolesPage.holders.noMatch": {
-    "value": "Nobody matches “{{q}}”."
   },
   "rolesPage.mail.title": {
     "value": "{{agent}} loses {{owner}}'s mailbox"
@@ -2295,7 +2280,7 @@
     "value": "Your account"
   },
   "onboarding.flow.usage.ask": {
-    "value": "To improve the app, can we record how you use it, along with your email? Never what you write."
+    "value": "To improve the app, can we record how you use it, along with your email?"
   },
   "onboarding.flow.usage.allow": {
     "value": "Allow"
@@ -2304,7 +2289,7 @@
     "value": "Don't allow"
   },
   "onboarding.flow.usage.on": {
-    "value": "To improve the app, we record how you use it, along with your email. Never what you write."
+    "value": "To improve the app, we record how you use it, along with your email."
   },
   "onboarding.flow.usage.off": {
     "value": "Usage data is off."
@@ -4518,9 +4503,6 @@
   "onboarding.celebrate.aiDoneAny": {
     "value": "AI connected"
   },
-  "onboarding.celebrate.connect": {
-    "value": "Connect the AI"
-  },
   "onboarding.celebrate.working": {
     "value": "{{name}} is making the first delivery"
   },
@@ -6033,9 +6015,6 @@
       "other": "{{count}} more agents in Team"
     }
   },
-  "sidebarAgents.newAgent": {
-    "value": "New agent"
-  },
   "sidebarAgents.count": {
     "value": {
       "one": "{{count}} agent",
@@ -6822,9 +6801,6 @@
   "team.list.noChannel": {
     "value": "In no channel"
   },
-  "team.list.none": {
-    "value": "No agent matches."
-  },
   "team.list.bulk.label": {
     "value": "Selected agents"
   },
@@ -7206,9 +7182,6 @@
   "channel.perms.addSearch": {
     "value": "Search roles or people"
   },
-  "channel.perms.addNone": {
-    "value": "No role or person found"
-  },
   "channel.perms.groupRoles": {
     "value": "Roles"
   },
@@ -7503,9 +7476,6 @@
   "channel.detailsSearch": {
     "value": "Search people or agents"
   },
-  "channel.detailsEmpty": {
-    "value": "Nobody found for “{{q}}”."
-  },
   "channel.topicLabel": {
     "value": "Channel description"
   },
@@ -7714,7 +7684,7 @@
     }
   },
   "channel.callAgent": {
-    "value": "Call an agent"
+    "value": "Mention an agent"
   },
   "channel.callAgentMenu": {
     "value": "Agents in this channel"
@@ -8225,9 +8195,6 @@
   },
   "rightHand.settings.mineHelp": {
     "value": "Your conversation with {{name}} thinks with your plan or one shared with you, and only yours does."
-  },
-  "rightHand.settings.connectMine": {
-    "value": "Connect my plan"
   },
   "rightHand.settings.mineYours": {
     "value": "your plan"
@@ -9459,9 +9426,6 @@
   "noAi.banner.orgHint": {
     "value": "You can also ask in the chat, like “use my Claude plan”."
   },
-  "noAi.banner.orgAction": {
-    "value": "Connect an AI"
-  },
   "noAi.agent": {
     "value": "{{name}} won't reply because he has no AI connected.",
     "female": "{{name}} won't reply because she has no AI connected."
@@ -9547,9 +9511,6 @@
   },
   "noAi.card.stillMissing": {
     "value": "{{name}} still has no AI connected."
-  },
-  "noAi.action": {
-    "value": "Connect"
   },
   "noAi.locked": {
     "value": "Who connects {{name}}'s AI: an admin, with an API key, or {{owner}}, with their own plan."
@@ -9806,9 +9767,6 @@
   "connectAi.chat.search": {
     "value": "Search an account or a person"
   },
-  "connectAi.chat.none": {
-    "value": "No account by that name."
-  },
   "connectAi.chat.other": {
     "value": "Connect another AI"
   },
@@ -9964,9 +9922,6 @@
   },
   "connectAi.pick.searchPlaceholder": {
     "value": "Provider name"
-  },
-  "connectAi.pick.noResults": {
-    "value": "No provider found"
   },
   "connectAi.pick.list": {
     "value": "Providers"
@@ -10495,7 +10450,7 @@
     "value": "Choose tools"
   },
   "usageCard.addAccount": {
-    "value": "Add another account"
+    "value": "Add AI"
   },
   "usageCard.chooseBrain": {
     "value": "Choose who thinks"
@@ -11598,6 +11553,9 @@
   "agentActions.routineFields.report": {
     "value": "when it posts"
   },
+  "agentActions.routineFields.model": {
+    "value": "the model"
+  },
   "agentActions.someFields": {
     "value": "some fields"
   },
@@ -11849,9 +11807,6 @@
   },
   "newChannel.membersSearch": {
     "value": "Search people or agents"
-  },
-  "newChannel.membersEmpty": {
-    "value": "Nobody found for “{{q}}”."
   },
   "newChannel.selected": {
     "value": {
@@ -12758,6 +12713,9 @@
   "agentSecrets.removeLabel": {
     "value": "Remove {{name}}"
   },
+  "agentSecrets.removeTitle": {
+    "value": "Remove {{name}}?"
+  },
   "agentSecrets.removeFailed": {
     "value": "Couldn't remove it. Is the computer on?"
   },
@@ -13240,9 +13198,6 @@
   },
   "vault.access.addSearch": {
     "value": "Search roles and people"
-  },
-  "vault.access.noMatch": {
-    "value": "No one found"
   },
   "vault.access.levelOf": {
     "value": "What {{name}} can do"
@@ -16245,9 +16200,6 @@
   "agent.runsPlaceholder": {
     "value": "Search by channel, PR or topic"
   },
-  "agent.runsEmpty": {
-    "value": "No runs matching “{{q}}”."
-  },
   "agent.runsNone": {
     "value": "No runs yet."
   },
@@ -16313,6 +16265,18 @@
   },
   "agentPage.voice.looks.expressive": {
     "value": "Expressive"
+  },
+  "agentPage.voice.pace": {
+    "value": "Speaking pace"
+  },
+  "agentPage.voice.paces.slower": {
+    "value": "Slower"
+  },
+  "agentPage.voice.paces.normal": {
+    "value": "Normal"
+  },
+  "agentPage.voice.paces.faster": {
+    "value": "Faster"
   },
   "agentPage.camera.title": {
     "value": "Camera"
@@ -17043,7 +17007,7 @@
     "value": "Find an agent"
   },
   "agentPage.work.brain.copy.noMatch": {
-    "value": "No agent named “{{q}}”"
+    "value": "Nothing found for “{{q}}”."
   },
   "agentPage.work.brain.copy.pick": {
     "value": "Pick the agents"
@@ -17888,9 +17852,6 @@
   "agentPage.access.builtin": {
     "value": "Built into agentes"
   },
-  "agentPage.access.noMatch": {
-    "value": "Nothing matching “{{q}}”"
-  },
   "agentPage.access.noneHere": {
     "value": "Nothing in this filter"
   },
@@ -18271,6 +18232,9 @@
   },
   "agentPage.activity.errors.provider_said": {
     "value": "The answer from {{provider}}: {{detail}}"
+  },
+  "agentPage.activity.errors.provider_said_small_context": {
+    "value": "The model server at {{provider}} gives this model too little context for an agent. Raise the context size there (we recommend at least 32,000 tokens) or choose another model."
   },
   "agentPage.activity.errors.provider_too_many_tools": {
     "value": "{{provider}} refused the request for listing too many tools, even after the extra ones were left for search. Turn off tools this agent doesn't need."
@@ -18887,9 +18851,6 @@
   "memory.actions.rule": {
     "value": "Actions for this rule"
   },
-  "memory.emptySearch": {
-    "value": "Nothing found for “{{q}}”."
-  },
   "memory.emptyTab": {
     "value": "Nothing here for now."
   },
@@ -19310,9 +19271,6 @@
   "agentSetup.apps.emptyPersonal": {
     "value": "You have no apps connected yet."
   },
-  "agentSetup.apps.connectOther": {
-    "value": "Connect another app"
-  },
   "agentSetup.where.todo": {
     "value": "Join {{channel}}"
   },
@@ -19375,9 +19333,6 @@
   },
   "agentSetup.who.donePeople": {
     "value": "I talk to the people you picked"
-  },
-  "agentSetup.who.title": {
-    "value": "Who talks to {{name}}"
   },
   "agentSetup.who.people": {
     "value": "People and roles"
@@ -20131,9 +20086,6 @@
   },
   "newAgent.connectorsLabel": {
     "value": "Apps and levels"
-  },
-  "newAgent.connectOther": {
-    "value": "Connect another app"
   },
   "newAgent.skillsTitle": {
     "value": "Workspace skills"
@@ -21664,14 +21616,8 @@
   "invites.addAgent": {
     "value": "Add an agent"
   },
-  "invites.noChannel": {
-    "value": "No channel matches “{{query}}”."
-  },
   "invites.noChannels": {
     "value": "No other channels yet."
-  },
-  "invites.noAgent": {
-    "value": "No agent matches “{{query}}”."
   },
   "invites.noAgents": {
     "value": "No other agents yet."
@@ -21864,9 +21810,6 @@
       "one": "{{count}} type",
       "other": "{{count}} types"
     }
-  },
-  "invites.noMatch": {
-    "value": "No invitation matches “{{query}}”."
   },
   "invites.links": {
     "value": "Links"
@@ -22260,7 +22203,7 @@
     "value": "Push branches (git push)"
   },
   "scopes.gitlab_git_write.description": {
-    "value": "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Deleting branches and pushing to someone else's branch ask for approval first."
+    "value": "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Deleting branches and pushing to someone else's branch ask for approval first, unless the agent never asks."
   },
   "scopes.gitlab_pr_write.label": {
     "value": "Open merge requests"
@@ -22278,7 +22221,7 @@
     "value": "Push branches (git push)"
   },
   "scopes.bitbucket_git_write.description": {
-    "value": "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Deleting branches and pushing to someone else's branch ask for approval first."
+    "value": "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Deleting branches and pushing to someone else's branch ask for approval first, unless the agent never asks."
   },
   "scopes.bitbucket_pr_write.label": {
     "value": "Open pull requests"
@@ -22296,7 +22239,7 @@
     "value": "Push branches (git push)"
   },
   "scopes.git_git_write.description": {
-    "value": "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Pushing to someone else's branch asks for approval first."
+    "value": "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Pushing to someone else's branch asks for approval first, unless the agent never asks."
   },
   "scopes.github_git_read.label": {
     "value": "Clone repositories (git)"
@@ -22308,7 +22251,7 @@
     "value": "Push branches (git push)"
   },
   "scopes.github_git_write.description": {
-    "value": "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Deleting branches and pushing to someone else's branch ask for approval first."
+    "value": "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Deleting branches and pushing to someone else's branch ask for approval first, unless the agent never asks."
   },
   "scopes.telegram_messages_read.label": {
     "value": "Read messages"
@@ -23160,9 +23103,6 @@
   "issues.after.search": {
     "value": "Find a task"
   },
-  "issues.after.noResults": {
-    "value": "No open task with these words"
-  },
   "issues.after.clear": {
     "value": "Remove the order"
   },
@@ -23423,12 +23363,6 @@
   },
   "issues.event.agent_asked": {
     "value": "asked {{name}} to do it"
-  },
-  "routines.filters": {
-    "value": "Filter routines"
-  },
-  "routines.agentFilter": {
-    "value": "Agent"
   },
   "routines.resume": {
     "value": "Resume"
@@ -23862,9 +23796,6 @@
   "routines.search": {
     "value": "Search routines"
   },
-  "routines.statusLabel": {
-    "value": "Show"
-  },
   "routines.status.all": {
     "value": "All"
   },
@@ -23876,12 +23807,6 @@
   },
   "routines.status.event": {
     "value": "On events"
-  },
-  "routines.groupLive": {
-    "value": "Live"
-  },
-  "routines.groupPaused": {
-    "value": "Paused"
   },
   "routines.noResults": {
     "value": "No routines match these filters."
@@ -23952,9 +23877,6 @@
   "routines.resumedToast": {
     "value": "Routine resumed."
   },
-  "routines.horizon.label": {
-    "value": "Next hours"
-  },
   "routines.horizon.title": {
     "value": "Next {{count}} hours"
   },
@@ -23988,9 +23910,6 @@
   "routines.horizon.andMore": {
     "value": "{{name}} and {{count}} more"
   },
-  "routines.horizon.pick": {
-    "value": "See {{name}}'s routines"
-  },
   "routines.horizon.restLater": {
     "value": {
       "one": "{{count}} more agent runs later",
@@ -24005,18 +23924,6 @@
   },
   "routines.horizon.showAll": {
     "value": "Show all"
-  },
-  "routines.horizon.legend.ok": {
-    "value": "answered"
-  },
-  "routines.horizon.legend.silent": {
-    "value": "nothing new"
-  },
-  "routines.horizon.legend.failed": {
-    "value": "failed"
-  },
-  "routines.horizon.legend.next": {
-    "value": "will run"
   },
   "routines.panel.label": {
     "value": "Details: {{name}}"
@@ -24135,6 +24042,15 @@
   "routines.panel.ownActions": {
     "value": "Does on its own"
   },
+  "routines.panel.model": {
+    "value": "Model"
+  },
+  "routines.model.agents": {
+    "value": "Same as {{name}}"
+  },
+  "routines.model.hint": {
+    "value": "Only this routine's runs use it. A lighter model spends less and handles simple checks."
+  },
   "routines.ownActions.hint": {
     "value": "Every run does these in your connected apps without asking, and other ordinary changes too. Other sends, deletes, payments and invites ask a person first. If the agent always asks, everything asks. If it never asks, nothing does."
   },
@@ -24182,9 +24098,6 @@
   },
   "routines.presets.searchPlaceholder": {
     "value": "Name, area or app"
-  },
-  "routines.presets.noResults": {
-    "value": "No template found"
   },
   "routines.presets.list": {
     "value": "Templates"
@@ -24946,6 +24859,9 @@
   "routines.code.stalled": {
     "value": "Let go: nothing moved in it for 20 minutes"
   },
+  "routines.code.ahead_lapsed": {
+    "value": "An action approved for this time didn't run"
+  },
   "routines.code.no_report": {
     "value": "Finished without telling the result"
   },
@@ -25068,9 +24984,6 @@
   },
   "routines.stop": {
     "value": "Stop"
-  },
-  "routines.stopName": {
-    "value": "Stop {{name}}"
   },
   "routines.stoppedToast": {
     "value": "Run stopped."
@@ -26833,9 +26746,6 @@
   "missions.share.added": {
     "value": "{{name}} joined the mission"
   },
-  "missions.share.noMatch": {
-    "value": "Nobody by that name."
-  },
   "missions.share.who": {
     "value": "Taking part"
   },
@@ -27475,9 +27385,6 @@
   "models.searchPlaceholder": {
     "value": "Name or maker"
   },
-  "models.noResults": {
-    "value": "No model found"
-  },
   "models.list": {
     "value": "Models"
   },
@@ -27528,9 +27435,6 @@
   },
   "endpoint.search": {
     "value": "Search models"
-  },
-  "endpoint.noMatch": {
-    "value": "No model has “{{query}}”."
   },
   "endpoint.addModel": {
     "value": "Add a model"
@@ -27615,9 +27519,6 @@
   },
   "timezone.searchPlaceholder": {
     "value": "City, country, UTC−3…"
-  },
-  "timezone.noResults": {
-    "value": "No time zone by that name."
   },
   "timezone.list": {
     "value": "Time zones"
@@ -27761,10 +27662,10 @@
     "value": "Sunday"
   },
   "recurrence.onDay": {
-    "value": "On day"
+    "value": "Date"
   },
   "recurrence.onThe": {
-    "value": "On the"
+    "value": "Weekday"
   },
   "recurrence.nth.one": {
     "value": "{{n}}st"
@@ -27782,7 +27683,7 @@
     "value": "last"
   },
   "recurrence.lastBusinessDay": {
-    "value": "On the last weekday"
+    "value": "Last weekday"
   },
   "recurrence.yearlyOn": {
     "value": "Every year on {{date}}"
@@ -27797,7 +27698,7 @@
     "value": "Remove time"
   },
   "recurrence.from": {
-    "value": "Starting at"
+    "value": "First run at"
   },
   "recurrence.period": {
     "value": "Period"
@@ -27904,14 +27805,56 @@
   "calendar.title": {
     "value": "Calendar"
   },
+  "calendar.timeRange": {
+    "value": "{{from}} to {{to}}"
+  },
+  "calendar.callIn": {
+    "value": "Call in #{{channel}}"
+  },
+  "calendar.mark.call": {
+    "value": "Call"
+  },
+  "calendar.mark.event": {
+    "value": "Event"
+  },
+  "calendar.mark.reminder": {
+    "value": "Reminder"
+  },
+  "calendar.mark.task": {
+    "value": "Task due"
+  },
+  "calendar.inCall": {
+    "value": {
+      "one": "{{count}} in the call",
+      "other": "{{count}} in the call"
+    }
+  },
+  "calendar.whoIsIn": {
+    "value": {
+      "one": "{{names}} is in",
+      "other": "{{names}} are in"
+    }
+  },
+  "calendar.nothing": {
+    "value": "Nothing planned."
+  },
+  "calendar.half": {
+    "value": "Calendar or routines"
+  },
+  "calendar.people": {
+    "value": "People"
+  },
+  "calendar.agents": {
+    "value": "Agents"
+  },
+  "calendar.joins": {
+    "value": "{{name}} joins"
+  },
+  "calendar.proposedBy": {
+    "value": "Proposed by {{name}}"
+  },
   "calendar.create": {
     "value": "Create"
-  },
-  "calendar.dayRoutines": {
-    "value": "Routines for the day"
-  },
-  "calendar.todayRoutines": {
-    "value": "Today’s routines"
   },
   "calendar.allRoutines": {
     "value": "View all routines"
@@ -27919,35 +27862,17 @@
   "calendar.seeDayRoutines": {
     "value": "View all {{total}} for the day"
   },
-  "calendar.next30": {
-    "value": "Next 30 days"
-  },
-  "calendar.emptyDay": {
-    "value": "Nothing scheduled for this day."
-  },
-  "calendar.prev.day": {
-    "value": "Previous day"
-  },
   "calendar.prev.week": {
     "value": "Previous week"
   },
   "calendar.prev.month": {
     "value": "Previous month"
   },
-  "calendar.prev.agenda": {
-    "value": "Previous period"
-  },
-  "calendar.next.day": {
-    "value": "Next day"
-  },
   "calendar.next.week": {
     "value": "Next week"
   },
   "calendar.next.month": {
     "value": "Next month"
-  },
-  "calendar.next.agenda": {
-    "value": "Next period"
   },
   "calendar.today": {
     "value": "Today"
@@ -27958,9 +27883,6 @@
   "calendar.view": {
     "value": "View"
   },
-  "calendar.views.day": {
-    "value": "Day"
-  },
   "calendar.views.week": {
     "value": "Week"
   },
@@ -27968,22 +27890,7 @@
     "value": "Month"
   },
   "calendar.views.agenda": {
-    "value": "Agenda"
-  },
-  "calendar.businessDays": {
-    "value": "Weekdays"
-  },
-  "calendar.showPanel": {
-    "value": "Show panel"
-  },
-  "calendar.hidePanel": {
-    "value": "Hide panel"
-  },
-  "calendar.panel": {
-    "value": "Calendar panel"
-  },
-  "calendar.filters": {
-    "value": "Filters"
+    "value": "Schedule"
   },
   "calendar.filter.person": {
     "value": "People"
@@ -27991,38 +27898,11 @@
   "calendar.filter.agent": {
     "value": "Agents"
   },
-  "calendar.filter.reminder": {
-    "value": "Reminders"
-  },
-  "calendar.filter.deadline": {
-    "value": "Task due dates"
-  },
-  "calendar.upcoming": {
-    "value": "Upcoming"
-  },
-  "calendar.upcomingEmpty": {
-    "value": "Nothing coming up."
-  },
-  "calendar.owners": {
-    "value": "Agents and people"
-  },
-  "calendar.showOwner": {
-    "value": "Show {{name}}"
-  },
-  "calendar.viewZone": {
-    "value": "Calendar time zone"
-  },
   "calendar.miniMonth": {
     "value": "Pick a day"
   },
   "calendar.new": {
     "value": "New event"
-  },
-  "calendar.eventAria": {
-    "value": "{{title}}, {{time}}"
-  },
-  "calendar.allDayAria": {
-    "value": "{{title}}, all day"
   },
   "calendar.deadline": {
     "value": "#{{number}} {{title}}"
@@ -28078,23 +27958,11 @@
   "calendar.rsvp.declined": {
     "value": "not going"
   },
-  "calendar.rsvp.mine.needs_action": {
-    "value": "You're invited to this event."
-  },
-  "calendar.rsvp.mine.accepted": {
-    "value": "You're going."
-  },
-  "calendar.rsvp.mine.declined": {
-    "value": "You're not going."
-  },
-  "calendar.deadlineDetail": {
-    "value": "The task is due."
-  },
   "calendar.reminderBy": {
     "value": "Set by {{name}}"
   },
   "calendar.reminderPosted": {
-    "value": "Reminder · posts in {{target}}"
+    "value": "Posts in {{target}}"
   },
   "calendar.cancelReminder": {
     "value": "Cancel reminder"
@@ -28105,26 +27973,11 @@
   "calendar.openIssue": {
     "value": "Open task"
   },
-  "calendar.runHint": {
-    "value": "{{name}} · {{agent}} · {{time}}"
-  },
   "calendar.upcomingMeta": {
     "value": "{{day}} · {{time}}"
   },
-  "calendar.emptyHint": {
-    "value": "Nothing scheduled. Drag to create or press N"
-  },
-  "calendar.agendaEmpty": {
-    "value": "Events and reminders in the next 30 days show up here."
-  },
-  "calendar.agendaEmptyTitle": {
-    "value": "A clear calendar for the next 30 days"
-  },
-  "calendar.noResults": {
-    "value": "Nothing with this filter."
-  },
   "calendar.more": {
-    "value": "+{{count}} more"
+    "value": "{{count}} more"
   },
   "calendar.allDay": {
     "value": "All day"
@@ -28173,9 +28026,6 @@
   },
   "calendar.form.title": {
     "value": "Title"
-  },
-  "calendar.form.titlePlaceholder": {
-    "value": "E.g. Sprint planning"
   },
   "calendar.form.editTitle": {
     "value": "Edit event"
@@ -28228,6 +28078,12 @@
   "calendar.form.participantsEmpty": {
     "value": "Nobody by that name."
   },
+  "calendar.form.callIn": {
+    "value": "Call in a channel"
+  },
+  "calendar.form.noCall": {
+    "value": "Remove the call"
+  },
   "calendar.form.location": {
     "value": "Location or link"
   },
@@ -28236,12 +28092,6 @@
   },
   "calendar.form.description": {
     "value": "Description"
-  },
-  "calendar.form.cancel": {
-    "value": "Cancel"
-  },
-  "calendar.form.create": {
-    "value": "Create event"
   },
   "calendar.form.created": {
     "value": "Event created."
@@ -28284,9 +28134,6 @@
   },
   "skills.search": {
     "value": "Search skills"
-  },
-  "skills.noResults": {
-    "value": "No skill matches “{{q}}”."
   },
   "skills.version": {
     "value": "v{{version}}"
@@ -29379,7 +29226,7 @@
     "value": "{{name}} is connected."
   },
   "aiFlow.choose": {
-    "value": "Choose AI"
+    "value": "Connect an AI"
   },
   "aiFlow.use": {
     "value": "Use"
@@ -29452,12 +29299,6 @@
   },
   "aiHub.choice.search": {
     "value": "Search by name, AI, plan or owner"
-  },
-  "aiHub.choice.noMatch": {
-    "value": "No account matches."
-  },
-  "aiHub.choice.noModel": {
-    "value": "No model matches."
   },
   "aiHub.choice.empty": {
     "value": "No account yet."
@@ -30194,12 +30035,6 @@
   "audience.searchPeople": {
     "value": "Search people"
   },
-  "audience.noMatch": {
-    "value": "No role or person with that name."
-  },
-  "audience.noMatchPeople": {
-    "value": "Nobody with that name."
-  },
   "audience.pickSomeone": {
     "value": "Pick at least one person or role."
   },
@@ -30360,7 +30195,7 @@
     "value": "command"
   },
   "composer.add.mention": {
-    "value": "Call an agent"
+    "value": "Mention an agent"
   },
   "composer.format.toolbar": {
     "value": "Formatting"
@@ -30400,9 +30235,6 @@
   },
   "emoji.search": {
     "value": "Search emoji"
-  },
-  "emoji.noResults": {
-    "value": "No emoji found."
   },
   "emoji.recent": {
     "value": "Recently used"
@@ -30875,6 +30707,9 @@
   "media.gifMark": {
     "value": "GIF"
   },
+  "media.gifGone": {
+    "value": "GIF no longer available"
+  },
   "media.giphy": {
     "value": "GIPHY"
   },
@@ -30969,7 +30804,7 @@
     "value": "No GIFs found. Try another word."
   },
   "media.gifs.error": {
-    "value": "Couldn't search GIFs right now."
+    "value": "Couldn't load GIFs. Check your connection."
   },
   "media.gifs.retry": {
     "value": "Try again"
@@ -31018,6 +30853,9 @@
   },
   "media.stickers.empty": {
     "value": "No stickers found."
+  },
+  "media.stickers.noAgents": {
+    "value": "Add an agent to get its stickers."
   },
   "correctionAsk.title": {
     "value": "Want {{name}} to redo it or explain what was missing?"
@@ -31168,9 +31006,6 @@
   },
   "palette.appsKeywords": {
     "value": "app apps application store marketplace connect connector connectors integration integrations mcp service"
-  },
-  "palette.empty": {
-    "value": "Nothing for “{{q}}”."
   },
   "recents.title": {
     "value": "Pick up where you left off"
@@ -31924,9 +31759,6 @@
   },
   "codeSessions.files.empty": {
     "value": "No files yet."
-  },
-  "codeSessions.files.noMatch": {
-    "value": "No file matches “{{query}}”."
   },
   "codeSessions.files.truncated": {
     "value": {
@@ -32992,9 +32824,6 @@
   "wiki.search": {
     "value": "Search pages"
   },
-  "wiki.noMatch": {
-    "value": "No page with that name."
-  },
   "wiki.tags": {
     "value": "Tags"
   },
@@ -33477,8 +33306,8 @@
   },
   "wiki.bulk.deleteGo": {
     "value": {
-      "one": "Move {{count}} page to the trash",
-      "other": "Move {{count}} pages to the trash"
+      "one": "Move {{count}} page to trash",
+      "other": "Move {{count}} pages to trash"
     }
   },
   "wiki.bulk.deleted": {
@@ -33532,16 +33361,13 @@
       "other": "Restore {{count}}"
     }
   },
-  "wiki.trash.purge": {
-    "value": "Delete for good"
-  },
   "wiki.trash.empty": {
     "value": "Empty trash"
   },
   "wiki.trash.emptyTitle": {
     "value": {
-      "one": "Delete {{count}} page for good?",
-      "other": "Delete {{count}} pages for good?"
+      "one": "Delete {{count}} page forever?",
+      "other": "Delete {{count}} pages forever?"
     }
   },
   "wiki.trash.emptyText": {
@@ -33558,8 +33384,8 @@
   },
   "wiki.trash.purged": {
     "value": {
-      "one": "{{count}} page deleted for good.",
-      "other": "{{count}} pages deleted for good."
+      "one": "{{count}} page deleted forever.",
+      "other": "{{count}} pages deleted forever."
     }
   },
   "wiki.audienceLevel": {
@@ -33603,9 +33429,6 @@
   },
   "wiki.audiencePeople": {
     "value": "People"
-  },
-  "wiki.audienceNoMatch": {
-    "value": "Nobody by that name."
   },
   "wiki.audienceSaved": {
     "value": "Access updated."
@@ -34348,14 +34171,8 @@
   "brain.picker.accountOf": {
     "value": "Account: {{account}}"
   },
-  "brain.picker.connectAccount": {
-    "value": "Connect another account"
-  },
   "brain.picker.ais": {
     "value": "AI"
-  },
-  "brain.picker.connect": {
-    "value": "Connect an AI"
   },
   "brain.picker.applies": {
     "value": "Applies from the next reply."
@@ -36031,9 +35848,6 @@
   "drive.moveSearch": {
     "value": "Search folders"
   },
-  "drive.moveEmpty": {
-    "value": "No folder named “{{q}}”."
-  },
   "drive.moveHere": {
     "value": "Here now"
   },
@@ -37063,9 +36877,6 @@
   "repos.search": {
     "value": "Search repositories"
   },
-  "repos.noMatch": {
-    "value": "No repository with “{{q}}”"
-  },
   "repos.noMatchHelp": {
     "value": "Only repositories of accounts connected to GitHub show up. If it's in another account, install the GitHub app there."
   },
@@ -37408,9 +37219,6 @@
   },
   "connectors.searchPlaceholder": {
     "value": "Search by name or what it does"
-  },
-  "connectors.empty": {
-    "value": "No app matches “{{q}}”"
   },
   "connectors.emptyText": {
     "value": "You can connect any service by its address."
@@ -39891,7 +39699,7 @@
     "value": "Label email"
   },
   "toolNames.label.move_to_trash": {
-    "value": "Move to the trash"
+    "value": "Move to trash"
   },
   "toolNames.label.get_profile": {
     "value": "See the signed-in account"
@@ -41422,9 +41230,6 @@
   },
   "toolReview.clearSearch": {
     "value": "Clear search"
-  },
-  "toolReview.noMatch": {
-    "value": "Nothing found for “{{q}}”."
   },
   "toolReview.noTools": {
     "value": "The server didn't offer any tools."
@@ -43253,9 +43058,6 @@
   "searchPage.kinds.action": {
     "value": "Team actions"
   },
-  "searchPage.empty": {
-    "value": "Nothing found for “{{q}}”."
-  },
   "searchPage.hint": {
     "value": "Searches the channels you're in."
   },
@@ -43390,12 +43192,6 @@
   },
   "searchPage.dateHint": {
     "value": "Type a date: 2026-10-05, 2026-10 or 2026"
-  },
-  "searchPage.noMatch": {
-    "value": "No one by that name here."
-  },
-  "searchPage.noPlace": {
-    "value": "No channel or DM by that name."
   },
   "searchPage.sort.label": {
     "value": "Sort"
@@ -43745,6 +43541,12 @@
   "errors.call.personSelf": {
     "value": "You're in this call already."
   },
+  "errors.call.personMayNot": {
+    "value": "{{name}} can't join calls in this workspace."
+  },
+  "errors.call.guestInvite": {
+    "value": "Only people in the direct conversation can bring others or change its agents."
+  },
   "errors.call.notIn": {
     "value": "Join the call first to record it."
   },
@@ -43762,6 +43564,9 @@
   },
   "errors.call.recording.off": {
     "value": "Call recording isn't turned on here."
+  },
+  "errors.call.recording.guest": {
+    "value": "Only people in the direct conversation can record this call."
   },
   "errors.meeting.forbidden": {
     "value": "Your role can't send Lodi to outside meetings. An admin can allow it in Roles."
@@ -44059,6 +43864,9 @@
   },
   "errors.said.input": {
     "value": "That didn't go through. Check what you filled in and try again."
+  },
+  "errors.said.card": {
+    "value": "This card can't be applied as it is. Ask the agent for a new one."
   },
   "errors.said.conflict": {
     "value": "That can't be done right now. Refresh and try again."
@@ -44867,6 +44675,12 @@
   "errors.machine.accountMethodUnsupported": {
     "value": "This computer can't connect Claude this way yet. Update the agentes.chat program on it, or use an API key."
   },
+  "errors.machine.signInCliMissing": {
+    "value": "{{program}} isn't installed on {{computer}}. Update the agentes.chat program there, or install {{program}} on it, then try again."
+  },
+  "errors.machine.signInNoLink": {
+    "value": "{{program}} on {{computer}} didn't open the sign-in. Update {{program}} there and try again."
+  },
   "errors.machine.windowsOneGemini": {
     "value": "On Windows, a computer uses one Gemini account at a time. Remove the other Gemini account from this computer to sign in with this one."
   },
@@ -45274,6 +45088,9 @@
   },
   "machines.reasons.desktop_install": {
     "value": "Install the agents' desktops on this computer:"
+  },
+  "machines.reasons.desktop_installing": {
+    "value": "agentes.chat is installing the agents' desktops on this computer. It takes a few minutes."
   },
   "machines.reasons.not_as_root": {
     "value": "The agents' desktops and terminals never run as root. Run agentes.chat as a normal user."
@@ -46606,6 +46423,9 @@
   "devices.screen.typeLabel": {
     "value": "Type on {{name}}"
   },
+  "devices.screen.plainOnly": {
+    "value": "From here, only A–Z letters, numbers and common symbols reach {{name}}. Type anything else on the phone itself."
+  },
   "devices.status.ready": {
     "value": "Ready"
   },
@@ -47016,9 +46836,6 @@
   },
   "devices.empty.phonesText": {
     "value": "Plug an Android phone into a connected computer, or an iPhone into a Mac."
-  },
-  "devices.empty.searchTitle": {
-    "value": "No device matches"
   },
   "devices.empty.searchText": {
     "value": "Try another name."
@@ -49886,7 +49703,7 @@
     "value": "Send usage data"
   },
   "settings.account.usageHelp": {
-    "value": "Helps improve the app: how you use it, along with your email, never what you write. Applies on all your devices."
+    "value": "Helps improve the app: how you use it, along with your email. Applies on all your devices."
   },
   "settings.account.chat.title": {
     "value": "Conversations"
@@ -50846,7 +50663,7 @@
     "value": "{{days}} and {{hours}}"
   },
   "usageOverview.connect": {
-    "value": "Add another account"
+    "value": "Add AI"
   },
   "usageOverview.chart.label": {
     "value": "{{name}} so far and at today's pace"
@@ -50872,17 +50689,11 @@
   "usageOverview.chart.added": {
     "value": "{{when}}: +{{value}}"
   },
-  "usageOverview.others": {
-    "value": "Other accounts"
-  },
   "usageOverview.parts": {
     "value": "Who used it so far"
   },
   "usageOverview.otherAgents": {
     "value": "other agents"
-  },
-  "usageOverview.idle": {
-    "value": "No agent on them now"
   },
   "usageOverview.usedBy": {
     "value": "used by {{names}}"
@@ -50907,18 +50718,6 @@
   },
   "usageOverview.apiPaceShort": {
     "value": "over the budget {{day}}"
-  },
-  "usageOverview.total.month": {
-    "value": "tokens in {{month}}"
-  },
-  "usageOverview.total.last7": {
-    "value": "tokens in the last 7 days"
-  },
-  "usageOverview.total.last30": {
-    "value": "tokens in the last 30 days"
-  },
-  "usageOverview.total.lastMonth": {
-    "value": "tokens in {{month}}"
   },
   "usageOverview.responses": {
     "value": {
@@ -50947,26 +50746,14 @@
   "usageOverview.than.lastMonth": {
     "value": "than {{month}}"
   },
-  "usageOverview.cost.mixed": {
-    "value": "{{total}} at API prices: {{billed}} paid through the key, the plans cover the rest."
-  },
-  "usageOverview.cost.billed": {
-    "value": "{{billed}} charged through the API key."
-  },
-  "usageOverview.cost.plans": {
-    "value": "{{total}} at API prices, covered by the plans."
-  },
   "usageOverview.days.label": {
     "value": "Tokens by day and model"
   },
   "usageOverview.days.byAccount": {
     "value": "Tokens by day and account"
   },
-  "usageOverview.days.average": {
-    "value": "weekday average · {{value}}"
-  },
-  "usageOverview.days.ahead": {
-    "value": "the days left, at today's pace"
+  "usageOverview.days.byAgent": {
+    "value": "Tokens by day and agent"
   },
   "usageOverview.days.today": {
     "value": "today"
@@ -51004,29 +50791,233 @@
   "usageOverview.kinds.input": {
     "value": "Input"
   },
-  "usageOverview.kinds.inputHint": {
-    "value": "what the models read fresh"
-  },
   "usageOverview.kinds.cacheRead": {
     "value": "Read from cache"
-  },
-  "usageOverview.kinds.cacheReadHint": {
-    "value": "{{percent}} of everything they read"
   },
   "usageOverview.kinds.cacheWrite": {
     "value": "Written to cache"
   },
-  "usageOverview.kinds.cacheWriteHint": {
-    "value": "to reuse later"
-  },
   "usageOverview.kinds.output": {
     "value": "Output"
   },
-  "usageOverview.kinds.outputHint": {
-    "value": "what the models wrote"
+  "usageOverview.soFar": {
+    "value": "{{month}} so far"
+  },
+  "usageOverview.tokensIn": {
+    "value": "tokens in {{responses}}"
+  },
+  "usageOverview.tokensOnly": {
+    "value": "tokens"
+  },
+  "usageOverview.shareOf": {
+    "value": "{{percent}} of the team's use"
+  },
+  "usageOverview.shareOfAccount": {
+    "value": "{{percent}} of this account's use"
+  },
+  "usageOverview.renewsOnly": {
+    "value": "It only renews {{day}}."
+  },
+  "usageOverview.by.label": {
+    "value": "View by"
+  },
+  "usageOverview.by.agents": {
+    "value": "Agents"
+  },
+  "usageOverview.by.models": {
+    "value": "Models"
+  },
+  "usageOverview.by.accounts": {
+    "value": "Accounts"
+  },
+  "usageOverview.first.title": {
+    "value": "First day"
+  },
+  "usageOverview.first.note": {
+    "value": "Each square is {{tokens}} tokens. The month gains a column every day."
+  },
+  "usageOverview.facts.label": {
+    "value": "In numbers"
+  },
+  "usageOverview.facts.record": {
+    "value": "Record day"
+  },
+  "usageOverview.facts.night": {
+    "value": "Midnight to 7 AM"
+  },
+  "usageOverview.facts.each": {
+    "value": "Per response"
+  },
+  "usageOverview.facts.tokens": {
+    "value": "{{n}} tokens"
+  },
+  "usageOverview.facts.price": {
+    "value": "API price"
+  },
+  "usageOverview.facts.billed": {
+    "value": "Charged by the API"
+  },
+  "usageOverview.facts.keys": {
+    "value": "{{billed}} paid through the key"
+  },
+  "usageOverview.when.title": {
+    "value": "When the team works"
+  },
+  "usageOverview.when.titleOf": {
+    "value": "When {{name}} works"
+  },
+  "usageOverview.when.line": {
+    "value": "Peak: {{peak}}. {{percent}} of the responses come outside office hours."
+  },
+  "usageOverview.when.label": {
+    "value": "Responses by weekday and hour"
+  },
+  "usageOverview.inside.title": {
+    "value": "Inside the tokens"
+  },
+  "usageOverview.inside.saved": {
+    "value": "At the API price, the cache saved about {{usd}}."
+  },
+  "usageOverview.inside.cached": {
+    "value": "{{percent}} of what the models read came from the cache."
   },
   "usageOverview.empty": {
     "value": "No AI use in this period."
+  },
+  "usageShare.title": {
+    "value": "Share"
+  },
+  "usageShare.picture": {
+    "value": "Picture"
+  },
+  "usageShare.pictures.city": {
+    "value": "City"
+  },
+  "usageShare.pictures.team": {
+    "value": "Team"
+  },
+  "usageShare.pictures.night": {
+    "value": "Night shift"
+  },
+  "usageShare.pictures.receipt": {
+    "value": "Receipt"
+  },
+  "usageShare.format": {
+    "value": "Format"
+  },
+  "usageShare.formats.post": {
+    "value": "Post"
+  },
+  "usageShare.formats.story": {
+    "value": "Story"
+  },
+  "usageShare.formats.wide": {
+    "value": "Landscape"
+  },
+  "usageShare.light": {
+    "value": "Light"
+  },
+  "usageShare.day": {
+    "value": "Day"
+  },
+  "usageShare.dark": {
+    "value": "Night"
+  },
+  "usageShare.workspace": {
+    "value": "Workspace name"
+  },
+  "usageShare.names": {
+    "value": "Agent names"
+  },
+  "usageShare.cost": {
+    "value": "Dollar amount"
+  },
+  "usageShare.toChat": {
+    "value": "Send to a conversation"
+  },
+  "usageShare.search": {
+    "value": "Search conversations"
+  },
+  "usageShare.sent": {
+    "value": "Picture sent."
+  },
+  "usageShare.failed": {
+    "value": "The picture couldn't be made. Try again."
+  },
+  "usageShare.recap": {
+    "value": "Recap"
+  },
+  "usageShare.shareThis": {
+    "value": "Share this one"
+  },
+  "usageShare.previous": {
+    "value": "Previous"
+  },
+  "usageShare.next": {
+    "value": "Next"
+  },
+  "usageShare.pause": {
+    "value": "Pause"
+  },
+  "usageShare.play": {
+    "value": "Play"
+  },
+  "usagePoster.unit": {
+    "value": "tokens on our AI team's tab"
+  },
+  "usagePoster.line": {
+    "value": {
+      "one": "{{responses}} in {{count}} day",
+      "other": "{{responses}} in {{count}} days"
+    }
+  },
+  "usagePoster.lead": {
+    "value": "{{name}} carried the team."
+  },
+  "usagePoster.leadAnonymous": {
+    "value": "One agent carried the team."
+  },
+  "usagePoster.leadLine": {
+    "value": "{{n}} of the team's {{total}} responses"
+  },
+  "usagePoster.agent": {
+    "value": "Agent {{n}}"
+  },
+  "usagePoster.others": {
+    "value": "Others"
+  },
+  "usagePoster.night": {
+    "value": {
+      "one": "response while we slept.",
+      "other": "responses while we slept."
+    }
+  },
+  "usagePoster.receipt.title": {
+    "value": "RECEIPT"
+  },
+  "usagePoster.receipt.bill": {
+    "value": "Our AI team's tab."
+  },
+  "usagePoster.receipt.agent": {
+    "value": "AGENT"
+  },
+  "usagePoster.receipt.responses": {
+    "value": "RESP."
+  },
+  "usagePoster.receipt.tokens": {
+    "value": "TOKENS"
+  },
+  "usagePoster.receipt.night": {
+    "value": "Overnight"
+  },
+  "usagePoster.receipt.sleep": {
+    "value": "Hours of sleep"
+  },
+  "usagePoster.receipt.total": {
+    "value": "TOTAL"
+  },
+  "usagePoster.receipt.thanks": {
+    "value": "thank you, come again"
   },
   "peopleUsage.tabs.summary": {
     "value": "Summary"
@@ -53041,7 +53032,7 @@
     "value": "Looked at the dashboards"
   },
   "chat.work.step.pushingBranch": {
-    "value": "Asked to send code"
+    "value": "Prepared to send code"
   },
   "chat.work.step.deletingBranches": {
     "value": "Deleted branches"
@@ -53452,7 +53443,7 @@
     "value": "looking at the dashboards"
   },
   "chat.activity.pushingBranch": {
-    "value": "asking to send code"
+    "value": "preparing to send code"
   },
   "chat.activity.deletingBranches": {
     "value": "deleting branches"
@@ -56902,6 +56893,9 @@
   "desktop.use.unavailable": {
     "value": "Needs setup"
   },
+  "desktop.use.installing": {
+    "value": "Installing"
+  },
   "desktop.use.offHelp": {
     "value": "Turn on the screens and commands on this computer:"
   },
@@ -57833,9 +57827,6 @@
   "taskManager.table": {
     "value": "Tasks"
   },
-  "taskManager.noResults": {
-    "value": "No task matches this search."
-  },
   "taskManager.toggleAgent": {
     "value": "Show or hide the tasks of {{name}}"
   },
@@ -58105,6 +58096,21 @@
   },
   "widgets.failure.resolve": {
     "value": "Resolve"
+  },
+  "widgets.failure.allow.action": {
+    "value": "Allow"
+  },
+  "widgets.failure.allow.title": {
+    "value": "Let {{name}} use this without asking?"
+  },
+  "widgets.failure.allow.body": {
+    "value": "This widget updates by itself, with nobody there to approve. Once you allow it, {{name}} stops asking for this, in conversations too."
+  },
+  "widgets.failure.allow.tool": {
+    "value": "“{{tool}}” in {{app}}"
+  },
+  "widgets.failure.allow.changes": {
+    "value": "{{app}} doesn't mark this as read-only, so it may also change things there."
   },
   "widgets.failure.said": {
     "value": "I couldn't update this"
@@ -58543,9 +58549,6 @@
   },
   "agentPicker.list": {
     "value": "Agents"
-  },
-  "agentPicker.empty": {
-    "value": "No agent matches “{{q}}”"
   },
   "agentPicker.more": {
     "value": "+{{count}}"
@@ -59138,6 +59141,9 @@
   "dashboards.errors.pressNotReady": {
     "value": "Wait for the widget to be ready, then press it again."
   },
+  "dashboards.errors.allowChanged": {
+    "value": "What this widget needs has changed. Check it again."
+  },
   "teamPlan.start.templates": {
     "value": "See team templates"
   },
@@ -59441,9 +59447,6 @@
   "whoSees.search": {
     "value": "Search people"
   },
-  "whoSees.noMatch": {
-    "value": "Nobody with that name"
-  },
   "whoSees.moreOptions": {
     "value": "More options"
   },
@@ -59615,6 +59618,12 @@
   "publicLink.revoke": {
     "value": "Revoke link"
   },
+  "publicLink.revokeTitle": {
+    "value": "Revoke the public link?"
+  },
+  "publicLink.revokeText": {
+    "value": "Whoever has it can't open the file anymore. A new link gets another address."
+  },
   "publicLink.revoked": {
     "value": "Link revoked"
   },
@@ -59689,9 +59698,6 @@
   },
   "share.whereChannel": {
     "value": "Members of #{{name}}"
-  },
-  "share.noResults": {
-    "value": "Nobody with that name"
   },
   "share.groupPeople": {
     "value": "People"
@@ -60942,9 +60948,6 @@
   "live.type.search": {
     "value": "Search fonts"
   },
-  "live.type.noResults": {
-    "value": "No font by that name"
-  },
   "live.type.list": {
     "value": "Fonts"
   },
@@ -62050,7 +62053,7 @@
     "value": "Copy link"
   },
   "live.shell.menu.trash": {
-    "value": "Move to the trash"
+    "value": "Move to trash"
   },
   "live.shell.menu.shortcuts": {
     "value": "Keyboard shortcuts"
@@ -65563,7 +65566,7 @@
     "value": "Search people and agents"
   },
   "call.inviteEmpty": {
-    "value": "No one matches “{{q}}”"
+    "value": "Nothing found for “{{q}}”."
   },
   "call.invitePeople": {
     "value": "People"
@@ -65573,6 +65576,21 @@
   },
   "call.inviteJoins": {
     "value": "Not in this channel yet"
+  },
+  "call.inviteGuest": {
+    "value": "Not in this conversation, joins the call only"
+  },
+  "call.guestName": {
+    "value": "Direct call"
+  },
+  "call.guestMark": {
+    "value": "Not in this conversation"
+  },
+  "call.guestChat": {
+    "value": "This chat, the transcript and any recording stay in the direct conversation."
+  },
+  "call.inviteIn": {
+    "value": "Already in the call"
   },
   "call.ringing": {
     "value": "Ringing"
@@ -65748,6 +65766,9 @@
   "call.raiseHand": {
     "value": "Raise your hand"
   },
+  "call.control.takenOver": {
+    "value": "{{person}} is now in control of {{agent}}'s computer"
+  },
   "call.popOut": {
     "value": "Pop out"
   },
@@ -65805,6 +65826,9 @@
   "call.tile.mutedForYou": {
     "value": "Muted for you"
   },
+  "call.tile.stopScreen": {
+    "value": "Stop sharing {{name}}'s screen"
+  },
   "call.tile.poorLink": {
     "value": "Weak connection"
   },
@@ -65817,8 +65841,29 @@
   "call.tile.remove": {
     "value": "Remove from the call"
   },
-  "call.joiningSoon": {
-    "value": "{{name}} will join in a moment"
+  "call.ai.notYou": {
+    "value": "Can't answer you"
+  },
+  "call.ai.gettingReady": {
+    "value": "Getting ready"
+  },
+  "call.ai.failing": {
+    "value": "AI not responding"
+  },
+  "call.ai.gettingReadyLine": {
+    "value": "{{name}}'s computer is getting ready. Ask again in a moment."
+  },
+  "call.ai.failingLine": {
+    "value": "{{name}}'s AI didn't answer in time. Ask again in a moment."
+  },
+  "call.ai.fixOwner": {
+    "value": "{{owner}} or an admin can fix it."
+  },
+  "call.ai.fixAdmins": {
+    "value": "Only an admin can fix it."
+  },
+  "call.ai.details": {
+    "value": "{{status}}. Why {{name}} isn't answering"
   },
   "call.capped": {
     "value": "Voice time for this month is used up. {{name}} still listens, takes notes and answers in the chat. Voice comes back on {{date}}."
@@ -65888,6 +65933,9 @@
   },
   "call.ended.ended": {
     "value": "The call ended."
+  },
+  "call.ended.noAnswer": {
+    "value": "{{name}} didn't pick up"
   },
   "call.ended.left": {
     "value": "You left the call."
@@ -65979,6 +66027,15 @@
   "call.spoken.noAi": {
     "value": "I have no AI to work with right now, so I can't do this yet. The chat shows what's missing."
   },
+  "call.spoken.inTurn": {
+    "value": "I'm finishing something else first. I'll do this right after."
+  },
+  "call.spoken.inChat": {
+    "value": "The answer is in the chat."
+  },
+  "call.spoken.askInChat": {
+    "value": "I left a question in the chat."
+  },
   "call.spoken.wait.plan": {
     "value": "My plan is at its limit. I'll do this as soon as it resets."
   },
@@ -65993,6 +66050,24 @@
   },
   "call.spoken.wait.provider": {
     "value": "The AI I work with isn't answering right now. I'll do this as soon as it's back."
+  },
+  "call.aiSay.gettingReady": {
+    "value": "I'm getting ready. Ask me again in a moment."
+  },
+  "call.aiSay.failing": {
+    "value": "I couldn't answer in time. Ask me again."
+  },
+  "call.aiSay.outside": {
+    "value": "I can't answer right now."
+  },
+  "call.aiSay.budget": {
+    "value": "I can't answer now: my budget for the month is used up."
+  },
+  "call.aiSay.personLimit": {
+    "value": "I can't answer you now: you reached your usage limit for this month."
+  },
+  "call.aiSay.notYours": {
+    "value": "I can't answer you: I only answer some people here."
   },
   "call.outside.hello": {
     "value": "Hi, I'm {{name}}, an AI, here for {{sender}}. I hear this meeting and write {{sender}} a summary of it. I stay quiet unless you call me: say \"{{name}}\" and ask. To send me away, say \"{{name}}, leave the meeting\"."

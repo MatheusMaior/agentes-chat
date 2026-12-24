@@ -232,6 +232,7 @@ export const keys = {
   routineRuns: (orgId: string, id: string) => ["org", orgId, "routines", "runs", id] as const,
   routineHook: (orgId: string, id: string) => ["org", orgId, "routines", "hook", id] as const,
   routineScript: (orgId: string, id: string) => ["org", orgId, "routines", "script", id] as const,
+  routineModel: (orgId: string, id: string) => ["org", orgId, "routines", "model", id] as const,
   routineRunCalls: (orgId: string, id: string, runId: string) =>
     ["org", orgId, "routines", "runs", id, "calls", runId] as const,
   webhookSetup: (orgId: string, provider: string) => ["org", orgId, "routines", "webhook", provider] as const,

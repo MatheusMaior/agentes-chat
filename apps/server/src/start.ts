@@ -661,10 +661,10 @@ async function boot(
         if (renamed > 0) log.info("computers named after their model and owner", { renamed });
       },
     },
-    // Search's stored folded words for rows from before migration 0443. Last: on a big database it takes a while.
-    // Numbered: under its first name it could be recorded as done with rows left.
+    // Search's stored folded words for rows from before migration 0443, then the index they replace dropped. Last: on a
+    // big database it takes a while. Numbered: databases that recorded an earlier one done still have the index.
     {
-      name: "search-fold-tsv-2",
+      name: "search-fold-tsv-3",
       once: true,
       run: async () => {
         const filled = await backfillFoldedSearch(database.db);

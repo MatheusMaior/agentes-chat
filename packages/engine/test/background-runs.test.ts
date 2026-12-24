@@ -29,6 +29,7 @@ import {
   postPauseCards,
   queueOnRun,
   type RoutineBrief,
+  RUN_STALE_MS,
   recordAgentActions,
   recoverStaleRuns,
   releaseInbox,
@@ -424,7 +425,8 @@ describe("a routine's background run never posts by itself", () => {
       .set({ status: "processing", lockedUntil: new Date(Date.now() + 600_000), lockedBy: "dead" })
       .where(eq(schema.outbox.kind, "agent_run.execute"));
 
-    expect((await recoverStaleRuns({ db: f.db, pubsub: f.pubsub })).failed).toEqual([run.id]);
+    const now = new Date(Date.now() + 2 * RUN_STALE_MS);
+    expect((await recoverStaleRuns({ db: f.db, pubsub: f.pubsub }, { now })).failed).toEqual([run.id]);
     expect(await agentMessages()).toEqual([]);
     expect(ends()).toEqual([{ runId: run.id, status: "failed", code: "interrupted" }]);
     expect(await routineRunById(routineRun.id)).toMatchObject({ status: "failed", code: "interrupted" });

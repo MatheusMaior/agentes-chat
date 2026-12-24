@@ -390,3 +390,45 @@ export function usageRunsOut(state: FakeState) {
   };
   return state;
 }
+
+/** The first day anyone used the AI here: one column, and nothing before it to compare with. */
+export function usageFirstDay(state: FakeState) {
+  const usage = state.usageOverview;
+  state.usageOverview = (money, period) => {
+    const view = (usage ?? fakeUsageOverview)(money, period);
+    const last = view.days.length - 1;
+    const tokens = Object.values(view.days[last]?.tokens ?? {}).reduce((sum, n) => sum + n, 0);
+    const k = tokens / view.tokens;
+    const part = <T extends { tokens: number }>(p: T) => ({ ...p, tokens: p.tokens * k });
+    return {
+      ...view,
+      before: null,
+      tokens,
+      responses: 12,
+      days: view.days.map((d, i) => (i === last ? d : { ...d, tokens: {}, sources: {}, agents: {} })),
+      models: view.models.map(part),
+      agents: view.agents.map(part),
+      sources: view.sources?.map(part),
+    };
+  };
+  return state;
+}
+
+/** A period nobody used: the accounts keep their limits now. */
+export function usageNone(state: FakeState) {
+  state.usageOverview = (money, period) => {
+    const view = fakeUsageOverview(money, period);
+    return {
+      ...view,
+      before: null,
+      tokens: 0,
+      responses: 0,
+      kinds: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      days: view.days.map((d) => ({ ...d, tokens: {}, sources: {}, agents: {} })),
+      models: [],
+      agents: [],
+      sources: view.sources?.map((s) => ({ ...s, tokens: 0, responses: 0, usd: null })),
+    };
+  };
+  return state;
+}

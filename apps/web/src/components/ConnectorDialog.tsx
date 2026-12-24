@@ -87,7 +87,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { FoldedBody } from "@/chat/FoldedBody";
 import { AgentAvatar } from "@/components/AgentAvatar";
@@ -100,6 +100,7 @@ import { useOrg } from "@/components/org-context";
 import { KindTag } from "@/components/plugins/plugin-store";
 import { useAgentsAccess } from "@/hooks/useAgentsAccess";
 import { useMyRoleIds } from "@/hooks/useMyRoleIds";
+import { Trans } from "@/i18n/Trans";
 import { fromApiRule, ruleSentence } from "@/lib/recurrence";
 import { useToast } from "@/lib/toast";
 import { ToolSearch } from "./ToolReview";
@@ -737,7 +738,7 @@ function WhoChecks({ who }: { who: ReturnType<typeof useWho> }) {
       searchPlaceholder={t("agentPicker.search")}
       listLabel={t("agentPicker.list")}
       isEmpty={shown.length === 0}
-      emptyText={t("agentPicker.empty", { q: query.trim() })}
+      emptyText={t("common.noMatch", { q: query.trim() })}
     >
       <div className="conn-who">
         {shown.length > 1 ? (

@@ -149,6 +149,7 @@ function fakeRealtime() {
   const user: ((e: Said) => void)[] = [];
   const channel = new Map<string, Listener[]>();
   return {
+    followed: () => [...channel.keys()],
     user: (e: Said) => {
       for (const l of user) l(e);
     },
@@ -208,6 +209,7 @@ async function connect(
   o: {
     mic?: boolean;
     muted?: boolean;
+    guest?: boolean;
     media?: (r: MediaRequest) => Promise<never>;
     refresh?: () => Promise<CallJoin>;
     signal?: AbortSignal;
@@ -223,6 +225,7 @@ async function connect(
       join,
       callId: "call-1",
       channelId: "ch-1",
+      ...(o.guest ? { guest: true } : {}),
       me: "u:me",
       mic: o.mic ?? true,
       ...(o.muted ? { muted: true } : {}),
@@ -605,6 +608,12 @@ describe("the phone's call over our own media signaling", () => {
     c.engine.status("reconnecting");
     c.engine.status("ended");
     expect(c.out.status).toEqual(["connected", "reconnecting", "ended"]);
+
+    // A guest may not follow the conversation: the end comes with their own events.
+    const d = await connect({ guest: true });
+    expect(d.rt.followed()).toEqual([]);
+    d.rt.user({ type: "call.ended", call: { id: "call-1" } } as never);
+    expect(d.out.status).toEqual(["connected", "ended"]);
   });
 
   test(

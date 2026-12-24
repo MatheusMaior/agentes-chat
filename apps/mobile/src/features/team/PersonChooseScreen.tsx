@@ -77,7 +77,7 @@ export function PersonChooseScreen() {
         {pick && searching && shown.length === 0 ? (
           // A search that names nobody says so, and offers to clear it.
           <>
-            <GroupedFooter>{t("rolesPage.holders.noMatch", { q: query.trim() })}</GroupedFooter>
+            <GroupedFooter>{t("common.noMatch", { q: query.trim() })}</GroupedFooter>
             <GroupedList>
               <GroupedRow icon="x" label={t("filters.clearSearch")} onPress={() => setQuery("")} />
             </GroupedList>

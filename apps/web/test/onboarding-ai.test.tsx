@@ -256,7 +256,7 @@ describe("Connect an AI, after the first agent", () => {
     // No AI step without a plan: the photo, its plan and AI still to do, the first delivery waiting.
     expect(router.state.location.pathname).toBe("/onboarding");
     expect(heading()).toBe(PHOTO);
-    expect(photoRows()).toEqual(["1Assinar um plano", "2Conectar a IA", "3A primeira entrega da Ada"]);
+    expect(photoRows()).toEqual(["1Assinar um plano", "2Conectar uma IA", "3A primeira entrega da Ada"]);
     const asked = arrivals(router);
     await click(button(/^Conhecer o workspace/), 16);
     await settle(8);

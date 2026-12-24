@@ -681,6 +681,8 @@ export interface NotifyInput {
   latest?: NotificationLatest;
   /** Never to their devices: these recipients were pushed this already (a cap the caller keeps). */
   noPush?: Iterable<string>;
+  /** In the inbox and its counts only: no banner, sound or push. */
+  quiet?: boolean;
 }
 
 /**
@@ -720,12 +722,12 @@ export async function notify(deps: NotificationDeps, input: NotifyInput): Promis
       await publishUserEvent(deps.pubsub, input.orgId, userId, {
         type: "notification.upserted",
         notification: view,
-        alert: !callQuiet && noticeOn(prefs, row.kind, row.waiting),
+        alert: !input.quiet && !callQuiet && noticeOn(prefs, row.kind, row.waiting),
       });
     await publishCounts(deps, input.orgId, userId);
     // Their phone and browsers too (ADR 0035, 0071), through the outbox; never undoes the notification. A group pushes
     // once while unread: only the event that opened its row.
-    if (row.count === 1 && !noPush.has(userId) && !callQuiet)
+    if (row.count === 1 && !input.quiet && !noPush.has(userId) && !callQuiet)
       await enqueuePush(deps.db, row, nowOf(deps), prefs).catch(() => false);
   }
   return out;

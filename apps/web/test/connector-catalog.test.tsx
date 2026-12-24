@@ -604,7 +604,7 @@ describe("the app store: a dialog", () => {
     expect(names(store)).toEqual([]);
     const box = empty() as HTMLElement;
     expect(box.querySelector(".ac-empty__art[aria-hidden='true'] canvas.ac-searchpx")).not.toBeNull();
-    expect(box.querySelector(".ac-empty__title")?.textContent).toBe("Nenhum app com “zzz”");
+    expect(box.querySelector(".ac-empty__title")?.textContent).toBe("Nada encontrado com “zzz”.");
     expect(box.querySelector(".ac-empty__text")?.textContent).toBe(
       "Você pode conectar qualquer serviço pelo endereço dele.",
     );
@@ -704,7 +704,7 @@ describe("the app store: a dialog", () => {
     expect(openDialogs()).toEqual(["store"]);
     await type(box, "zzz");
     await settle(2);
-    expect(screen().getByRole("listbox", { name: "Sugestões" }).textContent).toContain("Nenhum app com “zzz”");
+    expect(screen().getByRole("listbox", { name: "Sugestões" }).textContent).toContain("Nada encontrado com “zzz”.");
     expect(suggested()).toEqual([["Conectar pelo endereço", null]]);
     const address = "https://mcp.example.com/mcp";
     await type(box, address);

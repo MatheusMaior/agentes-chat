@@ -22,6 +22,7 @@ test("every case is well formed: known presets, connectors and tools", () => {
     "comment_issue",
     "search_context",
     "ask_user",
+    "ask_choices",
     "ask_agent",
     "tell_agent",
     "follow_up",

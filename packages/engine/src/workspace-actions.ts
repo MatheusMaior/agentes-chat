@@ -22,6 +22,7 @@ import {
 } from "./approval-rules";
 import type { ArtifactDeps } from "./artifacts";
 import { recordAudit } from "./audit";
+import type { CalendarDeps } from "./calendar";
 import { cancelRun } from "./cancel";
 import { deleteChannel } from "./channel-deletion";
 import { setChannelOverride } from "./channel-permissions";
@@ -45,7 +46,7 @@ import { deleteCredential, listCredentials } from "./credentials";
 import { updateComputerDevice } from "./devices";
 import { personAgentDmKey } from "./dms";
 import { queueInvitationEmail } from "./email";
-import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
+import { ConflictError, cardRefusal, ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { publishChannelEvent, publishMessageCreated } from "./events";
 import { approveJoinRequest, denyJoinRequest } from "./invite-requests";
 import { stopKpiAction, trackKpiAction } from "./kpis";
@@ -77,6 +78,7 @@ import { getOrgSettings, updateChannel, updateOrgSettings } from "./management";
 import { AVAILABILITIES, type Availability, setMyStatus } from "./member-status";
 import { getMessage, insertMessage, messageView } from "./messages";
 import { NOTICE_CATEGORIES, type NoticeCategory, noticePrefsView, setNoticePref } from "./notice-prefs";
+import { notifyCardWaits } from "./notification-producers";
 import { notify, resolveNotifications } from "./notifications";
 import {
   announceMembers,
@@ -188,6 +190,8 @@ export interface ActionServices {
   artifacts?: Omit<ArtifactDeps, "db" | "pubsub">;
   /** The computers' hub, for what reaches a computer (a pause) when the call didn't bring one (`ActionDeps.hub`). */
   hub?: ActionDeps["hub"];
+  /** The server's calls, for an event held as one or in an outside meeting (`CalendarDeps`). */
+  calls?: CalendarDeps["calls"];
 }
 
 export interface ServerLinks {
@@ -2795,6 +2799,19 @@ export async function offerWorkspaceAction(
     decidedAt: null,
   };
   const message = await postActionCard(deps, ctx, at, card, extra);
+  await notifyCardWaits(
+    { db: ctx.db, pubsub: deps.pubsub },
+    {
+      orgId: ctx.orgId,
+      messageId: message,
+      ...at,
+      agentId: ctx.agentId,
+      forUserId: person,
+      groupKey: `${ASK_GROUP}${message}`,
+      why,
+      of: { action: a.id },
+    },
+  ).catch(() => {});
   return {
     content: `Posted a card to ${a.id} (${describe(resolved.words)}). ${
       may
@@ -3011,7 +3028,7 @@ export async function decideWorkspaceAction(
         .returning({ id: messages.id });
       if (row) await announceCard(deps, found.message, { ...found.card, params: { ...found.card.params, ...patch } });
     }
-    throw error;
+    throw cardRefusal(error);
   });
   await events.flush();
   await resolveNotifications(deps, orgId, { groupKey: `${ASK_GROUP}${messageId}` }).catch(() => 0);
@@ -3050,6 +3067,8 @@ export async function askWorkspaceAction(deps: ActionDeps, userId: string, orgId
     )
     .returning({ id: messages.id });
   if (!row) throw new ConflictError("It was already sent", "action_card.asked");
+  // It waits on whoever may now, no longer on who sent it.
+  await resolveNotifications(deps, orgId, { groupKey: `${ASK_GROUP}${messageId}`, userIds: [userId] }).catch(() => 0);
   // A card that must be read says all of it in the inbox too (every address and role), in no language's own words.
   // By key: the stored card keeps no order, and this puts an invite's addresses before its roles.
   const all = a.mustBeRead

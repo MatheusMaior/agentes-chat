@@ -185,7 +185,6 @@ export function FontPicker({
       labels={{
         search: t("live.type.search"),
         searchPlaceholder: t("live.type.search"),
-        noResults: t("live.type.noResults"),
         list: t("live.type.list"),
       }}
       renderOption={(o) => <FontRow option={o} />}

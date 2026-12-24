@@ -33,7 +33,7 @@ import { CONFIDENTIAL_STUB, confidentialThreadSql, isConfidential, stubOf } from
 import { agentsDmsOf, consultationOrigin } from "../consultations";
 import { personAgentDmKey } from "../dms";
 import type { MemoryUpdate } from "../events";
-import { cutText } from "../format";
+import { cutExpandable, cutText } from "../format";
 import { type DescribedMessage, describeMessages, messageIdOf } from "../message-links";
 import { announceMessageMemories } from "../message-memories";
 import { ownTyped, ownTypedSql } from "../message-origin";
@@ -84,6 +84,7 @@ import {
   isQuote,
   isTeamWide,
   learnedQuietly,
+  MAX_ITEM_CHARS,
   mayEditItem,
   memoryLink,
   personMayRead,
@@ -925,6 +926,11 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
               ? `${item.content}\n${said}`
               : said
             : str(input.content);
+          if (text.length > MAX_ITEM_CHARS)
+            return {
+              content: `Not changed: with their message added this memory would pass ${MAX_ITEM_CHARS} characters, and its end would be lost. Save their message as a memory of its own (remember).`,
+              isError: true,
+            };
           const next = await ctx.db.transaction(async (tx) => {
             const row = await supersede(tx, item, {
               orgId: ctx.orgId,
@@ -972,7 +978,10 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
           });
           await indexSource(deps, { orgId: ctx.orgId, kind: "context_item", sourceId: next.id }).catch(() => {});
           await announceMessageMemories({ db: ctx.db, pubsub: deps.pubsub }, ctx.orgId, next).catch(() => {});
-          return { content: `Updated (${next.id}).` };
+          const cut = said && author && author.body.trim().length > said.length;
+          return {
+            content: `Updated (${next.id}).${cut ? " Their message is long: only its first part was kept. Say so to them." : ""}`,
+          };
         } catch (error) {
           return { content: error instanceof Error ? error.message : "Could not update", isError: true };
         }
@@ -1915,7 +1924,7 @@ export async function retrieveForRun(
       .from(contextItems)
       .where(and(base, accessSql()))
       .orderBy(desc(contextItems.updatedAt))
-      .limit(ACCESS_IN_PROMPT),
+      .limit(accessInPrompt()),
     // How people told it to work, in their own words (ADR 0167): in every run, whatever it is about.
     db
       .select()
@@ -1987,9 +1996,10 @@ export async function retrieveForRun(
       .sort((a, b) => (rank.get(a.id) ?? 99) - (rank.get(b.id) ?? 99) - (b.relevance - a.relevance));
     searched = await withLinked(db, base, searched);
   }
-  const budget = input.budgetChars ?? MEMORY_BUDGET_CHARS;
+  const budget = input.budgetChars ?? memoryBudgetChars();
   // The fixed core first and never cut: what people said and pinned. Then what matched this request, before who
   // holds which access: the budget goes to what the run is about (ADR 0167).
+  const saidIds = new Set(said.map((i) => i.id));
   const core = new Set([...team, ...pinned, ...personal, ...said].map((i) => i.id));
   const candidates = [...team, ...pinned, ...personal, ...said, ...searched, ...own, ...holders];
   const fromDm = dm ? await Promise.all(candidates.map((i) => dm.item(i))) : null;
@@ -2004,15 +2014,15 @@ export async function retrieveForRun(
   let used = 0;
   for (const item of picked) {
     // Context on demand (ADR 0043): a long item goes in cut short; `expand` opens it in full by its id.
-    // A how-to's method is the point: it gets the room a pinned item does.
-    const room = item.pinned || isHowTo(item) ? 2000 : MEMORY_ITEM_CHARS;
-    const content = item.content.replace(/\s+/g, " ");
-    const shown = content.length > room ? `${cutText(content, room)}… [more with expand]` : content;
+    // A how-to's method is the point, and so is all of what a person asked for: the room a pinned item gets.
+    const room = item.pinned || isHowTo(item) || saidIds.has(item.id) ? pinnedMemoryItemChars() : memoryItemChars();
+    const shown = cutExpandable(item.content.replace(/\s+/g, " "), room);
     const line = `- ${itemLabel(item, speakers.get(item.id))}${item.pinned ? " (pinned)" : ""} ${itemText(item, shown)} (id ${item.id})`;
     if (used + line.length > budget && !core.has(item.id)) continue;
     seen.add(item.id);
     lines.push(line);
-    used += line.length;
+    // What people asked for takes no room from what this request matched.
+    if (!saidIds.has(item.id)) used += line.length;
   }
   const rest = (dm ? await filterAsync(often, (i) => dm.item(i)) : often)
     .filter((i) => !seen.has(i.id))
@@ -2038,7 +2048,7 @@ const orgHasMemory = async (db: Database, orgId: string) =>
 /**
  * "# Team memory" for every run's cached prompt, under the org's context (ADR 0167): the team's rules and preferences
  * for the whole workspace, in their givers' words with who and when, the oldest first so a new one only adds to the
- * end; past `TEAM_PROMPT_CHARS` the rest by title. "" when the team keeps none.
+ * end; past `TEAM_PROMPT_CHARS` the older ones by title. "" when the team keeps none.
  */
 export async function teamMemoryForPrompt(db: Database, orgId: string): Promise<string> {
   if (!(await orgHasMemory(db, orgId))) return "";
@@ -2053,18 +2063,20 @@ export async function teamMemoryForPrompt(db: Database, orgId: string): Promise<
         teamWideSql(),
       ),
     )
-    .orderBy(asc(contextItems.createdAt))
+    .orderBy(desc(contextItems.createdAt))
     .limit(60);
   if (items.length === 0) return "";
   const speakers = await speakersOf(db, items);
   const lines: string[] = [];
   const rest: ContextItem[] = [];
   let used = 0;
+  const teamBudget = teamPromptChars();
+  const teamItemRoom = pinnedMemoryItemChars();
   for (const item of items) {
-    const line = `- ${itemLabel(item, speakers.get(item.id))} ${itemText(item, cutText(item.content.replace(/\s+/g, " "), 2000))} (id ${item.id})`;
-    if (used + line.length > TEAM_PROMPT_CHARS) rest.push(item);
+    const line = `- ${itemLabel(item, speakers.get(item.id))} ${itemText(item, cutExpandable(item.content.replace(/\s+/g, " "), teamItemRoom))} (id ${item.id})`;
+    if (used + line.length > teamBudget) rest.unshift(item);
     else {
-      lines.push(line);
+      lines.unshift(line);
       used += line.length;
     }
   }
@@ -2079,7 +2091,8 @@ export async function teamMemoryForPrompt(db: Database, orgId: string): Promise<
 }
 
 /** The team's memory in the cached prompt, at most (characters); the rest is named by title. */
-const TEAM_PROMPT_CHARS = 8000;
+const TEAM_PROMPT_CHARS = 6000;
+const teamPromptChars = () => (process.env.CORVUS_ERP_FORK === "1" ? 8000 : TEAM_PROMPT_CHARS);
 
 /** An item named in one line: its title, or a quote's own words (`isQuote`: its title is the agent's, for people). */
 const nameOf = (i: ContextItem) => (isQuote(i) ? i.content : i.title || i.content).replace(/\s+/g, " ");
@@ -2090,16 +2103,20 @@ const filterAsync = async <T>(list: T[], keep: (item: T) => Promise<boolean>) =>
 };
 
 /** A person's preferences for the agent every run reads, the newest first. */
-const SAID_IN_PROMPT = 5;
+const SAID_IN_PROMPT = 12;
 /** Its own items named by title in the "Also in your memory" line, at most. */
 const ALSO_SHOWN = 5;
 
 /** Facts on who holds which access every run reads, the newest first; the rest come in when the request matches. */
-const ACCESS_IN_PROMPT = 30;
+const ACCESS_IN_PROMPT = 8;
+const accessInPrompt = () => (process.env.CORVUS_ERP_FORK === "1" ? 30 : ACCESS_IN_PROMPT);
 /** Memory in a run's prompt, at most (characters), pinned items aside. */
-export const MEMORY_BUDGET_CHARS = 15000;
-/** One item's content in the prompt, at most (pinned ones: 600). */
-const MEMORY_ITEM_CHARS = 1000;
+export const MEMORY_BUDGET_CHARS = 3500;
+const memoryBudgetChars = () => (process.env.CORVUS_ERP_FORK === "1" ? 15000 : MEMORY_BUDGET_CHARS);
+/** One item's content in the prompt, at most (pinned ones, how-tos and people's preferences: 600 / 2000 in Corvus). */
+const MEMORY_ITEM_CHARS = 240;
+const memoryItemChars = () => (process.env.CORVUS_ERP_FORK === "1" ? 1000 : MEMORY_ITEM_CHARS);
+const pinnedMemoryItemChars = () => (process.env.CORVUS_ERP_FORK === "1" ? 2000 : 600);
 
 /** Two items of the same family that share this much (`overlap`) say the same thing: only the newest goes in. */
 const SAME_ITEM = 0.7;

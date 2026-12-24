@@ -41,7 +41,7 @@ export const NoResults: StoryObj = screen(skills, {
   play: async () => {
     const [search] = await page().findAllByRole("searchbox", { name: "Search skills" }, { timeout: 5000 });
     await userEvent.type(search as HTMLElement, "zzzz-nothing");
-    await page().findByText(/No skill matches/, {}, { timeout: 5000 });
+    await page().findByText(/Nothing found for/, {}, { timeout: 5000 });
   },
 });
 

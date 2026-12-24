@@ -8,7 +8,7 @@
 /* The plan's chip follows the name's last word, in the middle of its 22px line, so a name that wraps keeps no word
    alone on its last line. */
 .plan-acct__name {
-  font-size: 15px;
+  font-size: var(--text-base);
   font-weight: 600;
   line-height: 22px;
   text-wrap: balance;
@@ -22,7 +22,7 @@
   padding: 0 6px;
   border-radius: 6px 6px 6px 2px;
   background: var(--plate);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 650;
   line-height: 1;
   color: var(--muted);
@@ -32,14 +32,14 @@
 }
 /* Its maker and whose it is (an address) wrap, never cut. */
 .plan-acct__sub {
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   color: var(--muted);
   overflow-wrap: anywhere;
 }
 
 .plan-empty {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--text-md);
   color: var(--muted);
 }
 
@@ -106,7 +106,7 @@ html:not([data-pointer]) .plan-row__head:focus-visible {
 /* "de Ana" moves to the next line whole. */
 .plan-row__owner {
   white-space: nowrap;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   font-weight: 400;
   color: var(--muted);
 }
@@ -145,14 +145,14 @@ html:not([data-pointer]) .plan-row__head:focus-visible {
   padding: var(--space-3) var(--space-4) 0;
 }
 .plan-order__title {
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 600;
   line-height: 20px;
   color: var(--ink);
   overflow-wrap: anywhere;
 }
 .plan-order__terms {
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--muted);
 }
@@ -197,7 +197,7 @@ html:not([data-pointer]) .plan-row__head:focus-visible {
   border-radius: var(--control-r-sm);
   background: none;
   font: inherit;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   font-weight: 650;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
@@ -350,7 +350,7 @@ html:not([data-pointer]) .plan-row__place--grip:focus-visible {
 }
 /* A phone: the mark, the name and the chevron on one line, then the plan and whose it is, the meter and the limit's
    line, each at the row's width from the mark's edge. The mark never keeps a column beside them. */
-@media (max-width: 560px) {
+@media (max-width: 640px) {
   .plan-row__head {
     grid-template-columns: auto minmax(0, 1fr) auto;
     row-gap: var(--space-2);
@@ -501,7 +501,7 @@ html:not([data-pointer]) .plan-row__place--grip:focus-visible {
   text-decoration: underline;
 }
 /* A narrow row: the tokens go under the name, so the name keeps its words whole beside its share. */
-@media (max-width: 480px) {
+@media (max-width: 640px) {
   .plan-group {
     grid-template-columns: 20px minmax(0, 1fr) auto;
   }
@@ -581,7 +581,7 @@ html:not([data-pointer]) .plan-row__place--grip:focus-visible {
 /* The agent's "Uso" tab. */
 .plan-sentence {
   margin: 0;
-  font-size: 19px;
+  font-size: var(--text-h2);
   line-height: 1.4;
   font-weight: 500;
   letter-spacing: -0.01em;
@@ -592,7 +592,7 @@ html:not([data-pointer]) .plan-row__place--grip:focus-visible {
   grid-template-columns: repeat(var(--days, 31), minmax(0, 1fr));
   gap: 3px;
   margin-top: 4px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--faint);
 }
 .plan-axis span {
@@ -632,16 +632,16 @@ html:not([data-pointer]) .plan-row__place--grip:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 .plan-source__n b {
-  font-size: 15px;
+  font-size: var(--text-base);
 }
 .plan-source__n small {
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 
 /* A phone: the face, the name and the share on one line, the bar and the money under them as wide as the row, the
    money left-aligned (a column of their own squeezed the bar to a sliver and the money into several lines). */
-@media (max-width: 720px) {
+@media (max-width: 760px) {
   .plan-api,
   .plan-api[data-money] {
     grid-template-columns: 28px minmax(0, 1fr) auto;

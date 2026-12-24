@@ -158,7 +158,7 @@
   align-items: center;
   gap: 5px;
   margin-left: auto;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
   color: var(--warn);
   white-space: nowrap;
@@ -270,13 +270,13 @@
 .rq-change__label {
   display: block;
   margin-bottom: 4px;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 18px;
   font-weight: 600;
   color: var(--faint);
 }
 .rq-change .md {
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 21px;
   color: var(--ink2);
 }
@@ -314,7 +314,7 @@
 /* A note (`RequestNote`): its title in the lead's type with the ⓘ after its last word, one quiet sentence under it. */
 .rq__title {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--text-base);
   line-height: 22px;
   color: var(--ink);
   overflow-wrap: anywhere;
@@ -324,7 +324,7 @@
 }
 .rq__note {
   margin: 2px 0 0;
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
   color: var(--ink2);
   text-wrap: pretty;
@@ -418,14 +418,14 @@
 /* The thing it is about, and who says each line (a rule card's agents). */
 .rq__wt b,
 .proposal-row__who {
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
   font-weight: 600;
   color: var(--ink);
 }
 /* A detail of several lines (an invite card's roles, then each address left out) keeps them. */
 .rq__wt small {
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--muted);
   white-space: pre-line;
@@ -553,7 +553,7 @@ html:not([data-pointer]) .rq__more:focus-visible {
 }
 .rq-mail {
   padding: 10px var(--rq-x) var(--space-3);
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   line-height: 20px;
   color: var(--ink2);
 }
@@ -566,7 +566,7 @@ html:not([data-pointer]) .rq__more:focus-visible {
 }
 .rq-mail__subject {
   display: block;
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 650;
   color: var(--ink);
   overflow-wrap: anywhere;
@@ -574,7 +574,7 @@ html:not([data-pointer]) .rq__more:focus-visible {
 .rq-mail__to {
   display: block;
   margin-bottom: 8px;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--muted);
   overflow-wrap: anywhere;
 }
@@ -589,7 +589,7 @@ html:not([data-pointer]) .rq__more:focus-visible {
   flex-direction: column;
   gap: var(--space-3);
   margin-top: 8px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   min-width: 0;
 }
 /* An email reads like a letter: its fields, then the text as its own paragraph under a hairline. */
@@ -613,7 +613,7 @@ html:not([data-pointer]) .rq__more:focus-visible {
 }
 .rq__origin {
   margin: 0;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--faint);
 }
 .rq__field {
@@ -628,12 +628,12 @@ html:not([data-pointer]) .rq__more:focus-visible {
 .rq__note {
   gap: 6px;
   margin: 8px 0 0;
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--faint);
 }
 .rq__error {
   margin: 8px 0 0;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--danger);
 }
 /* The decision, last, always in the same place on every kind: the kit's 32 buttons at their words' width from the
@@ -801,7 +801,7 @@ html:not([data-pointer]) .rq__more:focus-visible {
   background: var(--sunken);
   box-shadow: none;
   font: inherit;
-  font-size: 14.5px;
+  font-size: var(--text-md);
   line-height: 20px;
   color: var(--ink);
   text-align: left;
@@ -844,7 +844,7 @@ html:not([data-pointer]) .rq__choice:focus-visible {
   border-radius: 6px;
   box-shadow: inset 0 0 0 1px var(--line2);
   background: var(--raised);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 650;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
@@ -877,7 +877,7 @@ html:not([data-pointer]) .rq__choice:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--faint);
   white-space: nowrap;
 }
@@ -925,7 +925,7 @@ html:not([data-pointer]) .rq__choice:focus-visible {
 /* An icon line (`.ac-iconline`): the mark on the words' first line, also when they wrap. */
 .rq__result-line {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
   font-weight: 500;
   color: var(--muted);
@@ -1041,7 +1041,7 @@ html:not([data-pointer]) .rq__receipt:focus-visible {
 .rq-done__note {
   margin: 0;
   padding-inline: calc(12px + 14px + var(--icon-gap)) 12px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
   color: var(--faint);
 }
@@ -1080,7 +1080,7 @@ html:not([data-pointer]) .rq__receipt:focus-visible {
   gap: 4px;
   min-width: 0;
   padding: 0 2px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--ink-muted);
   overflow-wrap: anywhere;
 }
@@ -1315,7 +1315,7 @@ html:not([data-pointer]) .rq__receipt:focus-visible {
 }
 .rq__item-outcome {
   margin: 4px 0 0 var(--rq-words);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 /* An approval's requests carry no mark beside them (where each acts holds its service's, at the text's size): their
@@ -1412,12 +1412,12 @@ html:not([data-pointer]) .rq__receipt:focus-visible {
   margin-top: var(--space-1);
 }
 .rq__wt .rq-letter__subject {
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
 }
 .rq-letter__body {
   display: -webkit-box;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--ink2);
   overflow-wrap: anywhere;
@@ -1435,7 +1435,7 @@ html:not([data-pointer]) .rq__receipt:focus-visible {
 }
 .rq__note {
   margin: 10px 0 0;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--muted);
 }
@@ -1443,7 +1443,7 @@ html:not([data-pointer]) .rq__receipt:focus-visible {
 /* The right hand's line on a card it looked at for someone (ADR 0139): deciding, passed and why, out of its reach. */
 .rq__delegate {
   margin: 12px 0 0;
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
   color: var(--muted);
 }
@@ -1489,7 +1489,7 @@ html:not([data-pointer]) .rq__receipt:focus-visible {
   display: contents;
 }
 .rq__setting dt {
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
   color: var(--muted);
 }
@@ -1500,7 +1500,7 @@ html:not([data-pointer]) .rq__receipt:focus-visible {
   gap: 8px;
   min-width: 0;
   margin: 0;
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
   color: var(--ink);
   overflow-wrap: anywhere;
@@ -1513,7 +1513,7 @@ html:not([data-pointer]) .rq__receipt:focus-visible {
 }
 /* Sent to whoever decides: where the decision would be, quiet. */
 .rq__sent {
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 
@@ -1562,7 +1562,7 @@ html:not([data-pointer]) .rh-intro__preset:focus-visible {
 }
 .rh-intro__preset-text small {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 /* Four across only on the full-width card: in a narrower chat (its agent's page or a thread docked beside it, a
    phone) four left each name ~40px, so two across. By the card's width, not the window's; `width: 100%` keeps the
@@ -1591,7 +1591,7 @@ html:not([data-pointer]) .rh-intro__preset:focus-visible {
   align-items: center;
   gap: 4px 8px;
   margin: 8px 0 0;
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
   color: var(--muted);
 }
@@ -1631,10 +1631,10 @@ html:not([data-pointer]) .rh-intro__preset:focus-visible {
 }
 .rqp .rq-change__label {
   margin-bottom: 8px;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .rqp .rq-change .md {
-  font-size: 15px;
+  font-size: var(--text-base);
   line-height: 23px;
 }
 /* "Ver detalhes" follows the words it explains: no rule over it. */
@@ -1650,14 +1650,14 @@ html:not([data-pointer]) .rh-intro__preset:focus-visible {
 .rqp__sec--rows > .rq__more {
   margin-left: -8px;
   height: 28px;
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 .rqp__details {
   align-self: stretch;
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 /* The decision, held at the pane's foot while the request scrolls under it. */
 .rqp__dock {
@@ -1682,7 +1682,7 @@ html:not([data-pointer]) .rh-intro__preset:focus-visible {
   flex-wrap: wrap;
   align-items: baseline;
   gap: 4px 12px;
-  font-size: 14px;
+  font-size: var(--text-md);
   color: var(--muted);
 }
 .rqp__outcome > span {
@@ -1692,11 +1692,11 @@ html:not([data-pointer]) .rh-intro__preset:focus-visible {
 .rqp__outcome-note {
   flex-basis: 100%;
   order: 1;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 /* When, right after how it ended: never pushed to the line's far end. */
 .rqp__outcome time {
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--faint);
 }

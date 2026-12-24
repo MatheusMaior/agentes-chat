@@ -97,6 +97,25 @@ describe("the page", () => {
     expect(said).toEqual(["O deploy caiu de novo", "Estou olhando os logs agora"]);
   });
 
+  test("answers to my own AI app never push a teammate's unread message out", async () => {
+    const state = withUnreadEng();
+    for (const c of state.channels) if (c.id === ENG_ID) c.unreadCount = 1;
+    const [old, teammate, ada] = state.messages as [State["messages"][number], ...State["messages"]];
+    const answers = Array.from({ length: 6 }, (_, i) => ({
+      ...(ada as State["messages"][number]),
+      id: `m-app-${i}`,
+      body: `Resposta ${i}`,
+      createdAt: ago(10 - i),
+      meta: { answersAppOf: state.me?.user.id },
+    }));
+    state.messages = [old, teammate as State["messages"][number], ...answers];
+    await go(state, "unreads");
+    const eng = screen().getByRole("article", { name: "#eng" });
+    expect([...eng.querySelectorAll(".unreads__msg-body")].map((m) => m.textContent)).toEqual([
+      "O deploy caiu de novo",
+    ]);
+  });
+
   test("a mention or a DM comes before a channel that only has news; Marcar como lida and Marcar tudo como lido", async () => {
     const state = withUnreadEng();
     seedDm(state, { type: "agent", id: ADA_ID }, { ago: 300, unread: 1, body: "Terminei o relatório" });

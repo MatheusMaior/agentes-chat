@@ -135,3 +135,13 @@ message to the waiting work. It goes through the same inbox as an explicit corre
 the card first, no correction is relayed by the losing withdrawal. The conversation turn stays quiet only
 when the recorded tool results show that it handed this change back, with no additional actions, cards,
 receipts or new questions to answer. The work delivers the result and an unanswered part stays due (ADR 0121).
+
+## Addendum (2026-12-23). A change or a new agent to apply waits here too
+
+A card an agent posts for one person to apply (`workspace_action`, `agent_proposal`) writes a waiting row for that
+person (`notifyCardWaits`): the `change_request` a card sent on already writes for whoever may decide, in the same
+group, so the inbox draws the card and every way it ends takes the row away. Sent on, it stops waiting on who sent it.
+The row is `quiet` (`NotifyInput`): counted and listed, never pushed, rung or shown as a banner.
+
+Cards that keep no state on the server (connect an app, install a skill, invite from another agent) write none: nothing
+would take their row away when they are ignored. The team card writes none either: no inbox row draws it.

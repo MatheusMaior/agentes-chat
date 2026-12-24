@@ -182,7 +182,7 @@ export function InvitesPage() {
           shownRequests.length + shownLinks.length + shownInvitations.length === 0 && (
             <List>
               <div className="ac-list__row members-empty">
-                <span className="muted">{t("invites.noMatch", { query: query.trim() })}</span>
+                <span className="muted">{t("common.noMatch", { q: query.trim() })}</span>
                 <Button
                   variant="ghost"
                   size="sm"

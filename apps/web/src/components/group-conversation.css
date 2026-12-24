@@ -171,11 +171,11 @@
 }
 .group-cover__who {
   margin: 4px 0 0;
-  font-size: 14px;
+  font-size: var(--text-md);
   color: var(--muted);
 }
 .group-cover__hint {
   margin: var(--space-4) var(--space-6) 0;
-  font-size: 14px;
+  font-size: var(--text-md);
   color: var(--muted);
 }

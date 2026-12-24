@@ -37,7 +37,8 @@ export const AuthField = forwardRef<
         color: colors.ink,
         letterSpacing: spacing || undefined,
         fontWeight: spacing ? "600" : undefined,
-        fontVariant: spacing ? ["tabular-nums"] : undefined,
+        // An empty list, never undefined: iOS closes the app when a variant it had is taken away.
+        fontVariant: spacing ? ["tabular-nums"] : [],
       }}
     />
   );

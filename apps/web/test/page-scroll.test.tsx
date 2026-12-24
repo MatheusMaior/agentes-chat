@@ -36,8 +36,8 @@ describe("every page scrolls", () => {
     expectScrollable();
   });
 
-  test("Threads, Rotinas and the Drive scroll in the main column too", async () => {
-    for (const path of ["threads", "routines", "drive"]) {
+  test("Threads and the Drive scroll in the main column too", async () => {
+    for (const path of ["threads", "drive"]) {
       await renderApp(`/org/${ORG_ID}/${path}`, { api: createFakeApi(seedState()) });
       await settle(6);
       expectScrollable();

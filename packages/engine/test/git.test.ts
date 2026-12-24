@@ -33,6 +33,7 @@ import {
   type RoutineBrief,
   readPack,
   refRule,
+  releaseUnasked,
   removeApprovalRule,
   SIGNATURE_MARK,
   setAgentAccess,
@@ -42,6 +43,7 @@ import {
   setAgentScopes,
   setOrgStanding,
   type ToolContext,
+  turnLock,
   verifyGitToken,
   ZERO_OID,
 } from "../src";
@@ -392,7 +394,7 @@ async function world(scopes: string[] = ["github:git.read", "github:git.write"],
     path: string,
     init: {
       method?: string;
-      body?: Uint8Array;
+      body?: Uint8Array | ReadableStream<Uint8Array>;
       auth?: string | null;
       query?: string;
       limits?: GitProxyDeps["limits"];
@@ -752,7 +754,7 @@ describe("branches that aren't the agent's own", () => {
     expect(await push("refs/heads/ana/fix")).toContain("not your branch");
     await t.decide(request.id);
     expect((await t.runApproved(request.id)).content).toBe(
-      "Approved: push to ana/fix in acme/app again now with git (fast-forward only, no force push).",
+      "Go ahead: push to ana/fix in acme/app now with git (fast-forward only, no force push).",
     );
     expect(await push("refs/heads/ana/fix")).toContain("unpack ok");
     const [pushed] = await audits("git.push");
@@ -840,7 +842,7 @@ describe("branches that aren't the agent's own", () => {
     expect(await push()).toContain("unpack ok");
     // Asking again runs with no card; another branch asks.
     const again = answered(await t.invoke("request_branch_push", { repo: "acme/app", branch: "release-x" }));
-    expect(again.content).toContain("Approved: push to release-x");
+    expect(again.content).toContain("Go ahead: push to release-x");
     asked(await t.invoke("request_branch_push", { repo: "acme/app", branch: "ana/fix", why: WHY }));
     expect(await f.db.select().from(schema.approvals)).toHaveLength(2);
 
@@ -900,6 +902,131 @@ describe("branches that aren't the agent's own", () => {
     github.options.down = true;
     expect(await push("refs/heads/ana/fix")).toContain("GitHub didn't say whether ana/fix is protected");
     expect(receivePacks(w)).toBe(1);
+  });
+
+  test("Nunca perguntar: a push to someone else's branch goes with no card, every other limit holds, and only while it never asks", async () => {
+    const github = fakeGitHub({
+      branches: { main: {}, rel: { protected: true }, "ana/fix": {}, "bob/x": {}, "agentes/caio/y": {} },
+    });
+    const w = await world(undefined, github);
+    const t = await toolsOf(w);
+    const a = commitObject([], "base");
+    const b = commitObject([a.oid], "fix");
+    const push = async (ref: string, old = a.oid, next = b) =>
+      (
+        await w.call("acme/app.git/git-receive-pack", {
+          method: "POST",
+          body: pushBody([{ old, new: next.oid, ref }], packOf([next])),
+        })
+      ).text();
+    const level = (approvalsLevel: "always" | "risky" | "never") =>
+      f.db.update(schema.agents).set({ approvalsLevel }).where(eq(schema.agents.id, f.agent.id));
+    expect(await push("refs/heads/ana/fix")).toContain("ana/fix isn't your branch");
+
+    await level("never");
+    // With or without the tool's call, which asks nobody.
+    expect(await push("refs/heads/ana/fix")).toContain("unpack ok");
+    const called = answered(await t.invoke("request_branch_push", { repo: "acme/app", branch: "bob/x" }));
+    expect(called.isError).toBeUndefined();
+    expect(called.content).toContain("Go ahead: push to bob/x");
+    expect(await push("refs/heads/bob/x")).toContain("unpack ok");
+    // Another agent's branch is someone else's too.
+    expect(await push("refs/heads/agentes/caio/y")).toContain("unpack ok");
+    expect(await f.db.select().from(schema.approvals)).toEqual([]);
+    const never = { approvalsLevel: "never" };
+    expect((await audits("git.push")).map((r) => r.details.grants)).toEqual(
+      expect.arrayContaining([
+        { "refs/heads/ana/fix": never },
+        { "refs/heads/bob/x": never },
+        { "refs/heads/agentes/caio/y": never },
+      ]),
+    );
+    const [asking] = (await audits("tool.call")).filter((r) => r.targetId === "request_branch_push");
+    expect(asking).toMatchObject({ outcome: "done", details: { approvalsLevel: "never" } });
+
+    // The tool's checks and the proxy's limits.
+    for (const branch of ["agentes/dev/x", "nope", "main", "rel"]) {
+      expect(answered(await t.invoke("request_branch_push", { repo: "acme/app", branch })).isError).toBe(true);
+    }
+    expect(await push("refs/heads/main")).toContain("main is the default branch");
+    expect(await push("refs/heads/rel")).toContain("rel is protected");
+    expect(await push("refs/heads/ana/new", ZERO_OID)).toContain("agents create only branches agentes/dev/…");
+    expect(await push("refs/heads/nope")).toContain("nope isn't on GitHub");
+    expect(await push("refs/tags/v1")).toContain("tags can't be pushed by agents");
+    expect(await push("refs/heads/ana/fix", b.oid, commitObject([], "rewritten"))).toContain("not a fast-forward");
+    const gone = await w.call("acme/app.git/git-receive-pack", {
+      method: "POST",
+      body: pushBody([{ old: a.oid, new: ZERO_OID, ref: "refs/heads/ana/fix" }]),
+    });
+    expect(await gone.text()).toContain("branches are deleted with delete_branches");
+    github.options.down = true;
+    expect(await push("refs/heads/ana/fix")).toContain("GitHub didn't say whether ana/fix is protected");
+    github.options.down = false;
+    await setAgentRepositories(f.db, f.owner.id, f.org.id, f.agent.id, ["acme/other"]);
+    expect(await push("refs/heads/ana/fix")).toContain("isn't one of dev's repositories");
+    await setAgentRepositories(f.db, f.owner.id, f.org.id, f.agent.id, []);
+    const access = (deny: string[]) =>
+      setAgentAccess(f.db, f.owner.id, f.org.id, f.agent.id, {
+        all: false,
+        connectors: {},
+        scopes: ["github:git.read", "github:git.write"].map((scope) => ({ connectionId: w.connection.id, scope })),
+        tools: { allow: [], deny: deny.map((name) => ({ connectionId: w.connection.id, name })) },
+      });
+    await access(["request_branch_push"]);
+    expect(await push("refs/heads/ana/fix")).toContain("ana/fix isn't your branch");
+    await access([]);
+    expect(await push("refs/heads/ana/fix")).toContain("unpack ok");
+
+    // Moved while the push is still uploading: read once it is all here, so it is refused.
+    const slow = await w.call("acme/app.git/git-receive-pack", {
+      method: "POST",
+      body: new ReadableStream<Uint8Array>(
+        {
+          async pull(c) {
+            await level("always");
+            c.enqueue(pushBody([{ old: a.oid, new: b.oid, ref: "refs/heads/ana/fix" }], packOf([b])));
+            c.close();
+          },
+        },
+        { highWaterMark: 0 },
+      ),
+    });
+    expect(await slow.text()).toContain("ana/fix isn't your branch");
+
+    // Read on the push itself: moved to a level that asks, what went a moment ago is refused.
+    for (const asks of ["risky", "always"] as const) {
+      await level(asks);
+      expect(await push("refs/heads/ana/fix")).toContain("ana/fix isn't your branch");
+      expect(await push("refs/heads/bob/x")).toContain("bob/x isn't your branch");
+      asked(await t.invoke("request_branch_push", { repo: "acme/app", branch: "ana/fix", why: WHY }));
+    }
+    expect(receivePacks(w)).toBe(4);
+    // Moved to never with those cards up: they are released, not left waiting.
+    await level("never");
+    await releaseUnasked({ db: f.db }, f.owner.id, f.org.id, { agentIds: [f.agent.id] });
+    expect((await f.db.select().from(schema.approvals)).map((r) => r.status)).toEqual(["canceled", "canceled"]);
+  });
+
+  test("Nunca perguntar: a run a webhook's calls feed is refused the tool, and has no shell to push from", async () => {
+    const w = await world(undefined, fakeGitHub({ branches: { "ana/fix": {} } }));
+    const t = await toolsOf(w, {
+      routineId: crypto.randomUUID(),
+      routineRunId: crypto.randomUUID(),
+      name: "Inbound",
+      creatorUserId: f.owner.id,
+      deliverTo: { channelId: f.general.id, threadId: null },
+      access: "act",
+      report: "when_new",
+      trigger: "webhook",
+      dueAt: new Date().toISOString(),
+      webhook: true,
+    });
+    await f.db.update(schema.agents).set({ approvalsLevel: "never" }).where(eq(schema.agents.id, f.agent.id));
+    const refused = answered(await t.invoke("request_branch_push", { repo: "acme/app", branch: "ana/fix" }));
+    expect(refused).toMatchObject({ isError: true, data: { refusal: "outsideFed" } });
+    const agent = { ...f.agent, brain: "claude_code" };
+    expect(await turnLock(f.db, agent, { orgId: f.org.id, runId: t.ctx.runId })).toBe("chat");
+    expect(await f.db.select().from(schema.approvals)).toEqual([]);
   });
 
   test("delete_branches: one card for the whole batch, Aprovar sempre keeps the tool; deleted only once a person approves", async () => {
@@ -1008,7 +1135,7 @@ describe("branches that aren't the agent's own", () => {
       answered(await t.invoke("request_branch_push", { repo: "acme/app", branch, why: WHY })).content;
     expect(await refusal("agentes/dev/x")).toBe("agentes/dev/x is your own branch: just push to it, nothing to ask.");
     expect(await refusal("nope")).toBe(
-      "nope isn't on GitHub, and an approval only covers updating an existing branch, never creating one. Push to agentes/dev/<topic> and open a pull request.",
+      "nope isn't on GitHub, and you only update someone else's branch, never create one. Push to agentes/dev/<topic> and open a pull request.",
     );
     expect(await refusal("main")).toBe(
       "main is the default branch: push to agentes/dev/<topic> and open a pull request; merging is a separate step.",

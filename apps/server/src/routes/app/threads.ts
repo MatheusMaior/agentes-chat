@@ -353,8 +353,9 @@ export function threadRoutes(deps: AppDeps) {
       path: "/organizations/{orgId}/unread-threads/read",
       tags,
       security,
-      summary: 'Mark every thread you follow read up to now ("Marcar tudo como lido")',
-      description: "The threads the unread-threads count counts. Your devices hear `thread.read` for each one.",
+      summary: 'Mark every thread you follow and every task\'s conversation read up to now ("Marcar tudo como lido")',
+      description:
+        "The threads the unread-threads count counts and the tasks unread-tasks lists. Your devices hear `thread.read` for each one.",
       request: { params: OrgParams, body: body(z.object({})) },
       responses: { 200: json(z.object({ count: z.number().int() })), ...errors },
     }),

@@ -680,7 +680,7 @@ function ZoneSheetRows({
       showsVerticalScrollIndicator={false}
       initialNumToRender={20}
       contentContainerStyle={styles.zoneSheetList}
-      ListEmptyComponent={<GroupedFooter>{t("mobile.me.zone.none")}</GroupedFooter>}
+      ListEmptyComponent={<GroupedFooter>{t("common.noMatch", { q: q })}</GroupedFooter>}
       renderItem={({ item, index }) =>
         "header" in item ? (
           // The sheet's rhythm between a header and its group, and before the next header.
@@ -762,7 +762,7 @@ function ZonePicker({
             )}
           </>
         }
-        ListEmptyComponent={<GroupedFooter>{t("mobile.me.zone.none")}</GroupedFooter>}
+        ListEmptyComponent={<GroupedFooter>{t("common.noMatch", { q: q })}</GroupedFooter>}
         renderItem={({ item, index }) =>
           "header" in item ? (
             <GroupedHeader>{item.header}</GroupedHeader>

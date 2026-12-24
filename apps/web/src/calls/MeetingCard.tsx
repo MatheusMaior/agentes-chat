@@ -6,6 +6,7 @@ import {
   type OrgSummary,
   useApi,
   useArtifact,
+  useMeetingWays,
   useMessages,
 } from "@agenteschat/client";
 import {
@@ -25,7 +26,7 @@ import { meetingAskTakesYes } from "@agenteschat/ui/meeting-link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { type CSSProperties, lazy, Suspense, useState } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 import { BillingLinkButton } from "@/components/BillingLinkButton";
 import { ConnectorIcon } from "@/components/ConnectorIcon";
 import { useChannelActions } from "@/components/channel-actions";
@@ -33,6 +34,7 @@ import { useBillingAccess } from "@/components/Limits";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
 import { TYPED_VALUES } from "@/i18n";
+import { Trans } from "@/i18n/Trans";
 import { copyText } from "@/lib/context-menu";
 import { CallClock } from "./CallStage";
 import { useCallName } from "./CallTile";
@@ -108,14 +110,9 @@ export function MeetingCard({
 function OtherPlatform({ card }: { card: CallMeetingCard }) {
   const { t } = useTranslation();
   const { org } = useOrg();
-  const api = useApi();
   const down = card.state === "ended" && card.reason === "page_changed";
-  const ways = useQuery({
-    queryKey: ["org", org.id, "meeting-ways"],
-    queryFn: () => api.calls.meetingWays(org.id),
-    enabled: down,
-  });
-  const other = down && ways.data?.guest.find((p) => p !== card.platform);
+  const ways = useMeetingWays(org.id, down);
+  const other = down && ways.find((p) => p !== card.platform);
   return other ? ` ${t("callMeeting.otherWorks", { platform: MEETING_PLATFORMS[other].name })}` : null;
 }
 

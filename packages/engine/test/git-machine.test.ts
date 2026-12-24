@@ -419,7 +419,7 @@ describe("git on a connected machine through the proxy (ADR 0024 addendum)", () 
         `acme/app is checked out at ${FOLDER}/repos/acme/app (default branch main).`,
         `acme/web is checked out at ${FOLDER}/repos/acme/web (default branch main; its last update failed: network unreachable).`,
         "Checkouts are updated in the background, not right before each turn: when you need the newest commits of one, run git pull --ff-only there (on its default branch) or git fetch first.",
-        "Read it freely; to change code, create a branch agentes/dev/<topic> there, push it (git push -u origin agentes/dev/<topic>) and open a PR with open_pull_request. Delete branches with delete_branches; to push to someone else's branch, ask with request_branch_push first.",
+        "Read it freely; to change code, create a branch agentes/dev/<topic> there, push it (git push -u origin agentes/dev/<topic>) and open a PR with open_pull_request. Delete branches with delete_branches; to push to someone else's branch, ask with request_branch_push first, unless you never ask: then just push.",
         "Not cloned yet: acme/infra. To work on one, call git_clone first; it needs no approval.",
       ].join("\n"),
     );

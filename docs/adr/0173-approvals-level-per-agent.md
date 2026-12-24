@@ -86,8 +86,8 @@ sentence of 5 above, and the Consequences where they differ.
 1. **`never`: no approval card for anything the agent may already use**, on every run that has one (a person's,
    the agent's own, a routine's, one a routine's reading or outside text feeds). That covers merge, deploy and
    rollback, what starts them under another name or runs whatever its arguments say (`alwaysAsks`), a call
-   whose actions can't be read, a tool with its own approvers (someone's mailbox), a connected app's write from a
-   routine, our own sensitive tools (`run_code`, `run_skill_script` and `start_task` where every command asks,
+   whose actions can't be read, a tool with its own approvers (someone's mailbox), a push to an existing branch that
+   isn't the agent's own (item 12), a connected app's write from a routine, our own sensitive tools (`run_code`, `run_skill_script` and `start_task` where every command asks,
    `desktop_do`), and a command the computer held: the computer ran nothing when it held it, so the gateway runs
    the same call again the approved way instead of asking. "Pode fazer merge sem perguntar" is not needed: the
    agent merges in any repository it may use, with the same audit line and receipt, through the connector or by
@@ -101,8 +101,8 @@ sentence of 5 above, and the Consequences where they differ.
    the hourly cap on pull requests all hold: they are limits, not questions. A mission task's call has no run and
    follows the mission's own setting, as before.
 3. **What still shows a card at `never`**: only the tools whose job is asking a person, because the agent chose
-   to ask: `request_approval`, `request_permission`, `send_feedback`, `request_branch_push`, and the question
-   and proposal cards (`ask_user`, `ask_choices`, `propose_*`, `offer_*`, `request_secret`).
+   to ask: `request_approval`, `request_permission`, `send_feedback`, and the question and proposal cards
+   (`ask_user`, `ask_choices`, `propose_*`, `offer_*`, `request_secret`).
 4. **One place decides it.** `unaskedAtNever(level, tool, authority)` is read by the call, the listing (the tool
    lists without its `why` and is marked `unasked`, so no directory or prompt line says it asks), the held
    command and the brakes. The policy table still answers `approve` for a routine's write, and the gateway lifts
@@ -160,15 +160,39 @@ sentence of 5 above, and the Consequences where they differ.
     person's, the agent's own, a routine's and one a routine's reading feeds. What is kept: the tool by the
     server's own name, and each action for a tool that runs others. A command on the computer is kept by its kind
     (`gh pr merge`, a held one too), and one with no kind (a script, a pipeline) by the tool itself, which then
-    covers only commands with no kind of their own: a merge or a deploy needs its own rule. SQL proven read-only
+    covers only commands with no kind of their own: a merge or a deploy needs its own rule. So once the computer
+    holds a command, only a rule of that command's kind covers it, also after `cd <folder> &&`; a script, a pipeline
+    or a longer list that holds one asks each time and offers no "Aprovar sempre" (`heldKinds`). SQL proven read-only
     is kept as that project's reads, anything else as the tool. A held command of a kept kind runs again the
     approved way, with the merge receipt when it is one. Not offered: on a mailbox's tools (whether a send asks is
     the mailbox's setting, and a card that names who decides is kept for good by them alone), on the agent's own
-    asking tools (`request_approval`, `request_permission`, `send_feedback`; `request_branch_push` keeps its
-    one-branch rule, which the git proxy stops reading while the agent always asks), at `always` (no rule is
+    asking tools (`request_approval`, `request_permission`, `send_feedback`), at `always` (no rule is
     offered or read), and where a routine's card offers the narrower "Sempre nesta rotina", which still leaves out
     merge, deploy, payments and deletions. A rule only skips the question: scopes, the run policy's refusals, the
-    credential refusal on a fed run and the arguments' checks still come first.
+    credential refusal on a fed run and the arguments' checks still come first. `request_branch_push` keeps a rule for
+    its one branch, which the git proxy stops reading while the agent always asks.
+12. **Pushing to someone else's branch is an ordinary push** (added 2026-12-23). `request_branch_push` is the
+    permission step of a push, not a question the agent chose to put, so it isn't in item 3's list. At `never` the git
+    proxy lets the agent push to an existing branch that isn't its own with no call first, and a call of the tool,
+    after its own checks, answers "Go ahead" with no card. The level is read on each push, once it has arrived whole, so an
+    agent moved to `risky` or `always` stops with the next one, and a card already waiting is released as any other
+    when it is moved to `never`. The proxy's limits all hold: the agent's repositories, no new branch in someone
+    else's name, no tag, no delete, never the default or a protected branch (its host is asked on every push),
+    fast-forward only, and nothing while `request_branch_push` is denied to the agent. `git.push` keeps
+    `{ approvalsLevel: "never" }` as the ground of each such ref.
+    - The proxy knows the agent, not the run, so it can't tell a run that text from outside the team feeds (a plain
+      webhook's calls, an integration app's message). It doesn't need to: at `never` such a run has no shell of its
+      own (`turnLock`) and `run_code`, tasks, a skill's script and the desktop are refused to it (`outsideWrite`), so
+      none of its pushes reaches the proxy, and its call of the tool is refused as any connected app's write. A grant
+      left by the tool for the proxy to read would add a step and a record for the same answer, and any run of the
+      agent could use it anyway.
+    - A git server by address doesn't say which branches are protected, and a host's token may not be allowed to read
+      it: there we refuse the default branch, and the server's own rules decide the rest.
+    - The computer's git credential (6 hours, ADR 0024) names the agent, not a run, so at `never` it is enough by itself
+      for these pushes. Agents whose computer runs them as one OS user share that reach, as they share the rest of
+      that user's files (ADR 0025).
+    - A mission's turn and a background task push through the same proxy, so the level lets theirs go too, as an
+      approval or a rule already did. What a mission asks before a command stays its own setting.
 
 Consequences of the amendment:
 

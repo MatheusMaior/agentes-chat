@@ -12,6 +12,7 @@ import { modelProvider } from "@agenteschat/providers";
 import { plainLines } from "@agenteschat/ui/markdown";
 import type { AgentActionView } from "./agent-actions";
 import type { ConnectIntent } from "./ai-intent";
+import { answersAppOf } from "./app-answers";
 import type { ApprovalView } from "./approvals";
 import type { ArtifactView } from "./artifacts";
 import type { BlockStateView } from "./block-state";
@@ -900,6 +901,8 @@ export interface ActivityLine {
   createdAt: string;
   /** It counts as unread for whoever hears it: not a quiet notice, nor an agent's sticker after its own reply. */
   counts: boolean;
+  /** Who it doesn't count for though it counts for the rest (`answersAppOf`): the server's, never sent to the apps. */
+  quietFor?: string;
   /** Agents talking to each other (`isAgentsTalk`): a DM's row keeps its last line, the count still goes up. */
   agentsTalk?: true;
   /** Its line, when it may be the last one: a channel's top-level message, any of a DM's. Absent: a routine's call. */
@@ -923,6 +926,7 @@ export function activityLine(message: MessageView): ActivityLine | null {
   const meta = message.meta ?? {};
   if (isConfidential(meta)) return null;
   const counts = !isQuietNotice(meta) && meta.mediaAfter == null;
+  const quietFor = counts ? answersAppOf(meta) : null;
   // A routine's call is hidden in the chat: the agent's answer is the line.
   const shown =
     counts && !(message.author.type === "person" && meta.routine !== undefined) && !isAgentAnswerNotice(meta);
@@ -931,6 +935,7 @@ export function activityLine(message: MessageView): ActivityLine | null {
     id: message.id,
     createdAt: message.createdAt,
     counts,
+    ...(quietFor ? { quietFor } : {}),
     ...(isAgentsTalk(meta) ? { agentsTalk: true as const } : {}),
     ...(shown
       ? {
@@ -1177,10 +1182,13 @@ export type CallMediaEvent = { type: "call.media"; callId: string; list: CallMed
 /** What the agents in a call I'm in show live (faces, captions, what they are doing): on my own topic, never stored. */
 export type CallRoomPushEvent = { type: "call.room"; callId: string; events: CallRoomEvent[] };
 
-/** The ring stopped on every one of my devices: answered or declined on one of them, missed, or the call ended. */
+/**
+ * The ring stopped on every one of my devices: answered or declined on one of them, missed, or the call ended.
+ * `removed`: someone took me out of the call, ringing or in it. A device in it hears so here alone.
+ */
 export type CallRingEndedEvent = {
   type: "call.ring_ended";
   callId: string;
   channelId: string;
-  reason: "answered" | "declined" | "missed" | "ended";
+  reason: "answered" | "declined" | "missed" | "ended" | "removed";
 };

@@ -39,7 +39,7 @@ import { BrowserCard, titleKind } from "@/components/browser/BrowserCard";
 import { BrowserHandoffCard } from "@/components/browser/BrowserHandoffCard";
 import { HandBackFoot } from "@/components/computer/control";
 import { appCss } from "./app-css";
-import { ADA_ID, createFakeApi, ENG_ID, fakeBrowserOf, ORG_ID, seedState } from "./fake-api";
+import { ADA_ID, createFakeApi, ENG_ID, fakeBrowserOf, fakeMachinesOf, ORG_ID, seedState } from "./fake-api";
 import { fakeSockets } from "./fake-socket";
 import { onScreen, renderApp, renderPage, screen, settle } from "./render";
 
@@ -1020,6 +1020,61 @@ describe("a card whose page doesn't come never stays on Opening", () => {
     await act(async () => socket.push(page()));
     expect(card.querySelector(".brw-dim")).toBeNull();
     expect(card.querySelector(".brw-ac__page img")).toBeTruthy();
+  });
+
+  test("a computer without Google Chrome, or with its browser off, says so at once, through the retries", async () => {
+    offScreen = onScreen(".brw-ac");
+    const state = seedState();
+    const api = createFakeApi(state);
+    const machines = fakeMachinesOf.get(api);
+    machines?.pair({
+      id: "m-home",
+      name: "Notebook",
+      os: "windows",
+      agents: [{ id: ADA_ID, name: "Ada", handle: "ada" }],
+    });
+    machines?.pair({ id: "m-asked", name: "Servidor", os: "linux", pairedBy: { id: "u-bia", name: "Bia" } });
+    const r = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(5);
+    const socket = r.sockets.last();
+    await act(async () => socket.open());
+    const run = { channelId: ENG_ID, threadId: null, runId: "r-chrome", agentId: ADA_ID };
+    await act(async () => socket.push({ type: "event", channelId: ENG_ID, event: { type: "agent.thinking", ...run } }));
+    await act(async () =>
+      socket.push({ type: "event", channelId: ENG_ID, event: { type: "agent.tool", tool: "browser_open", ...run } }),
+    );
+    await settle(3);
+    const card = document.querySelector(".brw-ac") as HTMLElement;
+    const cover = () => card.querySelector(".brw-dim__box")?.textContent ?? "";
+    const status = { type: "browser.status", agentId: ADA_ID, mode: "watch", controllerUserId: null, handoff: null };
+    const refuse = (why: Record<string, string>) =>
+      act(async () =>
+        socket.push({
+          type: "browser.unavailable",
+          agentId: ADA_ID,
+          reason: "unavailable",
+          machineId: "m-asked",
+          ...why,
+        }),
+      );
+    await refuse({ code: "browser.chrome_missing", message: "Google Chrome isn't installed on this computer." });
+    // The computer that was asked, not the one the agent is listed on.
+    const missing = "Servidor não tem o Google Chrome, que o navegador usa. Instale lá e tente de novo.";
+    expect(cover()).toContain(missing);
+    expect(within(card).getByRole("button", { name: "Tentar de novo" })).toBeTruthy();
+    // A retry's status comes before the computer refuses again.
+    await act(async () => socket.push(status));
+    expect(cover()).toContain(missing);
+    // Someone else holds the page there now: it opened, and no frame comes to this viewer.
+    await act(async () => socket.push({ ...status, hidden: true }));
+    expect(cover()).not.toContain(missing);
+    await act(async () => socket.push(status));
+
+    await refuse({ message: "Browser is turned off on this computer (its owner can turn it on from agentes.chat)" });
+    expect(cover()).toContain("O navegador da Ada está desligado no Servidor");
+    expect(within(card).getByRole("button", { name: "Pedir a Bia" })).toBeTruthy();
+    await act(async () => socket.push(page()));
+    expect(card.querySelector(".brw-dim")).toBeNull();
   });
 
   test("Abrir aqui while the agent's own card watches its browser: the request's card gets the page too", async () => {

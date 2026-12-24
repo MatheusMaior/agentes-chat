@@ -35,8 +35,16 @@ export function useScreenControl(
       "error",
     );
   };
+  // Free, or in someone else's hands from this same call: whoever may drive it takes it over from them.
+  const from = by && by !== me.user.id ? by : null;
   const may =
-    on && callId !== null && by === null && status?.canControl === true && !status.held && !status.controllerUserId;
+    on &&
+    callId !== null &&
+    status?.canControl === true &&
+    !status.held &&
+    (from
+      ? status.controllerUserId === from && status.controlShared === true
+      : by === null && !status.controllerUserId);
   return {
     /** Who is in control of it from this call, if anyone. */
     by: by ?? null,
@@ -48,7 +56,11 @@ export function useScreenControl(
     take:
       may && callId !== null
         ? () => {
-            if (!pending) takeover.mutate({ agentId: member.id, screen: "desktop", callId }, { onError: failed });
+            if (pending) return;
+            takeover.mutate(
+              { agentId: member.id, screen: "desktop", callId, ...(from ? { from } : {}) },
+              { onError: failed },
+            );
           }
         : null,
     handBack: handoff

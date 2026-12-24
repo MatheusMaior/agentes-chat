@@ -359,7 +359,6 @@
     "switchAgents": "エージェント",
     "switchChannels": "チャンネル",
     "switchPeople": "人",
-    "switchNone": "その名前の会話はありません。",
     "switchWorking": "作業中",
     "join": "チャンネルに参加",
     "sending": "送信中…",
@@ -944,7 +943,6 @@
     "filter": {
       "all": "すべて"
     },
-    "nothing": "「{{q}}」に一致するものはありません。",
     "filters": "絞り込み",
     "filterWord": {
       "from": "送信者",
@@ -1147,8 +1145,7 @@
       "search": "都市またはタイムゾーンを検索",
       "useOrg": "ワークスペースのタイムゾーンを使う",
       "suggested": "おすすめ",
-      "all": "すべて",
-      "none": "その名前のタイムゾーンはありません"
+      "all": "すべて"
     }
   },
   "delete": {
@@ -1233,7 +1230,6 @@
     "viewList": "リスト",
     "viewBoard": "ボード",
     "search": "タスクを検索",
-    "noMatch": "その名前のタスクはありません。",
     "list": {
       "mine": "あなた担当",
       "in_progress": "進行中",
@@ -1353,7 +1349,6 @@
     "all": "すべて",
     "recent": "最近覚えたこと",
     "mostUsed": "よく使われる",
-    "noMatch": "一致するメモリはありません。",
     "gone": "このメモリはもう存在しません。",
     "of": "{{name}}のメモリ",
     "uses_other": "{{count}}回使用",
@@ -1418,30 +1413,31 @@
   },
   "calendar": {
     "proposalBy": "{{name}}の提案",
+    "withNames": "参加者: {{names}}",
     "confirm": "確定",
-    "due": "期限",
+    "tomorrow": "明日",
+    "earlier": "今日のこれまで",
+    "line": "{{what}}、{{more}}",
+    "event": "予定",
+    "call": "通話",
+    "callIn": "{{place}}での通話",
+    "callWith": "{{name}}との通話",
+    "taskDue": "タスクの期限",
     "allDay": "終日",
-    "until": "{{time}}まで",
+    "areIn_other": "{{names}}が通話中",
+    "lodiJoins": "{{name}}が参加する",
+    "callInChannel": "チャンネルで通話",
     "nothingThatDay": "予定はありません。",
-    "after": "このあと",
-    "showWeek": "週だけ表示",
-    "showMonth": "月を表示",
-    "day": "日付",
-    "time": "時間",
     "repeats": "繰り返し",
     "going": "参加しますか？",
-    "participantsCount": "参加者 · {{count}}",
     "timeRange": "{{from}}〜{{to}}",
     "dayRange": "{{from}}〜{{to}}",
     "noAnswer": "未回答",
-    "agentPrepares": "始まる前に要約を準備します",
     "task": "タスク",
     "conversation": "会話",
-    "deleteEvent": "予定を削除",
     "deleteAsk": "この予定を削除しますか？",
     "starts": "開始",
     "ends": "終了",
-    "noRepeat": "繰り返しなし",
     "addPeople": "人またはエージェントを追加"
   },
   "coding": {
@@ -2044,7 +2040,6 @@
     "search": "検索、またはアドレスを貼り付け",
     "connected": "接続済み",
     "seeAll": "すべて表示",
-    "noResults": "その名前のアプリはありません。アドレスで試してください。",
     "soon": "近日公開",
     "adminsOnly": "アプリを接続できるのは{{org}}の管理者だけです。管理者に頼んでください。",
     "adminsOnlyPersonal": "アプリを接続できるのは、このワークスペースを管理している人だけです。その人に頼んでください。",
@@ -2086,7 +2081,6 @@
       "canTitle": "エージェントができること",
       "address": "アドレス"
     },
-    "fromAgent": "アプリを接続",
     "githubApp": {
       "createInBrowser": "ブラウザで作成"
     },
@@ -2293,7 +2287,6 @@
     "down": "{{name}}を下へ",
     "orderChanged": "移動中にロールの一覧が変わりました。再読み込みしてもう一度お試しください。",
     "none": "ロールはまだありません。一部の人にもっと権限を与えるには、ロールを作成してください。",
-    "noMatch": "「{{q}}」に一致するロールはありません。",
     "tooMany": "このワークスペースにはすでに100個のロールがあります。新しく作成するには1つ削除してください。",
     "loadFailed": "ロールを読み込めませんでした。{{cause}}",
     "nobody": "なし",
@@ -2336,7 +2329,6 @@
     "everyoneCan": "全員ができます",
     "only": "{{names}}のみ",
     "notHeld": "この権限を持っていません。",
-    "noPermissionMatch": "「{{q}}」に一致する権限はありません。",
     "advanced": "詳細",
     "peopleOnly": "ロールは人に適用されます。各エージェントの権限は、それぞれのページにあります。",
     "nowAbove": "このロールはあなたのロールより上位になりました。変更できるのはさらに上位の人だけです。",
@@ -2391,7 +2383,6 @@
       "openAllText": "すべての履歴がワークスペースに公開されます。",
       "admin": "管理者により、{{name}}を持つ人はすべてのチャンネルを見られます。",
       "onlyGeneral": "今は#generalしかありません。",
-      "noMatch": "「{{q}}」に一致するチャンネルはありません。",
       "ungrouped": "チャンネル",
       "whoSees": "見られる人",
       "invited": "追加された人のみ",
@@ -2429,7 +2420,6 @@
   "vault": {
     "newItem": "新しい項目",
     "search": "Vaultを検索",
-    "noResults": "「{{q}}」に一致するものはありません。",
     "missing": "見つかりません",
     "usedAt": "{{when}}に使用",
     "neverUsed": "未使用",
@@ -2707,7 +2697,6 @@
     },
     "agentPick": {
       "search": "エージェントを検索",
-      "noMatch": "その名前や役割のエージェントはいません。",
       "note": "各エージェントは、アクセス権のあるアプリだけを読み取ります。",
       "reads": "{{apps}}を読みます",
       "noApps": "接続されたアプリなし"
@@ -2850,7 +2839,7 @@
       "text": "アプリを接続して、各エージェントのアクセスをここで設定します。",
       "viewerTitle": "各エージェントのアクセスはここに表示されます",
       "viewerText": "アプリを管理する人が最初のアプリを接続します。",
-      "action": "アプリを接続"
+      "action": "アプリを追加"
     },
     "board": {
       "title": "大事なことをひとつのダッシュボードで",
@@ -3221,7 +3210,6 @@
       "thinking": "考えています",
       "working": "作業中",
       "ringing": "呼び出し中",
-      "joining": "{{name}}はまもなく参加します",
       "sharing": "画面を共有中"
     },
     "watchScreen": "{{name}}の画面を見る",

@@ -712,7 +712,7 @@ export function StoreEmpty({ query, onOther }: { query: string; onOther: () => v
     <EmptyState
       className="catalog__empty"
       art={<AgentSearching />}
-      title={query ? t("connectors.empty", { q: query }) : t("connectors.emptyCategory")}
+      title={query ? t("common.noMatch", { q: query }) : t("connectors.emptyCategory")}
       actions={
         <Button icon="link" onClick={onOther}>
           {t("connectors.otherConnect")}

@@ -176,7 +176,8 @@ const withReceipt = <T extends { id: string; title: string }>(
   op: "delete" | "restore",
 ) => actWithUndo(ctx, change, (file) => catalogReceipt(DRIVE_FILE_ACTION, driveFileDone(file, op)));
 
-const TRASH_NOTE = `They stay in the Drive's trash ${ARTIFACT_TRASH_DAYS} days: restore_files brings them back.`;
+/** Read at call time: at load, `artifacts.ts` may still be on its way in (an import cycle). */
+const trashNote = () => `They stay in the Drive's trash ${ARTIFACT_TRASH_DAYS} days: restore_files brings them back.`;
 
 /**
  * Where a file a tool just saved really is, for its result, moved first when the agent set `shared_drive`. It is saved
@@ -457,7 +458,7 @@ export function createArtifactToolSource(
         await events.flush();
         const notDone = refused.length > 0 ? `Not deleted: ${refused.join("; ")}` : "";
         if (said.length === 0) return { content: `Nothing was deleted. ${notDone}`, isError: true };
-        return { content: [...said, trashed > 0 ? TRASH_NOTE : "", notDone].filter(Boolean).join(" ") };
+        return { content: [...said, trashed > 0 ? trashNote() : "", notDone].filter(Boolean).join(" ") };
       },
     },
     {

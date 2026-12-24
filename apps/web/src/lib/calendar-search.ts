@@ -1,33 +1,21 @@
-import type { CalendarView } from "@agenteschat/client/lib/calendar";
 import { dateOnly, toYmd } from "@agenteschat/client/lib/format";
-import { isTimeZone } from "@agenteschat/client/lib/routines";
+import type { WebCalendarView } from "@/components/calendar/CalendarHeader";
 import { openSearch } from "./open-param";
 
-// The router loads these validators at startup. Date ranges belong to the lazy calendar and routines pages.
-export type CalendarLocation = { day?: string; zone?: string };
-
-/** Only an existing day. Explicit undefined drops an invalid value the router would otherwise keep. */
-function location(search: Record<string, unknown>): CalendarLocation {
-  return {
-    day: typeof search.day === "string" && toYmd(dateOnly(search.day)) === search.day ? search.day : undefined,
-    zone: typeof search.zone === "string" && isTimeZone(search.zone) ? search.zone : undefined,
-  };
+export interface CalendarSearch {
+  open?: string | number;
+  /** `YYYY-MM-DD`: the day it opens at. */
+  day?: string;
+  view?: WebCalendarView;
 }
 
-export function calendarSearch(
-  search: Record<string, unknown>,
-): CalendarLocation & { open?: string | number; view?: CalendarView } {
-  const { view } = search;
+// The router loads this at startup, so it takes only the type from the calendar's own files.
+export function calendarSearch(search: Record<string, unknown>): CalendarSearch {
+  const { day, view } = search;
   return {
     ...openSearch(search),
-    ...location(search),
-    view: view === "week" || view === "month" || view === "day" || view === "agenda" ? view : undefined,
+    // Only an existing day. Explicit undefined drops an invalid value the router would otherwise keep.
+    day: typeof day === "string" && toYmd(dateOnly(day)) === day ? day : undefined,
+    view: view === "agenda" || view === "week" || view === "month" ? view : undefined,
   };
-}
-
-export function routineSearch(
-  search: Record<string, unknown>,
-): CalendarLocation & { open?: string | number; scheduled?: boolean } {
-  const spot = location(search);
-  return { ...openSearch(search), ...spot, scheduled: spot.day && search.scheduled === true ? true : undefined };
 }

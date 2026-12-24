@@ -7,6 +7,7 @@ import { legalDocument } from "@agenteschat/i18n/legal";
 import { cleanup } from "@testing-library/react";
 import { LegalPage } from "@/pages/LegalPage";
 import { createFakeApi, seedState } from "./fake-api";
+import { pick } from "./new-agent-flow";
 import { renderApp, renderPage, screen } from "./render";
 
 afterEach(() => {
@@ -41,6 +42,13 @@ test("the tab reads a legal page's title while it shows, and what it read before
   expect(document.title).toBe(`${legalDocument("terms", "en").title} · agentes.chat`);
   cleanup();
   expect(document.title).toBe("agentes.chat");
+});
+
+test("another language downloads when it's picked, and the page then reads in it", async () => {
+  await renderPage(<LegalPage kind="terms" />, { api: signedOut() });
+  await pick(screen().getByRole("combobox"), "Deutsch");
+  expect(await screen().findByRole("heading", { level: 1, name: legalDocument("terms", "de").title })).toBeTruthy();
+  expect(screen().getByRole("link", { name: legalDocument("privacy", "de").title })).toBeTruthy();
 });
 
 describe("the Terms and the Privacy Policy", () => {

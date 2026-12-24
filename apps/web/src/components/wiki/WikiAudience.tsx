@@ -307,7 +307,6 @@ function AudienceForm({
         add: t("wiki.audienceAdd"),
         addList: t("wiki.audienceAdd"),
         addSearch: t("wiki.audienceAddSearch"),
-        noResults: t("wiki.audienceNoMatch"),
         removeOf: (name) => t("common.removeName", { name }),
         levelOf: (name) => t("wiki.audienceLevel", { name }),
         close: t("common.close"),

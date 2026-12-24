@@ -49,6 +49,7 @@ import {
   SHARED_OPENCODE_PROTOCOL,
   sharedLoginRefused,
   sharedLoginStarting,
+  signInRefusal,
   TOKEN_RECHECK_MS,
   USAGE_PROBE_KINDS,
 } from "@agenteschat/adapters";
@@ -277,6 +278,17 @@ export interface MachineAccountHubDeps extends MachineAccountDeps {
     warn(message: string, data?: Record<string, unknown>): void;
   };
 }
+
+/** What the apps are told when a computer refuses to start a sign-in, by why (`signInRefusal`). */
+const SIGN_IN_REFUSED: Readonly<Record<NonNullable<ReturnType<typeof signInRefusal>>, string>> = {
+  missing: "account.cli_missing",
+  no_link: "account.cli_no_link",
+  offline: "account.cli_offline",
+  hash_mismatch: "account.cli_hash_mismatch",
+  no_build: "account.cli_no_build",
+  disk_full: "account.cli_disk_full",
+  failed: "account.cli_not_fetched",
+};
 
 const kindOf = (row: Pick<MachineAccountRow, "kind">): AccountKind =>
   isAccountKind(row.kind) ? row.kind : "claude_code";
@@ -2200,6 +2212,15 @@ export async function beginAccountLogin(
       const off = again && !sharedLoginStarting(error.code, error.message);
       const code = off ? "account.claude_login_off" : "account.claude_login_starting";
       throw new ConflictError(error.message, code, { computer: machine.name });
+    }
+    // Its CLI is missing there, couldn't be fetched or gave no link: the person reads which, and the server's log too.
+    const why = error instanceof MachineRequestError ? signInRefusal(error.code, error.message) : null;
+    if (why) {
+      deps.log?.warn("account sign-in didn't start on the computer", { orgId, machineId: machine.id, kind, why });
+      throw new ConflictError((error as Error).message, SIGN_IN_REFUSED[why], {
+        program: BRAIN_NAMES[kind],
+        computer: machine.name,
+      });
     }
     throw error;
   }

@@ -1696,7 +1696,7 @@ function SayBalloon({
       <LineIcon variant={variant} size={16}>
         <AgentFace agentId={agentId} size={16} live={false} framed aura={working} />
       </LineIcon>
-      <Text variant={variant} tone="muted" numberOfLines={whole ? undefined : 1} style={styles.shrink}>
+      <Text variant={variant} tone="muted" numberOfLines={whole ? undefined : compact ? 1 : 2} style={styles.shrink}>
         {whole ? `${text}${WRAP_SLACK}` : text}
       </Text>
     </View>

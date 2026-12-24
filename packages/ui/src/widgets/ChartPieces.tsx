@@ -4,6 +4,7 @@
  * themselves come from `../sky/chart`, DOM-free, as the phone draws them.
  */
 import {
+  type CSSProperties,
   type KeyboardEvent,
   type PointerEvent,
   type ReactNode,
@@ -95,17 +96,21 @@ export type ChartTipAt = { x: number; y: number; text: ReactNode } | null;
 /**
  * The tip over a chart's point, the chat's charts' and the widgets' alike: above the point, or under it near the
  * box's top (`above` keeps it above: a chart at a card's foot has no room under it). Given the box's `width`, a
- * point near either side keeps the tip inside it instead of centered over it.
+ * point near either side keeps the tip inside it instead of centered over it, and the tip goes with the box as it
+ * changes size.
  */
 export function ChartTip({ tip, width, above = false }: { tip: ChartTipAt; width?: number; above?: boolean }) {
-  const side = !tip || !width ? undefined : tip.x < width * 0.2 ? "start" : tip.x > width * 0.8 ? "end" : undefined;
+  const part = tip && width ? tip.x / width : null;
+  const side = part === null ? undefined : part < 0.2 ? "start" : part > 0.8 ? "end" : undefined;
   return (
     <span
       className="chart-tip"
       data-on={Boolean(tip)}
       data-below={tip && !above ? tip.y < 44 : undefined}
       data-side={side}
-      style={tip ? { left: tip.x, top: tip.y } : undefined}
+      style={
+        tip ? ({ "--tip-at": part === null ? `${tip.x}px` : `${part * 100}%`, top: tip.y } as CSSProperties) : undefined
+      }
       aria-hidden="true"
     >
       {tip?.text}
@@ -117,10 +122,11 @@ const STEP_KEYS: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1 };
 
 /**
  * The point a reader is on in a chart of `count` points: the nearest one (`nearest`, from x in the box) under the
- * pointer, kept after a tap on a touch screen until the chart loses focus; with the keyboard, the last one once the
- * chart has focus, then the arrow keys (Home, End) move it and Escape hides it. Spread `props` on the chart's box.
+ * pointer, kept after a tap on a touch screen until the chart loses focus; with the keyboard, the last one (or `start`:
+ * today, in a month with days to come) once the chart has focus, then the arrow keys (Home, End) move it and Escape
+ * hides it. Spread `props` on the chart's box.
  */
-export function useChartCursor(count: number, nearest: (x: number) => number) {
+export function useChartCursor(count: number, nearest: (x: number) => number, start = count - 1) {
   const [at, setAt] = useState<number | null>(null);
   const last = count - 1;
   const pick = (e: PointerEvent<HTMLElement>) => {
@@ -134,7 +140,7 @@ export function useChartCursor(count: number, nearest: (x: number) => number) {
     onPointerLeave: (e: PointerEvent<HTMLElement>) => {
       if (e.pointerType === "mouse") setAt(null);
     },
-    onFocus: () => setAt((a) => a ?? last),
+    onFocus: () => setAt((a) => a ?? start),
     onBlur: () => setAt(null),
     onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
       const step = STEP_KEYS[e.key];

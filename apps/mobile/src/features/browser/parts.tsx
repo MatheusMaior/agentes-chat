@@ -3,6 +3,7 @@ import {
   ApiError,
   type BrowserFrame,
   type BrowserInputEvent,
+  type BrowserRefusal,
   browserFrameDataUrl,
   type CountedPointer,
   createBrowserLiveConnection,
@@ -471,6 +472,11 @@ export interface LiveState {
   unavailable: Unavailable;
   /** The computer's own words with `unavailable` (why it couldn't start the browser). */
   message: string | null;
+  /**
+   * What the computer last said with `unavailable`, kept until a page comes or the person tries again: every watch
+   * that retries gets a status before it is refused again.
+   */
+  refusal: BrowserRefusal | null;
   controllerUserId: string | null;
   /** The handoff the last status carried (undefined until a status arrives). */
   handoff: { controllerUserId: string | null } | null | undefined;
@@ -504,6 +510,7 @@ export function useLiveConnection(agentId: string, enabled: boolean, maxFps?: nu
   const [frame, setFrame] = useState<BrowserFrame | null>(null);
   const [unavailable, setUnavailable] = useState<Unavailable>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<BrowserRefusal | null>(null);
   const [controllerUserId, setControllerUserId] = useState<string | null>(null);
   const [handoff, setHandoff] = useState<{ controllerUserId: string | null } | null | undefined>(undefined);
   const [hidden, setHidden] = useState(false);
@@ -531,6 +538,7 @@ export function useLiveConnection(agentId: string, enabled: boolean, maxFps?: nu
       open: opens.current,
       onFrame: (f) => {
         setUnavailable(null);
+        setRefusal(null);
         setEndedBy(null);
         setFrame(f);
       },
@@ -541,12 +549,17 @@ export function useLiveConnection(agentId: string, enabled: boolean, maxFps?: nu
         setHandoff(st.handoff ? { controllerUserId: st.handoff.controllerUserId } : null);
         setHidden(st.hidden);
         // What the person in control does isn't ours to keep on screen either.
-        if (st.hidden) setFrame(null);
+        if (st.hidden) {
+          setFrame(null);
+          // They hold the page, so it opened, and no frame comes here to say so.
+          setRefusal(null);
+        }
       },
       onPointer: (p) => setPointer((was) => nextPointer(was, p)),
-      onUnavailable: (reason, words) => {
+      onUnavailable: (reason, said) => {
         setUnavailable(reason);
-        setMessage(words ?? null);
+        setMessage(said.message ?? null);
+        setRefusal(said);
       },
       onEnded: (reason, _words, by) => {
         setUnavailable("ended");
@@ -554,9 +567,10 @@ export function useLiveConnection(agentId: string, enabled: boolean, maxFps?: nu
         setEndedBy((was) => (reason === "stopped" || was?.reason !== "stopped" ? { reason, ...by } : was));
       },
       onError: (code) => {
-        if (code === "forbidden" || code === "not_found") setUnavailable("forbidden");
-        else if (code === "too_many_browsers") setUnavailable("tooMany");
-        else {
+        if (code === "forbidden" || code === "not_found" || code === "too_many_browsers") {
+          setUnavailable(code === "too_many_browsers" ? "tooMany" : "forbidden");
+          setRefusal(null);
+        } else {
           const words = inputProblem(code);
           if (words) setLost({ words });
         }
@@ -583,6 +597,7 @@ export function useLiveConnection(agentId: string, enabled: boolean, maxFps?: nu
       liveRef.current = null;
       // Unwatched, the rest goes stale (the last frame stays as the card's picture).
       setUnavailable(null);
+      setRefusal(null);
       setControllerUserId(null);
       setHandoff(undefined);
       setHidden(false);
@@ -601,12 +616,16 @@ export function useLiveConnection(agentId: string, enabled: boolean, maxFps?: nu
   const sendInput = useCallback((events: BrowserInputEvent[]) => {
     liveRef.current?.sendInput(events);
   }, []);
-  const retry = useCallback(() => liveRef.current?.retry(), []);
+  const retry = useCallback(() => {
+    setRefusal(null);
+    liveRef.current?.retry();
+  }, []);
   const nextCopied = useCallback(() => nextCopy(copies), []);
   return {
     frame,
     unavailable,
     message,
+    refusal,
     controllerUserId,
     handoff,
     hidden,

@@ -4,7 +4,7 @@ import { expect, userEvent, within } from "storybook/test";
 import type { FakeState } from "../../test/fake-api";
 import { ADA_ID, ATLAS_ID, ENG_ID, NOW, ORG_ID, screen } from "../app";
 import { filesScreen } from "../files/page";
-import { dialogOpen, keyFocus, onPage } from "../plays";
+import { dialogOpen, keyFocus, onPage, press } from "../plays";
 import { edited } from "../shell/shell";
 import { said } from "./said";
 
@@ -210,6 +210,12 @@ const waitingNote = said("w-line", { type: "agent", id: ATLAS_ID }, "The Claude 
   },
 } as Partial<Message>);
 
+/** The ⋯ at the end of the note's line: what can be done about the wait. */
+const noteMenu = async () => {
+  const line = await onPage('article[data-message-id="w-line"] .rq-open');
+  await userEvent.click(within(line).getByRole("button", { name: "More options" }));
+};
+
 const row = (runId: string, over: Record<string, unknown> = {}) => ({
   runId,
   kind: "conversation" as const,
@@ -249,13 +255,14 @@ const withQueue = edited((s) => {
   };
 });
 
-/** An agent at its plan's limit with no other account: its note, and one more account as the way out. */
+/** An agent at its plan's limit with no other account: its note, and one more account as the way out, behind its ⋯. */
 export const PlanLimitNote: StoryObj = screen(ENG, {
   state: edited((s) => {
     s.messages.push(waitingNote);
   }),
   play: async () => {
-    await expect(await page().findByRole("button", { name: "Add another account" }, { timeout: 5000 })).toBeVisible();
+    await noteMenu();
+    await expect(await page().findByRole("menuitem", { name: "Add AI" }, { timeout: 5000 })).toBeVisible();
   },
 });
 
@@ -263,8 +270,8 @@ export const PlanLimitNote: StoryObj = screen(ENG, {
 export const UsageQueue: StoryObj = screen(ENG, {
   state: withQueue,
   play: async () => {
-    const [see] = await page().findAllByRole("button", { name: "See queue" }, { timeout: 5000 });
-    await userEvent.click(see as HTMLElement);
+    await noteMenu();
+    await press("See queue", "menuitem");
     await dialogOpen();
   },
 });

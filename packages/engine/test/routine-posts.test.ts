@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { eq, schema } from "@agenteschat/db";
 import { type ModelRequest, systemText } from "@agenteschat/providers";
-import { addChannelMember, createAgent, drainOutbox, openDm, runRoutineNow } from "../src";
+import { addChannelMember, createAgent, drainOutbox, listChannels, listMembers, openDm, runRoutineNow } from "../src";
 import { runAuthorityById } from "../src/authority";
 import { reachNote, reachOf } from "../src/reach";
 import { routineCreatorOf } from "../src/requester";
@@ -120,6 +120,59 @@ test("a watch routine with news that needs the agent hands off once: one notice,
     [true, false],
     [false, true],
   ]);
+});
+
+/** A routine in #general hands off `messages`, one a run, with Bia (@bia) and Érica (@erica) reading there. */
+async function handsOff(messages: string[], wake: boolean) {
+  let n = 0;
+  f = await setup({
+    handOff: true,
+    reply: (req) => {
+      if (!isRoutine(req)) return { chunks: ["Vou ver isso."] };
+      if (/Posted\.|Handed off/.test(seen(req))) return { chunks: ["Feito."] };
+      return { chunks: [], toolUses: [{ name: "hand_off", input: { message: messages[n++], wake_me: wake } }] };
+    },
+  });
+  const bia = await addMember(f.db, f.org.id, "member", "bia");
+  const erica = await addMember(f.db, f.org.id, "member", "Érica Lima");
+  await listMembers(f.db, f.org.id); // assigns handles
+  for (const p of [bia, erica]) await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { userId: p.id });
+  await Bun.sleep(2); // PGlite counts whole milliseconds: the routine's message lands after they joined.
+  const routine = await channelRoutine(f, { prompt: "Vigie os erros." });
+  for (const _ of messages) {
+    await runRoutineNow(routineDeps(f), f.owner.id, f.org.id, routine.id);
+    await drainOutbox(f.db, f.handlers);
+  }
+  return { bia, erica };
+}
+
+test("a routine's note to its own agent rings nobody it names, and still wakes the agent with the handles", async () => {
+  const text = "3 new errors, ask @bia whether to roll back";
+  const { bia } = await handsOff([text], true);
+  const [note] = await messagesIn(f, f.general.id);
+  expect(note?.body).toBe("3 new errors, ask bia whether to roll back");
+  expect(note?.meta.notice).toMatchObject({ text });
+  expect(note?.mentionedUserIds).toEqual([]);
+  expect(await notificationsOf(f, "mention")).toEqual([]);
+  const general = (await listChannels(f.db, bia.id, f.org.id)).find((c) => c.id === f.general.id);
+  expect(general?.mentionCount).toBe(0);
+  expect(general?.unreadCount).toBeGreaterThan(0);
+  const runs = await f.db.select().from(schema.agentRuns);
+  expect(runs.filter((r) => r.triggerMessageId === note?.id)).toHaveLength(1);
+});
+
+test("the same words posted to the people ring who they name", async () => {
+  const { bia } = await handsOff(["3 new errors, ask @bia whether to roll back"], false);
+  expect((await notificationsOf(f, "mention")).map((n) => n.userId)).toEqual([bia.id]);
+});
+
+test("a repeat that calls someone by an accented @Name is a message of its own, which rings them", async () => {
+  const { erica } = await handsOff(["Tudo certo.", "@Érica, decide se volta a versão?"], false);
+  expect((await messagesIn(f, f.general.id)).map((m) => m.body)).toEqual([
+    "Tudo certo.",
+    "@erica, decide se volta a versão?",
+  ]);
+  expect((await notificationsOf(f, "mention")).map((n) => n.userId)).toEqual([erica.id]);
 });
 
 test("a when-new routine that found nothing posts nothing", async () => {

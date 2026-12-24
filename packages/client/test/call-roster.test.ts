@@ -21,6 +21,14 @@ describe("call roster marks", () => {
     expect(rosterMarks({ ...agent, voice: "capped", quiet: true }).voice).toBe("capped");
   });
 
+  test("an agent whose AI can't answer: its own mark, over the voice time's and being stopped", () => {
+    expect(rosterMarks({ ...agent, ai: { code: "no_ai" } }).voice).toBe("ai");
+    expect(rosterMarks({ ...agent, ai: { code: "limit" }, voice: "capped", quiet: true }).voice).toBe("ai");
+    expect(rosterMarks({ ...agent, ai: null }).voice).toBeNull();
+    // Outside the call, from the server's row alone.
+    expect(rosterMarks({ kind: "agent", voice: "on", ai: { code: "failing" } }).voice).toBe("ai");
+  });
+
   test("hand, screen, camera and muted for me, in that order", () => {
     const all = rosterMarks({ ...person, hand: 1, screenOn: true, cameraOn: true, micOn: false }, true);
     expect(all).toEqual({ marks: ["hand", "screen", "camera", "silenced"], voice: "micOff" });

@@ -277,7 +277,7 @@ function MergeRepoDialog({ chosen, onClose }: { chosen: string[]; onClose: () =>
             searchPlaceholder={t("repos.search")}
             listLabel={t("repos.merge.label")}
             isEmpty={shown.length === 0}
-            emptyText={query ? t("repos.noMatch", { q }) : t("repos.none")}
+            emptyText={query ? t("common.noMatch", { q }) : t("repos.none")}
           >
             {shown.map((name) => (
               <label key={name} htmlFor={id(name)} className="scope-row">
@@ -451,7 +451,7 @@ export function RepoDialog({
           isEmpty={!matches}
           emptyText={
             <span className="agp-repodialog__empty">
-              <b>{query ? t("repos.noMatch", { q }) : t("repos.none")}</b>
+              <b>{query ? t("common.noMatch", { q }) : t("repos.none")}</b>
               <span className="small muted">{t("repos.noMatchHelp")}</span>
               {canInstall && (
                 <Button

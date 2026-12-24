@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
-import { claimSweep, onceOnDatabase, recordProcessVitals, workerLive } from "../src";
+import { rowsOf, sql } from "@agenteschat/db";
+import { analyzeDatabase, claimSweep, onceOnDatabase, recordProcessVitals, workerLive } from "../src";
 import { type Fixture, setup } from "./fixtures";
 
 let f: Fixture | undefined;
@@ -66,4 +67,17 @@ test("a worker is live while it writes its vitals; an app process, or a worker s
   expect(await workerLive(fx.db, now)).toBe(false);
   await recordProcessVitals(fx.db, vitals("worker", new Date(now.getTime() - 60_000)), now);
   expect(await workerLive(fx.db, now)).toBe(true);
+});
+
+test("the built-in database's planner learns the tables' sizes, once per gap", async () => {
+  const fx = await setup();
+  f = fx;
+  // -1: never analyzed.
+  const known = async () =>
+    rowsOf<{ n: number }>(await fx.db.execute(sql`select reltuples::int as n from pg_class where relname = 'users'`))[0]
+      ?.n;
+  expect(await known()).toBe(-1);
+  expect(await analyzeDatabase(fx.db, HOUR)).toBe(true);
+  expect(await known()).toBeGreaterThan(0);
+  expect(await analyzeDatabase(fx.db, HOUR)).toBe(false);
 });

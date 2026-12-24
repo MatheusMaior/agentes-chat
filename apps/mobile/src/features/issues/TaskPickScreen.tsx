@@ -105,7 +105,7 @@ function WhoPick({ pick }: { pick: Extract<TaskPick, { what: "who" }> }) {
       {shown.length > 0 ? (
         <GroupedList>{shown.map((a) => row({ type: "agent", id: a.id }, a.name, a.role))}</GroupedList>
       ) : query ? (
-        <GroupedFooter>{t("mobile.dashboards.agentPick.noMatch")}</GroupedFooter>
+        <GroupedFooter>{t("common.noMatch", { q: query.trim() })}</GroupedFooter>
       ) : null}
       {query ? null : (
         <>

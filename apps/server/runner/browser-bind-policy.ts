@@ -1,7 +1,7 @@
 import { execFile, spawnSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { type AgentUser, networkPrefix, systemLauncher } from "./agent-users";
-import { bindCheckArgs, POLICY_NOT_IN_FORCE_EXIT, PolicyNotInForce } from "./browser-bind-check";
+import { bindCheckArgs, hasLoopback6, POLICY_NOT_IN_FORCE_EXIT, PolicyNotInForce } from "./browser-bind-check";
 import { browserBand, browserPortsForUid, checkEphemeralRange, EPHEMERAL_RANGE_FILE } from "./browser-ports";
 import { agentSlice, agentTmp, type RunCommand, systemdBooted } from "./service";
 
@@ -81,7 +81,7 @@ export function conflictingBrowserPorts(
   return [...conflicts].sort((a, b) => a - b);
 }
 
-/** Root's own listeners on 127.0.0.1 and ::1, for the probe to be refused by. */
+/** Root's own listeners on 127.0.0.1 and ::1, for the probe to be refused by; ::1's port is 0 when there is no ::1. */
 export interface Decoys {
   ports: [number, number];
   close(): void;
@@ -90,10 +90,16 @@ export interface Decoys {
 /**
  * Bound before `Bun.listen` returns. Whether root's event loop waits on the probe or serves on, the kernel completes
  * handshakes into the backlog: a rule that let the agent in shows as a completed connect.
+ *
+ * A computer with IPv6 off has no ::1: no decoy there, and the probe makes sure the agent finds none either. Any
+ * other failure to listen still refuses the launch.
  */
-export function rootDecoys(): Decoys {
+export function rootDecoys(
+  open = (hostname: string): { port: number; stop(force: boolean): void } =>
+    Bun.listen({ hostname, port: 0, socket: { data() {} } }),
+  loopback6 = hasLoopback6,
+): Decoys {
   if (typeof Bun === "undefined") throw new Error("System mode runs the runner on Bun");
-  const open = (hostname: string) => Bun.listen({ hostname, port: 0, socket: { data() {} } });
   const v4 = open("127.0.0.1");
   try {
     const v6 = open("::1");
@@ -105,6 +111,7 @@ export function rootDecoys(): Decoys {
       },
     };
   } catch (err) {
+    if (!loopback6()) return { ports: [v4.port, 0], close: () => v4.stop(true) };
     v4.stop(true);
     throw err;
   }

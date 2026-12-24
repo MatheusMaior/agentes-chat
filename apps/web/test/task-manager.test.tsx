@@ -797,7 +797,7 @@ describe("the task manager page", () => {
     await type(search, "");
     expect(agentToggle("Atlas").getAttribute("aria-expanded")).toBe("false");
     await type(search, "nada disso");
-    expect(document.body.textContent).toContain("Nenhuma tarefa com essa busca.");
+    expect(document.body.textContent).toContain("Nada encontrado com “");
   });
 
   test("nothing at work and nothing ended: the calm state alone, no fold that opens on nothing", async () => {

@@ -1,4 +1,4 @@
-import type { PubSub } from "@agenteschat/adapters";
+import { hasSecretLabel, type PubSub } from "@agenteschat/adapters";
 import {
   BROWSER_RISKS,
   type BrowserAction,
@@ -76,6 +76,12 @@ export function createPersonalBrowserToolSource(options: { pubsub: PubSub; secre
               isError: true,
               content:
                 "Check the action and its required fields. Use a web URL, and get tab and ref handles from tabs and read.",
+            };
+          if (command.action === "fill" && hasSecretLabel(command.text))
+            return {
+              isError: true,
+              content:
+                "`[secret:…]` is only a secret's label, not its value, so nothing was typed. Here the person types passwords and codes themselves; browser_type_secret types a secret in your own browser.",
             };
           const result = await callPersonalBrowser({ db: call.db, ...options }, call, picked.id, command);
           return {

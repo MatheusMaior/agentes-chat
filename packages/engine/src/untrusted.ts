@@ -16,7 +16,10 @@ export { cleanOutside };
  * slash are only looked for after a slash: `\s*\/?\s*` splits a long run of spaces every way before it fails.
  */
 const MARKERS =
-  /<\s*(?:\/\s*)?(?:external_data|email_content|database_rows|untrusted_data|page_content|thread)\b[^>]*>/gi;
+  /<\s*(?:\/\s*)?(?:external_data|email_content|database_rows|untrusted_data|page_content|thread|new_message)\b[^>]*>/gi;
+
+/** One that never closes counts too: it would still read as a block's start. */
+const NEW_MESSAGE_MARKER = /<\s*(?:\/\s*)?new_message\b(?:[^<>]*>)?/gi;
 
 /** Said once when outside text carried characters that hide or reorder it (bidi overrides, tag characters). */
 export const HIDDEN_CHARS_NOTE = "[hidden characters removed]";
@@ -41,6 +44,18 @@ export function neutralizeUntrusted(text: string): string {
   const out = replaceDisguised(clean, MARKERS, "[marker removed]");
   return clean !== text ? `${out}\n${HIDDEN_CHARS_NOTE}` : out;
 }
+
+/**
+ * No tool's own result may carry the marker of `newMessageBlock`: the Tool Gateway passes every result through here, so
+ * a file or a page our tools read can't forge a person's message. Any other marker is left as it is.
+ */
+export const withoutNewMessage = (text: string) => replaceDisguised(text, NEW_MESSAGE_MARKER, "[marker removed]");
+
+/**
+ * A message the server itself adds after a tool's result (`readAtToolBoundary`), in a block the agent is told is real
+ * ("# How to reply"): in the bare result it would read as the tool's data, which the agent is right not to obey.
+ */
+export const newMessageBlock = (text: string) => `<new_message>\n${withoutNewMessage(text)}\n</new_message>`;
 
 /** Outside text inside the `<external_data>` envelope, neutralised and cut to `maxChars`. */
 export function untrustedBlock(source: string, text: string, maxChars = UNTRUSTED_MAX_CHARS): string {

@@ -19,7 +19,7 @@ const RULES = `How to decide:
 - The lines come from speech recognition: punctuation is missing and names can be misheard. A question often comes without its question mark: read a line shaped as a statement as the question it may be, above all right after an agent answered the speaker. A word that sounds like an agent's name (a near spelling, a nickname, a wrong first letter, an extra or missing letter, the name split in two) is that agent. "Possibly said" (possiblySaid) names the agent whose name was heard in the line: when the line asks or tells something with that sound at its start or end, it is for that agent.
 - Called by name or by role: when the new line asks or tells an agent something, by its name anywhere in the line or by its role ("finance", "infra", "o financeiro", "soporte"), that agent answers. Being called by role counts as being named.
 - To the room, about one agent's job: a question or problem raised to nobody in particular that one agent's role clearly covers goes to that agent.
-- Follow-up: after an agent speaks, the next lines usually carry on with it. A line that names nobody goes to the agent that just spoke when it doubts, corrects, decides, approves or answers what that agent said ("hold on, that one is paid already?", "you mean next week?", "send the email then", "dale, hazlo", "pode sim"), or gives it a detail to act on. A reaction or a conclusion said aloud ("so the bug was ours all along", "ok at least it is fixed"), a bare backchannel ("aham", "ok", "nossa", "kkk") or a remark to another person gets nobody.
+- Follow-up: after an agent speaks, the next lines usually carry on with it. A line that names nobody goes to the agent that just spoke when it doubts, corrects, decides, approves or answers what that agent said ("hold on, that one is paid already?", "no, not that one, the other", "não era essa", "you mean next week?", "send the email then", "dale, hazlo", "pode sim"), or gives it a detail to act on. A reaction or a conclusion said aloud ("so the bug was ours all along", "ok at least it is fixed"), a bare backchannel ("aham", "ok", "nossa", "kkk") or a remark to another person gets nobody.
 - When a line could be either a reaction or a request to the agent, it is for the agent only when it asks, decides or tells something; otherwise nobody.
 - Pronouns refer back to the names in the recent lines: "ask her", "pergunta pra ele", "dile a él" mean the agent named last that fits.
 - Relay: when the speaker asks agent A to ask or tell agent B something ("A, ask B ...", "A pergunta pro B ..."), both answer, A first: A asks B aloud, then B answers aloud. When the speaker tells a person to ask an agent, that agent answers.
@@ -28,10 +28,10 @@ const RULES = `How to decide:
 - Floor back: an invitation to go on ("go on", "fala aí", "sigue") right after an agent spoke or was talked over gives that agent the floor.
 - People to each other: while the people talk to each other, a request one makes of another ("you", the other person) is for that person, even when an agent's role covers it: nobody.
 - A line that names a person (one of the people) is for that person, even when it holds an approval or a question an agent could answer.
-- A line that calls by name someone who is not one of the agents (a person outside the call, an assistant or a tool that is not in it) is for them: nobody.
+- A line that calls by name someone who is not one of the agents (a person outside the call, an assistant or a tool that is not in it) is for them: nobody. That holds right after an agent spoke too, and when the line complains about the agents here.
 - Everyone: a greeting to the whole room or a roll call gets every agent, in the order they are listed. So does a question each agent must answer for itself.
 - Nobody: opening a standup or a round ("let's go, what did everyone do yesterday") is said to the people, who report in turn. So are people talking among themselves, thinking aloud, jokes to the room, recapping the plan to the people, and wrapping up the meeting ("anything else?", thanks and goodbyes).
-- Keep out: when the line tells the agents to stop talking or stay out ("let's keep this between us", "we'll sort this one out ourselves"), or the people say they are discussing it among themselves, nobody answers and the agents keep out of the talk until someone calls one of them by name.`;
+- Keep out: when the line tells the agents to stop talking or stay out ("let's keep this between us", "we'll sort this one out ourselves"), or the people say they are discussing it among themselves, nobody answers and the agents keep out of the talk until someone calls one of them by name. A new line that itself names an agent and gives it something to do is for that agent instead, even when it also says the people are talking among themselves ("max keep it running while we decide").`;
 
 /** Made-up examples, in the three languages calls are heard in most: none taken from a real call. */
 const EXAMPLES: { recent?: string; from: string; line: string; answer: ("Ada" | "Max")[] | "everyone" | "aside" }[] = [
@@ -76,6 +76,21 @@ const EXAMPLES: { recent?: string; from: string; line: string; answer: ("Ada" | 
     answer: "aside",
   },
   { from: "Inés", line: "agentes esta parte la resolvemos nosotros", answer: "aside" },
+  {
+    recent: "Tom: we'll settle this one between us",
+    from: "Luísa",
+    line: "ada vai somando as notas enquanto a gente decide aqui",
+    answer: ["Ada"],
+  },
+  { recent: "Ada: I opened the March invoice.", from: "Tom", line: "not that one the one from may", answer: ["Ada"] },
+  {
+    recent: "Max: Reiniciei o servidor de testes.",
+    from: "Luísa",
+    line: "beatriz esses agentes nunca acertam de primeira",
+    answer: [],
+  },
+  { recent: "Ada: The refund went out.", from: "Tom", line: "jarvis that's wrong send it again", answer: [] },
+  { recent: "Luísa: tom, did ada pay the supplier?", from: "Luísa", line: "can you find out for me", answer: [] },
   { from: "Tom", line: "can any of the agents check if the site is up", answer: ["Max"] },
   { from: "Luísa", line: "algum agente sabe quando vence a fatura", answer: ["Ada"] },
   {

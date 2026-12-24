@@ -265,8 +265,8 @@ describe("who is behind a run", () => {
     const next = await runFor((await byAgent("Ainda rodando, volto já.", run.id)).id);
     const { result, queries } = await countQueries(() => runAuthority(f.db, next));
     expect(result).toEqual({ kind: "person", personId: f.owner.id });
-    // Its message and its run; the rest of the chain is remembered.
-    expect(queries).toBe(2);
+    // Its message alone: writing it read the run it goes back to, and the rest of the chain is remembered.
+    expect(queries).toBe(1);
   });
 
   test("an agent's own message with no run belongs to nobody", async () => {

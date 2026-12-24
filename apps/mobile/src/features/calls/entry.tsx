@@ -1,5 +1,6 @@
-import { keys, useChannels, useDms } from "@agenteschat/client";
+import { keys, useChannels, useControlTakenOver, useDms } from "@agenteschat/client";
 import { inCallWords } from "@agenteschat/client/lib/call-card";
+import { callSeats, seatedIn } from "@agenteschat/client/lib/call-seat";
 import { answerWithin, errorText } from "@agenteschat/client/lib/errors";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -15,24 +16,60 @@ import { SPACE } from "@/ui/rhythm";
 import { Face } from "../shared/Face";
 import { useDirectory, useMeId, useOrgId } from "../shared/hooks";
 import { useSurface } from "../shared/parts";
+import { useCallAiBefore } from "./CallAi";
 import {
   homeCalls,
-  inCall,
   inElsewhere,
   JOIN_LIMIT_MS,
   liveCallIn,
   offersCall,
   ringEventOf,
+  roomIdentities,
   stripFaces,
 } from "./logic";
-import { callKeys, useCallPresence, useCalls, useCallsAvailable, useLiveCalls } from "./queries";
+import { callKeys, useCall, useCallPresence, useCalls, useCallsAvailable, useLiveCalls } from "./queries";
 import { RecordingDotSaid } from "./RecordingMark";
 import { isCapturing, liveRecordingOf } from "./recording";
-import { callLeft, callNow, joinCall, useCallSession } from "./session";
+import { callLeft, callNow, joinCall, ringBackWhile, useCallSession } from "./session";
 import type { CallView } from "./types";
 
-/** Where a call happens, in words: a channel's name, or who a DM is with. */
-export function useCallPlace(channelId: string | undefined): string {
+/**
+ * Tells whoever had control of an agent's computer in the call that someone else there took it over, and who. Mounted
+ * once, in the signed-in app, in a leaf of its own: the call's session changes several times a second.
+ */
+export function ControlTakenOver() {
+  const { t } = useTranslation();
+  const toast = useToast();
+  const dir = useDirectory();
+  const session = useCallSession();
+  const call = useCall(session && session.status !== "ended" ? session.callId : null).data;
+  useControlTakenOver(call, useMeId() ?? "", (agentId, userId) =>
+    toast({
+      title: t("call.control.takenOver", {
+        person: dir.nameOf({ type: "person", id: userId }) || t("channel.unknownPerson"),
+        agent: dir.anyAgent(agentId)?.name ?? t("channel.unknownAgent"),
+      }),
+      icon: "person",
+      face: <Face who={{ type: "person", id: userId }} size={24} live={false} />,
+    }),
+  );
+  return null;
+}
+
+/** The caller's ring while a direct call placed on this phone is calling someone, whatever screen is open. */
+export function CallerRing() {
+  const session = useCallSession();
+  const meId = useMeId() ?? "";
+  const calling = session?.started && session.status === "connected" ? session : null;
+  const call = useCall(calling?.callId ?? null).data;
+  const rings = Boolean(calling) && callSeats(call, roomIdentities(calling?.members ?? []), meId).tone;
+  useEffect(() => ringBackWhile(rings), [rings]);
+  return null;
+}
+
+/** Where a call happens, in words: a channel's name, who a DM is with, or "Direct call" for a guest in it. */
+export function useCallPlace(channelId: string | undefined, guest = false): string {
+  const { t } = useTranslation();
   const orgId = useOrgId();
   const channels = useChannels(orgId);
   const dms = useDms(orgId);
@@ -40,7 +77,7 @@ export function useCallPlace(channelId: string | undefined): string {
   const dm = dms.data?.find((d) => d.channelId === channelId);
   if (dm) return dm.with.name;
   const channel = channels.data?.find((c) => c.id === channelId);
-  return channel ? `#${channel.name}` : "";
+  return channel ? `#${channel.name}` : guest ? t("call.guestName") : "";
 }
 
 /** "In a call" (or "In a call in #standup" where that channel is mine to see) for a profile; null when not in one. */
@@ -68,7 +105,7 @@ export function useStartCall() {
   const { t, i18n } = useTranslation();
   const [pending, setPending] = useState(false);
   const start = useCallback(
-    async (channelId: string, again = false) => {
+    async (channelId: string, again = false, guestId?: string) => {
       const here = callNow();
       if (here && here.channelId === channelId && here.status !== "ended") {
         router.push(`/call/${here.callId}`);
@@ -87,6 +124,10 @@ export function useStartCall() {
         const screen = `/call/${answer.call.id}` as const;
         if (again) router.replace(screen);
         else router.push(screen);
+        if (guestId)
+          void calls
+            .invitePerson(orgId, answer.call.id, guestId)
+            .catch((error) => toast({ title: errorText(t, error, i18n.language), icon: "x" }));
         await joinCall({
           calls,
           orgId,
@@ -95,6 +136,7 @@ export function useStartCall() {
           meId,
           join: answer.join,
           kind: answer.call.kind,
+          guest: answer.call.guest,
           realtime: connection,
         });
       } catch (error) {
@@ -114,6 +156,7 @@ export function useJoinCall() {
   const { connection } = useRealtime();
   const orgId = useOrgId();
   const meId = useMeId();
+  const qc = useQueryClient();
   const toast = useToast();
   const { t, i18n } = useTranslation();
   const [pending, setPending] = useState(false);
@@ -124,14 +167,15 @@ export function useJoinCall() {
       try {
         await callLeft();
         const answer = await answerWithin(calls.token(orgId, callId), JOIN_LIMIT_MS);
-        await joinCall({ calls, orgId, callId, channelId, meId, join: answer, realtime: connection });
+        const guest = qc.getQueryData<CallView>(callKeys.call(orgId, callId))?.guest;
+        await joinCall({ calls, orgId, callId, channelId, meId, join: answer, guest, realtime: connection });
       } catch (error) {
         toast({ title: errorText(t, error, i18n.language), icon: "x" });
       } finally {
         setPending(false);
       }
     },
-    [calls, orgId, meId, toast, t, i18n.language, pending, connection],
+    [calls, orgId, meId, qc, toast, t, i18n.language, pending, connection],
   );
   return { join, pending };
 }
@@ -145,16 +189,20 @@ export function useCallEntry(o: {
   thread: boolean;
   dm: boolean;
   voice: boolean;
+  /** A DM's agent: its AI not answering now shows under the choice, which starts the call all the same. */
+  agentId?: string | null | undefined;
 }): HeaderMenuItem | null {
   const { t } = useTranslation();
   const available = useCallsAvailable();
   const { start } = useStartCall();
   const shown = offersCall({ available, thread: o.thread, dm: o.dm, voice: o.voice });
   const live = liveCallIn(useLiveCalls(shown).data, o.channelId);
+  const cantAnswer = useCallAiBefore(shown && Boolean(o.agentId));
   // Lodi is in an outside meeting from here: its card has the way out, and nobody joins that call.
   if (!shown || live?.meetingId) return null;
   return {
     label: t(live ? "mobile.phoneCall.joinCall" : "mobile.phoneCall.call"),
+    sub: (o.agentId && cantAnswer(o.agentId)) || undefined,
     icon: "call",
     sf: "phone",
     section: "work",
@@ -181,7 +229,8 @@ export function useCallStrip(channelId: string, enabled: boolean) {
     if (!enabled || !available || !live || live.meetingId) return null;
     const mine = session?.callId === live.id && session.status !== "ended";
     const elsewhere = !mine && inElsewhere(live, meId, null);
-    const count = live.participants.filter(inCall).length;
+    const count = seatedIn(live, meId).length;
+    const { ringing } = callSeats(live, null, meId);
     return (
       <View style={[styles.strip, glass ? null : { backgroundColor: colors.raised, borderColor: colors.line }]}>
         {glass ? <ComposerBackdrop radius={STRIP_RADIUS} /> : null}
@@ -189,7 +238,11 @@ export function useCallStrip(channelId: string, enabled: boolean) {
           <View style={styles.stripLine}>
             {isCapturing(liveRecordingOf(live)) ? <RecordingDotSaid /> : null}
             <Text variant="subhead" numberOfLines={2} style={styles.stripText}>
-              {elsewhere ? t("mobile.phoneCall.inElsewhere") : t("mobile.phoneCall.liveHere", { count })}
+              {ringing
+                ? t("call.ringing")
+                : elsewhere
+                  ? t("mobile.phoneCall.inElsewhere")
+                  : t("mobile.phoneCall.liveHere", { count })}
             </Text>
           </View>
           <StripFaces call={live} />
@@ -237,9 +290,9 @@ function LiveCallNotice({ call, elsewhere }: { call: CallView; elsewhere: boolea
   const { t } = useTranslation();
   const { colors } = useTheme();
   const surface = useSurface();
-  const place = useCallPlace(call.channelId);
+  const place = useCallPlace(call.channelId, call.guest);
   const { start, pending } = useStartCall();
-  const count = call.participants.filter(inCall).length;
+  const count = seatedIn(call, useMeId() ?? "").length;
   const title = elsewhere ? t("mobile.phoneCall.inElsewhereHome") : t("mobile.phoneCall.liveIn", { count });
   return (
     <View style={[styles.homeCard, surface]}>
@@ -280,7 +333,7 @@ const FACE = 24;
 function StripFaces({ call }: { call: CallView }) {
   const { colors } = useTheme();
   const dir = useDirectory();
-  const { shown, more } = stripFaces(call);
+  const { shown, more } = stripFaces(call, useMeId() ?? "");
   return (
     <View accessible accessibilityLabel={shown.map((p) => dir.nameOf({ type: p.kind, id: p.id })).join(", ")}>
       <FacePile size={FACE} ground={colors.raised} more={more}>

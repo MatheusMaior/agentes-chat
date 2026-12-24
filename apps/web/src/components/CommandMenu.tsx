@@ -449,7 +449,7 @@ function CommandMenuOpen({
       label={t("palette.open")}
       placeholder={t("palette.placeholder")}
       listLabel={t("palette.results")}
-      emptyText={(q) => t("palette.empty", { q })}
+      emptyText={(q) => t("common.noMatch", { q })}
     />
   );
 }

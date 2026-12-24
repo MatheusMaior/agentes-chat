@@ -18,6 +18,7 @@ import {
   type GitPush,
   githubRepo,
   gitPushes,
+  heldCommandKind,
   heldForPerson,
   heldPush,
   homeSecretBashRules,
@@ -1452,6 +1453,24 @@ describe('the kind "Aprovar sempre" keeps for a command', () => {
       "gh pr merge 12 | tee log",
     ]) {
       expect({ command, kind: commandKind(command, true) }).toEqual({ command, kind: null });
+    }
+  });
+
+  test("a held command keeps its kind after moving to a folder; wrapped any other way it has none", () => {
+    expect(heldCommandKind("gh pr merge 12 --squash")).toBe("gh pr merge");
+    expect(heldCommandKind("cd app && gh pr merge 12")).toBe("gh pr merge");
+    expect(heldCommandKind("cd app; cd web\nvercel deploy --prod")).toBe("vercel deploy");
+    for (const command of [
+      "gh pr merge 12 | cat",
+      "echo y | gh pr merge 12",
+      "gh pr checks 12 && gh pr merge 12",
+      "gh pr merge 12 && gh pr merge 13",
+      'bash -c "gh pr merge 12"',
+      "cd $(gh pr merge 12) && npm test",
+      "cd app > log && gh pr merge 12",
+      "",
+    ]) {
+      expect({ command, kind: heldCommandKind(command) }).toEqual({ command, kind: null });
     }
   });
 

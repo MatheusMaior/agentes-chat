@@ -655,8 +655,11 @@ export const CHROME_ARGS = [
   "--enable-unsafe-swiftshader",
   "--hide-crash-restore-bubble",
 ];
-/** `--screen-info`: without it a headless page's `screen` is 800x600, smaller than its own window. */
-const HEADLESS_ARGS = ["--headless=new", "--window-size=1280,800", "--screen-info={1280x800}"];
+/**
+ * `--screen-info`: without it a headless page's `screen` is 800x600, smaller than its own window. `--mute-audio`: a
+ * headless Chrome still plays its pages' sound on the computer's speakers, and people watch it in pictures only.
+ */
+const HEADLESS_ARGS = ["--headless=new", "--window-size=1280,800", "--screen-info={1280x800}", "--mute-audio"];
 /**
  * On the agent's desktop: maximized; X11 even when the runner itself runs in a
  * Wayland session. A headed Chrome shows a bar about the automation flag above

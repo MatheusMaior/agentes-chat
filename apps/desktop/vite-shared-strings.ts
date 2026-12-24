@@ -28,6 +28,7 @@ const groups = [
   "devices",
   "emailUndo",
   "errors",
+  "filters",
   "format",
   "githubApp",
   "jev",

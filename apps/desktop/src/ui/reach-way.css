@@ -38,12 +38,12 @@ svg.dk-way__mark {
   flex-direction: column;
 }
 .dk-way__text b {
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
   font-weight: 600;
 }
 .dk-way__text small {
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--muted);
   text-wrap: pretty;
@@ -75,7 +75,7 @@ svg.dk-way__mark {
 .dk-way__note,
 .dk-way__line {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--muted);
   text-wrap: pretty;
@@ -91,7 +91,7 @@ svg.dk-way__mark {
 }
 /* A command to copy inside a line: the line's own mono size. */
 .dk-way__note .dk-fr__cmd code {
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 /* Waiting for Tailscale: what it waits for, with the spinner. */
@@ -105,7 +105,7 @@ svg.dk-way__mark {
   align-items: center;
   gap: var(--space-2);
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   font-weight: 600;
   color: var(--ink2);

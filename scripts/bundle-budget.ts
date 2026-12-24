@@ -25,14 +25,10 @@ export const BUDGET = {
    */
   startCss: 120,
   /**
-   * Any one script of the app, a page's or a library's (not the diagram frame's own files; 230: the legal pages' text in
-   * every language, loaded by `/terms` and `/privacy` alone, with the Privacy Policy's product analytics, ADR 0274; 233:
-   * and its websites' icons, ADR 0278 §9; 237: and a consumer's right to withdraw, with what the refund page uses;
-   * 247: and the Privacy Policy's WhatsApp lines, what the WhatsApp number receives and keeps, ADR 0187; 248: and
-   * their contents folded on a phone, each number in a column of its own, and a server's missing page with its way back;
-   * 250: and the Privacy Policy's processors working outside the US, in the regions they operate in).
+   * Any one script of the app, a page's or a library's (not the diagram frame's own files). The biggest is the
+   * conversation's page.
    */
-  chunk: 250,
+  chunk: 237,
   /**
    * One language's words (loaded with the app, the person's language only; 365: the widgets' six kinds, ADR 0135; 366:
    * an AI account its provider put on hold, a state of its own, and product analytics' note and switch, ADR 0274; 367:
@@ -53,9 +49,11 @@ export const BUDGET = {
    * browser named for the computer it runs on, the list's "Other browsers" and each browser's count of agents; 392:
    * the line under a reply that went ahead without asking, its Undo and the way back to cards, ADR 0173 (391.5); 395:
    * an outside meeting's card with every way it can end, the page its guest films and the refusals to join one, ADR
-   * 0298.
+   * 0298; 396: a GIF that is gone, stickers with no agents yet, and an account sign-in's refusal that says why; 398:
+   * people brought into a direct call as its guests, what marks them and what they are refused, and how fast an agent
+   * speaks in calls, ADR 0298.
    */
-  locale: 395,
+  locale: 398,
 } as const;
 
 const kib = (bytes: number) => Math.round(bytes / 1024);
@@ -81,8 +79,30 @@ export function weigh(dist: string) {
   };
 }
 
+/**
+ * The scripts that import each other in a ring: the first to run finds the others' values missing, and the page breaks.
+ * Grouping modules by hand can make one (apps/web/vite-workspace-chunks.ts).
+ */
+export function rings(dist: string): string[] {
+  const js = new Bun.Transpiler({ loader: "js" });
+  const imports = new Map(
+    readdirSync(join(dist, "assets"))
+      .filter((f) => f.endsWith(".js"))
+      .map((f) => {
+        const found = js.scanImports(readFileSync(join(dist, "assets", f), "utf8"));
+        return [f, found.filter((i) => i.kind === "import-statement").map((i) => i.path.replace("./", ""))];
+      }),
+  );
+  return [...imports.keys()].filter((file) => {
+    const reached = new Set(imports.get(file));
+    for (const f of reached) for (const dep of imports.get(f) ?? []) reached.add(dep);
+    return reached.has(file);
+  });
+}
+
 if (import.meta.main) {
-  const w = weigh(process.argv[2] ?? "apps/web/dist");
+  const dist = process.argv[2] ?? "apps/web/dist";
+  const w = weigh(dist);
   const rows: [string, number, number, string][] = [
     ["start JS", w.startJs, BUDGET.startJs, ""],
     ["start CSS", w.startCss, BUDGET.startCss, ""],
@@ -97,6 +117,11 @@ if (import.meta.main) {
   }
   if (over) {
     console.error("The web app's first load is over its budget (scripts/bundle-budget.ts).");
+    process.exit(1);
+  }
+  const ring = rings(dist);
+  if (ring.length > 0) {
+    console.error(`Scripts that import each other in a ring: ${ring.join(", ")}`);
     process.exit(1);
   }
 }

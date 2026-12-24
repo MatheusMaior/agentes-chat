@@ -170,7 +170,7 @@ export function SkillPicker({
           ))}
         </div>
       ) : (
-        <span className="small muted">{t("skills.noResults", { q })}</span>
+        <span className="small muted">{t("common.noMatch", { q })}</span>
       )}
     </div>
   );
@@ -803,7 +803,7 @@ function ConnectedRepos({ onPick, onBack }: { onPick: (fullName: string) => void
           searchPlaceholder={t("repos.search")}
           listLabel={t("skills.connectedRepos")}
           isEmpty={accounts.length === 0}
-          emptyText={q.trim() ? t("repos.noMatch", { q: q.trim() }) : t("repos.none")}
+          emptyText={q.trim() ? t("common.noMatch", { q: q.trim() }) : t("repos.none")}
         >
           {accounts.map((a) => (
             <section key={a.login} className="skill-repos" aria-label={a.login}>

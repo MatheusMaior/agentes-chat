@@ -94,7 +94,10 @@ export const ConnectThisMac: StoryObj = screen(`/org/${ORG_ID}/settings/devices`
 });
 ConnectThisMac.name = "Connect a device with this Mac first";
 
-/** The desktop app gives the person a code to paste into the browser where they installed the extension. */
+/**
+ * The code to paste into the browser where the person installed the extension, for when the page the app opens in their
+ * browser (kept closed here) is not enough.
+ */
 export const ConnectBrowser: StoryObj = screen(`/org/${ORG_ID}/settings/devices`, {
   state: () => acmeState(),
   prepare: (api) => {
@@ -104,9 +107,12 @@ export const ConnectBrowser: StoryObj = screen(`/org/${ORG_ID}/settings/devices`
   play: async () => {
     await press("Connect a device");
     await press(/^Browser/);
-    await expect(await within(document.body).findByRole("link", { name: "Add to Chrome" })).toBeVisible();
-    await press("I’ve installed it");
-    await expect(await within(document.body).findByText(/acbp_/)).toBeVisible();
+    const { navigation } = window as unknown as { navigation?: EventTarget };
+    navigation?.addEventListener("navigate", (event) => event.preventDefault(), { once: true });
+    await press("Continue in the browser");
+    await press("Use a code");
+    await expect(await within(document.body).findByText(/acbp_/, {}, { timeout: 5000 })).toBeVisible();
+    await expect(within(document.body).getByRole("link", { name: "Add to Chrome" })).toBeVisible();
   },
 });
 ConnectBrowser.name = "Pair a separate browser with a code";

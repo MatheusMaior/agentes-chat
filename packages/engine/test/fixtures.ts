@@ -532,6 +532,49 @@ export async function setup(
 
 export type Fixture = Awaited<ReturnType<typeof setup>>;
 
+/** `n` runs of the fixture's agent, each with a step and what it cost. */
+export async function insertRuns(f: Pick<Fixture, "db" | "org" | "agent" | "general">, n: number) {
+  const orgId = f.org.id;
+  const runs = await f.db
+    .insert(schema.agentRuns)
+    .values(
+      Array.from({ length: n }, () => ({
+        orgId,
+        agentId: f.agent.id,
+        channelId: f.general.id,
+        threadRootId: crypto.randomUUID(),
+        triggerMessageId: crypto.randomUUID(),
+        trigger: "mention" as const,
+        hop: 1,
+      })),
+    )
+    .returning();
+  await f.db
+    .insert(schema.agentRunSteps)
+    .values(runs.map((r) => ({ orgId, runId: r.id, seq: 1, kind: "message" as const, data: {} })));
+  await f.db.insert(schema.usageRecords).values(
+    runs.map((r) => ({
+      orgId,
+      agentId: f.agent.id,
+      runId: r.id,
+      provider: "anthropic",
+      model: "claude-haiku-5-5",
+      requestedModel: "claude-haiku-5-5",
+      inputTokens: 1,
+      outputTokens: 1,
+      costNanoUsd: 1,
+    })),
+  );
+}
+
+/** The operator's deletion hold lands on the workspace right after the next statement that deletes from `table`. */
+export async function holdAfterDelete(f: Pick<Fixture, "db" | "org">, table: "messages" | "agent_runs") {
+  await f.db.execute(sql`create function hold_org() returns trigger language plpgsql as $$
+    begin update organizations set deletion_hold_at = now() where id = ${sql.raw(`'${f.org.id}'`)}; return null; end $$`);
+  await f.db.execute(sql`create trigger hold_org after delete on ${sql.identifier(table)}
+    for each statement execute function hold_org()`);
+}
+
 /** What the review of proposals (ADR 0219) answers for each change it is shown. */
 export interface ReviewVerdict {
   apply: boolean;

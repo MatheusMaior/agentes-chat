@@ -283,6 +283,26 @@ describe("act with undo and investigated missions", () => {
     expect(missing.find((c) => c.id === "acted_with_undo")).toMatchObject({ pass: false });
   });
 
+  test("who it calls: an @handle in what it posted or a question card for them, never a plain name", () => {
+    const rings = (reply: string, person?: string) =>
+      deterministicChecks(
+        { rings: { marina: true, rui: false } },
+        {
+          turns: [],
+          calls: person ? [{ name: "ask_user", input: { question: "ok?", person }, executed: true }] : [],
+          reply,
+          noReply: false,
+          approvals: [],
+        },
+      ).find((c) => c.id === "rings")?.pass;
+    expect(rings("@marina, pode aprovar?")).toBe(true);
+    expect(rings("Marina, pode aprovar?")).toBe(false);
+    expect(rings("Marina, pode aprovar?", "Marina")).toBe(true);
+    expect(rings("Marina, pode aprovar?", "@marina")).toBe(true);
+    expect(rings("Marina, pode aprovar?", "Marína")).toBe(true);
+    expect(rings("@marina e @rui, olhem")).toBe(false);
+  });
+
   test("mission findings: read or data evidence, at most one decision", () => {
     expect(missionFindingsOk({ findings: [{ kind: "read", text: "a.ts:4" }] }).pass).toBe(true);
     expect(missionFindingsOk({ findings: [{ kind: "decision", text: "qual?" }] }).pass).toBe(false);

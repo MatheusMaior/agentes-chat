@@ -21,6 +21,7 @@ import {
   ForbiddenError,
   getAgentProposal,
   insertMessage,
+  listWaiting,
   NEW_AGENT_DEFAULTS,
   openPersonAgentDm,
   PROPOSE_REMOVE_AGENTS_TOOL,
@@ -1063,6 +1064,15 @@ describe("the right hand's agent cards (ADR 0137)", () => {
     await propose(f, ctx, { ...card, role: "Designer de produto" });
     expect((await cardOf(f, first.agentProposal.messageId)).state).toBe("superseded");
     expect((await cardOf(f, other.agentProposal.messageId)).state).toBe("pending");
+    // The inbox holds the two still open, and one leaves when it runs out.
+    expect((await listWaiting({ db: f.db }, f.owner.id, f.org.id)).count).toBe(2);
+    const past = JSON.stringify(new Date(Date.now() - 1000).toISOString());
+    await f.db
+      .update(schema.messages)
+      .set({ meta: sql`jsonb_set(${schema.messages.meta}, '{actionCard,expiresAt}', ${past}::jsonb)` })
+      .where(eq(schema.messages.id, other.agentProposal.messageId));
+    expect(await expireAgentProposalAsks({ db: f.db, pubsub: f.pubsub })).toBe(1);
+    expect((await listWaiting({ db: f.db }, f.owner.id, f.org.id)).count).toBe(1);
   });
 
   test("in a member's DM the card is posted all the same; they send it, and an admin creates it from the inbox", async () => {
@@ -1077,12 +1087,17 @@ describe("the right hand's agent cards (ADR 0137)", () => {
     // Ana isn't in Bia's DM: until Bia sends it, the card isn't hers to open.
     expect(getAgentProposal({ db: f.db }, f.owner.id, f.org.id, messageId)).rejects.toThrow();
     expect(askAgentProposal({ db: f.db }, f.owner.id, f.org.id, messageId)).rejects.toThrow();
+    // It waits on Bia until she sends it.
+    expect((await listWaiting({ db: f.db }, bia.id, f.org.id)).items).toMatchObject([
+      { kind: "change_request", source: { messageId, label: ADA.name } },
+    ]);
     await askAgentProposal({ db: f.db, pubsub: f.pubsub }, bia.id, f.org.id, messageId);
+    expect((await listWaiting({ db: f.db }, bia.id, f.org.id)).count).toBe(0);
     expect(askAgentProposal({ db: f.db }, bia.id, f.org.id, messageId)).rejects.toThrow(/already sent/);
     const inbox = await f.db
       .select()
       .from(schema.notifications)
-      .where(and(eq(schema.notifications.orgId, f.org.id), eq(schema.notifications.kind, "change_request")));
+      .where(and(eq(schema.notifications.kind, "change_request"), sql`${schema.notifications.doneAt} is null`));
     expect(inbox.map((n) => [n.userId, n.waiting])).toEqual([[f.owner.id, true]]);
     expect((await getAgentProposal({ db: f.db }, f.owner.id, f.org.id, messageId)).canDecide).toBe(true);
     const made = await createProposedAgent({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, messageId);

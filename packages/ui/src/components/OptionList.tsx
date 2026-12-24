@@ -8,7 +8,7 @@ import { useLocked } from "./Field";
 export interface OptionListItem<V extends string> {
   value: V;
   title: ReactNode;
-  /** Quiet words after the title ("Recomendado", "Em teste"). */
+  /** A chip after the title, as `OptionLinks`' ("Recomendado", "Em teste"). */
   tag?: ReactNode;
   /** One short line under the title. */
   description?: ReactNode;
@@ -88,7 +88,11 @@ export function OptionList<V extends string>({
       <span className="ac-optrow__text">
         <span className="ac-optrow__title">
           {o.title}
-          {o.tag && <span className="ac-optrow__tag">{o.tag}</span>}
+          {o.tag && (
+            <Chip tone="info" className="ac-optrow__chip">
+              {o.tag}
+            </Chip>
+          )}
         </span>
         {o.description && <span className="ac-optrow__desc">{o.description}</span>}
       </span>

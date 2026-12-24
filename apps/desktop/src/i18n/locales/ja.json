@@ -882,7 +882,6 @@
       "edit": "編集",
       "pickTitle": "この{{device}}を使える人",
       "search": "人を検索",
-      "noMatch": "該当する人はいません",
       "ownerAlways": "所有者として、あなたはいつでも使えます。",
       "save": "保存",
       "saved": "保存しました",
@@ -1065,7 +1064,6 @@
       "app": "アプリの設定",
       "search": "設定を検索",
       "clearSearch": "検索をクリア",
-      "noResults": "設定が見つかりません",
       "needs_other": "{{count}}件があなたの対応待ち"
     },
     "away": {
@@ -1259,7 +1257,7 @@
     "servers": "サーバー",
     "file": "ファイル",
     "newChannel": "新しいチャンネル",
-    "newAgent": "新しいエージェント",
+    "newAgent": "エージェントを作成",
     "search": "検索または質問",
     "print": "プリント",
     "closeWindow": "ウインドウを閉じる",

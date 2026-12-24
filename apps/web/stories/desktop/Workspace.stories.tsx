@@ -49,7 +49,7 @@ const meta = {
         "css/html[data-fullscreen], html[data-desktop=windows], html[data-desktop=linux]",
         "css/html[data-desktop-renderer=cpu], html[data-desktop-renderer=cpu] [data-theme]",
         "css/html[data-desktop-renderer=cpu] *, html[data-desktop-renderer=cpu] *::before, html[data-desktop-renderer=cpu] *::after",
-        "css/components/computer/computer.css (min-width: 721px) html[data-desktop] .ac-dialog.cmp-dialog:not(.is-full)",
+        "css/components/computer/computer.css (min-width: 761px) html[data-desktop] .ac-dialog.cmp-dialog:not(.is-full)",
       ],
     },
   },
@@ -124,8 +124,12 @@ SidebarToggled.name = "Sidebar toggled from the title bar";
 export const PersonalSidebarToggled: StoryObj = screen(path, { state: personal, desktop: {}, play: toggleSidebar });
 PersonalSidebarToggled.name = "Personal sidebar toggled from the title bar";
 
-/** The settings tile: the workspace's settings, or This Mac's, which the app draws in its own layer. */
+/**
+ * A personal workspace's settings gear, at the sidebar's foot: the workspace's settings, or This Mac's, which the app
+ * draws in its own layer. A team's sidebar has no gear.
+ */
 export const SettingsTile: StoryObj = screen(path, {
+  state: personal,
   desktop: {},
   play: async () => {
     await openNav();
@@ -138,6 +142,7 @@ SettingsTile.name = "Settings tile with This Mac";
 
 /** The same on the server the app runs on this Mac: "This server", its settings being the server's too. */
 export const SettingsTileServerHere: StoryObj = screen(path, {
+  state: personal,
   desktop: { status: { local: true } },
   play: async () => {
     await openNav();

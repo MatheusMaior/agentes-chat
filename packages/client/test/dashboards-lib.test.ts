@@ -471,6 +471,7 @@ describe("dashboards API", () => {
     await api.dashboards.decideProposal("o1", "d1", "publish");
     await api.dashboards.pinWidget("o1", "d1", { messageId: "m1", block: "{}", schedule: "manual" });
     await api.dashboards.refreshWidget("o1", "w1");
+    await api.dashboards.allowWidget("o1", "w1", ["k1"]);
     await api.dashboards.askWidgetChange("o1", "w1", "split by channel");
     await api.dashboards.removeWidget("o1", "w1");
     expect(await api.dashboards.pinnableBlocks("o1", 5)).toEqual([]);
@@ -484,6 +485,7 @@ describe("dashboards API", () => {
       "POST /dashboards/d1/proposal",
       "POST /dashboards/d1/widgets/pin",
       "POST /widgets/w1/refresh",
+      "POST /widgets/w1/allow",
       "POST /widgets/w1/change",
       "DELETE /widgets/w1",
       "GET /widget-pinnable?limit=5",
@@ -491,7 +493,8 @@ describe("dashboards API", () => {
       "PUT /dashboards/home-choice",
     ]);
     expect(calls[4]?.body).toBe('{"decision":"publish"}');
-    expect(calls[7]?.body).toBe('{"text":"split by channel"}');
+    expect(calls[7]?.body).toBe('{"keys":["k1"]}');
+    expect(calls[8]?.body).toBe('{"text":"split by channel"}');
     expect(calls.at(-2)?.body).toBe('{"defaultDashboardId":"d1"}');
     expect(calls.at(-1)?.body).toBe('{"homeDashboardId":"default"}');
   });

@@ -16,7 +16,8 @@ const moods: StickerPickerLabels["moods"] = {
 const labels: StickerPickerLabels = {
   search: "Search stickers",
   clearSearch: "Clear search",
-  empty: "No sticker found.",
+  empty: "No stickers found.",
+  noAgents: "Add an agent to get its stickers.",
   moods,
   moodWords: { celebrate: "party congrats" },
   sticker: (agent, mood) => `Sticker of ${agent}: ${moods[mood]}`,
@@ -43,7 +44,7 @@ const meta = {
   parameters: { layout: "centered" },
   decorators: [
     (Story) => (
-      <div style={{ width: 340, height: 480, display: "flex", flexDirection: "column" }}>
+      <div style={{ width: 340, maxWidth: "100%", height: 480, display: "flex", flexDirection: "column" }}>
         <Story />
       </div>
     ),
@@ -65,7 +66,7 @@ export const NothingFound: Story = {
   name: "Nothing found",
   play: async ({ canvasElement }) => {
     await userEvent.type(within(canvasElement).getByRole("searchbox"), "zzzz");
-    await expect(within(canvasElement).getByText("No sticker found.")).toBeVisible();
+    await expect(within(canvasElement).getByText("No stickers found.")).toBeVisible();
   },
 };
 export const OneAgent: Story = { name: "One agent", args: { agents: [{ ...agents[0] }] } };

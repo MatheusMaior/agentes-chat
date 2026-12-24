@@ -73,7 +73,7 @@ export const RadioCards: Story = {
       value="own"
       onValueChange={fn()}
       aria-label="Key"
-      style={{ display: "grid", gap: 8, width: 380, maxWidth: "100%" }}
+      style={{ display: "grid", gap: 8, width: 380, maxWidth: "calc(100vw - 48px)" }}
     >
       <RadioCard
         value="own"
@@ -106,7 +106,7 @@ export const RadioCards: Story = {
 export const LongRadioCard: Story = {
   name: "Long radio card",
   render: () => (
-    <RadioGroup value="x" onValueChange={fn()} aria-label="Key" style={{ width: 300 }}>
+    <RadioGroup value="x" onValueChange={fn()} aria-label="Key" style={{ width: 300, maxWidth: "calc(100vw - 48px)" }}>
       <RadioCard
         value="x"
         id="rc-long"

@@ -963,11 +963,14 @@ export function WikiReader({
             <Link to="/org/$orgId/wiki" params={{ orgId: org.id }}>
               {t("wiki.title")}
             </Link>
-            {crumbs.map((c, i) => (
-              <span key={crumbs.slice(0, i + 1).join("/")}>
-                <span aria-hidden="true">/</span> {c}
-              </span>
-            ))}
+            {/* While editing, the folder is the picker's under the title, and the bar stays one line: the editor's
+                toolbar sticks right under it. */}
+            {!editing &&
+              crumbs.map((c, i) => (
+                <span key={crumbs.slice(0, i + 1).join("/")}>
+                  <span aria-hidden="true">/</span> {c}
+                </span>
+              ))}
           </div>
           <div className="wiki-top__acts">{actions}</div>
         </div>

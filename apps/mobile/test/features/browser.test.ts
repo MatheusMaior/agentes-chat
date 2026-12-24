@@ -155,7 +155,7 @@ describe("the page box with no page to show", () => {
   });
 
   test("every reason has its words in both languages (the key is built from the reason); a closed one has none", () => {
-    const reasons: (Exclude<PageGap, "closed" | "ended"> | "stuck" | "noAnswer")[] = [
+    const reasons: (Exclude<PageGap, "closed" | "ended" | "blocked"> | "stuck" | "noAnswer")[] = [
       "reconnecting",
       "offline",
       "no_computer",

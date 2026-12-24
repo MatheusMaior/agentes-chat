@@ -24,7 +24,7 @@
   background: var(--raised);
   box-shadow: 0 10px 30px -10px rgb(0 20 60 / 0.45);
   color: var(--ink);
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   font-weight: 550;
   line-height: 1.38;
   text-align: start;
@@ -154,7 +154,7 @@
   align-items: center;
   gap: 8px;
   padding: 7px 2px;
-  font-size: 11.5px;
+  font-size: var(--text-xs);
 }
 .wiz-win__rows li > span:first-child {
   overflow: hidden;
@@ -208,7 +208,7 @@
   left: auto;
   bottom: calc(100% * (1 + var(--reach, 0)) + 10px);
   width: 172px;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 /* ---------- 3. Channels: the list, a question, the agent typing, its answer ---------- */
@@ -238,7 +238,7 @@
   padding: 7px 10px;
   border-radius: 9px;
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -277,12 +277,12 @@
   box-shadow:
     0 0 0 1px var(--line),
     0 8px 18px -12px rgb(10 30 70 / 0.35);
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   line-height: 19px;
 }
 .wiz-msg p b {
   display: block;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   font-weight: 650;
 }
 /*
@@ -338,7 +338,7 @@
 }
 .wiz-sheet b {
   margin-bottom: 2px;
-  font-size: 14.5px;
+  font-size: var(--text-md);
   font-weight: 650;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -425,7 +425,7 @@
     0 0 0 1px color-mix(in srgb, #8b5cf6 14%, transparent),
     0 10px 24px -14px rgb(60 20 140 / 0.45);
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 600;
   white-space: nowrap;
   transform: translate(-50%, -50%) translate(calc(var(--x) * var(--k)), var(--y));
@@ -475,7 +475,7 @@
   box-shadow: 0 10px 24px -12px rgb(0 20 60 / 0.5);
   color: #10172a;
   font-family: var(--font-dot);
-  font-size: 28px;
+  font-size: var(--text-h1);
   font-weight: 900;
 }
 .wiz-clock > span {
@@ -506,7 +506,7 @@
   flex: 1;
   flex-direction: column;
   min-width: 0;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   line-height: 18px;
 }
 .wiz-card__text b {
@@ -514,7 +514,7 @@
 }
 .wiz-card__text span {
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 .wiz-card__acts {
   display: flex;

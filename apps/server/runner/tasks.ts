@@ -525,7 +525,7 @@ const NOT_SIGNED_IN = {
   claude: /not logged in|please run \/login/i,
   // Not `CODEX_AUTH`'s "401 unauthorized": a command the task ran can print that about some other API.
   codex:
-    /not logged in|codex login|refresh token (?:was )?(?:expired|revoked|already used)|access token could not be refreshed/i,
+    /not logged in|codex login|refresh token (?:was )?(?:expired|revoked|already used)|access token could not be refreshed|workspace routing discovery unauthorized/i,
 } as const;
 
 /**

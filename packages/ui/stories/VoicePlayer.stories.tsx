@@ -23,7 +23,7 @@ const meta = {
   args: { src: "/voice/ada.ogg", peaks, durationMs: 12_000, labels },
   decorators: [
     (Story) => (
-      <div style={{ width: 340 }}>
+      <div style={{ width: 340, maxWidth: "100%" }}>
         <Story />
       </div>
     ),

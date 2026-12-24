@@ -64,7 +64,7 @@ export const LongChips: Story = {
   name: "Long chips",
   decorators: [
     (Story) => (
-      <div style={{ width: 320, minHeight: 320 }}>
+      <div style={{ width: 320, maxWidth: "100%", minHeight: 320 }}>
         <Story />
       </div>
     ),

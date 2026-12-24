@@ -11,10 +11,10 @@ import { type ReplyStop, replyStopOf, type ToolItem, toolItemsLive } from "@agen
 /**
  * The run's work in order, as the tool block's items (the shared model): its calls, repeats folded (five
  * browser steps are one line), what it said between them and the messages it read. `over`: nothing more comes, so a
- * call that was running shows as stopped.
+ * call that was running shows as stopped, without the word: whether someone stopped the run isn't known here.
  */
 export function turnItems(r: Pick<LiveRun, "work" | "status">, over = r.status === "failed"): ToolItem[] {
-  return toolItemsLive(r.work ?? [], over);
+  return toolItemsLive(r.work ?? [], over, false);
 }
 
 /** What a saved reply's kept work depends on: a line's state and count, and how much of a line said has arrived. */

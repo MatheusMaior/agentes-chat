@@ -149,7 +149,7 @@ export function browserRoutes(deps: AppDeps) {
         security,
         summary: `Take over an agent's ${screen} while watching; it waits until handed back`,
         description:
-          "`runId`: the agent's run whose card it was taken from; the take over is bound to it (its card stays in that conversation). `seat: \"shared\"`: on the workspace's built-in agent, its shared place instead of this person's own. `callId` (a desktop only): taken from that live call, by someone in it, of an agent in it, so the people there who may watch the desktop go on watching; the answer's `callId` says so. It is handed back by itself when the person or the agent leaves the call, or it ends. 409 `call.ended`, `call.agent_not_in_call`, 403 `call.not_in`.",
+          "`runId`: the agent's run whose card it was taken from; the take over is bound to it (its card stays in that conversation). `seat: \"shared\"`: on the workspace's built-in agent, its shared place instead of this person's own. `callId` (a desktop only): taken from that live call, by someone in it, of an agent in it, so the people there who may watch the desktop go on watching; the answer's `callId` says so. It is handed back by itself when the person or the agent leaves the call, or it ends. `from`: the person in control of it in that call, for it to change hands from them (409 when it is someone else's by then). 409 `call.ended`, `call.agent_not_in_call`, 403 `call.not_in`.",
         request: {
           params: AgentParams,
           body: body(
@@ -157,6 +157,7 @@ export function browserRoutes(deps: AppDeps) {
               runId: z.uuid().optional(),
               seat: z.literal(SHARED_SEAT).optional(),
               callId: z.uuid().optional(),
+              from: z.string().min(1).max(200).optional(),
             }),
           ),
         },
@@ -164,11 +165,21 @@ export function browserRoutes(deps: AppDeps) {
       }),
       async (c) => {
         const { orgId, agentId } = c.req.valid("param");
-        const { runId, seat, callId } = c.req.valid("json");
+        const { runId, seat, callId, from } = c.req.valid("json");
         const userId = c.get("user").id;
         const shared = seat === SHARED_SEAT;
         return c.json(
-          await startTakeover(handoffDeps, userId, orgId, agentId, runId ?? null, screen, shared, callId ?? null),
+          await startTakeover(
+            handoffDeps,
+            userId,
+            orgId,
+            agentId,
+            runId ?? null,
+            screen,
+            shared,
+            callId ?? null,
+            from ?? null,
+          ),
           200,
         );
       },

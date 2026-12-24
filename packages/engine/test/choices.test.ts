@@ -341,7 +341,7 @@ test("go_on: the card keeps the recommendation and the agent is told to build it
   const shown = await getArtifact(f.artifactDeps, person(f.owner.id), f.org.id, row.id);
   expect(shown.content).toEqual({ kind: "choices", questions: CONCEPTS, goOn: true });
   expect(results.join()).toContain("Go on with it now, in this turn");
-  expect(results.join()).not.toContain("end your turn now");
+  expect(results.join()).not.toContain("end your turn");
 });
 
 const runsFor = (messageId: string) =>

@@ -7,8 +7,9 @@ import {
   useRoutineAction,
 } from "@agenteschat/client";
 import { createsRoutinesFor } from "@agenteschat/client/lib/audience";
+import { addDays, sameDay } from "@agenteschat/client/lib/calendar";
 import { knownErrorText } from "@agenteschat/client/lib/errors";
-import { relativeTime, toYmd, whenAt } from "@agenteschat/client/lib/format";
+import { formatTime, relativeTime, toYmd, upperFirst, whenAt } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import {
   atWorkWords,
@@ -24,6 +25,7 @@ import { useTranslation } from "react-i18next";
 import { Alert } from "react-native";
 import { type HeaderAction, type HeaderMenuItem, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
+import { shortDate } from "../calendar/logic";
 import { widgetHref } from "../links/logic";
 import { chooseAction } from "../settings/parts";
 import { useDirectory, useMeId, useOrgId } from "../shared/hooks";
@@ -137,6 +139,33 @@ export function useNextText() {
       }
     },
     [t, i18n.language, say],
+  );
+}
+
+/**
+ * The next run at a row's end: "In 10 min", "Tomorrow, 8:00 AM", "Fri, Dec 4"; "Now" while it runs, "Paused"; empty for
+ * one that waits on something other than the clock.
+ */
+export function useNextShort() {
+  const { t, i18n } = useTranslation();
+  return useCallback(
+    (r: Routine, now: Date): string => {
+      const n = nextLine(r, now);
+      if (n.kind === "running") return t("calendar.now");
+      if (n.kind === "paused") return t("routines.paused");
+      if (n.kind === "soon" || n.kind === "minutes") {
+        const time = t("format.inMinutes", { count: n.kind === "minutes" ? n.minutes : 1 });
+        return upperFirst(t("followUps.inTime", { time }), i18n.language);
+      }
+      if ((n.kind !== "hours" && n.kind !== "at") || !r.nextRunAt) return "";
+      const at = new Date(r.nextRunAt);
+      const time = formatTime(i18n.language, r.nextRunAt);
+      if (sameDay(at, now)) return time;
+      return sameDay(at, addDays(now, 1))
+        ? t("mobile.calendar.line", { what: t("mobile.calendar.tomorrow"), more: time })
+        : upperFirst(shortDate(i18n.language, at), i18n.language);
+    },
+    [t, i18n.language],
   );
 }
 
@@ -269,6 +298,9 @@ export function useRoutineControls(r: Routine) {
     /** "Pode virar hábito" (ADR 0317), off by default: on, its agent may be asked for one; off, its habit stops at once. */
     allowHabits: (allowed: boolean) =>
       action.mutate({ type: "update", id: r.id, patch: { scriptsAllowed: allowed } }, { onError: failed }),
+    /** Its own model (ADR 0331); null: its agent's again. */
+    setModel: (model: string | null) =>
+      action.mutate({ type: "update", id: r.id, patch: { model } }, { onError: failed }),
     continueUsage: () =>
       action.mutate(
         { type: "continueUsage", id: r.id },

@@ -70,7 +70,7 @@ export function GitHubRoutineFilters({
           label={t("routines.github.commenters")}
           searchLabel={t("routines.github.commentersSearch")}
           hint={t("routines.github.commentersHint")}
-          emptyText={(q) => t("newChannel.membersEmpty", { q })}
+          emptyText={(q) => t("common.noMatch", { q })}
           selected={commenters}
           onChange={(next) => set({ commentAuthors: [...next].map((k) => k.slice("person:".length)) })}
           me

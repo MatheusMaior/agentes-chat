@@ -78,7 +78,7 @@
 }
 .auth__title {
   margin: 0;
-  font-size: 21px;
+  font-size: var(--text-h2);
   font-weight: 600;
   line-height: 1.35;
   letter-spacing: -0.01em;
@@ -87,7 +87,7 @@
 }
 .auth__lead {
   margin: 4px 0 0;
-  font-size: 14px;
+  font-size: var(--text-md);
   color: var(--muted);
   text-wrap: pretty;
 }
@@ -131,7 +131,7 @@
   height: var(--control-h-lg);
   padding: 0 18px;
   border-radius: var(--control-r-lg);
-  font-size: 17px;
+  font-size: var(--text-h3);
 }
 /* "Have a code?": read off another screen, so it is set as that screen shows it. */
 .auth__codeInput.ac-input {
@@ -163,7 +163,7 @@
   gap: var(--space-2);
   align-self: flex-start;
   max-width: 100%;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   line-height: 24px;
   color: var(--ink);
 }
@@ -183,7 +183,7 @@
   padding: 3px 7px;
   border-radius: 7px;
   background: none;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 18px;
   font-weight: 600;
   color: var(--muted);
@@ -199,7 +199,7 @@
   border-radius: var(--control-r-sm);
   background: var(--tray, var(--surface-sunken));
   box-shadow: inset 0 0 0 1px var(--line);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
   color: var(--ink);
   transition:
@@ -215,7 +215,7 @@
   padding: 0 10px;
   border-radius: var(--control-r-sm);
   background: none;
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
   color: var(--muted);
 }
@@ -255,7 +255,7 @@ html:not([data-pointer]) .auth__quiet:focus-visible {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 .auth__help--ok {
@@ -290,7 +290,7 @@ html:not([data-pointer]) .auth__quiet:focus-visible {
   height: 24px;
   padding: 0 9px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
   background: var(--warn-soft);
   color: var(--warn);
@@ -298,7 +298,7 @@ html:not([data-pointer]) .auth__quiet:focus-visible {
 .auth__error {
   gap: 6px;
   margin: 0;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   color: var(--danger);
 }
 .auth-social {
@@ -320,13 +320,13 @@ html:not([data-pointer]) .auth__quiet:focus-visible {
   top: -9px;
   right: var(--space-3);
   height: 18px;
-  font-size: 11px;
+  font-size: var(--text-xs);
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--agent) 35%, transparent);
   pointer-events: none;
 }
 .auth__fine {
   margin: 0;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--faint);
   text-align: center;
@@ -345,7 +345,7 @@ html:not([data-pointer]) .auth__quiet:focus-visible {
   white-space: nowrap;
   font-family: var(--font-mono);
   font-variant-ligatures: none;
-  font-size: 28px;
+  font-size: var(--text-h1);
   font-weight: 700;
   letter-spacing: 0.14em;
   color: var(--ink);
@@ -364,7 +364,7 @@ html:not([data-pointer]) .auth__quiet:focus-visible {
 .auth__ways > h2,
 .auth__apart > h2 {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 600;
   line-height: 18px;
   color: var(--muted);
@@ -377,7 +377,7 @@ html:not([data-pointer]) .auth__quiet:focus-visible {
 }
 .auth__apart > p {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 /* "Já tem conta? Entrar" under a form (the invitation page) */
@@ -386,7 +386,7 @@ html:not([data-pointer]) .auth__quiet:focus-visible {
   text-align: center;
   color: var(--ink-muted);
 }
-@media (max-width: 560px) {
+@media (max-width: 640px) {
   .auth {
     padding-top: calc(var(--window-top) + 80px);
   }
@@ -395,9 +395,6 @@ html:not([data-pointer]) .auth__quiet:focus-visible {
   }
   .auth__lang {
     right: 16px;
-  }
-  .auth__title {
-    font-size: 19px;
   }
 }
 
@@ -445,7 +442,7 @@ html:not([data-pointer]) .auth__quiet:focus-visible {
 }
 .auth__host-name {
   display: block;
-  font-size: 20px;
+  font-size: var(--text-h2);
   font-weight: 600;
   line-height: 28px;
   letter-spacing: -0.01em;
@@ -455,7 +452,7 @@ html:not([data-pointer]) .auth__quiet:focus-visible {
 /* "Powered by agentes.chat": one quiet line under the form. */
 .auth__powered {
   margin: var(--space-8) 0 0;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--faint);
   text-align: center;
@@ -463,7 +460,7 @@ html:not([data-pointer]) .auth__quiet:focus-visible {
 .auth__powered .ac-link {
   color: inherit;
 }
-@media (max-width: 560px) {
+@media (max-width: 640px) {
   .auth--host .auth__logo {
     padding: 4px 184px 32px 0;
   }
@@ -477,7 +474,7 @@ html:not([data-pointer]) .auth__quiet:focus-visible {
   flex-wrap: wrap;
   gap: 0 6px;
   margin: 0;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--faint);
   text-align: center;
@@ -517,7 +514,7 @@ html:not([data-pointer]) .auth__quiet:focus-visible {
 }
 .auth__notice > p {
   margin: calc(-1 * var(--space-2)) 0 var(--space-1);
-  font-size: 15px;
+  font-size: var(--text-base);
   line-height: 22px;
   color: var(--muted);
   text-wrap: pretty;
@@ -550,7 +547,7 @@ html:not([data-pointer]) .auth__quiet:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
@@ -584,7 +581,7 @@ html:not([data-pointer]) .auth__quiet:focus-visible {
   background: var(--sunken);
   font-family: var(--font-mono);
   font-variant-ligatures: none;
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 18px;
   color: var(--muted);
   text-align: left;

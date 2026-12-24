@@ -1,19 +1,24 @@
-import { and, type Database, type Executor, eq, inArray, schema } from "@agenteschat/db";
-import { feedingBrief, messageRoot, type RunAuthority, runAuthorityById } from "./authority";
+import { and, type Database, type Executor, eq, inArray, schema, sql } from "@agenteschat/db";
+import { feedingBrief, mailFed, messageRoot, type RunAuthority, runAuthorityById } from "./authority";
 import { getChannelCached } from "./context";
 import { isAgentOnlyDm } from "./dms";
 import { routineCreatorOf } from "./requester";
-import { isRoutineRoomKey } from "./routine-brief";
+import { isMailRoomKey, isRoutineRoomKey } from "./routine-brief";
 
 const { messages } = schema;
 
+/** An email's reader: its room, and whether a member writes there (`MailRoot`). */
+const mailReader = (conversation: string) => `mail:${conversation}`;
+
 /**
- * Whom a run in the agents' DM works for, as its reads there are keyed: the person behind it, else the creator of
- * the routine it runs for (`routine:<id>`: never their own person, so a routine's work and its creator's
- * consultations stay apart), else null (nobody).
+ * Whom a run in the agents' DM or an email's room works for, as its reads there are keyed: the person behind it, else
+ * the email conversation it answers, else the creator of the routine it runs for (`routine:<id>`: never their own
+ * person, so a routine's work and its creator's consultations stay apart), else null (nobody).
  */
 export const readerOf = (authority: RunAuthority): string | null => {
   if (authority.personId) return authority.personId;
+  // A member who has left reads nothing of either conversation.
+  if (mailFed(authority)) return mailReader(authority.senderLeft ? "left" : authority.mail.conversation);
   const creator = routineCreatorOf(authority);
   return creator ? `routine:${creator}` : null;
 };
@@ -22,7 +27,8 @@ export const readerOf = (authority: RunAuthority): string | null => {
 export async function readerOfMessage(db: Executor, orgId: string, messageId: string): Promise<string | null> {
   const root = await messageRoot(db, orgId, messageId);
   if (root.kind === "person") return root.personId;
-  if (root.kind === "agent" || root.kind === "app") return null;
+  if (root.kind === "app") return root.mail ? mailReader(root.mail.conversation) : null;
+  if (root.kind === "agent") return null;
   const creator = (await feedingBrief(db, orgId, root))?.creatorUserId;
   return creator ? `routine:${creator}` : null;
 }
@@ -38,8 +44,10 @@ const SUMMARY_SOURCES_KEPT = 200;
  * What a run in the agents' DM may read of that DM (ADR 0053 §9). Every person's consultations between two agents
  * land in the one DM, so explicit reads there (search hits, memories, summaries, past steps, files) keep only what
  * was made for the same reader as the run (`readerOf`), as its history does (`forSamePerson` in `context.ts`); a null
- * reader matches only what nobody is behind. Null when `channelId` is not an agents' DM (a routine's room has its own
- * rule). `readerOfCaller` is asked only for an agents' DM.
+ * reader matches only what nobody is behind. An email's room is read the same way, but a member's run reads all of it:
+ * a stranger's never reads a member's emails there, nor what the agent answered them, nor in either place the lines the
+ * server wrote for people (`bodyCode`), which name computers, plans and whose they are. Null when `channelId` is neither
+ * (a routine's room has its own rule), or all of it may be read. `readerOfCaller` is asked only for one of the two.
  */
 export async function agentsDmReads(
   db: Executor,
@@ -50,6 +58,8 @@ export async function agentsDmReads(
   const channel = await getChannelCached(db as Database, orgId, channelId);
   if (!channel || !isAgentOnlyDm(channel) || isRoutineRoomKey(channel.dmKey)) return null;
   const reader = await readerOfCaller().catch(() => null);
+  if (isMailRoomKey(channel.dmKey) && reader === mailReader(`${channelId}:member`)) return null;
+  const stranger = reader?.startsWith("mail:") && !reader.endsWith(":member");
   const people = new Map<string, Promise<string | null>>();
   const personOf = (messageId: string) => {
     let found = people.get(messageId);
@@ -75,7 +85,13 @@ export async function agentsDmReads(
     const found = await db
       .select({ id: messages.id })
       .from(messages)
-      .where(and(eq(messages.orgId, orgId), inArray(messages.id, unique)));
+      .where(
+        and(
+          eq(messages.orgId, orgId),
+          inArray(messages.id, unique),
+          stranger ? sql`${messages.meta}->>'bodyCode' is null` : undefined,
+        ),
+      );
     if (found.length !== unique.length) return false;
     return (await Promise.all(unique.map(personOf))).every((p) => p === reader);
   };
@@ -98,5 +114,9 @@ export async function agentsDmReads(
     ofRun,
   };
 }
+
+/** `agentsDmReads` for a run in its own conversation. */
+export const readsOfRun = (db: Executor, run: { id: string; orgId: string; channelId: string }) =>
+  agentsDmReads(db, run.orgId, run.channelId, () => readerOfRun(db, run.orgId, run.id));
 
 export type AgentsDmReads = NonNullable<Awaited<ReturnType<typeof agentsDmReads>>>;

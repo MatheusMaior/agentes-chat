@@ -269,7 +269,7 @@ export function WikiTrash() {
                     {t("wiki.trash.restoreMany", { count: picked.size })}
                   </Button>
                   <Button size="sm" variant="danger" disabled={busy} onClick={() => setPurging([...picked])}>
-                    {t("wiki.trash.purge")}
+                    {t("drive.purge")}
                   </Button>
                 </span>
               )}
@@ -334,7 +334,7 @@ export function WikiTrash() {
               disabled={busy}
               onClick={() => purge(purging === "all" ? undefined : purging)}
             >
-              {purging === "all" ? t("wiki.trash.empty") : t("wiki.trash.purge")}
+              {purging === "all" ? t("wiki.trash.empty") : t("drive.purge")}
             </Button>
           </DialogFooter>
         </Dialog>

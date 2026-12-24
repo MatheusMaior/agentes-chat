@@ -34,6 +34,23 @@ afterEach(() => close());
 const find = async (text: string, extra: { match?: "all" | "any"; minTextRank?: number } = {}) =>
   (await index.query({ text, visibleChannelIds: [], ...extra })).map((h) => h.snippet);
 
+/** The statements `work` runs: Drizzle hands its logger each one and its parameters. */
+async function statementsOf(work: () => Promise<unknown>) {
+  const logger = tracingLogger as unknown as { logQuery: (query: string, params: unknown[]) => void };
+  const statements: { query: string; params: unknown[] }[] = [];
+  const log = logger.logQuery;
+  logger.logQuery = (query, params) => {
+    statements.push({ query, params });
+    log.call(logger, query, params);
+  };
+  try {
+    await work();
+  } finally {
+    logger.logQuery = log;
+  }
+  return statements;
+}
+
 test("a word finds its inflections, the exact form first", async () => {
   expect(await find("anúncio")).toEqual(["o anúncio da campanha foi aprovado", "novos anúncios de março"]);
   expect(await find("anúncio", { match: "any" })).toEqual([
@@ -61,6 +78,21 @@ test("a typo finds the closest documents when the words match nothing; never in 
   expect(await find("anucio", { match: "any" })).toContain("o anúncio da campanha foi aprovado");
   expect(await find("xylofone quixotic")).toEqual([]);
   expect(await find("planejamneto", { match: "any", minTextRank: 0.01 })).toEqual([]);
+});
+
+test("the typo fallback reads the newest documents in date order, never the whole workspace's", async () => {
+  const statements = await statementsOf(() => find("planejamneto"));
+  const at = statements.findIndex((s) => s.query.includes("word_similarity"));
+  // The statement before it in its transaction sets the planner up; replayed, the plan is the one the search gets.
+  const plan = await (db as unknown as { $client: PGlite }).$client.transaction(async (tx) => {
+    // Counted, so few documents look cheapest read whole and sorted, as a big workspace's do by a wrong estimate.
+    await tx.exec("analyze search_documents");
+    await tx.query(statements[at - 1]?.query ?? "", statements[at - 1]?.params);
+    const explained = await tx.query(`explain ${statements[at]?.query}`, statements[at]?.params);
+    await tx.rollback();
+    return JSON.stringify(explained.rows);
+  });
+  expect(plan).toContain("search_documents_org_id_source_created_at_index");
 });
 
 test("without pg_trgm there is no typo fallback, and the rest works", async () => {
@@ -108,6 +140,9 @@ test("full-text search reads the stored folded words and their index", async () 
   expect(await explain(sql`${t.foldTsv} @@ to_tsquery('simple', 'anuncio:*')`)).toContain(
     "search_documents_fold_tsv_idx",
   );
+  expect(await explain(sql`${t.orgId} = ${crypto.randomUUID()} and ${t.embedding} is not null`)).toContain(
+    "search_documents_org_embedded_idx",
+  );
   // Rows the backfill has yet to reach are still matched on their text, through its index.
   expect(await explain(sql`${t.foldTsv} is null and ${foldedTsv} @@ to_tsquery('simple', 'anuncio:*')`)).toMatch(
     /search_documents_fold_(idx|pending_idx)/,
@@ -148,7 +183,12 @@ test("rows from before the stored words are found the same, before and after the
       return async () => ({ rows: [] });
     },
   });
+  const textIndex = async () =>
+    rowsOf(await db.execute(sql`select 1 from pg_class where relname = 'search_documents_fold_idx'`)).length;
+  expect(await textIndex()).toBe(1);
   expect(await backfillFoldedSearch(raced, 2, 0)).toBe(3);
+  // No row is matched on its text any more: the index that served those is gone.
+  expect(await textIndex()).toBe(0);
   expect(rowsOf(await db.execute(sql`select bool_and(${t.foldTsv} = ${foldedTsv}) as same from ${t}`))).toEqual([
     { same: true },
   ]);
@@ -185,19 +225,9 @@ test("memory and the wiki match among the org's own rows: same hits, and never t
   await ofKind("context_item");
   await ofKind("wiki", { minTextRank: 0.01 });
 
-  // Drizzle hands its logger each statement and its parameters.
-  const logger = tracingLogger as unknown as { logQuery: (query: string, params: unknown[]) => void };
-  const statements: { query: string; params: unknown[] }[] = [];
-  const log = logger.logQuery;
-  logger.logQuery = (query, params) => {
-    statements.push({ query, params });
-    log.call(logger, query, params);
-  };
-  try {
-    await index.query({ text, kinds: ["context_item"], visibleChannelIds: [], match: "any" });
-  } finally {
-    logger.logQuery = log;
-  }
+  const statements = await statementsOf(() =>
+    index.query({ text, kinds: ["context_item"], visibleChannelIds: [], match: "any" }),
+  );
   const ranked = statements.find((s) => s.query.includes("select hit.id"));
   if (!ranked) throw new Error("no full-text statement");
   // A table this small needs no index: with the others gone and scans off, the words' index is the only way left.

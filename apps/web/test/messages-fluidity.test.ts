@@ -50,6 +50,10 @@ describe("the round button's count and the 'Novas' divider", () => {
     expect(unseenOf(said, "b", "u-me", "helena").mentionsMe).toBe(true);
     expect(unseenOf(said.slice(0, 2), "b", "u-me", "helena").mentionsMe).toBe(false);
     expect(unseenOf(said, "b", "u-me").mentionsMe).toBe(false);
+    // An agent's note to itself: new, and no mention.
+    const note = msg("c", ada, "ver com @helena");
+    if (note.kind === "message") note.message.meta = { notice: { kind: "follow_up", text: "ver com @helena" } };
+    expect(unseenOf([...said.slice(0, 2), note], "b", "u-me", "helena")).toMatchObject({ count: 1, mentionsMe: false });
   });
 
   test("'2 novas · Marina e Ada · Theo escrevendo'; more than two names", () => {

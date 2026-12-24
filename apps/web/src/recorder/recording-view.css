@@ -14,6 +14,7 @@
 }
 
 .rec-view__head {
+  order: -1;
   display: flex;
   align-items: baseline;
   gap: var(--space-3);
@@ -33,6 +34,117 @@
   margin: 0;
   padding: 0;
   justify-content: center;
+}
+
+/*
+ * The film's captions, the newest first from the foot up: one with no room left wraps out of sight whole, so a line is
+ * never cut through its middle. A turn longer than the box keeps its speaker's name and its last lines.
+ */
+.rec-view .call-captions-box {
+  --rec-lines: 5;
+  flex: none;
+  max-height: none;
+}
+.rec-view .call-captions {
+  flex-flow: column-reverse wrap;
+  align-content: flex-start;
+  overflow: hidden;
+}
+.rec-view .call-captions > .call-captions__line {
+  flex: none;
+  width: 100%;
+  margin: 0;
+}
+.rec-view .call-captions__words {
+  display: flex;
+  gap: var(--space-1);
+  /* Browsers without the lh unit: the page's 22px line. */
+  max-height: calc(var(--rec-lines) * 22px);
+}
+@supports (top: 1lh) {
+  .rec-view .call-captions__words {
+    max-height: calc(var(--rec-lines) * 1lh);
+  }
+}
+.rec-view .call-captions__words > b {
+  flex: none;
+}
+.rec-view .call-captions__text {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/*
+ * A screen or a live file on the film: it has the page's height, and what is about it (the call's name and clock, the
+ * people, the captions) a column beside it, each with its own room so none moves another. Only a page about as wide as
+ * the film's has room for the column.
+ */
+@media (min-width: 1200px) {
+  .rec-view .call-stage[data-beside] {
+    --rec-col: calc(var(--space-8) * 9);
+    --rec-head: calc(var(--space-6) * 2);
+    --rec-captions: 0px;
+    position: relative;
+    /* The page's own margin, less than around the tiles. */
+    margin: calc(-1 * var(--space-2));
+  }
+  .rec-view .call-stage[data-beside][data-captions] {
+    --rec-captions: calc(var(--space-6) * 12);
+  }
+  .rec-view .call-stage[data-beside] > .call-stage__room {
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr) var(--rec-col);
+    gap: var(--space-4);
+  }
+  .rec-view .call-stage[data-beside] .call-stage__strip {
+    grid-area: 1 / 2;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    min-height: 0;
+    margin: var(--rec-head) 0 calc(var(--rec-captions) + var(--space-3));
+    padding: 0;
+    overflow: visible;
+  }
+  .rec-view .call-stage[data-beside] .call-tile-slot[data-main] {
+    --strip: 0px;
+    --main-w: min(100cqw - var(--rec-col) - var(--space-4), (100cqh - var(--band)) * (var(--shape)));
+    inset-inline-end: calc(var(--rec-col) + var(--space-4));
+  }
+  .rec-view .call-stage[data-beside] > .call-captions-box {
+    --rec-lines: 12;
+    position: absolute;
+    inset: auto 0 0 auto;
+    width: var(--rec-col);
+    height: var(--rec-captions);
+  }
+  .rec-view .call-stage[data-beside] + .rec-view__head {
+    position: absolute;
+    inset: var(--space-4) var(--space-4) auto auto;
+    width: calc(var(--space-8) * 9);
+    font-size: var(--text-base);
+  }
+  .rec-view .call-stage[data-beside] + .rec-view__head > b {
+    flex: 0 1 auto;
+    min-width: 0;
+    /* Two lines are what the column has over its people. */
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    line-height: 1.2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+  }
+  .rec-view .call-stage[data-beside] .call-captions {
+    height: 100%;
+  }
+  .rec-view .call-stage[data-beside] .call-captions__words {
+    flex-direction: column;
+    gap: 0;
+  }
 }
 
 /* A document's "who made it, when": the view's directory holds only who was in the call, so a maker outside it has no name. */

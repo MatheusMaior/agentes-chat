@@ -68,7 +68,7 @@ import {
 import { Link } from "@tanstack/react-router";
 
 import { type ReactNode, useState } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 import { AudienceChoice } from "@/components/AgentAudience";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { LookRows, modelOptions } from "@/components/AgentFields";
@@ -84,9 +84,9 @@ import { LoadingLine } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { RightHandFacts } from "@/components/RightHandFacts";
 import { TeamWeekSchedule } from "@/components/TeamWeekSchedule";
-
 import { useDirectory } from "@/hooks/useDirectory";
 import { usePersonalView } from "@/hooks/usePersonalView";
+import { Trans } from "@/i18n/Trans";
 
 import { fullLook, lookOf } from "@/lib/look";
 import { useToast } from "@/lib/toast";
@@ -390,6 +390,7 @@ export function useRightHandNoComputer(reason: string | null | undefined) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const auth = useAuthConfig();
+  const connect = useConnectAi();
   const none = rightHandNoComputer(reason, selfHosted(auth.data));
   if (!none) return null;
   return {
@@ -400,10 +401,8 @@ export function useRightHandNoComputer(reason: string | null | undefined) {
         t(none)
       ),
     action: none === "rightHand.computerNoHome" && can(org, "pair_computers") && (
-      <Button asChild size="sm" icon="plus">
-        <Link to="/org/$orgId/settings/$section" params={{ orgId: org.id, section: "devices" }} search={{}}>
-          {t("rightHand.addComputer")}
-        </Link>
+      <Button size="sm" icon="plus" onClick={() => connect?.pairComputer()}>
+        {t("rightHand.addComputer")}
       </Button>
     ),
   };

@@ -9,6 +9,7 @@ import { defineConfig, normalizePath } from "vite";
 import { compileCache } from "./vite-compile-cache.ts";
 import { preloadLocale } from "./vite-locale-preload.ts";
 import { workspaceChunks } from "./vite-workspace-chunks.ts";
+import { preloadWorkspaceFiles } from "./vite-workspace-preload.ts";
 
 const page = (file: string) => normalizePath(fileURLToPath(new URL(file, import.meta.url)));
 const standalone = {
@@ -47,6 +48,7 @@ export default defineConfig({
     react(),
     compiled ? compileCache(compiler, compiled) : compiler,
     preloadLocale(),
+    preloadWorkspaceFiles(),
     {
       name: "agentes-segmenter",
       configureServer(server) {

@@ -1,18 +1,24 @@
 import { describe, expect, test } from "bun:test";
 import { keys } from "@agenteschat/client";
-import { OTHER_MODELS, overviewDays, overviewLists, overviewMatches } from "@agenteschat/client/lib/usage-overview";
 import { axisOffsets } from "@agenteschat/ui/sky/chart";
+import { planDays } from "@agenteschat/ui/usage/days";
 import { QueryClient } from "@tanstack/react-query";
 import {
   agentTones,
   compactUsage,
   dayAt,
   dayReading,
+  dayUnder,
+  dotPieces,
+  dotSize,
+  fitPoster,
+  hourUnder,
   monthDays,
   outlookReading,
-  overviewShown,
   personValue,
   restOffset,
+  shareColumns,
+  shownAccount,
   stepReading,
   tabKeys,
   usageTabOf,
@@ -91,40 +97,21 @@ describe("reading a usage chart on the phone", () => {
     expect(stepReading(6, 7, 1)).toBe(6);
   });
 
-  test("today's reading includes all tokens and the three largest displayed series, grouping the smaller models", async () => {
+  test("today's reading includes all of it and the three largest parts, and a day to come has none", async () => {
     const t = await translator("pt-BR");
-    const { models } = overviewLists(t, {
-      agents: [],
-      models: ["a", "b", "c", "d", "e", "f", "g"].map((key) => ({
-        key,
-        label: key.toUpperCase(),
-        provider: "",
-        tokens: 20,
-      })),
-    });
-    // F is searchable on its own, but its daily tokens still count towards Other in the chart.
-    expect(overviewMatches(models, "f").rows.map((m) => m.name)).toEqual(["F"]);
-    const series = models.rows.map((m) => ({ ...m, color: m.key }));
-    const keys = series.map((m) => m.key).filter((k) => k !== OTHER_MODELS);
-    const { days } = overviewDays(
-      {
-        period: "month",
-        today: "2026-12-08",
-        to: "2026-12-09",
-        days: [
-          { date: "2026-12-07", tokens: { a: 20 } },
-          { date: "2026-12-08", tokens: { a: 1, b: 4, c: 0, d: 8, e: 3, f: 2 } },
-        ],
-      },
-      keys,
-    );
+    const series = ["a", "b", "c", "d"].map((key) => ({ key, name: key.toUpperCase(), color: key }));
+    const amounts = new Map<string, Record<string, number>>([
+      ["2026-02-26", { a: 20 }],
+      ["2026-02-27", { a: 1, b: 4, c: 0, d: 8 }],
+    ]);
+    const days = monthDays("2026-02", "2026-02-27", amounts).slice(-3);
     const readings = days.map((day) => dayReading(t, "pt-BR", day, series, String));
     expect(readings[0]?.title).not.toContain("até agora");
-    expect(readings[1]?.title).toContain("até agora: 18");
+    expect(readings[1]?.title).toContain("até agora: 13");
     expect(readings[1]?.parts.map((part) => [part.key, part.value])).toEqual([
       ["d", 8],
-      [OTHER_MODELS, 5],
       ["b", 4],
+      ["a", 1],
     ]);
     expect(readings[1]?.spoken).toContain("D · 8");
     expect(readings[2]).toBeNull();
@@ -154,17 +141,61 @@ describe("reading a usage chart on the phone", () => {
   });
 });
 
+describe("the usage page's drawings", () => {
+  test("the page's number fills its box, grows a little with the person's text and never spills", () => {
+    expect(dotSize("53,6 mi", 340, 1)).toBe(56);
+    expect(dotSize("53,6 mi", 340, 2)).toBeGreaterThan(56);
+    // Its first frame, before the box is measured: never 0, which Android can't lay out.
+    expect(dotSize("53,6 mi", 0, 1)).toBeGreaterThan(0);
+    for (const [words, width, scale] of [
+      ["1.234,5 mi", 288, 1],
+      ["1.234,5 mi", 288, 3],
+      ["999,9 bi", 200, 1.5],
+    ] as const)
+      expect(dotSize(words, width, scale) * 0.6 * words.length).toBeLessThanOrEqual(width);
+    expect(dotPieces("1.234")).toEqual([
+      { text: "1", point: false },
+      { text: ".", point: true },
+      { text: "234", point: false },
+    ]);
+  });
+
+  test("a finger dragged past the last day stays on it, and never reads a day to come", () => {
+    const plan = planDays({ width: 300, height: 100 }, [5, 9, 4, 0]);
+    expect(dayUnder(plan, -20, 3)).toBe(0);
+    expect(dayUnder(plan, 299, 4)).toBe(3);
+    expect(dayUnder(plan, 299, 3)).toBe(2);
+    expect(dayUnder(plan, 10, 0)).toBeNull();
+  });
+
+  test("a finger on the week's squares reads their hour, Monday at the top", () => {
+    const cell = { width: 12, height: 20 };
+    const monday = hourUnder(0, 0, cell) as number;
+    expect(hourUnder(12 * 9 + 1, 0, cell)).toBe(monday + 9);
+    expect(hourUnder(0, 20, cell)).toBe(monday + 24);
+    expect(hourUnder(-1, 0, cell)).toBeNull();
+    expect(hourUnder(0, 20 * 7, cell)).toBeNull();
+  });
+
+  test("any use at all shows a square, and the squares always fill their row", () => {
+    expect(shareColumns([90, 9, 1, 0], 20)).toEqual([18, 1, 1, 0]);
+    expect(shareColumns([1000, 1, 1, 1], 12)).toEqual([9, 1, 1, 1]);
+    expect(shareColumns([0, 0], 12)).toEqual([0, 0]);
+  });
+
+  test("a picture keeps its shape in whichever side runs out first", () => {
+    expect(fitPoster({ w: 1080, h: 1920 }, 343, 264)).toEqual({ width: 149, height: 264 });
+    expect(fitPoster({ w: 1600, h: 900 }, 343, 264)).toEqual({ width: 343, height: 193 });
+  });
+});
+
 describe("every account, or one", () => {
-  test("every account, the one the numbers on screen are for, or the overview as it was for an older server", () => {
+  test("the numbers on screen say whose they are: every account's, or the one the server answered for", () => {
     const sources = [{ key: "m1:claude_code:a1" }, { key: "api" }];
-    expect(overviewShown({ account: null }, sources)).toEqual({ mode: "legacy" });
-    expect(overviewShown({ account: null, sources: [] }, sources)).toEqual({ mode: "all" });
-    expect(overviewShown({ account: "api", sources: [] }, sources)).toEqual({
-      mode: "account",
-      source: { key: "api" },
-    });
+    expect(shownAccount({ account: null }, sources)).toBeNull();
+    expect(shownAccount({ account: "api" }, sources)).toEqual({ key: "api" });
     // One the server no longer lists: every account, until the screen picks every account again.
-    expect(overviewShown({ account: "m9:codex:a9", sources: [] }, sources)).toEqual({ mode: "all" });
+    expect(shownAccount({ account: "m9:codex:a9" }, sources)).toBeNull();
   });
 
   test("a row down the page brings the account's view from where the page rests: under iOS's bar, else at 0", () => {

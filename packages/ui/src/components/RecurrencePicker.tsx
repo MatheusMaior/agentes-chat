@@ -38,9 +38,9 @@ export interface RecurrenceLabels {
   /** "Dias da semana". */
   weekdaysLabel: string;
   weekdays: Record<Weekday, { short: string; long: string }>;
-  /** "No dia". */
+  /** "Data": a day of the month, and the one day of a rule that runs once. */
   onDay: string;
-  /** "Na". */
+  /** "Dia da semana": the nth of one in the month. */
   onThe: string;
   /** "1ª", "2ª"…; `-1` = "última". */
   nth: (n: number) => string;
@@ -50,7 +50,7 @@ export interface RecurrenceLabels {
   times: string;
   addTime: string;
   removeTime: string;
-  /** Hourly: "A partir de". */
+  /** Hourly: "Primeira execução às". */
   from: string;
   period: string;
   starts: string;
@@ -224,6 +224,8 @@ export function RecurrencePicker({
   }));
   const ends = rule.count ? "after" : rule.until ? "on" : "never";
   const unit: Unit = rule.freq === "once" ? "daily" : rule.freq;
+  // Once, the day is the date itself: nothing starts.
+  const starts = rule.freq === "once" ? labels.onDay : labels.starts;
   return (
     <div ref={box} className={cx("ac-recur", event && "ac-recur--event", className)}>
       {summary && (
@@ -264,7 +266,7 @@ export function RecurrencePicker({
           />
         </div>
       )}
-      {mode === "daily" && event && (
+      {mode === "daily" && (
         <div className="ac-recur__row">
           {!rule.byWeekday?.length && intervalField("daily")}
           <label className="ac-recur__business" htmlFor={`${id}-business`}>
@@ -275,23 +277,6 @@ export function RecurrencePicker({
             />
             {labels.businessDays}
           </label>
-        </div>
-      )}
-      {mode === "daily" && !event && (
-        <div className="ac-recur__row">
-          <Segmented
-            label={labels.modes.daily}
-            size="sm"
-            value={rule.byWeekday?.length ? "business" : "every"}
-            onValueChange={(v) =>
-              set(v === "business" ? { byWeekday: BUSINESS_DAYS, interval: 1 } : { byWeekday: undefined })
-            }
-            options={[
-              { value: "every", label: `${labels.every} N ${labels.units.daily}` },
-              { value: "business", label: labels.businessDays },
-            ]}
-          />
-          {!rule.byWeekday?.length && intervalField("daily")}
         </div>
       )}
       {(mode === "weekly" || (mode === "custom" && unit === "weekly")) && (
@@ -401,14 +386,14 @@ export function RecurrencePicker({
         {!event && (
           <div className="ac-recur__cell">
             <span className="ac-field__label" id={`${id}-starts`}>
-              {labels.starts}
+              {starts}
             </span>
             <DatePicker
               value={rule.start}
               onChange={(v) => set({ start: v })}
               locale={locale}
               labels={labels.date}
-              aria-label={labels.starts}
+              aria-label={starts}
             />
           </div>
         )}

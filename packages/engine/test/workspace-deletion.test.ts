@@ -77,7 +77,7 @@ import {
   type ToolContext,
   unfinishedWorkspaces,
 } from "../src";
-import { addMember, addUser, type Fixture, SECRET, setup } from "./fixtures";
+import { addMember, addUser, type Fixture, holdAfterDelete, insertRuns, SECRET, setup } from "./fixtures";
 import { pairMachine, RUNNER } from "./machine-fixtures";
 import { agentRunRow, channelRoutine, fire, routineRunRow } from "./routine-fixtures";
 
@@ -1104,6 +1104,24 @@ describe("the purge", () => {
     expect(await purgeWorkspace({ db: f.db, mail }, f.org.id)).toBe(false);
     expect(await orgRow()).toMatchObject({ deletionHoldReason: "legal_hold" });
     expect(composio.state.deletedAccounts).toEqual(["ca_1"]);
+  });
+
+  test("its usage and its runs go in batches of their own; a hold placed meanwhile keeps the rest", async () => {
+    f = await setup();
+    await insertRuns(f, 7);
+    await scheduleDeletion({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, "owner");
+    await pastItsDate();
+    await holdAfterDelete(f, "agent_runs");
+    expect(await purgeWorkspace({ db: f.db }, f.org.id, { runBatch: 3 })).toBe(false);
+    expect(await orgRow()).not.toBeNull();
+    expect([await countOf("usage_records"), await countOf("agent_runs"), await countOf("agent_run_steps")]).toEqual([
+      0, 4, 4,
+    ]);
+
+    await f.db.execute(sql`drop trigger hold_org on agent_runs`);
+    await setDeletionHold(f.db, f.org.id, { held: false, reason: null });
+    expect(await purgeWorkspace({ db: f.db }, f.org.id, { runBatch: 3 })).toBe(true);
+    expect(await orgRow()).toBeNull();
   });
 });
 

@@ -22,7 +22,7 @@
 }
 .danger-row__text {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
 }
 .danger-row > .ac-disclosure__body {

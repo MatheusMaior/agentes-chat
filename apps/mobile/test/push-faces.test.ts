@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import type { ApiClient } from "@agenteschat/client";
 import config from "../app.config";
+import type { PushFacesInput } from "../src/features/push-faces/faces";
+import { saveOtherFaces } from "../src/features/push-faces/others";
 import { agentFaceKey, facesPlan, PUSH_FACE_ID, personFaceKey } from "../src/features/push-faces/plan";
 
 // The config plugin is plain CommonJS (expo prebuild loads it); only its pure parts are tested here.
@@ -58,6 +61,77 @@ describe("which faces the app saves for its pushes", () => {
     expect(PUSH_FACE_ID.test("x".repeat(65))).toBe(false);
     // A saved index never lends its prototype's names.
     expect(facesPlan({}, [{ id: "constructor", key: null }])).toEqual({ draw: [], remove: [] });
+  });
+});
+
+describe("the faces of the workspaces that aren't open", () => {
+  const CLOUD = "https://cloud.example.com";
+  const HOME = "https://home.example.com";
+  /** Each place's account: who is signed in, and each workspace's agents and people (null: it doesn't answer). */
+  const servers: Record<string, { me: string; orgs: Record<string, { agents: string[]; people: string[] } | null> }> = {
+    [CLOUD]: {
+      me: "bia",
+      orgs: {
+        open: { agents: ["luma"], people: ["bia", "ana"] },
+        bakery: { agents: ["cadu"], people: ["bia", "ana", "rui"] },
+        paused: { agents: ["old"], people: ["bia"] },
+      },
+    },
+    [HOME]: { me: "bia-home", orgs: { family: { agents: ["nina"], people: ["bia-home", "leo"] } } },
+  };
+  const apiOf = (place: string) =>
+    ({
+      account: {
+        me: async () => {
+          const server = servers[place];
+          if (!server) throw new Error("out of reach");
+          return {
+            user: { id: server.me },
+            organizations: Object.keys(server.orgs).map((id) => ({
+              id,
+              standing: { state: id === "paused" ? "suspended" : "active" },
+            })),
+          };
+        },
+      },
+      agents: { list: async (org: string) => (servers[place]?.orgs[org]?.agents ?? []).map((id) => ({ id })) },
+      orgs: {
+        members: async (org: string) =>
+          (servers[place]?.orgs[org]?.people ?? []).map((userId) => ({ userId, avatarUrl: `/${org}/${userId}.png` })),
+      },
+    }) as unknown as ApiClient;
+  const open = { place: CLOUD, orgId: "open", ids: new Set(["luma", "ana"]) };
+  const run = async (places: string[], live = () => true) => {
+    const saved: PushFacesInput[] = [];
+    const save = async (input: PushFacesInput) => void saved.push(input);
+    const all = await saveOtherFaces(open, places, { api: apiOf, save, live });
+    return {
+      all,
+      saved: saved.map((s) => [s.place, s.agents.map((a) => a.id), s.people.map((p) => [p.id, p.photo])]),
+    };
+  };
+
+  test("every other workspace's, on each server, never the person's own nor one already saved", async () => {
+    expect(await run([CLOUD, HOME])).toEqual({
+      all: true,
+      saved: [
+        [CLOUD, ["cadu"], [["rui", "/bakery/rui.png"]]],
+        [HOME, ["nina"], [["leo", "/family/leo.png"]]],
+      ],
+    });
+  });
+
+  test("a server that doesn't answer leaves the rest saved, and is asked again next time", async () => {
+    const { all, saved } = await run(["https://down.example.com", HOME]);
+    expect(all).toBe(false);
+    expect(saved.map(([place]) => place)).toEqual([HOME]);
+  });
+
+  test("another workspace opened meanwhile: it stops there", async () => {
+    let asked = 0;
+    const { all, saved } = await run([CLOUD, HOME], () => ++asked <= 2);
+    expect(all).toBe(false);
+    expect(saved.map(([place]) => place)).toEqual([CLOUD]);
   });
 });
 

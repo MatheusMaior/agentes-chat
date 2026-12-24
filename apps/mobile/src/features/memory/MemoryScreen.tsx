@@ -141,7 +141,11 @@ export function MemoryScreen({ agent: initialAgent }: { agent?: string } = {}) {
       {search ? (
         <Animated.View key="found" {...fade}>
           {found.length === 0 ? (
-            <NoResults title={t("mobile.memory.noMatch")} label={t("filters.clearSearch")} onPress={() => setQ("")} />
+            <NoResults
+              title={t("common.noMatch", { q: q.trim() })}
+              label={t("filters.clearSearch")}
+              onPress={() => setQ("")}
+            />
           ) : (
             found.map(row)
           )}

@@ -36,7 +36,30 @@ const DONE: Record<ScreenVerb, string> = {
   right_click: "Right-clicked",
   drag: "Dragged",
   type: "Typed",
+  script: "Ran the script",
 };
+
+/** What a script did, in a few words ("opened 3 pages, clicked 16 times"). */
+function scriptMoves(s: NonNullable<StepReport["script"]>): string {
+  const pages = s.opened.length;
+  return [
+    pages > 0 ? `opened ${pages} page${pages > 1 ? "s" : ""}` : null,
+    s.clicks > 0 ? `clicked ${s.clicks} time${s.clicks > 1 ? "s" : ""}` : null,
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
+/** What a script returned, or how it failed: the page's words or the script's own, so it goes with the page. */
+function scriptSaid(s: NonNullable<StepReport["script"]>): string {
+  const missed = s.missed.slice(0, 5).map((name) => JSON.stringify(name.slice(0, 80)));
+  const none = missed.length > 0 ? `\nNo control it could click was named ${missed.join(" or ")}.` : "";
+  if (s.returned !== undefined) {
+    return `The script returned:\n${s.returned}${s.cut ? "\n[cut here: return less, or in parts]" : ""}${none}`;
+  }
+  const logs = s.logs ? `\nIt logged:\n${s.logs.join("\n")}` : "";
+  return `The script failed: ${s.error ?? ""}${logs}${none}`;
+}
 
 /** The key a `press` step presses, and how many times. */
 const pressed = (step: ScreenStep, kind: ScreenKind) => {
@@ -61,6 +84,8 @@ export function stepLabel(step: ScreenStep, kind: ScreenKind = "browser"): strin
       return step.until ? `wait until "${step.until}"` : step.text ? `wait for "${step.text}"` : "wait";
     case "back":
       return "back";
+    case "script":
+      return "run the script";
     case "read":
       return step.find || step.target ? `read "${step.find ?? step.target}"` : `read the ${SCREEN_NOUN[kind]}`;
     default:
@@ -81,7 +106,9 @@ function stepLine(r: StepReport, kind: ScreenKind): string {
               ? // The site it was typed for, never the login's title (ADR 0144 §4).
                 `Typed the Vault login${r.typed ? ` for ${r.typed}` : ""} into ${r.note ?? "the field"}`
               : `${DONE.type_secret} ${r.note ?? "the field"} (${r.step.secret ?? ""})`
-            : `${DONE[r.step.do]}${r.note ? ` ${r.note}` : ""}`;
+            : r.step.do === "script"
+              ? `${DONE.script}${r.script && scriptMoves(r.script) ? `: ${scriptMoves(r.script)}` : ""}`
+              : `${DONE[r.step.do]}${r.note ? ` ${r.note}` : ""}`;
   const extra = [
     r.dismissed ? `closed ${r.dismissed} first: it covered the ${SCREEN_NOUN[kind]}` : null,
     r.cleared ?? null,
@@ -144,6 +171,10 @@ export function describeScreen(
     .join("\n");
 }
 
+/** A page its computer can't draw in time: the one fact, so the agent doesn't guess at a cause. */
+const slowDrawing = (rate: number) =>
+  `This page draws only about ${rate} picture${rate === 1 ? "" : "s"} a second, as this computer has no graphics card: tell the person so, and use a lighter page if one will do.`;
+
 /** The report for the agent (see the file's comment). */
 export function formatPlanReport(r: PlanReport): FormattedReport {
   const kind = r.kind ?? "browser";
@@ -163,10 +194,14 @@ export function formatPlanReport(r: PlanReport): FormattedReport {
   const ranButUnconfirmed = stoppedStep?.ran
     ? `${stepLine({ ...stoppedStep, expected: undefined }, kind).replace(/\.$/, "")}, but ${r.stopped?.reason}. It was done: don't do it again; look at what the ${noun} shows.`
     : null;
+  // What a script did before it failed stays done.
+  const didMoves = stoppedStep?.script ? scriptMoves(stoppedStep.script) : "";
+  const didBefore = didMoves && !stoppedStep?.ran ? ` Before that it ${didMoves}: that was done.` : "";
   if (r.steps.length === 1) {
     const only = r.steps[0] as StepReport;
     if (ranButUnconfirmed) out.push(ranButUnconfirmed);
-    else if (r.stopped) out.push(`Couldn't ${stepLabel(only.step, kind)}: ${r.stopped.reason}`);
+    else if (r.stopped)
+      out.push(`Couldn't ${stepLabel(only.step, kind)}: ${r.stopped.reason}${didBefore && `.${didBefore}`}`);
     else out.push(stepLine(only, kind));
     if (closest) out.push(closest);
   } else {
@@ -176,7 +211,7 @@ export function formatPlanReport(r: PlanReport): FormattedReport {
       out.push(
         ranButUnconfirmed
           ? `Stopped after step ${n} of ${r.steps.length} (${at}): ${ranButUnconfirmed}`
-          : `Stopped at step ${n} of ${r.steps.length} (${at}): ${r.stopped.reason}`,
+          : `Stopped at step ${n} of ${r.steps.length} (${at}): ${r.stopped.reason}${didBefore && `.${didBefore}`}`,
       );
       if (closest) out.push(closest);
       out.push(
@@ -187,6 +222,7 @@ export function formatPlanReport(r: PlanReport): FormattedReport {
       out.push(`${i + 1}. ${stepLine(s, kind)}`);
     });
   }
+  if (r.drawing !== undefined) out.push(slowDrawing(r.drawing));
   // What `read` steps found goes with the page (it is page text), before what changed on it.
   const found = r.steps
     .filter((s) => s.status === "done" && s.found)
@@ -196,10 +232,13 @@ export function formatPlanReport(r: PlanReport): FormattedReport {
       if (f.answered === "no" || !f.text) return `Nothing on the ${noun} answers "${f.question}"${part}.`;
       return `Where the ${noun} answers "${f.question}"${f.answered === "partly" ? " (maybe only in part)" : ""}${part}:\n${f.text}`;
     });
+  const scripts = r.steps.flatMap((s) =>
+    s.script && (s.script.returned !== undefined || s.script.error !== undefined) ? [scriptSaid(s.script)] : [],
+  );
   // A page just opened shows what can be acted on there, even when it is the page the agent saw before.
   const opened = done.at(-1)?.step.do === "open";
   const screen = describeScreen(r.after, r.changes, { overview: opened, kind });
-  const parts = [closestList, ...found, screen].filter((p): p is string => Boolean(p));
+  const parts = [closestList, ...found, ...scripts, screen].filter((p): p is string => Boolean(p));
   return {
     summary: out.join("\n"),
     screen: parts.length > 0 ? parts.join("\n\n") : null,

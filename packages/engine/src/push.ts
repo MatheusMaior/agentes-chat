@@ -2,6 +2,7 @@ import {
   isPushPhotoAddress,
   type Presence,
   PUSH_FROM_LIMITS,
+  PUSH_WORKSPACE_MAX,
   PushError,
   type PushFrom,
   type PushMessage,
@@ -49,6 +50,7 @@ const {
   sessions,
   connectorConnections,
   machines,
+  organizationMembers,
   organizations,
 } = schema;
 
@@ -99,6 +101,8 @@ export type PushPlatform = (typeof PUSH_PLATFORMS)[number];
 /**
  * `sharedWith`: the other accounts signed in on the same device, by id (ADR 0183): their registrations of this token
  * stay beside this one. Anyone else's goes (the device changed hands).
+ *
+ * `elsewhere`: a phone also signed in to another server (ADR 0154), which this one can't know by itself.
  */
 export type PushDeviceInput =
   | {
@@ -112,6 +116,7 @@ export type PushDeviceInput =
       /** The app's version, from its `X-Agentes-App-Version` header. */
       appVersion?: string | null;
       sharedWith?: readonly string[];
+      elsewhere?: boolean;
     }
   | {
       platform: "web";
@@ -236,7 +241,9 @@ export async function registerPushDevice(
           apnsSandbox: input.platform === "ios" && input.sandbox === true,
           appVersion: input.appVersion ?? null,
         };
-  const stays = [userId, ...(input.sharedWith ?? []).slice(0, MAX_SHARED_ACCOUNTS)];
+  const shared = (input.sharedWith ?? []).filter((id) => id !== userId).slice(0, MAX_SHARED_ACCOUNTS);
+  const stays = [userId, ...shared];
+  const elsewhere = shared.length > 0 || (input.platform !== "web" && input.elsewhere === true);
   const seen = {
     platform: device.platform,
     webKeys: device.webKeys,
@@ -245,6 +252,7 @@ export async function registerPushDevice(
     appId: device.appId,
     apnsSandbox: device.apnsSandbox,
     appVersion: device.appVersion,
+    elsewhere,
     lastSeenAt: now,
   };
   await db.transaction(async (tx) => {
@@ -258,14 +266,14 @@ export async function registerPushDevice(
     if (mine.length > 0) return;
     const made = await tx
       .insert(pushDevices)
-      .values({ userId, ...device, lastSeenAt: now })
+      .values({ userId, ...device, elsewhere, lastSeenAt: now })
       .onConflictDoNothing()
       .returning({ id: pushDevices.id });
     if (made.length > 0) return;
     // A database where a token is still one person's (its own unique constraint, until the migration that makes
     // it one row per account): the token moves to whoever registered last, as it always did.
     await tx.delete(pushDevices).where(eq(pushDevices.token, device.token));
-    await tx.insert(pushDevices).values({ userId, ...device, lastSeenAt: now });
+    await tx.insert(pushDevices).values({ userId, ...device, elsewhere, lastSeenAt: now });
   });
   const devices = await db
     .select({ id: pushDevices.id })
@@ -476,6 +484,22 @@ export function pushFrom(
 }
 
 const withFrom = (from: PushFrom | null) => (from ? { from } : {});
+
+/**
+ * The workspace a push names (ADR 0071, addendum of 2026-12-23) and whether the person is in another one on this
+ * server: with only one, its name would say nothing on each notification, unless the device is signed in to another
+ * account or server too (`push_devices.elsewhere`).
+ */
+async function workspaceOf(db: Database, orgId: string, userId: string) {
+  const [org] = await db.select({ name: organizations.name }).from(organizations).where(eq(organizations.id, orgId));
+  const [other] = await db
+    .select({ orgId: organizationMembers.orgId })
+    .from(organizationMembers)
+    .where(and(eq(organizationMembers.userId, userId), ne(organizationMembers.orgId, orgId)))
+    .limit(1);
+  const name = org?.name.replace(/\s+/g, " ").trim();
+  return { name: name ? cut(name, PUSH_WORKSPACE_MAX) : null, several: other !== undefined };
+}
 
 /**
  * Languages whose title goes on from the name with a particle bound to it (Japanese "が…", Korean "님이…"): what
@@ -738,6 +762,9 @@ export async function deliverPush(
     if (source[key] != null && source[key] !== "") data[key] = String(source[key]);
   }
   const personal = await isPersonalWorkspace(db, row.orgId);
+  const workspace = await workspaceOf(db, row.orgId, row.userId);
+  const workspaceOn = (d: { elsewhere: boolean }) =>
+    workspace.name && (workspace.several || d.elsewhere) ? { workspace: workspace.name } : {};
   const computer = stalled?.machine;
   const text: PushTextInput = {
     kind: row.kind,
@@ -789,6 +816,7 @@ export async function deliverPush(
       ...renderPush(pushLocale(d.locale), text),
       // Their face in place of the app's icon (ADR 0071, addendum of 2026-12-10).
       ...withFrom(pushFrom(pushLocale(d.locale), text, actor, image)),
+      ...workspaceOn(d),
       data,
       priority: row.waiting ? "high" : "default",
       // A device's notice has buttons on the lock screen (Stop; Allow once, Always, No), by its kind; a call that
@@ -825,11 +853,19 @@ export async function deliverPush(
     const results = await Promise.all(
       browsers.map(async (d): Promise<[string, WebPushResult]> => {
         const { title, body } = renderPush(pushLocale(d.locale), text);
+        // A browser's notification has a title and a text, nothing between them: the workspace ends the title.
+        const { workspace } = workspaceOn(d);
         const result = await web
           .send({
             endpoint: d.token,
             keys: d.webKeys as WebPushKeys,
-            payload: { title, body, tag: row.id, url: pushPagePath(row.orgId), data },
+            payload: {
+              title: workspace ? `${title} · ${workspace}` : title,
+              body,
+              tag: row.id,
+              url: pushPagePath(row.orgId),
+              data,
+            },
             ttlSeconds: ringLeft ?? WEB_PUSH_TTL_SECONDS,
             urgency: row.waiting ? "high" : "normal",
             topic: row.id.replace(/-/g, ""),

@@ -140,4 +140,26 @@ export const Stack: Story = {
     </AvatarStack>
   ),
 };
+/** Agents at work together (the working row): each in its tile and its aura, cut out past the light. */
+export const StackAtWork: Story = {
+  render: () => (
+    <AvatarStack framed>
+      <Avatar size="sm" kind="agent" name="Nina" running appearance={{ color: "teal", eyes: "round" }} />
+      <Avatar
+        size="sm"
+        kind="agent"
+        name="Theo"
+        running
+        appearance={{ color: "graphite", eyes: "round", accessory: "headphones" }}
+      />
+      <Avatar
+        size="sm"
+        kind="agent"
+        name="Maya"
+        running
+        appearance={{ color: "rose", eyes: "happy", accessory: "hat" }}
+      />
+    </AvatarStack>
+  ),
+};
 export const LongName: Story = { name: "Long name", args: { name: "Maximiliano Bartholomew Featherstonehaugh" } };

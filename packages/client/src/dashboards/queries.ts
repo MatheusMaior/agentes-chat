@@ -512,6 +512,20 @@ export function useRefreshWidget(orgId: string) {
   });
 }
 
+/** "Allow" on a failed widget: what its agent needs (`failure.allow`), then it is redone. */
+export function useAllowWidget(orgId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    meta: { silent: true },
+    mutationFn: ({ widgetId, keys }: { widgetId: string; keys: string[] }) =>
+      api.dashboards.allowWidget(orgId, widgetId, keys),
+    onSuccess: (widget) => cacheWidget(qc, orgId, widget),
+    // What it needs changed since it was read: the widget as it is now.
+    onError: (_e, { widgetId }) => void qc.invalidateQueries({ queryKey: keys.widget(orgId, widgetId) }),
+  });
+}
+
 /** Widgets this app started once their agent had an AI: each only once, so a status the server disagrees with can't loop. */
 const builtOnceAi = new Set<string>();
 

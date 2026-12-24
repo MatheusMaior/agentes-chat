@@ -62,7 +62,13 @@ type RecoveryDeps = { db: Database; pubsub?: PubSub; judge?: Judge | null };
  * `RUN_STALE_MS`) and recovers them. Called on boot and every minute.
  * - Running, between steps (no tool call cut in half): resumed in a new job
  *   from the saved transcript. A computer brain's turn is sent again as cut
- *   off, with what it was asked and the tools it already ran.
+ *   off, with what it was asked, the tools it already ran and the calls whose
+ *   outcome nobody recorded.
+ * - Running with a call begun after its last beat and not answered yet: left
+ *   to the next sweep. A computer brain's turn outlives its worker, and the web
+ *   process answers its calls. That includes a call the agent seems past: with
+ *   subagents it may still be carried out beside the others, and a turn sent
+ *   again meanwhile could do it twice. Past `RUN_STALE_MS` the wait ends.
  * - Running with a tool call cut in half (it may have had effects), or
  *   recovered too often: failed with "Interrupted by a server restart";
  *   what the agent wrote so far is posted (a routine's background run
@@ -106,18 +112,20 @@ export async function recoverStaleRuns(
     // One run that can't be recovered never holds back the others: the next sweep tries it again.
     try {
       const steps = await db
-        .select({ kind: agentRunSteps.kind, data: agentRunSteps.data })
+        .select({ kind: agentRunSteps.kind, data: agentRunSteps.data, at: agentRunSteps.createdAt })
         .from(agentRunSteps)
         .where(eq(agentRunSteps.runId, run.id))
         .orderBy(desc(agentRunSteps.seq))
         .limit(500);
       const recovered = steps.filter((s) => s.kind === "error" && s.data.reason === "recovered").length;
-      const results = new Set(steps.filter((s) => s.kind === "tool_result").map((s) => String(s.data.toolUseId)));
-      const cutTool = steps.some((s) => s.kind === "tool_call" && !results.has(String(s.data.toolUseId)));
+      const left = unansweredCalls(steps, thinksOnComputer(run));
       const beat = run.heartbeatAt ?? run.startedAt ?? run.updatedAt;
       const recent = now.getTime() - beat.getTime() < RESUME_MAX_AGE_MS;
-      if (!cutTool && recent && recovered < MAX_RECOVERIES && run.transcript) {
-        if (await resume(db, run, at, ranSinceLastCall(steps))) out.resumed.push(run.id);
+      const resumable = recent && recovered < MAX_RECOVERIES && run.transcript;
+      if (resumable && left.some((c) => c.at > cutoff)) continue;
+      if (resumable && left.every((c) => c.passed)) {
+        const unknown = [...new Set(left.map((c) => c.name))];
+        if (await resume(db, run, at, ranSinceLastCall(steps), unknown)) out.resumed.push(run.id);
       } else if (await failInterrupted(deps, run, at)) {
         out.failed.push(run.id);
       }
@@ -204,6 +212,41 @@ function ranSinceLastCall(steps: { kind: string; data: Record<string, unknown> }
   return [...new Set(names)];
 }
 
+type Step = { kind: string; data: Record<string, unknown>; at: Date };
+
+/** The errors a computer turn cut short leaves, sent again after: the run is past what it had open. */
+const TURN_CUT = new Set<unknown>(["brain_dropped", "usage_wait"]);
+
+/**
+ * The run's calls with no result (its steps, newest first). `passed`: its unfinished turn went past the call, which may
+ * or may not have taken effect. The others are what it was in the middle of.
+ *
+ * A finished turn is past all its calls. Within a computer brain's turn, parallel calls look alike in the steps: one
+ * left open with another's result after it may still be running. The agent is past a call only once it made another
+ * call after reading the result of one it began later. A model's own turn runs in the worker, so there only its end
+ * counts. A script's reads (`byScript`) are made inside a call that is still open: they prove nothing.
+ */
+function unansweredCalls(steps: Step[], onComputer: boolean) {
+  type Call = { name: string; at: Date; n: number; laterAnswered: boolean; passed: boolean };
+  const began = new Map<string, number>();
+  const calls = new Map<string, Call>();
+  for (const [n, s] of [...steps].reverse().entries()) {
+    const id = String(s.data.toolUseId);
+    // The turn finished, or an earlier sweep sent it again and told it of these calls.
+    if (s.kind === "model_call" || (s.kind === "error" && s.data.reason === "recovered")) calls.clear();
+    else if (s.kind === "error" && TURN_CUT.has(s.data.reason)) for (const c of calls.values()) c.passed = true;
+    else if (s.kind === "tool_call") {
+      if (onComputer && !s.data.byScript) for (const c of calls.values()) c.passed ||= c.laterAnswered;
+      began.set(id, n);
+      calls.set(id, { name: String(s.data.name), at: s.at, n, laterAnswered: false, passed: false });
+    } else if (s.kind === "tool_result") {
+      calls.delete(id);
+      if (!s.data.byScript) for (const c of calls.values()) c.laterAnswered ||= (began.get(id) ?? 0) > c.n;
+    }
+  }
+  return [...calls.values()];
+}
+
 /**
  * Takes a stale run for this sweep, in the caller's transaction: still running and its beat still old. One
  * statement, so another sweep, or a worker that picked the run up meanwhile (it beats first), keeps it instead.
@@ -223,11 +266,14 @@ async function claimStale(tx: Executor, runId: string, at: SweepTime) {
   return Boolean(claimed);
 }
 
+const outcomeUnknown = (names: string[]) =>
+  `Called in the turn that was cut, with no result recorded: ${names.join(", ")}. Each may or may not have taken effect: check before you call it again.`;
+
 /**
  * Hands the run to a new job: the executor continues from the transcript. False when the run was taken first
  * (`claimStale`).
  */
-async function resume(db: Database, run: AgentRun, at: SweepTime, ran: string[]) {
+async function resume(db: Database, run: AgentRun, at: SweepTime, ran: string[], unknown: string[]) {
   return db.transaction(async (tx) => {
     if (!(await claimStale(tx, run.id, at))) return false;
     // Handed to the dead turn at a tool boundary and never confirmed: read again by the run that goes on.
@@ -240,8 +286,9 @@ async function resume(db: Database, run: AgentRun, at: SweepTime, ran: string[])
       // would be done twice.
       const t = run.transcript as unknown as Transcript;
       const prev = t.interruptedTurn;
+      const asked = prev?.prompt ?? t.turnPrompt ?? (await getMessage(tx, run.orgId, run.triggerMessageId))?.body ?? "";
       const turn: Transcript["interruptedTurn"] = {
-        prompt: prev?.prompt ?? t.turnPrompt ?? (await getMessage(tx, run.orgId, run.triggerMessageId))?.body ?? "",
+        prompt: unknown.length > 0 ? `${asked}\n\n${outcomeUnknown(unknown)}` : asked,
         executed: [...new Set([...(prev?.executed ?? []), ...ran])],
         drops: prev?.drops ?? 0,
         ...(prev?.early ? { early: prev.early } : {}),

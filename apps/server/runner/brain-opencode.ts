@@ -23,6 +23,8 @@ import {
   CodexThreads,
   codexProfileOf,
   codexThreadKey,
+  SPOKEN_STOP_MS,
+  type SpokenAnswer,
 } from "./brain-codex";
 import { ConsoleDecoder } from "./console-text";
 import { RunnerError } from "./errors";
@@ -182,6 +184,8 @@ export function opencodeConfig(input: {
   profile: CommandProfile;
   /** A `chat` turn: `OPENCODE_CHAT_PERMISSION`. */
   chat?: boolean;
+  /** No tool at all. */
+  mute?: boolean;
   /**
    * The turn's model: a new session's, and the one that writes its title, as OpenCode otherwise picks a small model
    * of the same provider for that (github.com/anomalyco/opencode issue 56755, 2026-10), a call on a model nobody
@@ -194,7 +198,11 @@ export function opencodeConfig(input: {
   freeTier?: boolean;
 }): string {
   return JSON.stringify({
-    permission: input.chat ? OPENCODE_CHAT_PERMISSION : opencodePermissions(input.profile),
+    permission: input.mute
+      ? { "*": "deny" }
+      : input.chat
+        ? OPENCODE_CHAT_PERMISSION
+        : opencodePermissions(input.profile),
     ...(input.model ? { model: input.model, small_model: input.model } : {}),
     share: "disabled",
     autoupdate: false,
@@ -326,7 +334,7 @@ export class OpencodeTurnReader {
   private boundary = false;
   private afterTool = false;
 
-  constructor(private readonly opts: { chat?: boolean; redact?: (text: string) => string } = {}) {}
+  constructor(private readonly opts: { chat?: boolean; bridge?: boolean; redact?: (text: string) => string } = {}) {}
 
   private clean(text: string) {
     return this.opts.redact ? this.opts.redact(text) : text;
@@ -369,8 +377,9 @@ export class OpencodeTurnReader {
         this.running.add(id);
         this.answer = "";
         this.afterTool = true;
-        if (this.opts.chat && !name.startsWith(BRIDGE_PREFIX) && !this.breach) {
-          this.breach = `OpenCode called a tool of its own (${name}), so the turn stopped.`;
+        const ours = this.opts.bridge !== false && name.startsWith(BRIDGE_PREFIX);
+        if (this.opts.chat && !ours && !this.breach) {
+          this.breach = `OpenCode called a tool${this.opts.bridge === false ? "" : " of its own"} (${name}), so the turn stopped.`;
         }
         return [];
       }
@@ -465,6 +474,8 @@ export interface OpencodeTurnInput {
   freeTier?: boolean;
   /** Protocol 41: the team's right hand, OpenCode's tools all off, stopped at the first one it calls anyway. */
   chat?: boolean;
+  /** Said in a live call: no bridge, any tool at all stops it, and nothing of it is kept. */
+  spoken?: SpokenAnswer;
   /** The turn's agent (for `brain.steer`). */
   agentId?: string;
 }
@@ -589,6 +600,7 @@ export async function runOpencodeTurn(input: OpencodeTurnInput, opts: OpencodeTu
     config: opencodeConfig({
       profile: input.profile ?? "work",
       ...(input.chat ? { chat: true } : {}),
+      ...(input.spoken ? { mute: true } : {}),
       ...(input.model ? { model: input.model } : {}),
       key: Boolean(key),
       freeTier,
@@ -598,6 +610,8 @@ export async function runOpencodeTurn(input: OpencodeTurnInput, opts: OpencodeTu
     ...(input.chat ? { chat: true } : {}),
     platform,
   });
+  // OpenCode keeps every session in one database: this one's goes with the answer's folder.
+  if (input.spoken) env.OPENCODE_DB = path.join(input.spoken.dir, "opencode.db");
   // The agent's shell could print the key (its env, its file in the lent folder).
   const redact = key
     ? (text: string) => redactSecrets(opts.redact ? opts.redact(text) : text, [{ name: OPENCODE_KEY_ENV, value: key }])
@@ -631,7 +645,11 @@ export async function runOpencodeTurn(input: OpencodeTurnInput, opts: OpencodeTu
   child.stderr?.on("data", (c: Buffer) => {
     stderr = (stderr + stderrText.write(c)).slice(-2000);
   });
-  const reader = new OpencodeTurnReader({ ...(input.chat ? { chat: true } : {}), ...(redact ? { redact } : {}) });
+  const reader = new OpencodeTurnReader({
+    ...(input.chat ? { chat: true } : {}),
+    bridge: !input.spoken,
+    ...(redact ? { redact } : {}),
+  });
   const sessionKey = opencodeSessionKey(input.sessionId, input.account?.id, input.cwd);
   /** What the turn's callbacks change as it goes. */
   const s = {
@@ -708,7 +726,10 @@ export async function runOpencodeTurn(input: OpencodeTurnInput, opts: OpencodeTu
     s.stopping = why;
     if (s.sessionId) conn.notify("session/cancel", { sessionId: s.sessionId });
     // A tool of its own in a `chat` turn: no waiting for it to run.
-    s.killTimer = setTimeout(() => killTree(child, "SIGKILL"), why === "breach" ? 0 : STOP_WAIT_MS);
+    s.killTimer = setTimeout(
+      () => killTree(child, "SIGKILL"),
+      why === "breach" ? 0 : input.spoken ? SPOKEN_STOP_MS : STOP_WAIT_MS,
+    );
   }
   const onAbort = () => stop("canceled");
   if (opts.signal.aborted) onAbort();
@@ -775,6 +796,8 @@ export async function runOpencodeTurn(input: OpencodeTurnInput, opts: OpencodeTu
       runnerHome: opts.runnerHome,
     });
 
+    const mcpServers = input.spoken ? [] : [bridge];
+
     // A stored session is resumed; one OpenCode no longer has (or can't resume) starts over, with the context.
     const stored = opts.sessions.get(sessionKey);
     let opened: Record<string, unknown> | null = null;
@@ -786,7 +809,7 @@ export async function runOpencodeTurn(input: OpencodeTurnInput, opts: OpencodeTu
         conn.request<Record<string, unknown> | null>(resume, {
           sessionId: stored,
           cwd: input.cwd,
-          mcpServers: [bridge],
+          mcpServers,
         }),
       ).then(
         (r) => r ?? {},
@@ -802,9 +825,7 @@ export async function runOpencodeTurn(input: OpencodeTurnInput, opts: OpencodeTu
     } else if (stored) opts.sessions.delete(sessionKey);
     const fresh = !opened;
     if (fresh && !s.stopping) {
-      opened = await setup(
-        conn.request<Record<string, unknown> | null>("session/new", { cwd: input.cwd, mcpServers: [bridge] }),
-      );
+      opened = await setup(conn.request<Record<string, unknown> | null>("session/new", { cwd: input.cwd, mcpServers }));
       s.sessionId = str(opened?.sessionId) || null;
       if (!s.sessionId) throw new Error("OpenCode didn't start a session");
     }
@@ -928,6 +949,8 @@ export interface OpencodeBrainContext {
   /** In a worker, a key root keeps for all agents (protocol 104): what this turn gets (`AccountManager.grant`). */
   grant?: AccountGrant;
   spawn?: Spawn;
+  /** One answer in a live call: a `chat` turn in this folder, with no bridge. */
+  spoken?: SpokenAnswer;
 }
 
 const sessionStores = new Map<string, CodexThreads>();
@@ -946,7 +969,7 @@ export async function handleOpencodeBrainTurn(
   if (typeof req.session?.id !== "string" || !/^[a-zA-Z0-9-]{8,64}$/.test(req.session.id)) {
     throw new RunnerError("bad_request", "session.id is invalid");
   }
-  if (typeof req.mcp?.token !== "string" || !req.mcp.token)
+  if (!ctx.spoken && (typeof req.mcp?.token !== "string" || !req.mcp.token))
     throw new RunnerError("bad_request", "mcp.token is required");
   if (typeof req.model === "string" && req.model && !/^[\w.-]{1,40}\/[\w.:-]{1,79}$/.test(req.model)) {
     throw new RunnerError("bad_request", "model is provider/model");
@@ -956,7 +979,7 @@ export async function handleOpencodeBrainTurn(
     throw new RunnerError("bad_request", "OpenCode's free tier thinks only with OpenCode's own models");
   }
   const chat = req.permissions?.mode === "chat";
-  let cwd = ctx.folder;
+  let cwd = ctx.spoken?.cwd ?? ctx.folder;
   // A `chat` turn starts in the agent's own folder, whatever the request names.
   if (!chat && typeof req.cwd === "string" && req.cwd.trim() !== "") {
     const resolved = await resolveForAgent(ctx.folder, ctx.grants, req.cwd);
@@ -1003,6 +1026,7 @@ export async function handleOpencodeBrainTurn(
       profile: codexProfileOf(req),
       ...(freeTier ? { freeTier } : {}),
       ...(chat ? { chat } : {}),
+      ...(ctx.spoken ? { spoken: ctx.spoken } : {}),
       agentId: String(req.agent.id),
     },
     {

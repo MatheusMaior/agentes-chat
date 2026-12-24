@@ -477,6 +477,7 @@ describe("a finished work's anchor (ADR 0121, owner decisions)", () => {
     // On the server's own key it reads as ours, and it goes on all the same; an error of ours with no provider doesn't.
     expect(workContinuable(end({ errorCode: "run.our_error", errorParams: { provider: "Claude" } }))).toEqual({
       code: "run.our_error",
+      params: { provider: "Claude" },
       continuedRunId: null,
     });
     expect(workContinuable(end({ errorCode: "run.our_error" }))).toBeNull();

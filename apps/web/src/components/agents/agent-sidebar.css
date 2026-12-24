@@ -191,7 +191,7 @@ html:not([data-pointer]) .dm-side__way:focus-visible {
   text-wrap: balance;
 }
 .dm-side__cover-line {
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 600;
   line-height: 20px;
   color: var(--ink);
@@ -206,13 +206,13 @@ html:not([data-pointer]) .dm-side__way:focus-visible {
   display: flex;
   flex-direction: column;
   margin: var(--space-3) 0 0;
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
   color: var(--ink);
   overflow-wrap: anywhere;
 }
 .dm-side__sub {
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--muted);
 }

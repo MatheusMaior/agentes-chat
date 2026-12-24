@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { createFakeDatabaseDriver, DatabaseError } from "@agenteschat/adapters";
+import { createFakeDatabaseDriver, createFakeVoiceService, DatabaseError } from "@agenteschat/adapters";
 import {
   MACHINE_PROTOCOL_VERSION,
   type MachineRequest,
@@ -7,6 +7,7 @@ import {
   type ServerFrame,
 } from "@agenteschat/adapters/machine-protocol";
 import { eq, schema } from "@agenteschat/db";
+import { forgetVoiceConfig } from "@agenteschat/engine";
 import { PGlite } from "@electric-sql/pglite";
 import { callTool, connectApp } from "./ai-apps";
 import {
@@ -422,3 +423,61 @@ test("a member without the right gets the app's own refusal from each tool", asy
     expect(out.text).toBe(error.message);
   }
 }, 30_000);
+
+test("calendar events: made as a call, read, moved, answered and deleted as the person, who sees no one else's", async () => {
+  forgetVoiceConfig();
+  const { app, agentId, orgId } = await start({ voice: createFakeVoiceService() });
+  const bearer = app.access;
+  const channel = await callTool(t, bearer, "create_channel", { name: "weekly" });
+  const channelId = (channel.structuredContent as { channel_id?: string; id?: string }).id;
+  const fields = {
+    title: "Weekly",
+    start: "2030-01-07T13:00:00Z",
+    end: "2030-01-07T14:00:00Z",
+    channel_id: channelId,
+    call: true,
+    participants: [{ type: "agent", id: agentId }],
+    repeat: { freq: "weekly" },
+  };
+  expect((await act(bearer, "work", "event_create", fields)).text).toContain("idempotency_key");
+  const made = await act(bearer, "work", "event_create", fields, { idempotency_key: "weekly-1" });
+  expect(made.data).toMatchObject({ call: true, channelId });
+  const week = { from: "2030-01-13T00:00:00Z", to: "2030-01-20T00:00:00Z" };
+  const { events } = (await read(bearer, "calendar", week)).calendar;
+  expect(events).toHaveLength(1);
+  const one = { event_id: made.data.id, scope: "this", occurrence_start: events[0].occurrenceStart };
+  const moved = await act(bearer, "work", "event_update", {
+    ...one,
+    start: "2030-01-14T15:00:00Z",
+    end: "2030-01-14T16:00:00Z",
+  });
+  expect(moved.data).toMatchObject({ start: "2030-01-14T15:00:00.000Z", call: true });
+  const no = await act(bearer, "work", "event_respond", { event_id: made.data.id, answer: "declined" });
+  expect(no.data.rsvp).toContainEqual(expect.objectContaining({ type: "person", status: "declined" }));
+  expect((await act(bearer, "work", "event_delete", { event_id: made.data.id })).text).toContain("confirm: true");
+  expect((await act(bearer, "work", "event_delete", { event_id: made.data.id }, { confirm: true })).data.deleted).toBe(
+    true,
+  );
+  expect((await read(bearer, "calendar", week)).calendar.events).toEqual([]);
+  expect(await auditText(orgId)).toContain("calendar");
+
+  const stranger = await addPrivateEvent(orgId);
+  expect(JSON.stringify(await read(bearer, "calendar", week))).not.toContain("Board only");
+  expect((await act(bearer, "work", "event_respond", { event_id: stranger, answer: "accepted" })).ok).toBe(false);
+});
+
+/** An event of someone else's, in no channel. */
+async function addPrivateEvent(orgId: string) {
+  const [row] = await t.db
+    .insert(schema.calendarEvents)
+    .values({
+      orgId,
+      title: "Board only",
+      startAt: new Date("2030-01-14T13:00:00Z"),
+      endAt: new Date("2030-01-14T14:00:00Z"),
+      createdByType: "person",
+      createdById: "someone-else",
+    })
+    .returning();
+  return row?.id ?? "";
+}

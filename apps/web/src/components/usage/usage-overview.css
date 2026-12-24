@@ -1,10 +1,15 @@
 /*
- * Configurações › IA e uso › Uso (ADR 0296): the account and the period in a toolbar, then the answer (one account's
- * with its window's chart and its limits), then how much was used. Sections grouped by space; the charts' own lines
- * are the only lines.
+ * Configurações › IA e uso › Consumo (ADR 0296, addendum of 2026-12-23): the period, the account and the pictures in a
+ * toolbar, the answer in a line, then the period as one page: its number, its days across the whole width, who used it,
+ * its numbers, the week by hour and what the tokens were. Grouped by space, no drawn line. The page's ink is `--tone`: the one alone
+ * on it gives its colour.
  */
 .uso {
   --uso-ground: var(--bg);
+  /* The words' column, the same down the page. */
+  --uso-side: 264px;
+  --uso-gap: calc(var(--space-6) + var(--space-2));
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
@@ -17,65 +22,593 @@
   gap: 0;
   min-width: 0;
 }
-/*
- * The page's parts: the answer or an account's note, its limits, how much was used, what bills per use. The first
- * starts at the toolbar's 16, a note as the answer does (the kit's 12 over a note is for one under a list), each next
- * one a part's space below the one before, over the kit's space between two sections. Only a part before it makes that
- * space, so the kit's loading bar, laid over the top as the first child, moves nothing.
- */
-.uso .uso-body > :is(.uso-note, .uso-sec, .uso-more) {
-  margin-top: 0;
-}
-.uso .uso-body > :is(.uso-top, .uso-note, .uso-sec) ~ :is(.uso-sec, .uso-more) {
-  margin-top: var(--space-8);
+/* The kit's loading bar is the first child, laid over the top: only a part before it makes a part's space. */
+.uso-body > :is(.uso-status, .uso-block, .uso-page, .uso-none) ~ :is(.uso-block, .uso-page, .uso-none, .uso-more) {
+  margin-top: var(--space-6);
 }
 
-/* ---- the answer ---- */
-.uso-top {
+/* ---- the answer, in a line ---- */
+.uso-status {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  /* As tall as with its buttons, so an answer that gets one moves nothing. */
+  min-height: var(--control-h-sm);
   min-width: 0;
 }
-.uso-state {
-  margin: 0 0 var(--space-1);
-  font-size: var(--text-sm);
-  line-height: 20px;
+p.uso-status,
+.uso-status p {
+  margin: 0;
+  font-size: var(--text-md);
+  line-height: 22px;
+  color: var(--ink2);
+  text-wrap: pretty;
+}
+.uso-status b {
+  margin-inline-end: var(--space-1);
   font-weight: 600;
 }
-.uso-state[data-tone="warn"] {
-  color: var(--warn);
-}
-.uso-state[data-tone="ok"] {
+.uso-status b[data-tone="ok"] {
   color: var(--ok);
 }
-.uso-state[data-tone="danger"] {
+.uso-status b[data-tone="danger"] {
   color: var(--danger);
 }
-.uso-verdict {
-  margin: 0;
-  max-width: 760px;
-  font-size: var(--text-h2);
-  line-height: 28px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  text-wrap: balance;
+
+/* ---- the period ---- */
+.uso-page {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-6) * 2);
+  min-width: 0;
 }
-.uso-why {
-  margin: var(--space-1) 0 0;
-  max-width: 760px;
-  font-size: var(--text-base);
-  line-height: 22px;
+/* The number and, at the end of its line, what the chart is split by; then the days and who used them, edge to edge. */
+.uso-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--uso-side);
+  gap: var(--space-6) var(--uso-gap);
+}
+/* Centred on the line of what the number counts, the comparison's free under it. */
+.uso-main > .uso-by {
+  align-self: end;
+  margin-bottom: var(--space-4);
+}
+.uso-main > :is(.uso-days, .uso-who-used) {
+  grid-column: 1 / -1;
+}
+/* The comparison fits in it: the chart under it never moves. */
+.uso-say {
+  min-width: 0;
+  min-height: 120px;
+}
+.uso-say p {
+  margin: 0;
+  font-size: var(--text-md);
+  line-height: 20px;
+}
+.uso-say__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+.uso-say__of {
+  min-width: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.uso-say .uso-say__number {
+  margin: var(--space-1) 0 var(--space-2);
+  font-family: var(--font-dot);
+  font-size: calc(var(--text-h1) * 2);
+  font-size-adjust: none;
+  font-weight: 900;
+  line-height: 46px;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+  color: var(--tone);
+}
+/* The dot face's full stop is a cross, which reads as a plus: its middle dot, a single square, stands on the line. */
+.uso-say__point {
+  position: relative;
+  color: transparent;
+}
+.uso-say__point::after {
+  content: "·" / "";
+  position: absolute;
+  inset-inline-start: 0;
+  top: 0.3em;
+  line-height: normal;
+  color: var(--tone);
+}
+.uso-say .uso-say__unit {
+  font-weight: 600;
+}
+.uso-say__more {
+  margin: 0;
+  font-size: var(--text-md);
+  line-height: 20px;
   color: var(--muted);
   text-wrap: pretty;
 }
-/* "Conectar outra conta" and "Ver detalhes" (`ac-acts`), the second under the first on a narrow phone. */
-.uso-act {
-  flex-wrap: wrap;
-  row-gap: var(--space-2);
-  margin-top: var(--space-4);
+
+/* ---- the days ---- */
+.uso-days {
+  position: relative;
+  height: 340px;
+  min-width: 0;
+  outline: none;
+  touch-action: pan-y;
+  cursor: crosshair;
 }
-.uso-top .uso-burn {
-  margin-top: var(--space-8);
+html:not([data-pointer]) .uso-days:focus-visible {
+  border-radius: var(--radius-item);
+  box-shadow: var(--focus-ring);
+}
+.uso-days > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.uso-days__mark,
+.uso-days__name {
+  position: absolute;
+  font-size: var(--text-xs);
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--muted);
+  pointer-events: none;
+}
+.uso-days__mark {
+  right: 0;
+  transform: translateY(-50%);
+}
+.uso-days__name {
+  bottom: 0;
+  transform: translateX(-50%);
+}
+/* The first day's words start where the page's do. */
+.uso-days__name[data-first] {
+  left: 0;
+  transform: none;
+}
+.uso-days__name[data-on] {
+  color: var(--ink);
+  font-weight: 600;
+}
+/* Over the record day's column: who used it the most, centred on it, and its number after the face. */
+.uso-days__record {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  transform: translate(-12px, calc(-100% - 2px));
+  font-size: var(--text-sm);
+  line-height: 20px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.uso-days__record[data-side="start"] {
+  flex-direction: row-reverse;
+  transform: translate(calc(12px - 100%), calc(-100% - 2px));
+}
+.uso-days__record b {
+  font-weight: 600;
+}
+.uso-tip {
+  display: flex;
+  flex-direction: column;
+  text-align: start;
+}
+.uso-tip > b,
+.uso-tip > span {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.uso-tip > span {
+  font-weight: 500;
+}
+.uso-tip i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-cut);
+}
+.uso-tip em {
+  margin-inline-start: auto;
+  padding-inline-start: var(--space-4);
+  font-style: normal;
+}
+/* Under the point's reading, what its day (or week) added and by whom. */
+.uso-tip > .uso-tip__added {
+  margin-top: var(--space-1);
+}
+
+/* ---- who used it ---- */
+.uso-who-used {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.uso-cuts {
+  margin: 0 calc(var(--space-2) * -1);
+  padding: 0;
+  list-style: none;
+}
+.uso-cuts--all {
+  margin: 0;
+}
+.uso-cuts > li {
+  transition: opacity 0.15s;
+}
+.uso-cuts > li[data-dim] {
+  opacity: 0.5;
+}
+.uso-cut {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: var(--space-3);
+  width: 100%;
+  padding: var(--row-py) var(--space-2);
+  border-radius: var(--radius-item);
+  font-size: var(--text-md);
+  line-height: 20px;
+}
+.uso-cuts--all .uso-cut {
+  padding-inline: 0;
+}
+.uso-cuts > li[data-on] > .uso-cut {
+  background: var(--plate-soft);
+}
+.uso-cuts > li > .uso-cut[aria-pressed="true"] {
+  background: var(--plate);
+}
+html:not([data-pointer]) .uso-cut:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.uso-cut__lead {
+  grid-row: 1 / 3;
+  align-self: center;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+.uso-cut__name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+/* The others in one row have no second line: the name stands on the row's middle, as its numbers do. */
+.uso-cut:not(:has(> .uso-cut__sub)) > .uso-cut__name {
+  grid-row: 1 / 3;
+  align-self: center;
+}
+/* A name with no space (a model's raw id) is not words: it fills each line, never leaving its first part alone. */
+.uso-cut__name[data-raw] {
+  word-break: break-all;
+}
+.uso-cut__value,
+.uso-cut__share {
+  text-align: end;
+}
+.uso-cut__value {
+  font-weight: 600;
+}
+.uso-cut small {
+  font-size: var(--text-sm);
+  line-height: 18px;
+  color: var(--muted);
+}
+.uso-cut__tone {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-cut);
+}
+.uso-cut__share .uso-cut__tone {
+  margin-inline-end: var(--space-2);
+}
+/* Its part of the period, in the chart's squares: whole ones only, and one for any use at all. */
+.uso-cut__part {
+  display: none;
+}
+.uso-cut__part > i {
+  --across: repeating-linear-gradient(90deg, #000 0 4px, transparent 4px 5px);
+  --down: repeating-linear-gradient(#000 0 4px, transparent 4px 5px);
+  display: block;
+  width: var(--part);
+  min-width: 4px;
+  max-width: 100%;
+  height: 9px;
+  background: var(--color);
+  -webkit-mask: var(--across), var(--down);
+  -webkit-mask-composite: source-in;
+  mask: var(--across), var(--down);
+  mask-composite: intersect;
+}
+/* Asked for, not only declared over the width above: a value with a var() that a browser can't read drops both. */
+@supports (width: round(up, 1px, 1px)) {
+  .uso-cut__part > i {
+    width: calc(round(up, var(--part), 5px) - 1px);
+  }
+}
+@media (max-width: 640px) {
+  .uso-cut__name[data-raw="long"] {
+    grid-column: 2 / -1;
+  }
+  .uso-cut__name[data-raw="long"] ~ .uso-cut__value {
+    grid-area: 2 / 3;
+  }
+  .uso-cut__name[data-raw="long"] ~ .uso-cut__sub {
+    grid-area: 2 / 2;
+  }
+  .uso-cut__name[data-raw="long"] ~ .uso-cut__share {
+    grid-area: 3 / 3;
+  }
+}
+/* An account's tightest limit now: what is left of it, in the page's squares, and where the time left stands. */
+.uso-limit {
+  grid-column: 2 / -1;
+  display: grid;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+}
+.uso-limit__bar {
+  --cells: repeating-linear-gradient(90deg, #000 0 4px, transparent 4px 5px);
+  position: relative;
+  display: block;
+  height: 4px;
+}
+.uso-limit__bar::before,
+.uso-limit__bar > i {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--plate);
+  -webkit-mask: var(--cells);
+  mask: var(--cells);
+}
+.uso-limit__bar > i {
+  right: auto;
+  width: var(--left);
+  background: var(--ink);
+}
+.uso-limit__bar > b {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  transform: translateX(-1px);
+  background: var(--ink);
+  box-shadow: 0 0 0 2px var(--uso-ground);
+}
+.uso-limit:is([data-level="critical"], [data-level="limited"]) .uso-limit__bar > i {
+  background: var(--danger);
+}
+.uso-cut .uso-limit:is([data-level="critical"], [data-level="limited"]) small {
+  color: var(--danger);
+}
+/* With room, a row's words take the words' column, and its bar starts where the blocks' content does. */
+@container (min-width: 609px) {
+  .uso-cut {
+    grid-template-columns: 24px calc(var(--uso-side) - 24px - var(--space-3)) minmax(0, 1fr) minmax(72px, auto);
+  }
+  .uso-cut :is(.uso-cut__value, .uso-cut__share) {
+    grid-column: 4;
+  }
+  .uso-cut :is(.uso-cut__part, .uso-limit) {
+    display: grid;
+    grid-area: 1 / 3 / 3 / 4;
+    align-self: center;
+    margin: 0 var(--space-3) 0 calc(var(--uso-gap) - var(--space-3));
+  }
+  /* The bar already says its colour. */
+  .uso-cut__part ~ .uso-cut__share > .uso-cut__tone {
+    display: none;
+  }
+}
+/* Keep the search field still as results change. On a wide screen the dialog is at most as tall as it is wide. */
+.uso-searchable {
+  height: min(80dvh, var(--dialog-md));
+}
+
+/* ---- its numbers ---- */
+.uso-facts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-4);
+  margin: 0;
+}
+.uso-facts > div {
+  min-width: 0;
+}
+.uso-facts dt,
+.uso-facts .uso-facts__more {
+  font-size: var(--text-sm);
+  line-height: 18px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.uso-facts dd {
+  margin: 0;
+  font-size: var(--text-lg);
+  line-height: 24px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* ---- a heading and what it tells of ---- */
+.uso-block {
+  display: grid;
+  grid-template-columns: var(--uso-side) minmax(0, 1fr);
+  gap: var(--space-4) var(--uso-gap);
+  min-width: 0;
+}
+.uso-block__head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.uso-block__head h3 {
+  margin: 0;
+  font-size: var(--text-md);
+  line-height: 20px;
+  font-weight: 600;
+}
+.uso-block__head > p {
+  margin: 0;
+  font-size: var(--text-md);
+  line-height: 20px;
+  color: var(--muted);
+  text-wrap: pretty;
+}
+.uso-block__head > :not(h3, p) {
+  margin-top: var(--space-3);
+}
+.uso-block__body {
+  min-width: 0;
+}
+
+/* the week by hour */
+.uso-week {
+  position: relative;
+  display: grid;
+}
+.uso-week__row {
+  display: grid;
+  grid-template-columns: 40px repeat(24, minmax(0, 1fr));
+  align-items: center;
+  min-height: 22px;
+}
+.uso-week__day,
+.uso-week__hours > span {
+  font-size: var(--text-xs);
+  line-height: 16px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+/* Each hour keeps 3px free of the next one, down and across. */
+.uso-week__row > i {
+  width: calc(100% - 3px);
+  height: 19px;
+  background: color-mix(in srgb, var(--tone) calc(var(--k) * 100%), var(--uso-ground));
+}
+.uso-week__row > i:hover {
+  outline: 1px solid var(--ink);
+}
+.uso-week__hours > span + span {
+  grid-column: span 6;
+}
+
+/* what the tokens were */
+.uso-kinds__bar {
+  --across: repeating-linear-gradient(90deg, #000 0 4px, transparent 4px 5px);
+  --down: repeating-linear-gradient(#000 0 4px, transparent 4px 5px);
+  display: flex;
+  gap: var(--space-1);
+  height: 14px;
+}
+.uso-kinds__bar > i {
+  flex: 1 1 0;
+  min-width: 4px;
+  -webkit-mask: var(--across), var(--down);
+  -webkit-mask-composite: source-in;
+  mask: var(--across), var(--down);
+  mask-composite: intersect;
+}
+.uso-kinds__bar > i,
+.uso-kinds dt > i {
+  background: color-mix(in srgb, var(--tone) calc(var(--k) * 100%), var(--uso-ground));
+}
+.uso-kinds {
+  display: grid;
+  /* As wide as their words, so none breaks in two. */
+  grid-template-columns: repeat(4, auto);
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-4);
+  margin: var(--space-4) 0 0;
+}
+/* The numbers on one line, also under a name that takes two. */
+.uso-kinds > div {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-width: 0;
+}
+.uso-kinds dt {
+  font-size: var(--text-sm);
+  line-height: 18px;
+  color: var(--muted);
+}
+.uso-kinds dt > i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-inline-end: var(--space-2);
+  border-radius: var(--radius-cut);
+}
+.uso-kinds dd {
+  margin: 0;
+  font-size: var(--text-md);
+  line-height: 20px;
+  font-weight: 600;
+}
+
+/* A block's words over its content. */
+@container (max-width: 700px) {
+  .uso-block {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* A phone's width: the number, the days, then the choice right over the list it changes. */
+@container (max-width: 608px) {
+  .uso-page {
+    gap: var(--space-8);
+  }
+  .uso-main {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-4);
+  }
+  .uso-main > .uso-days {
+    height: 268px;
+  }
+  .uso-main > .uso-by {
+    order: 1;
+    margin-bottom: 0;
+  }
+  .uso-main > .uso-who-used {
+    order: 2;
+  }
+  .uso-facts,
+  .uso-kinds {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--space-4);
+  }
+  .uso-week__row {
+    grid-template-columns: 32px repeat(24, minmax(0, 1fr));
+  }
+  .uso-week__row > i {
+    width: calc(100% - 2px);
+  }
+  .uso-week__row > i {
+    height: 13px;
+  }
+}
+
+/* ---- a period without use ---- */
+.uso-none {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  min-width: 0;
 }
 
 /* ---- the window's chart ---- */
@@ -284,21 +817,13 @@
   color: var(--muted);
 }
 
-/* ---- every account by its share of the period ---- */
-.uso-accounts {
-  margin-top: var(--space-6);
-}
-/* The chart's tone and the account's logo, on the name's line, as the lists below lead theirs. */
+/* ---- every account, in its dialog ---- */
+/* The account's logo, on the name's line. */
 .uso-acc__lead {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
   color: var(--muted);
-}
-.uso-acc__lead i {
-  width: 10px;
-  height: 10px;
-  border-radius: var(--radius-cut);
 }
 /* Where it stands now, in its bar's colours: amber near the limit, red at it. A block of its own, so its last line
    never holds one word alone ("min", "mês") on a phone. */
@@ -324,353 +849,6 @@
   line-height: 18px;
   color: var(--muted);
   text-wrap: pretty;
-}
-
-/* ---- how much was used ---- */
-.uso-total {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-.uso-total__value {
-  margin: 0;
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  column-gap: var(--space-2);
-  font-size: var(--text-display);
-  line-height: 40px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-}
-.uso-total__value small {
-  font-size: var(--text-base);
-  line-height: 22px;
-  font-weight: 500;
-  letter-spacing: 0;
-  color: var(--muted);
-}
-.uso-total__line {
-  margin: 0;
-  font-size: var(--text-md);
-  line-height: 22px;
-  color: var(--ink2);
-}
-.uso-chart {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  margin-top: var(--space-2);
-}
-.uso-chart__note {
-  display: inline-flex;
-  align-items: center;
-  align-self: flex-end;
-  gap: var(--space-2);
-  margin: 0;
-  font-size: var(--text-xs);
-  line-height: 16px;
-  color: var(--faint);
-}
-
-/* the days */
-.uso-days {
-  position: relative;
-}
-.uso-days__plot {
-  position: relative;
-  margin-top: var(--space-3);
-}
-/* The plot's floor, the zero of its lines. */
-.uso-days__plot::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 1px;
-  background: var(--line);
-}
-.uso-days__grid,
-.uso-days__avg {
-  position: absolute;
-  left: 0;
-  right: 0;
-  height: 0;
-  border-top: 1px dashed var(--line);
-  pointer-events: none;
-}
-.uso-days__grid:first-child {
-  border-top: 0;
-}
-.uso-days__grid small,
-.uso-days__avg small {
-  position: absolute;
-  right: 0;
-  bottom: 3px;
-  padding-left: var(--space-2);
-  font-size: var(--text-xs);
-  line-height: 14px;
-  color: var(--faint);
-  background: var(--uso-ground);
-}
-.uso-days__avg {
-  z-index: 1;
-  border-top: 1px dashed color-mix(in srgb, var(--ink) 45%, transparent);
-}
-.uso-days__avg small {
-  color: var(--ink2);
-}
-/* One band per day; each column takes most of its band, so the room between them grows and shrinks with the width. */
-.uso-days__cols,
-.uso-days__axis {
-  display: grid;
-  grid-template-columns: repeat(var(--days, 31), minmax(0, 1fr));
-}
-.uso-days__cols {
-  position: absolute;
-  inset: 0;
-  align-items: end;
-}
-.uso-days__col {
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  height: 100%;
-  transition: opacity 0.15s;
-}
-.uso-days__col[data-dim] {
-  opacity: 0.45;
-}
-.uso-days__stack {
-  display: flex;
-  flex-direction: column-reverse;
-  width: 76%;
-  max-width: 40px;
-  border-radius: 3px 3px 0 0;
-  overflow: hidden;
-}
-/* The usage chart's stripes: a row of the color, a lighter row. */
-.uso-days__stack > i {
-  flex: none;
-  display: block;
-  background: repeating-linear-gradient(
-    180deg,
-    var(--c) 0 2px,
-    color-mix(in srgb, var(--c) 60%, var(--raised)) 2px 3px
-  );
-  transition: opacity 0.15s;
-}
-/* A hair of the ground between one model and the next. */
-.uso-days__stack > i + i {
-  border-bottom: 1px solid var(--uso-ground);
-}
-.uso-days__stack > i[data-dim] {
-  opacity: 0.18;
-}
-/* Today is still going: lighter rows, so it never reads as a slow day. */
-.uso-days__col[data-today] .uso-days__stack > i {
-  background: repeating-linear-gradient(
-    180deg,
-    var(--c) 0 1px,
-    color-mix(in srgb, var(--c) 30%, var(--raised)) 1px 3px
-  );
-}
-/* Days ahead: dots up to where today's pace takes them. */
-.uso-days__ghost,
-.uso-dots {
-  --dot: color-mix(in srgb, var(--line-strong) 38%, transparent);
-  background-image: radial-gradient(circle, var(--dot) 0.75px, transparent 0.9px);
-  background-size: 3px 3px;
-}
-.uso-days__ghost {
-  width: 76%;
-  max-width: 40px;
-  border-radius: 3px 3px 0 0;
-}
-.uso-dots {
-  display: inline-block;
-  width: 9px;
-  height: 9px;
-  border-radius: var(--radius-cut);
-}
-.uso-days__axis {
-  padding-top: var(--space-2);
-}
-.uso-days__axis span {
-  overflow: visible;
-  white-space: nowrap;
-  text-align: center;
-  font-size: var(--text-xs);
-  line-height: 16px;
-  color: var(--faint);
-}
-.uso-days__axis span:first-child {
-  text-align: left;
-}
-.uso-days__axis span[data-today] {
-  color: var(--ink);
-}
-.uso-tip {
-  display: flex;
-  flex-direction: column;
-}
-.uso-tip > span {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  font-weight: 500;
-  opacity: 0.85;
-}
-.uso-tip i {
-  width: 8px;
-  height: 8px;
-  border-radius: var(--radius-cut);
-}
-/* Under the point's reading, what its day (or week) added and by whom. */
-.uso-tip > .uso-tip__added {
-  margin-top: var(--space-1);
-  opacity: 1;
-}
-
-/* the parts: by model (the chart's legend) and by agent, side by side */
-.uso-lists {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--form-gap);
-  margin-top: var(--space-6);
-}
-.uso-list:only-child {
-  grid-column: 1 / -1;
-}
-/* Keep the search field still as results change. On a wide screen the dialog is at most as tall as it is wide. */
-.uso-searchable {
-  height: min(80dvh, var(--dialog-md));
-}
-/* Share row heights across the two cards, even when a name wraps on just one side. */
-@media (min-width: 761px) {
-  .uso-lists {
-    grid-template-rows: auto repeat(var(--uso-rows), auto);
-  }
-  .uso-lists > .uso-list {
-    grid-row: 1 / -1;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: subgrid;
-  }
-  .uso-list > .uso-parts {
-    grid-row: 2 / -1;
-    grid-template-rows: subgrid;
-  }
-}
-/*
- * A row: its bar the list's full width, the lead, the name and the tokens inside it, its share in its tone from the
- * start; under it at the end, the share and the cost in words. Rows apart by space.
- */
-.uso-parts {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  row-gap: var(--space-3);
-}
-.uso-parts li {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
-  transition: opacity 0.15s;
-}
-.uso-parts li[data-dim] {
-  opacity: 0.4;
-}
-/*
- * The lead and the name are one line of words: a name too long for the bar (a model's raw id) goes on under the lead,
- * across the bar's whole width, never leaving the lead alone on a line or in a column of its own. The lead is one
- * line tall at the first line's top, its middle on that line's capitals (as an `.ac-iconline` lead's).
- */
-.uso-parts__line {
-  min-width: 0;
-}
-.uso-parts__lead {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  /* Browsers without the lh unit: the bar's 20px line. */
-  height: 20px;
-  margin-inline-end: var(--space-2);
-  vertical-align: top;
-  translate: 0 calc(var(--cap-mid) * -1);
-}
-/* Behind @supports, as `.ac-iconline`'s lead: where lh is unknown, the px line above stays. */
-@supports (top: 1lh) {
-  .uso-parts__lead {
-    height: 1lh;
-  }
-}
-.uso-parts__lead i {
-  width: 10px;
-  height: 10px;
-  border-radius: var(--radius-cut);
-}
-.uso-parts__name {
-  overflow-wrap: anywhere;
-}
-/* A name with no space (a model's raw id) is not words: it fills each line, never leaving its first part alone. */
-.uso-parts__name[data-raw] {
-  word-break: break-all;
-}
-.uso-parts small {
-  align-self: flex-end;
-  font-size: var(--text-sm);
-  line-height: 18px;
-  color: var(--muted);
-  text-align: right;
-}
-
-/* the period's tokens by kind */
-.uso-kinds {
-  margin: var(--space-6) 0 0;
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--space-4);
-}
-.uso-kinds > div {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-.uso-kinds dt {
-  font-size: var(--text-sm);
-  line-height: 18px;
-  color: var(--muted);
-}
-.uso-kinds dd {
-  margin: 0;
-  font-size: var(--text-h2);
-  line-height: 28px;
-  font-weight: 600;
-}
-.uso-kinds dd.uso-kinds__hint {
-  font-size: var(--text-xs);
-  line-height: 16px;
-  font-weight: 400;
-  color: var(--faint);
-}
-
-@media (max-width: 760px) {
-  .uso-lists {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .uso-kinds {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    row-gap: var(--space-4);
-  }
-  .uso-days__stack,
-  .uso-days__ghost {
-    width: 80%;
-  }
 }
 
 /* What bills per use (the API per agent, the default budget) and Composio's calls, under the overview. */

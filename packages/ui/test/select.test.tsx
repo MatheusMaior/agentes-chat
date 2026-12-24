@@ -153,7 +153,7 @@ describe("Select", () => {
 
   test("a searchable select's trigger shows the chosen face too, as a select's does", () => {
     const faces = [{ value: "ada", label: "Ada", leading: <span className="ac-avatar">A</span> }];
-    const labels = { search: "Buscar", searchPlaceholder: "Buscar", noResults: "Nada", list: "Pessoas" };
+    const labels = { search: "Buscar", searchPlaceholder: "Buscar", list: "Pessoas" };
     render(
       <SearchSelect<string> aria-label="Quem" value="ada" onValueChange={() => {}} options={faces} labels={labels} />,
     );

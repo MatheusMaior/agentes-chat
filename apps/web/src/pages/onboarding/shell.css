@@ -192,7 +192,7 @@ html:not([data-pointer]) .onbw__me:focus-visible {
   background: var(--raised);
   box-shadow: 0 10px 30px -10px rgb(0 0 0 / 0.5);
   color: var(--ink);
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   line-height: 1.38;
   text-wrap: pretty;
   overflow-wrap: anywhere;
@@ -224,7 +224,7 @@ html:not([data-pointer]) .onbw__me:focus-visible {
   border-radius: var(--radius-section);
   background: var(--surface-raised);
   box-shadow: var(--e2);
-  font-size: 15px;
+  font-size: var(--text-base);
   line-height: 22px;
 }
 /* A header of its own reaches the box's edges: the sky or the apps, the words under it. */
@@ -243,7 +243,7 @@ html:not([data-pointer]) .onbw__me:focus-visible {
 }
 .onbx__eyebrow {
   margin: 0 0 2px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   font-weight: 550;
   color: var(--faint);
@@ -261,7 +261,7 @@ html:not([data-pointer]) .onbw__me:focus-visible {
 .onbx__lead {
   margin: 0;
   color: var(--muted);
-  font-size: 15px;
+  font-size: var(--text-base);
   line-height: 22px;
   text-wrap: pretty;
 }
@@ -314,7 +314,7 @@ html:not([data-pointer]) .onbw__me:focus-visible {
   background: transparent;
   color: var(--muted);
   font: inherit;
-  font-size: 15px;
+  font-size: var(--text-base);
   cursor: pointer;
 }
 .onbx__back:hover:not(:disabled) {
@@ -344,7 +344,7 @@ html:not([data-pointer]) .onbx__back:focus-visible {
   align-items: flex-start;
   gap: var(--space-2);
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
 }
 /* With an icon the note is an .ac-iconline: the icon on its first line's capitals. */
@@ -359,7 +359,7 @@ html:not([data-pointer]) .onbx__back:focus-visible {
   min-width: 0;
   margin: 0;
   color: var(--faint);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
 }
 .onb-usage .ac-link:where(:not(:disabled)) {
@@ -412,12 +412,12 @@ html:not([data-pointer]) .onbx__back:focus-visible {
   gap: 2px;
 }
 .onb-pick__title {
-  font-size: 16px;
+  font-size: var(--text-lg);
   line-height: 22px;
   font-weight: 600;
 }
 .onb-pick__desc {
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
   color: var(--muted);
   text-wrap: pretty;
@@ -486,7 +486,7 @@ html:not([data-pointer]) .onbx__back:focus-visible {
 /* On a phone the agent and the person stand in the sky's middle, the bubble rising from the agent towards its right
    edge: it takes the room from there to that edge (half the screen and a little, the pair being centred), never past
    the sky. */
-@media (max-width: 560px) {
+@media (max-width: 640px) {
   .onbw__say.onb-photo__say {
     max-width: min(240px, calc(50vw + 8px));
   }
@@ -628,7 +628,7 @@ html:not([data-pointer]) .onbx__back:focus-visible {
 }
 
 /* ---------- a phone: the same box at full width, 16px from the edges ---------- */
-@media (max-width: 560px) {
+@media (max-width: 640px) {
   .onbw__top {
     height: calc(52px + env(safe-area-inset-top, 0px));
     padding: env(safe-area-inset-top, 0px) 16px 0;
@@ -662,13 +662,12 @@ html:not([data-pointer]) .onbx__back:focus-visible {
   }
   .onbw__say {
     max-width: 210px;
-    font-size: 13px;
   }
   .onbx__lede {
     padding-top: 24px;
   }
   .onbx__title {
-    font-size: 21px;
+    font-size: var(--text-h2);
     line-height: 27px;
   }
   /* The way back as a square beside the buttons, which share the rest of the row. */

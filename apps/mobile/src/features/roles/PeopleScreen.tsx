@@ -324,7 +324,7 @@ function NoMatch({ q, clear }: { q: string; clear: () => void }) {
   const { t } = useTranslation();
   return (
     <>
-      <GroupedFooter>{t("rolesPage.holders.noMatch", { q })}</GroupedFooter>
+      <GroupedFooter>{t("common.noMatch", { q })}</GroupedFooter>
       <GroupedList>
         <GroupedRow icon="x" label={t("filters.clearSearch")} onPress={clear} />
       </GroupedList>

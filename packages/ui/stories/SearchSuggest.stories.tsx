@@ -72,7 +72,7 @@ const meta = {
   // As wide as the app store's list of categories, with the room its suggestions float in.
   decorators: [
     (Story) => (
-      <div style={{ width: 200, minHeight: 420, marginRight: 200 }}>
+      <div style={{ width: 200, minHeight: 420, marginRight: "clamp(0px, 100vw - 280px, 200px)" }}>
         <Story />
       </div>
     ),

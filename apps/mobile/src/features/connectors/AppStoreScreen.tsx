@@ -193,7 +193,7 @@ function Store({ personal: asked, fromApps }: { personal: boolean | undefined; f
           {results.length === 0 ? (
             address ? null : (
               <NoResults
-                title={t("mobile.connectors.noResults")}
+                title={t("common.noMatch", { q: q.trim() })}
                 label={mayAdd ? t("connectors.otherConnect") : t("filters.clearSearch")}
                 onPress={mayAdd ? openAddress : () => setQ("")}
               />

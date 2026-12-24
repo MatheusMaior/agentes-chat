@@ -126,7 +126,7 @@ export function WikiTrashScreen() {
     Alert.alert(t("wiki.trash.emptyTitle", { count: ids ? ids.length : pages.length }), t("wiki.trash.emptyText"), [
       { text: t("common.cancel"), style: "cancel" },
       {
-        text: ids ? t("wiki.trash.purge") : t("wiki.trash.empty"),
+        text: ids ? t("drive.purge") : t("wiki.trash.empty"),
         style: "destructive",
         onPress: () =>
           bulk.mutate(
@@ -151,7 +151,7 @@ export function WikiTrashScreen() {
           foldSide && padPastFold(foldSide, 16),
         ]}
       >
-        <Button variant="secondary" label={t("wiki.trash.purge")} disabled={busy} onPress={() => purge([...picked])} />
+        <Button variant="secondary" label={t("drive.purge")} disabled={busy} onPress={() => purge([...picked])} />
         <View style={styles.grow}>
           <Button
             variant="primary"

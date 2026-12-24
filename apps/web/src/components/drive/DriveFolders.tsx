@@ -207,7 +207,7 @@ function MoveDialog({
             searchPlaceholder={t("drive.moveSearch")}
             search={folders.length > 8}
             isEmpty={options.length === 0}
-            emptyText={t("drive.moveEmpty", { q: q.trim() })}
+            emptyText={t("common.noMatch", { q: q.trim() })}
           >
             <OptionList
               layout="list"

@@ -443,6 +443,45 @@ describe("an action approved ahead", () => {
     expect(mcp.calls).toEqual([]);
   });
 
+  test("the same action isn't set twice: it is moved with replaces, or set again only when wanted at both times", async () => {
+    f = await setup();
+    const { gateway } = await world(f);
+    const { approval } = await prepared(gateway);
+    const again = async (more: Record<string, unknown>) =>
+      invoke(gateway, await personRun(f), "schedule_action", {
+        tool: EXEC,
+        arguments: post("Lançamos hoje!"),
+        when: new Date(Date.now() + 5 * 3600_000).toISOString(),
+        title: "Post de lançamento no LinkedIn",
+        why: WHY,
+        ...more,
+      });
+    const twice = answered(await again({}));
+    expect(twice.isError).toBe(true);
+    expect(twice.content).toContain(`pass replaces: ${approval.id}`);
+    expect(await f.db.select().from(schema.approvals)).toHaveLength(1);
+    expect(await f.db.select().from(schema.routines)).toHaveLength(1);
+
+    const moved = asked(await again({ replaces: approval.id }));
+    expect((await approvalRow(approval.id))?.status).toBe("canceled");
+    asked(await again({ again: true }));
+    expect((await approvalRow(moved.id))?.status).toBe("pending");
+  });
+
+  test("an approved one whose time passed without it: whoever asked for it is told once", async () => {
+    f = await setup();
+    const { gateway } = await world(f);
+    const told = async () =>
+      (await f.db.select().from(schema.notifications)).filter((n) => n.kind === "routine_failed");
+    const { approval, runAt } = await prepared(gateway);
+    await decide(approval.id, "approve");
+    const after = new Date(runAt.getTime() + AHEAD_GRACE_MS + 60_000);
+    await expireApprovals({ db: f.db, pubsub: f.pubsub }, after);
+    await expireApprovals({ db: f.db, pubsub: f.pubsub }, after);
+    expect((await approvalRow(approval.id))?.status).toBe("expired");
+    expect(await told()).toMatchObject([{ userId: f.owner.id, latest: { reason: "ahead_lapsed" } }]);
+  });
+
   test("a denied one never runs: its one-off stops, and its run is refused without a new card", async () => {
     f = await setup();
     const { mcp, gateway } = await world(f);

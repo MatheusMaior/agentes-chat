@@ -1,3 +1,4 @@
+import { callSeats } from "@agenteschat/client/lib/call-seat";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, Pressable, StyleSheet, View } from "react-native";
@@ -6,9 +7,9 @@ import { router } from "@/ui/navigation";
 import { SPACE } from "@/ui/rhythm";
 import { rippleOf } from "@/ui/ripple";
 import { AgentFace } from "../shared/Face";
-import { useDirectory } from "../shared/hooks";
+import { useDirectory, useMeId } from "../shared/hooks";
 import { useCallPlace } from "./entry";
-import { callClock, callDropWords, identityOf } from "./logic";
+import { callClock, callDropWords, identityOf, roomIdentities } from "./logic";
 import { useCall } from "./queries";
 import { RecordingDotSaid } from "./RecordingMark";
 import { isCapturing, liveRecordingOf } from "./recording";
@@ -31,7 +32,7 @@ export function CallLine({ session, inline = false }: { session: CallSession; in
   const { t } = useTranslation();
   const { colors } = useTheme();
   const dir = useDirectory();
-  const place = useCallPlace(session.channelId);
+  const place = useCallPlace(session.channelId, session.guest);
   const [, tick] = useState(0);
   useEffect(() => {
     const timer = setInterval(() => tick((n) => n + 1), 1000);
@@ -42,9 +43,15 @@ export function CallLine({ session, inline = false }: { session: CallSession; in
   const agentId = who?.kind === "agent" ? who.id : null;
   // A dropped call says so in place of its clock: the line never looks like a call going on as usual.
   const drop = callDropWords(session.status);
-  const clock = drop ? t(drop) : callClock(Date.now() - session.startedAt);
-  const recording = isCapturing(liveRecordingOf(useCall(session.callId).data));
-  const line =
+  const call = useCall(session.callId).data;
+  const line = callSeats(call, roomIdentities(session.members), useMeId() ?? "");
+  const clock = drop
+    ? t(drop)
+    : line.ringing
+      ? t("call.ringing")
+      : callClock(Date.now() - (line.since ? Date.parse(line.since) : session.startedAt));
+  const recording = isCapturing(liveRecordingOf(call));
+  const words =
     who && session.status === "connected"
       ? t("mobile.phoneCall.speaking", { name: dir.nameOf({ type: who.kind, id: who.id }) })
       : clock;
@@ -65,7 +72,7 @@ export function CallLine({ session, inline = false }: { session: CallSession; in
           </Text>
         ) : (
           <Text variant="subhead" numberOfLines={1}>
-            {`${place} · ${line}`}
+            {`${place} · ${words}`}
           </Text>
         )}
       </View>

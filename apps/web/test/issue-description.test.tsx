@@ -79,4 +79,25 @@ describe("a task's description, as a short page", () => {
     // The blocks nobody touched go back as they were written.
     expect(saved.slice(saved.indexOf("# Design"))).toBe(DESCRIPTION.slice(DESCRIPTION.indexOf("# Design")));
   });
+
+  test("a save the server refuses opens the editor again with what was typed; the next one keeps it", async () => {
+    const { api, issue } = await opened();
+    const update = api.issues.update;
+    api.issues.update = async () => {
+      throw new Error("offline");
+    };
+    await act(async () => fireEvent.click(document.querySelector(".issue-description p") as HTMLElement));
+    await settle(2);
+    const editor = () => document.querySelector('[role="textbox"][aria-label="Descrição"]') as HTMLElement;
+    (editor().querySelector("p") as HTMLElement).append(" Due Friday.");
+    await act(async () => fireEvent.keyDown(editor(), { key: "Escape" }));
+    await settle(5);
+    expect(editor()?.querySelector("p")?.textContent).toBe("Plan for the spring newsletter. Due Friday.");
+
+    api.issues.update = update;
+    await act(async () => fireEvent.keyDown(editor(), { key: "Escape" }));
+    await settle(5);
+    expect(editor()).toBeNull();
+    expect((await api.issues.get(ORG_ID, issue.number)).description).toContain("Due Friday.");
+  });
 });

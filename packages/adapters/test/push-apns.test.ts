@@ -120,6 +120,11 @@ describe("APNs request", () => {
     expect(apnsRequest(msg(1), APP, now).body).not.toHaveProperty("from");
   });
 
+  test("the workspace's name is the alert's subtitle, under the title", () => {
+    const { aps } = apnsRequest(msg(1, { workspace: "Acme" }), APP).body;
+    expect(aps.alert).toEqual({ title: "Dev", subtitle: "Acme", body: "Tudo certo?" });
+  });
+
   test("the shapes of a device token and of an app's id", () => {
     expect(APNS_PUSH_TOKEN.test(token(1))).toBe(true);
     expect(APNS_PUSH_TOKEN.test("ABCDEF".repeat(11))).toBe(true);

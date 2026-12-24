@@ -795,7 +795,9 @@ describe("the talk line before the reply that asked (ConsultPairRow)", () => {
     };
     await open(reachOf(ATLAS_ID, "atlas"));
     const reach = () => screen().getByRole("group", { name: "Quem a mensagem não chamou direto" });
-    expect(within(reach()).getByRole("button", { name: "Adicionar ao canal" }).className).toBe("ac-eventpill__action");
+    expect(within(reach()).getByRole("button", { name: "Adicionar ao canal" }).className).toContain(
+      "ac-eventpill__action",
+    );
     cleanup();
     await open(reachOf(LODI_ID, "lodi"));
     expect(reach().querySelector(".talk-line")).toBeTruthy();

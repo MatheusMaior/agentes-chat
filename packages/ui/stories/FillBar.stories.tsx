@@ -56,7 +56,7 @@ export const LongName: Story = {
   name: "A name that wraps",
   decorators: [
     (Story) => (
-      <div style={{ width: 280 }}>
+      <div style={{ width: 280, maxWidth: "100%" }}>
         <Story />
       </div>
     ),
@@ -123,7 +123,7 @@ export const Wrapping: Story = {
   name: "Many windows on a phone, one under the other",
   decorators: [
     (Story) => (
-      <div style={{ width: 320 }}>
+      <div style={{ width: 320, maxWidth: "100%" }}>
         <Story />
       </div>
     ),

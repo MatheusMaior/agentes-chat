@@ -279,7 +279,7 @@ describe("Tarefas' list as a table", () => {
 
 describe("the table's CSS", () => {
   test("every column of the table has a track of its own width", () => {
-    const css = atRule(read("apps/web/src/pages/issues.css"), "@media (min-width: 721px)");
+    const css = atRule(read("apps/web/src/pages/issues.css"), "@media (min-width: 761px)");
     const grid = declarations(css, ".issue-table").findLast(([p]) => p === "grid-template-columns")?.[1] ?? "";
     for (const column of Object.keys(ISSUE_COLUMN_WIDTHS)) expect(grid).toContain(`[${column}] var(--col-${column})`);
   });

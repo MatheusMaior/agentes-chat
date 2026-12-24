@@ -1187,14 +1187,15 @@ export function PersonLimitCardView({ card }: { message: Message; card: PersonLi
               </EventPillAction>
             )}
             {/* A link (it opens in a new tab too), drawn as the pill's action. */}
-            <Link
-              to="/org/$orgId/settings/$section"
-              params={{ orgId: org.id, section: "usage" }}
-              search={{ tab: "people" }}
-              className="ac-eventpill__action"
-            >
-              {t("peopleUsage.card.see")}
-            </Link>
+            <EventPillAction asChild>
+              <Link
+                to="/org/$orgId/settings/$section"
+                params={{ orgId: org.id, section: "usage" }}
+                search={{ tab: "people" }}
+              >
+                {t("peopleUsage.card.see")}
+              </Link>
+            </EventPillAction>
           </>
         ) : undefined
       }

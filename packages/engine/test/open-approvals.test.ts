@@ -108,7 +108,7 @@ test("the agent reads its own pending cards workspace-wide, newest first; others
   expect(block).not.toContain("finance");
   expect(block).not.toContain("sealed");
   expect(block.match(/- a card in a private conversation, /g)).toHaveLength(2);
-  // No withdraw rule for cards: the agent can't take one back.
+  // Read from another conversation, none can be taken back: no id, no word of it.
   expect(block).not.toContain("withdraw_request");
 
   // From #finance, whose only reader (the owner) also reads #launch, the card in #launch is described.

@@ -84,8 +84,13 @@
 }
 .channel__messages > .ac-msg + .ac-msg--grouped,
 .channel__messages
-  > :not(.ac-msg, .ac-divider, .channel__unread, .channel__spacer)
-  + :not(.ac-msg, .ac-divider, .channel__unread) {
+  > :not(
+    .ac-msg,
+    .ac-divider,
+    .channel__unread,
+    :first-child,
+    :is(.ac-msg, .ac-divider, .channel__unread, .channel__spacer) + *
+  ) {
   --row-gap: var(--msg-part-gap);
 }
 /* A card in a row of its own under the same author's words: as far off them as in the same row. */

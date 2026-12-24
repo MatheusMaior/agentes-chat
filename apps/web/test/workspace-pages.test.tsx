@@ -469,8 +469,8 @@ describe("Membros", () => {
     const [adaRow, atlasRow] = screen()
       .getByRole("region", { name: "Agentes" })
       .querySelectorAll(".ac-disclosure--row");
-    expect(adaRow?.querySelector(".ac-planmeter__line")?.textContent).toBe("Claude Team · semana 40% · 5h 12%");
-    expect(adaRow?.textContent).toMatch(/Claude Team · semana 40% · 5h 12%31% do orçamento de \S+Ver perfil$/);
+    expect(adaRow?.querySelector(".ac-planmeter__line")?.textContent).toBe("Claude Team · semana 40% · 5h 12% usado");
+    expect(adaRow?.textContent).toMatch(/Claude Team · semana 40% · 5h 12% usado31% do orçamento de \S+Ver perfil$/);
     expect(atlasRow?.querySelector(".ac-planmeter")).toBeNull();
     expect(atlasRow?.textContent).not.toMatch(/orçamento|%/);
   });
@@ -585,7 +585,7 @@ describe("Criar agente", () => {
 describe("Equipe (ADR 0148)", () => {
   afterEach(() => localStorage.removeItem("agentes.team.view"));
   const view = async (name: string) => {
-    await click(screen().getByRole("radio", { name }));
+    await act(async () => fireEvent.mouseDown(screen().getByRole("tab", { name }), { button: 0 }));
     await settle(3);
   };
   const rows = () =>
@@ -613,6 +613,12 @@ describe("Equipe (ADR 0148)", () => {
     const head = document.querySelector(".ac-pagehead") as HTMLElement;
     // It opens the new agent's dialog over the page (ADR 0164).
     expect(within(head).getByRole("button", { name: "Criar agente" })).toBeTruthy();
+    // So does importing, never Settings.
+    await act(async () => fireEvent.click(within(head).getByRole("button", { name: "Trazer agentes de outro app" })));
+    await settle(6);
+    const importing = screen().getByRole("dialog", { name: "Trazer agentes de outro app" });
+    await act(async () => fireEvent.click(within(importing).getAllByRole("button", { name: "Fechar" })[0] as Element));
+    await settle(4);
     const table = screen().getByRole("table");
     const ada = within(table).getByRole("link", { name: /Ada/ }).closest("tr") as HTMLElement;
     expect(ada.textContent).toContain("Dev");
@@ -687,7 +693,7 @@ describe("Equipe (ADR 0148)", () => {
       }),
     );
     expect(rows()).toEqual([]);
-    expect(screen().getByText("Nenhum agente encontrado.")).toBeTruthy();
+    expect(screen().getByText(/^Nada encontrado com/)).toBeTruthy();
     await act(async () =>
       fireEvent.change(screen().getByRole("searchbox", { name: "Buscar no time" }), {
         target: { value: "" },
@@ -787,7 +793,7 @@ describe("Equipe (ADR 0148)", () => {
     await view("Setores");
     cleanup();
     await go("team");
-    expect(screen().getByRole("radio", { name: "Setores" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen().getByRole("tab", { name: "Setores" }).getAttribute("aria-selected")).toBe("true");
   });
   describe("several agents picked, changed together", () => {
     const BENTO = "b0000000-0000-4000-8000-0000000000b1";

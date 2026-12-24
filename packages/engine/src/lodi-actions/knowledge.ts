@@ -1,24 +1,32 @@
 import { createMemoryPubSub } from "@agenteschat/adapters";
 import { and, eq, isNotNull, isNull, schema } from "@agenteschat/db";
+import { eventMeeting, LOCATION_MAX } from "@agenteschat/ui/meeting-link";
 import { deleteArtifact, renameArtifact, restoreArtifact } from "../artifacts";
 import {
+  actorHandles,
+  type CalendarActor,
   type CalendarEventPatch,
   createCalendarEvent,
   deleteCalendarEvent,
   resolveParticipants,
+  uniqueActors,
   updateCalendarEvent,
 } from "../calendar";
+import { callChannelNamed } from "../calendar-tools";
+import { MEETING_PLATFORM } from "../calls/meetings";
 import { deleteDashboard, removeWidget } from "../dashboards/service";
 import { ConflictError, NotFoundError } from "../errors";
 import { deleteIssue } from "../issue-deletion";
 import { findVisible } from "../issues";
+import { rightHandId } from "../right-hand";
 import { setSkillAutoUpdate } from "../skill-updates";
 import { deleteSkill, restoreSkill, setSkillLocked } from "../skills";
 import { deleteWikiPages, moveWikiPage, renameWikiPage, restoreWikiPages } from "../wiki";
 import type { ActionDeps, ActionDone, WorkspaceAction } from "../workspace-actions";
-import { AlreadySoError, fromTo, idRef, obj, oneNamed, pickOf, same, serviceOf, str, words } from "./shared";
+import { AlreadySoError, fromTo, idRef, list, obj, oneNamed, pickOf, same, serviceOf, str, words } from "./shared";
 
-const { artifacts, calendarEvents, dashboardWidgets, dashboards, issues, skills, wikiPages } = schema;
+const { artifacts, calendarAttendees, calendarEvents, dashboardWidgets, dashboards, issues, skills, wikiPages } =
+  schema;
 
 const TITLE = (what: string) => ({ type: "string", minLength: 1, maxLength: 200, description: what });
 
@@ -387,7 +395,8 @@ const deleteIssueAction: WorkspaceAction = {
 
 // ── Calendar ─────────────────────────────────────────────────────────────────
 
-const EVENT_FIELDS = ["title", "description", "start", "end", "location"] as const;
+const EVENT_TEXTS = ["title", "description", "start", "end", "location"] as const;
+const EVENT_FIELDS = [...EVENT_TEXTS, "channelId", "call", "participants"] as const;
 const eventRow = async (deps: Pick<ActionDeps, "db">, orgId: string, id: string) =>
   (
     await deps.db
@@ -395,18 +404,47 @@ const eventRow = async (deps: Pick<ActionDeps, "db">, orgId: string, id: string)
       .from(calendarEvents)
       .where(and(eq(calendarEvents.orgId, orgId), eq(calendarEvents.id, id)))
   )[0] ?? null;
-const eventSnapshot = (e: typeof calendarEvents.$inferSelect) => ({
+const eventGuests = async (deps: Pick<ActionDeps, "db">, eventId: string) =>
+  (await deps.db
+    .select({ type: calendarAttendees.attendeeType, id: calendarAttendees.attendeeId })
+    .from(calendarAttendees)
+    .where(eq(calendarAttendees.eventId, eventId))
+    .orderBy(calendarAttendees.attendeeType, calendarAttendees.attendeeId)) as CalendarActor[];
+/** Its title, and the outside meeting and the agents who come to it by themselves: what a yes to it allows. */
+async function eventWords(
+  deps: Pick<ActionDeps, "db">,
+  orgId: string,
+  e: { title: string; location?: string | null; call?: boolean },
+  guests: CalendarActor[],
+) {
+  const meeting = eventMeeting(e.location);
+  if (!meeting && !e.call) return e.title;
+  const lodi = await rightHandId(deps.db, orgId);
+  const come = guests.filter((g) => g.type === "agent" && (e.call || g.id === lodi));
+  const names = [...(await actorHandles(deps.db, orgId, come)).values()];
+  const more = [...(meeting ? [MEETING_PLATFORM[meeting.platform]] : []), ...names].join(", ");
+  return more ? `${e.title} (${more})` : e.title;
+}
+const eventSnapshot = async (deps: Pick<ActionDeps, "db">, e: typeof calendarEvents.$inferSelect) => ({
   title: e.title,
   description: e.description,
   start: e.startAt.toISOString(),
   end: e.endAt.toISOString(),
   location: e.location,
+  channelId: e.channelId,
+  call: e.call,
+  participants: await eventGuests(deps, e.id),
 });
-const calendarDeps = (deps: ActionDeps) => ({ db: deps.db, pubsub: deps.pubsub, publicUrl: deps.server?.publicUrl });
+const calendarDeps = (deps: ActionDeps) => ({
+  db: deps.db,
+  pubsub: deps.pubsub,
+  publicUrl: deps.server?.publicUrl,
+  calls: deps.services?.calls,
+});
 
 const calendarEventAction: WorkspaceAction = {
   id: "calendar_event",
-  does: "For the person themselves: create an event on the calendar with people and agents invited (the person who asked owns it), change one of theirs (title, description, time, place; a repeating one as a whole), or delete one. Never for someone else: that is propose_event, their card.",
+  does: "For the person themselves: create an event on the calendar with people and agents invited (the person who asked owns it), change one of theirs (title, description, time, place, who is invited; a repeating one as a whole), or delete one. It can be held as a call in a channel (`call`), where the agents invited join once a person is in it, or in a Google Meet or Teams meeting (its link as `location`), which Lodi joins only when invited. Invite an agent to either only when the person asked for it there. Never for someone else: that is propose_event, their card.",
   input: {
     type: "object",
     properties: {
@@ -416,8 +454,18 @@ const calendarEventAction: WorkspaceAction = {
       description: { type: "string", maxLength: 5000 },
       start: { type: "string", description: "ISO 8601 with offset." },
       end: { type: "string", description: "ISO 8601 with offset." },
-      location: { type: "string", maxLength: 300 },
-      participants: { type: "array", items: { type: "string" }, maxItems: 30, description: "@handles (create)." },
+      location: { type: "string", maxLength: LOCATION_MAX, description: "A place, or an outside meeting's link." },
+      call: {
+        type: "string",
+        maxLength: 100,
+        description: 'Held as a call in this channel: "#name", or "here" for this conversation. "": no longer a call.',
+      },
+      participants: {
+        type: "array",
+        items: { type: "string" },
+        maxItems: 30,
+        description: "@handles: everyone invited, on update too (who isn't named is taken out).",
+      },
     },
     required: ["op"],
     additionalProperties: false,
@@ -428,26 +476,48 @@ const calendarEventAction: WorkspaceAction = {
   self: true,
   async resolve(ctx, person, input) {
     const op = str(input.op);
+    const invited = Array.isArray(input.participants)
+      ? uniqueActors([
+          ...(await resolveParticipants(ctx.db, ctx.orgId, list(input.participants))),
+          // Who owns it is always in it.
+          { type: "person" as const, id: person },
+        ]).sort((a, b) => (a.type + a.id < b.type + b.id ? -1 : 1))
+      : null;
+    const room = str(input.call) ? await callChannelNamed(ctx, person, str(input.call)) : null;
+    if (typeof room === "string") return room;
+    const held = room ? { channelId: room.id, call: true } : typeof input.call === "string" ? { call: false } : {};
     if (op === "create") {
-      if (!str(input.title) || !str(input.start) || !str(input.end)) return "Say its title, start and end.";
-      const participants = await resolveParticipants(
-        ctx.db,
+      const title = str(input.title);
+      if (!title || !str(input.start) || !str(input.end)) return "Say its title, start and end.";
+      const texts = Object.fromEntries(EVENT_TEXTS.flatMap((k) => (input[k] === undefined ? [] : [[k, input[k]]])));
+      const participants = invited ?? [];
+      const named = await eventWords(
+        ctx,
         ctx.orgId,
-        (Array.isArray(input.participants) ? input.participants : []).map(str),
+        { title, location: str(input.location), call: room !== null },
+        participants,
       );
-      const { op: _, participants: __, ...rest } = input;
-      return { input: { op, ...rest, participants }, words: { title: str(input.title), variant: op } };
+      return { input: { op, ...texts, ...held, participants }, words: { title: named, variant: op } };
     }
     // Only one of theirs (as it says): someone else's event, and its title, never reach the card.
     const event = await eventRow(ctx, ctx.orgId, str(input.event));
     const theirs = event?.createdByType === "person" && event.createdById === person;
     if (!event || event.deletedAt || !theirs)
       return `No event of theirs ${str(input.event)}: list_events gives their ids.`;
-    const patch = Object.fromEntries(
-      EVENT_FIELDS.filter((k) => typeof input[k] === "string").map((k) => [k, input[k]]),
+    if (op !== "update") return { input: { op, eventId: event.id }, words: { title: event.title, variant: op } };
+    const patch = {
+      ...Object.fromEntries(EVENT_TEXTS.filter((k) => typeof input[k] === "string").map((k) => [k, input[k]])),
+      ...held,
+      ...(invited ? { participants: invited } : {}),
+    };
+    if (Object.keys(patch).length === 0) return "Say what changes.";
+    const title = await eventWords(
+      ctx,
+      ctx.orgId,
+      { ...event, ...patch, title: event.title },
+      invited ?? (await eventGuests(ctx, event.id)),
     );
-    if (op === "update" && Object.keys(patch).length === 0) return "Say what changes.";
-    return { input: { op, eventId: event.id, ...patch }, words: { title: event.title, variant: op } };
+    return { input: { op, eventId: event.id, ...patch }, words: { title, variant: op } };
   },
   async run(deps, actorId, orgId, input) {
     const op = str(input.op);
@@ -456,7 +526,7 @@ const calendarEventAction: WorkspaceAction = {
       const made = await createCalendarEvent(calendarDeps(deps), actorId, orgId, rest as never);
       return {
         target: { type: "workspace", id: made.id, title: made.title },
-        words: { title: made.title, variant: op },
+        words: { title: await eventWords(deps, orgId, made, made.participants), variant: op },
         after: { created: true },
       };
     }
@@ -468,12 +538,13 @@ const calendarEventAction: WorkspaceAction = {
       return { target, words: words({ title: event.title, variant: op }), final: true };
     }
     const patch = Object.fromEntries(EVENT_FIELDS.filter((k) => k in input).map((k) => [k, input[k]]));
-    const before = pickOf(eventSnapshot(event), patch);
+    const before = pickOf(await eventSnapshot(deps, event), patch);
     await updateCalendarEvent(calendarDeps(deps), actorId, orgId, event.id, patch as CalendarEventPatch);
     const now = await eventRow(deps, orgId, event.id);
-    const after = now ? pickOf(eventSnapshot(now), patch) : patch;
+    const after = now ? pickOf(await eventSnapshot(deps, now), patch) : patch;
     if (same(before, after)) throw new AlreadySoError(`${event.title} already is like that`);
-    return { target, words: words({ title: event.title, variant: op }), before, after };
+    const title = await eventWords(deps, orgId, now ?? event, await eventGuests(deps, event.id));
+    return { target, words: words({ title, variant: op }), before, after };
   },
   async revert(deps, actorId, a, direction, changedSince) {
     const event = await eventRow(deps, a.orgId, a.targetId);
@@ -484,7 +555,7 @@ const calendarEventAction: WorkspaceAction = {
       return undefined;
     }
     const [from, to] = fromTo(a, direction);
-    const now = pickOf(eventSnapshot(event), from);
+    const now = pickOf(await eventSnapshot(deps, event), from);
     // Times compare as instants: the database may write an offset differently.
     const at = (o: Record<string, unknown>) =>
       Object.fromEntries(

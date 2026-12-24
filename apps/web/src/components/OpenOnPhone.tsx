@@ -17,11 +17,12 @@ import {
 } from "@agenteschat/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useState } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { useCopied } from "@/components/invite/copied";
 import { useNow } from "@/components/missions/MissionBits";
 import { LocalOnlyNote } from "@/components/ThisMac";
+import { Trans } from "@/i18n/Trans";
 import { usePhoneStores } from "@/lib/phone-apps";
 
 /** A new code this long before the one on screen expires, so a scan never meets an expired one. */

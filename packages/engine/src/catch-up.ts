@@ -1,4 +1,5 @@
 import { and, asc, desc, type Executor, eq, inArray, isNull, type SQL, schema, sql } from "@agenteschat/db";
+import { readsOfRun } from "./agents-dm-reads";
 import type { ReleasedAsks } from "./catch-up-triage";
 import { ago, andList, cutText, possessive } from "./format";
 import { landedAfterSql } from "./message-place";
@@ -38,7 +39,14 @@ export async function catchUpText(
   db: Executor,
   run: Pick<
     AgentRun,
-    "orgId" | "agentId" | "channelId" | "threadRootId" | "triggerMessageId" | "replyInThread" | "pendingMessageIds"
+    | "id"
+    | "orgId"
+    | "agentId"
+    | "channelId"
+    | "threadRootId"
+    | "triggerMessageId"
+    | "replyInThread"
+    | "pendingMessageIds"
   > &
     Partial<Pick<AgentRun, "transcript">>,
   trigger: { createdAt: Date },
@@ -86,7 +94,7 @@ export async function catchUpText(
       .orderBy(desc(messages.createdAt))
       .limit(CATCH_UP_MESSAGES);
   // Beside its conversation, the threads under what it was asked: another agent may have answered there.
-  const [here, underAsks, askers] = await Promise.all([
+  const [here, underAsks, askers, reads] = await Promise.all([
     read(threadId ? eq(messages.threadId, threadId) : isNull(messages.threadId)),
     read(inArray(messages.threadId, askIds)),
     db
@@ -94,8 +102,12 @@ export async function catchUpText(
       .from(messages)
       .leftJoin(users, eq(users.id, messages.authorUserId))
       .where(and(eq(messages.orgId, run.orgId), inArray(messages.id, askIds))),
+    readsOfRun(db, run),
   ]);
-  const rows = [...here, ...underAsks].sort((a, b) => a.at.getTime() - b.at.getTime());
+  const posted = [...here, ...underAsks].sort((a, b) => a.at.getTime() - b.at.getTime());
+  // In a room the agent shares with nobody, only what is for whom this run works for.
+  const mine = await Promise.all(posted.map((r) => (reads ? reads.ofMessages([r.id]) : true)));
+  const rows = posted.filter((_, i) => mine[i]);
   const askerOf = new Map(askers.map((a) => [a.id, a.name]));
   const where = (r: (typeof rows)[number]) =>
     r.threadId && r.threadId !== threadId

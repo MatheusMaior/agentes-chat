@@ -19,9 +19,9 @@ import { BulkBar, Button, Dialog, DialogBody, DialogFooter, Field, Locked, Selec
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { NO_OWNER, OwnerSelect } from "@/components/AgentFields";
-import { useOpenAgentPanel } from "@/components/agent-panel-context";
 import { AiChoiceDialog } from "@/components/ai/AiChoiceDialog";
 import { UseOnAgentsDialog } from "@/components/ai/UseOnAgents";
+import { WhoThinksDialog } from "@/components/ai/WhoThinksDialog";
 import { useConnectAi } from "@/components/connect-ai-context";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
@@ -102,7 +102,6 @@ export function AgentsAiDialog({
   const { org, me } = useOrg();
   const connect = useConnectAi();
   const { hub, loading } = useAiHub(org.id);
-  const openPanel = useOpenAgentPanel();
   const [one] = picked;
   const add = connect
     ? () => {
@@ -121,31 +120,7 @@ export function AgentsAiDialog({
         {...(add ? { onAdd: add } : {})}
       />
     );
-  if (picked.length === 1 && one)
-    return (
-      <AiChoiceDialog
-        open
-        onClose={onClose}
-        agent={one}
-        target={{ kind: "agent", agentId: one.id }}
-        title={t("agentPage.work.brain.v2.title", agentGrammar(one.name))}
-        note={t("brain.picker.applies")}
-        {...(add ? { onAdd: add } : {})}
-        links={
-          openPanel
-            ? [
-                {
-                  label: t("brain.picker.more"),
-                  onOpen: () => {
-                    onClose();
-                    openPanel(one.id, "settings", "brain:more");
-                  },
-                },
-              ]
-            : []
-        }
-      />
-    );
+  if (picked.length === 1 && one) return <WhoThinksDialog open onClose={onClose} onReopen={onReopen} agent={one} />;
   if (loading) return null;
   return (
     <UseOnAgentsDialog

@@ -36,7 +36,6 @@ export interface AccessDialogLabels {
   /** Accessible name of the list of who can be added. */
   addList: string;
   addSearch: string;
-  noResults: string;
   /** Accessible name of the button that takes someone out ("Remover Ana"). */
   removeOf: (name: string) => string;
   /** Accessible name of a row's level ("O que Ana pode fazer"). */
@@ -81,6 +80,7 @@ function AccessRow({
   onRemove,
   removeLabel,
   readOnly,
+  slot,
 }: {
   subject: AccessSubject;
   value: string;
@@ -91,18 +91,20 @@ function AccessRow({
   removeLabel?: string;
   /** Only to look at: the level as words, with no select and no slot to take anyone out. */
   readOnly?: boolean;
+  /** Some row can be taken out: every row keeps the × 's place, so the levels line up. */
+  slot?: boolean;
 }) {
   return (
-    <div className="ac-access__row ac-actrow">
-      <span className="ac-access__lead">{subject.lead}</span>
-      <span className="ac-access__who ac-actrow__text">
-        <span className="ac-access__name">{subject.name}</span>
-        {subject.detail && <span className="ac-access__detail">{subject.detail}</span>}
+    <div className="ac-access__row ac-mediarow ac-mediarow--row">
+      <span className="ac-mediarow__face">{subject.lead}</span>
+      <span className="ac-mediarow__head">
+        <b className="ac-access__name">{subject.name}</b>
+        {subject.detail && <span className="ac-mediarow__meta">{subject.detail}</span>}
       </span>
       {readOnly ? (
-        <span className="ac-access__level">{options.find((o) => o.value === value)?.label}</span>
+        <span className="ac-mediarow__end ac-access__level">{options.find((o) => o.value === value)?.label}</span>
       ) : (
-        <>
+        <span className="ac-mediarow__end ac-mediarow__end--wrap">
           <Select
             size="sm"
             aria-label={label}
@@ -111,11 +113,12 @@ function AccessRow({
             options={options}
             disabled={options.length < 2}
           />
-          {/* A slot in every row, so the levels line up whether or not this one can be taken out. */}
-          <span className="ac-access__remove">
-            {onRemove && <CloseButton label={removeLabel} onClick={onRemove} />}
-          </span>
-        </>
+          {onRemove ? (
+            <CloseButton label={removeLabel} onClick={onRemove} />
+          ) : (
+            slot && <span className="ac-access__slot" />
+          )}
+        </span>
       )}
     </div>
   );
@@ -165,7 +168,6 @@ export function AccessDialog<L extends string = string>({
               labels={{
                 search: labels.addSearch,
                 searchPlaceholder: labels.addSearch,
-                noResults: labels.noResults,
                 list: labels.addList,
               }}
               options={() =>
@@ -194,6 +196,7 @@ export function AccessDialog<L extends string = string>({
                 label={labels.levelOf(b.name)}
                 onChange={(v) => b.onChange(v as L)}
                 readOnly={readOnly}
+                slot={listed.length > 0}
               />
             ))}
             {listed.map((s) => (

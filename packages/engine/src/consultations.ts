@@ -23,7 +23,9 @@ import { agentsOnlyIn, waitSinceIn } from "./agent-work";
 import { currentHandles } from "./agents";
 import { planOnlyOwnerNameSql } from "./ai-accounts/reply";
 import { type AiStatusDeps, agentAiState } from "./ai-status";
+import { decidesAgentApprovals } from "./approval-rules";
 import {
+  agentOwnerIds,
   canTalkTo,
   isPrivateAgent,
   knowsPrivateAgent,
@@ -32,7 +34,7 @@ import {
   unreachableWhy,
   viaAgent,
 } from "./audience";
-import { messagePrincipal, runAuthorityById, runChain, runPrincipal } from "./authority";
+import { mailFed, messagePrincipal, runAuthorityById, runChain, runPrincipal } from "./authority";
 import { routineBriefOfRun } from "./background";
 import { BRAIN_PLAN_NAMES, isComputerBrain } from "./brains/types";
 import { type BrakeOutcome, brakeWakes, callableAgents, endsAsking, LATER_JOB, notCallableText } from "./brakes";
@@ -41,9 +43,10 @@ import { isConfidential, isConfidentialRun, threadIsConfidential } from "./confi
 import { getChannelCached } from "./context";
 import { deliverNotice, publishDelivery } from "./delivery";
 import { INBOX_JOB, startOrJoinRun } from "./dispatch";
-import { isAgentOnlyDm, openAgentDm, personAgentDmKey } from "./dms";
+import { isAgentOnlyDm, openAgentDm, openPersonAgentDm, personAgentDmKey } from "./dms";
 import { publishChannelEvent, publishMessageCreated } from "./events";
 import { cutText } from "./format";
+import { adminIds } from "./gateway";
 import { JevOffError } from "./jev-key";
 import type { Judge } from "./judge";
 import { machineOnline } from "./machines";
@@ -54,7 +57,7 @@ import { notifyAgentUnreached } from "./notification-producers";
 import { runReadOutsideById } from "./outside";
 import { isPlatformCapError } from "./platform-cap";
 import { actingRoutineOfCall, personBehindCall, routineCreatorOf } from "./requester";
-import { isRoutineRoomKey } from "./routine-brief";
+import { isHiddenRoomKey, isMailRoomKey } from "./routine-brief";
 import { personQuestionOf } from "./run-hold";
 import { stoppedToSend } from "./run-inbox";
 import { deliverNoticeToRun, resumeRunWithResult } from "./run-resume";
@@ -1147,13 +1150,13 @@ async function handleOf(db: Executor, orgId: string, agentId: string) {
 
 type Deps = { db: Database; pubsub?: PubSub; judge?: Judge | null };
 
-/** Whether a run works in a private DM between agents (it answers another agent there); a routine's room isn't one. */
+/** Whether a run works in a private DM between agents (it answers another agent there); a hidden room isn't one. */
 async function inAgentsDm(db: Executor, run: Pick<AgentRun, "orgId" | "channelId">) {
   const [channel] = await db
     .select({ kind: channels.kind, dmKey: channels.dmKey })
     .from(channels)
     .where(and(eq(channels.orgId, run.orgId), eq(channels.id, run.channelId)));
-  return Boolean(channel && isAgentOnlyDm(channel) && !isRoutineRoomKey(channel.dmKey));
+  return Boolean(channel && isAgentOnlyDm(channel) && !isHiddenRoomKey(channel.dmKey));
 }
 
 /** Whether something this run asked or handed off is still out. */
@@ -3429,10 +3432,38 @@ export async function answersAgentsOnly(db: Executor, orgId: string, runId: stri
 const keptFromPeople = async (db: Executor, c: Pick<AgentConsultationRow, "orgId" | "targetRunId">) =>
   !!c.targetRunId && (await answersAgentsOnly(db, c.orgId, c.targetRunId));
 
-/** Where a consulted run's cards go: the thread of whoever asked, or null for its main timeline. */
-export async function consultationCardThread(db: Executor, orgId: string, runId: string, fallback: string) {
+/**
+ * Where a run's card for a person is placed: `consultationOrigin`, except out of an email's room, which no person
+ * opens. From there (the run's own room, or that of the run that asked it) it goes to the main timeline of the DM
+ * between the run's own agent and who decides for it: the member who wrote, when they do, else its owner, else an
+ * administrator. `apart`: such a card is a conversation of its own, under its own message. Null: it goes where the run
+ * replies. `channelId`: the run's own. It may open that DM, so only what places a card calls it.
+ */
+export async function cardOrigin(
+  db: Executor,
+  orgId: string,
+  runId: string,
+  channelId: string,
+): Promise<{ channelId: string; threadRootId: string; threadId: string | null; apart?: true } | null> {
   const origin = await consultationOrigin(db, orgId, runId);
-  return origin ? origin.threadId : fallback;
+  const place = await getChannelCached(db as Database, orgId, origin?.channelId ?? channelId);
+  if (!isMailRoomKey(place?.dmKey)) return origin;
+  const [run] = await db
+    .select({ threadRootId: agentRuns.threadRootId, agent: agents })
+    .from(agentRuns)
+    .innerJoin(agents, eq(agents.id, agentRuns.agentId))
+    .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.id, runId)));
+  if (!run) return origin;
+  const authority = await runAuthorityById(db, orgId, runId);
+  const writer = mailFed(authority) ? authority.memberId : undefined;
+  // In a fixed order: every card of a run goes to the same person.
+  const [person] =
+    writer && (await decidesAgentApprovals(db, orgId, writer, run.agent))
+      ? [writer]
+      : [...(await agentOwnerIds(db, orgId, run.agent)).sort(), ...(await adminIds(db as Database, orgId)).sort()];
+  if (!person) return origin;
+  const dm = await openPersonAgentDm(db, orgId, person, run.agent.id);
+  return { channelId: dm.id, threadRootId: run.threadRootId, threadId: null, apart: true };
 }
 
 /** What a tool says when its card would land where no person reads it. */
@@ -3533,8 +3564,8 @@ export interface HandedFor {
 }
 
 /**
- * The agent's DMs with other agents (no person, not a routine's room), as a subquery of channel ids; with `tasks`, the
- * tasks' conversations it is in too, where the right hand hands it tasks (`askAgentToImplement`).
+ * The agent's DMs with other agents (no person, not a routine's or an email's room), as a subquery of channel ids; with
+ * `tasks`, the tasks' conversations it is in too, where the right hand hands it tasks (`askAgentToImplement`).
  */
 export const agentsDmsOf = (db: Executor, agentId: string, options: { tasks?: boolean } = {}) =>
   db
@@ -3544,7 +3575,7 @@ export const agentsDmsOf = (db: Executor, agentId: string, options: { tasks?: bo
     .where(
       and(
         eq(channelMembers.agentId, agentId),
-        sql`((${agentsOnlyIn("channels")} and ${channels.dmKey} not like 'routine|%')${
+        sql`((${agentsOnlyIn("channels")} and ${channels.dmKey} not like 'routine|%' and ${channels.dmKey} not like 'mail|%')${
           options.tasks ? sql` or ${channels.kind} = 'task'` : sql``
         })`,
       ),

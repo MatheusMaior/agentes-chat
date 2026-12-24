@@ -208,7 +208,7 @@ describe("relay push sender", () => {
   test("the message goes as the server would send it to Firebase", async () => {
     const relay = fakeRelay();
     const sender = createRelayPushSender({ url: RELAY_URL, credentials: memoryCredentials(), fetch: relay.fetch });
-    const messages: PushMessage[] = [{ ...msg(1), priority: "high" }, msg(2)];
+    const messages: PushMessage[] = [{ ...msg(1), priority: "high", workspace: "Acme" }, msg(2)];
     await sender.send(messages);
     expect(relay.calls.at(-1)?.body.messages).toEqual(messages);
   });

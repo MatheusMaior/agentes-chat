@@ -1,4 +1,5 @@
 export * from "./access";
+export * from "./allow";
 export * from "./cost";
 export * from "./events";
 export * from "./pin";

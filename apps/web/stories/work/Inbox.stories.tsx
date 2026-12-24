@@ -203,7 +203,7 @@ export const ApprovalDriveTrash: StoryObj = screen(`${path}?approval=ap-trash`, 
     return s;
   },
   play: async () => {
-    await userEvent.click(await page().findByRole("button", { name: "Request details" }, { timeout: 5000 }));
+    await userEvent.click(await page().findByRole("button", { name: "See details" }, { timeout: 5000 }));
     await expect(await page().findByText("Q3 draft, Kickoff notes", undefined, { timeout: 5000 })).toBeVisible();
   },
 });

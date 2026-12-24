@@ -206,7 +206,7 @@
 }
 /* A phone's header: the mark alone whatever its line measured. The forms above wait for the line to be measured
    (`useLineFit`), and a layout without the app's script would draw the words there, three lines tall. */
-@media (max-width: 560px) {
+@media (max-width: 640px) {
   .channel__acts :is(.mp-trigger, .mp-label) {
     align-items: center;
     justify-content: center;
@@ -250,7 +250,7 @@
   background: transparent;
   box-shadow: none;
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 20px;
 }
 .mp-trigger[data-size="status"]:hover,

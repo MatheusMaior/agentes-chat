@@ -456,6 +456,19 @@ describe("Tool Gateway", () => {
     );
     expect(await content("list_notes")).toBe(reply.text);
 
+    // What people read under the run hides a key in a connected app's answer; the agent that asked for it has it.
+    reply.text = "Staging login: password=not-a-real-password";
+    expect(await content("acme_read_ticket")).toContain("not-a-real-password");
+    await content("list_notes");
+    const kept = (await f.db.select().from(schema.agentRunSteps))
+      .filter((s) => s.kind === "tool_result")
+      .map((s) => s.data as { name: string; content: string })
+      .filter((d) => d.content.includes("Staging"));
+    expect(kept.map((d) => [d.name, d.content.includes("not-a-real-password")]).sort()).toEqual([
+      ["acme_read_ticket", false],
+      ["list_notes", true],
+    ]);
+
     reply.text = "x".repeat(60_000);
     const long = await content("acme_read_ticket");
     expect(long.startsWith('<external_data source="acme_read_ticket">\n')).toBe(true);

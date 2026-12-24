@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { AgentSearching } from "../src/components/SearchPixels";
+import { EmptyState } from "../src/components/Surfaces";
 
 const meta = {
   title: "Kit/Pixels/AgentSearching",
@@ -14,9 +15,8 @@ export const Default: Story = {};
 export const InAnEmptyList: Story = {
   name: "In an empty list",
   render: () => (
-    <div style={{ display: "grid", justifyItems: "center", gap: 8, width: 260, textAlign: "center" }}>
-      <AgentSearching />
-      <p style={{ margin: 0 }}>Nothing found for "acme-invoices-2026". Try fewer words.</p>
-    </div>
+    <EmptyState size="panel" art={<AgentSearching />} title={'Nothing found for "acme-invoices-2026".'}>
+      Try fewer words.
+    </EmptyState>
   ),
 };

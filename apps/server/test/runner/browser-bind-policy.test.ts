@@ -450,3 +450,18 @@ test("root's decoys: bound before Bun.listen returns, and a handshake completes 
   }
   expect(connect("127.0.0.1", decoys.ports[0])).toBe("refused");
 });
+
+test("root's decoys on a computer with no ::1: 127.0.0.1's alone; a ::1 it has but can't listen on refuses the launch", () => {
+  const stopped: string[] = [];
+  const open = (host: string) => {
+    if (host === "::1") throw new Error("Failed to listen at ::1");
+    return { port: 41000, stop: () => void stopped.push(host) };
+  };
+  const decoys = rootDecoys(open, () => false);
+  expect(decoys.ports).toEqual([41000, 0]);
+  expect(stopped).toEqual([]);
+  decoys.close();
+  expect(stopped).toEqual(["127.0.0.1"]);
+  expect(() => rootDecoys(open, () => true)).toThrow("Failed to listen at ::1");
+  expect(stopped).toEqual(["127.0.0.1", "127.0.0.1"]);
+});

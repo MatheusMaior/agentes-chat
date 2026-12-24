@@ -1,5 +1,6 @@
 import { Children, isValidElement, type ReactNode } from "react";
 import { type ColorValue, StyleSheet, View, type ViewStyle } from "react-native";
+import Animated, { type EntryExitAnimationFunction } from "react-native-reanimated";
 import { facePileFace } from "./face-pile";
 import { SPACE } from "./rhythm";
 import { Text } from "./Text";
@@ -7,18 +8,24 @@ import { Text } from "./Text";
 /**
  * A group of faces (each a `Face` or an avatar of `size`), each over the one before it and cut out of it by a thin ring
  * of `ground`, the surface under them: every row of faces in the app goes through it, as the web's `AvatarStack`.
- * `more`: how many it had no room for, as "+N" after them. Decorative: the words beside it name who they are.
+ * `more`: how many it had no room for, as "+N" after them. `atWork`: which of its faces, in order,
+ * wear their aura (the ring clears it). `entering`: how a face comes in, its ring with it. Decorative: the words beside
+ * it name who they are.
  */
 export function FacePile({
   size,
   ground,
   more = 0,
+  atWork,
+  entering,
   style,
   children,
 }: {
   size: number;
   ground: ColorValue;
   more?: number;
+  atWork?: readonly boolean[] | undefined;
+  entering?: EntryExitAnimationFunction | undefined;
   style?: ViewStyle;
   children: ReactNode;
 }) {
@@ -27,9 +34,9 @@ export function FacePile({
   return (
     <View style={[styles.pile, style]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       {faces.map((face, i) => (
-        <View key={face.key ?? i} style={facePileFace(size, ground, i)}>
+        <Animated.View key={face.key ?? i} entering={entering} style={facePileFace(size, ground, i, atWork)}>
           {face}
-        </View>
+        </Animated.View>
       ))}
       {more > 0 ? (
         <Text variant="footnote" tone="muted" style={styles.more}>

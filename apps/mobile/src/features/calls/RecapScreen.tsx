@@ -10,7 +10,7 @@ import { useTranslation } from "react-i18next";
 import { ScrollView, Share, StyleSheet, View } from "react-native";
 import { Button, EmptyState, GroupedHeader, ItemRows, Segmented, SkeletonList, Text, useTheme } from "@/ui";
 import { SCREEN_X, SPACE } from "@/ui/rhythm";
-import { shareMadeText } from "../files/source";
+import { shareMade } from "../files/source";
 import { LoadFailed } from "../shared/FirstUse";
 import { useDirectory } from "../shared/hooks";
 import { PushedHeader } from "../shared/parts";
@@ -50,7 +50,7 @@ export function RecapScreen({ callId }: { callId: string }) {
   // The transcript to keep, made here from what the tab shows: text through the share sheet, or a CSV file.
   const shareText = () => void Share.share({ title, message: transcriptText(title, turns, nameOf) }).catch(() => {});
   const shareCsv = () =>
-    void shareMadeText(
+    void shareMade(
       transcriptFileName(title, card.startedAt, "csv"),
       `\uFEFF${transcriptCsv([t("callRecap.csvTime"), t("callRecap.csvSpeaker"), t("callRecap.csvText")], turns, nameOf)}`,
       "text/csv",

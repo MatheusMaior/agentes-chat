@@ -139,6 +139,39 @@ test("the wiki index filters folders and a long read continues exactly at the re
   expect(next).not.toContain("Continues:");
 });
 
+test("a long task list says how many there are and goes on from the offset; a task gives its link and comments", async () => {
+  f = await setup();
+  const ctx = await runContext(f);
+  const call = await toolsOf([createIssueToolSource(f.artifactDeps)], ctx);
+  const by = person(f.owner.id);
+  for (let n = 1; n <= 33; n++) await createIssue(deps(f), by, f.org.id, { title: `Etapa ${n}` });
+  const first = (await call("list_issues", {})).content;
+  expect(first.match(/^#\d+ /gm)).toHaveLength(30);
+  expect(first).toContain("Shown: 1 to 30 of 33. The rest: offset 30");
+  const rest = (await call("list_issues", { offset: 30 })).content;
+  expect(rest.match(/^#\d+ /gm)).toHaveLength(3);
+  expect(rest).not.toContain("Shown:");
+  const numbers = `${first}\n${rest}`.match(/^#\d+ /gm);
+  expect(new Set(numbers).size).toBe(33);
+  expect((await call("list_issues", { offset: 33 })).content).toBe("No more issues: 33 in all.");
+  expect((await call("list_issues", { query: "Etapa 33" })).content).not.toContain("Shown:");
+
+  const issue = await getIssue(f.db, by, f.org.id, { number: 1 });
+  expect((await call("list_issues", { issue: "#1" })).content).toContain(`/org/${f.org.id}/issues/1`);
+  expect((await call("create_issue", { title: "Última" })).content).toContain(`/org/${f.org.id}/issues/34`);
+  for (let n = 1; n <= 22; n++) await commentIssue(deps(f), by, f.org.id, issue.id, `nota <${n}>`);
+  const read = (await call("list_issues", { issue: "#1" })).content;
+  expect(read).toContain("Comments, 20 of 22");
+  expect(read).toContain("nota <22>");
+  expect(read).not.toContain("nota <2>");
+  expect(read).toContain('list_issues with issue "#1" and offset 20');
+  const older = (await call("list_issues", { issue: "#1", offset: 20 })).content;
+  expect(older).toContain("nota <1>");
+  expect(older).toContain("nota <2>");
+  expect(older).not.toContain("nota <3>");
+  expect(older).not.toContain("Earlier comments");
+});
+
 describe("act with undo: issues", () => {
   test("the agent sees empty columns, filters and moves inside a stage, and undo restores the exact column", async () => {
     f = await setup();

@@ -164,7 +164,9 @@ export const Stacked: Story = {
     children: (
       <>
         <MessageText>I need your approval to merge this change.</MessageText>
-        <div style={{ border: "1px solid var(--line)", padding: 12, borderRadius: 8 }}>Approval card goes here</div>
+        <div className="ac-msgcard" style={{ padding: 12 }}>
+          Approval card goes here
+        </div>
       </>
     ),
   },

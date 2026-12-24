@@ -17,6 +17,7 @@ import {
   listApprovals,
   listIssues,
   listNotifications,
+  markThreadConfidential,
   NEW_AGENT_DEFAULTS,
   NotFoundError,
   openPersonAgentDm,
@@ -123,6 +124,52 @@ describe("a task made in a private conversation stays there", () => {
     expect(await elsewhere("list_issues", { issue: task.id })).toMatchObject({
       output: { content: expect.stringContaining("Fechar") },
     });
+  });
+
+  test("its comments are read where everyone sees the task, never elsewhere nor by someone else's request", async () => {
+    const { call, other } = await inDm();
+    const task = await made(call, "Fechar a folha");
+    await commentIssue(deps(), person(f.owner.id), f.org.id, task.id, "O bônus fica para julho.");
+    const text = async (ask: typeof call, input: Record<string, unknown> = {}) => {
+      const answer = await ask("list_issues", { issue: `#${task.number}`, ...input });
+      if (answer?.type !== "result") throw new Error("no result");
+      return answer.output.content;
+    };
+    expect(await text(call)).toContain("O bônus fica para julho.");
+    // Asked in a public channel by the person who sees it: the task by its number, not what was said in it.
+    const elsewhere = await toolsIn(f.general.id);
+    expect(await text(elsewhere)).toContain("Comments: 1, not shown here");
+    expect(await text(elsewhere)).not.toContain("bônus");
+    expect(await text(elsewhere, { offset: 1 })).not.toContain("bônus");
+    // Behind the call, someone who doesn't see the task: nothing of it.
+    const theirs = await openPersonAgentDm(f.db, f.org.id, other.id, f.agent.id);
+    const trigger = await postPersonMessage(deps(), other.id, f.org.id, theirs.id, { body: "e a tarefa?" });
+    const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.triggerMessageId, trigger.id));
+    if (!run) throw new Error("no run");
+    const asked = await f.tools?.invoke(
+      {
+        db: f.db,
+        orgId: f.org.id,
+        agentId: f.agent.id,
+        runId: run.id,
+        channelId: theirs.id,
+        threadRootId: run.threadRootId,
+        triggerMessageId: trigger.id,
+      },
+      { toolUseId: "tu_other", name: "list_issues", input: { issue: task.id } },
+    );
+    expect(asked).toMatchObject({ output: { isError: true, content: expect.stringMatching(/not found|no task/) } });
+  });
+
+  test("a confidential conversation of a task is read as its stub", async () => {
+    const { call } = await inDm();
+    const task = await made(call, "Fechar a folha");
+    const at = await openTaskConversation(f.db, person(f.owner.id), f.org.id, task.id);
+    await commentIssue(deps(), person(f.owner.id), f.org.id, task.id, "O bônus fica para julho.");
+    await markThreadConfidential(f.db, { orgId: f.org.id, channelId: at.channelId, rootId: at.rootId });
+    const answer = await call("list_issues", { issue: task.id });
+    expect(answer).toMatchObject({ output: { content: expect.stringContaining("[confidential") } });
+    expect(JSON.stringify(answer)).not.toContain("bônus");
   });
 
   test("realtime goes to the conversation, never to the whole workspace", async () => {

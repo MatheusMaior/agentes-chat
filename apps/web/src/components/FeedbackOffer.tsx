@@ -7,7 +7,8 @@ import {
 } from "@agenteschat/client";
 import { Button, EventPillAction, Icon } from "@agenteschat/ui";
 import { useState } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
+import { Trans } from "@/i18n/Trans";
 import { useOrg } from "./org-context";
 import { RequestDone } from "./RequestCard";
 import { useSupportChat } from "./SupportChat";

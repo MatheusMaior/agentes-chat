@@ -13,7 +13,6 @@ afterEach(() => cleanup());
 const labels = {
   search: "Buscar fuso",
   searchPlaceholder: "Cidade",
-  noResults: "Nada",
   list: "Fusos horários",
   groups: {
     suggested: "Sugeridos",

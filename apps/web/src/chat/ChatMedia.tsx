@@ -27,6 +27,7 @@ export function ChatMedia({ media }: { media: MessageMedia }) {
         height={media.height}
         label={gifLabel(t, media.title)}
         title={media.title}
+        gone={t("media.gifGone")}
         mark={t("media.gifMark")}
         source={t("media.giphy")}
       />

@@ -1,27 +1,28 @@
 import type { AgentBrain, AiComputer, ApiClient, MachineAccount } from "@agenteschat/client";
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { userEvent } from "storybook/test";
 import { fakeAgentBrain } from "../../test/fake-api";
 import { ADA_ID, ORG_ID, screen } from "../app";
-import { dialogOpen, press } from "../plays";
+import { dialogOpen, onPage, press } from "../plays";
 import { macWith, planAccount, used } from "./limits";
 
 /*
  * "Who thinks" on the agent's page, under the account in use: what its runs do at the plan's limit (ADR 0041 §6). The
- * accounts they go on with, in order, or that it waits, with Add another account as the way out.
+ * accounts they go on with, in order, or that it waits, with Add AI as the way out.
  */
 const meta = {
   title: "Web/Agents/Who thinks at a limit",
   parameters: {
     covers: {
       route: "/org/$orgId/agents/$agentId/",
-      files: ["pages/agent/brain/BrainDialog.tsx", "pages/agent/brain/state.tsx"],
+      files: ["components/ai/WhoThinksDialog.tsx", "pages/agent/brain/BrainDialog.tsx", "pages/agent/brain/state.tsx"],
     },
   },
 } satisfies Meta;
 export default meta;
 
-/** Ada's page with "Who thinks" open on its first screen, as a notice's link opens it: no words to find, any language. */
-const agent = `/org/${ORG_ID}/agents/${ADA_ID}?tab=settings&sec=brain&brain=model`;
+/** Ada's page with "Who thinks" open past its "More options", as the header's picker opens it. */
+const agent = `/org/${ORG_ID}/agents/${ADA_ID}?tab=settings&sec=brain&brain=more`;
 
 /** Ada on Claude Code on Walter's MacBook, with these accounts there; `own`: the MacBook's own sign-in. */
 const onMac =
@@ -32,12 +33,20 @@ const onMac =
       fakeAgentBrain(ADA_ID, { brain: "claude_code", effectiveModel: "sonnet", accounts, ...patch });
   };
 
+/** Back from "More options" to what the page says of the account: no words to find, any language. */
 const opened = async () => {
   await dialogOpen();
+  await userEvent.click(await onPage(".arrival-lede--row button"));
 };
 
 const work = planAccount("acct_work", "Work", 40);
 const personal = planAccount("acct_personal", "Personal", 10);
+
+/** The one dialog every place opens: the account, the model, the effort, and "More options". */
+export const Choice: StoryObj = screen(`/org/${ORG_ID}/agents/${ADA_ID}?tab=settings&sec=brain&brain=model`, {
+  prepare: onMac([work, personal], { account: work.id }),
+  play: async () => void (await dialogOpen()),
+});
 
 /** Two accounts: at its limit Ada goes on with the next one. */
 export const GoesOn: StoryObj = screen(agent, {
@@ -56,7 +65,7 @@ export const GoesOnInOrder: StoryObj = {
   tags: ["long-text"],
 };
 
-/** One account: it waits at its limit, and Add another account is the way out. */
+/** One account: it waits at its limit, and Add AI is the way out. */
 export const Waits: StoryObj = {
   ...screen(agent, {
     prepare: onMac([work], { account: work.id }),
@@ -106,12 +115,12 @@ export const AtLimitWaits: StoryObj = {
   tags: ["long-text"],
 };
 
-/** Add another account, before any limit: the one flow, on Claude's sign-in, for one more account after its own. */
+/** Add AI, before any limit: the one flow, on Claude's sign-in, for one more account after its own. */
 export const AddAnotherAccount: StoryObj = screen(agent, {
   prepare: onMac([work], { account: work.id }),
   play: async () => {
     await opened();
-    await press("Add another account");
+    await press("Add AI");
     await dialogOpen(/Your Claude plan/);
   },
 });

@@ -1,7 +1,9 @@
-import { useChannels, useDms } from "@agenteschat/client";
+import { useChannels, useDms, useLiveCalls } from "@agenteschat/client";
 import { useNavigate } from "@tanstack/react-router";
 import { useCallback } from "react";
+import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
+import { useCallState, useCalls } from "./CallProvider";
 
 /** Opens a conversation by its channel: a DM at its own address, a channel at its. */
 export function useOpenConversation() {
@@ -43,15 +45,27 @@ export function useOpenCall() {
   );
 }
 
-/** The conversation's name in a line: the DM's other side, or the channel's name. */
-export function useConversationName() {
+/** Whether I am a guest in a conversation's call: in the call alone, never in the conversation, which I can't open. */
+export function useIsGuest() {
   const { org } = useOrg();
+  const live = useLiveCalls(org.id, Boolean(useCalls()?.available)).data;
+  // My own call's too: once it ends, or takes me out, it is on no list.
+  const mine = useCallState((s) => (s.guest ? s.channelId : null));
+  return (channelId: string) => mine === channelId || Boolean(live?.some((c) => c.channelId === channelId && c.guest));
+}
+
+/** The conversation's name in a line: the DM's other side, the channel's name, or "Direct call" for a guest in it. */
+export function useConversationName() {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const isGuest = useIsGuest();
   const dms = useDms(org.id);
   const channels = useChannels(org.id);
   return (channelId: string | null) => {
     if (!channelId) return "";
     const dm = dms.data?.find((d) => d.channelId === channelId);
-    return dm?.with.name ?? channels.data?.find((c) => c.id === channelId)?.name ?? "";
+    const name = dm?.with.name ?? channels.data?.find((c) => c.id === channelId)?.name;
+    return name ?? (isGuest(channelId) ? t("call.guestName") : "");
   };
 }
 

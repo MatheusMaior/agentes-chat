@@ -170,7 +170,7 @@ export function WhoList({ who, locked }: { who: WhoListState; locked: boolean })
       ) : null}
       {shown.length === 0 ? (
         <NoResults
-          title={t("agentPage.work.brain.copy.noMatch", { q: q.trim() })}
+          title={t("common.noMatch", { q: q.trim() })}
           label={t("filters.clearSearch")}
           onPress={() => setQ("")}
         />

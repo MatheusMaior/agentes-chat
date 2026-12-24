@@ -252,9 +252,11 @@ describe("Missões", () => {
       name: "Agentes que ainda não podem rodar uma missão",
       hidden: true,
     });
-    expect(
-      within(blocked).getByRole("link", { name: "Conectar computador", hidden: true }).getAttribute("href"),
-    ).toContain(`/agents/${ATLAS_ID}`);
+    // With no computer in the workspace yet, one is connected right here, over the mission being written.
+    await act(async () => fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" }));
+    await act(async () => fireEvent.click(within(blocked).getByRole("button", { name: "Conectar computador" })));
+    await settle(6);
+    expect(screen().getByRole("dialog", { name: "Conectar um dispositivo" })).toBeTruthy();
     // Somebody can: no empty state.
     expect(within(dialog).queryByText("Nenhum agente pode rodar uma missão para você ainda")).toBeNull();
   });

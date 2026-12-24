@@ -23,12 +23,12 @@
   box-sizing: border-box;
   padding-inline-start: calc(var(--store-mark) + var(--space-3));
   padding-top: var(--space-1);
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   line-height: 19px;
   color: var(--muted);
   text-wrap: pretty;
 }
-@media (max-width: 560px) {
+@media (max-width: 640px) {
   .store-item--step > .store-item__open {
     flex-basis: calc(100% - 32px);
   }

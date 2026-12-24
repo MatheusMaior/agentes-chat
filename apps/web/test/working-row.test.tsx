@@ -101,8 +101,8 @@ describe("while it works the conversation's last row says it, as a reply on its 
     expect(line().querySelector(".ac-typing__text")?.textContent).toBe("Ada mexendo nos arquivos do PC · refresh.ts…");
     const took = line().querySelector(".run-tail__clock") as HTMLElement;
     expect(took.textContent).toBe("1 min");
-    // Her row holds her alone: no small face, nobody else's words.
-    expect(line().querySelectorAll(".ac-typing__tok")).toHaveLength(0);
+    // Her row holds her alone: no other face, nobody else's words.
+    expect(tail().querySelectorAll(".ac-avatar")).toHaveLength(1);
     expect(tail().textContent).not.toContain("João");
     expect(tail().querySelector(".ac-avatar--person, .ac-typing__dots")).toBeNull();
     // He is the line above the composer: dots and words, no face.

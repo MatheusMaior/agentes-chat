@@ -229,7 +229,7 @@ export function SearchResultsPanel({
           )}
           {ws.active && search.isSuccess && hits.length === 0 && (
             <EmptyState size="panel" actions={<Button onClick={ws.clear}>{t("filters.clearSearch")}</Button>}>
-              {t("searchPage.empty", { q: what })}
+              {t("common.noMatch", { q: what })}
             </EmptyState>
           )}
           {groupHits(hits).map(([kind, list]) =>

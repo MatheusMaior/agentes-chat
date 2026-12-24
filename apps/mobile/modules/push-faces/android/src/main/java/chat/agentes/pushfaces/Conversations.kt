@@ -18,6 +18,10 @@ import androidx.core.graphics.drawable.IconCompat
  * (`line`), and their face where the app's icon was. From Android 9 a `MessagingStyle` with the sender as its `Person`;
  * from Android 11 backed by a long-lived shortcut per sender, which is what makes it a conversation (the face in the
  * icon's place, the conversations' section). Earlier, the face as the large icon.
+ *
+ * Where the push names its workspace (addendum of 2026-12-23), the title is the workspace and the sender's name goes
+ * before what they said, as a group's messages read. Beside the name, one of the two was cut on most phones, and
+ * Android leaves the header's own line (`subText`) out of a conversation.
  */
 internal object Conversations {
   fun dress(context: Context, built: Notification, from: Sender, now: Long): Notification {
@@ -27,15 +31,17 @@ internal object Conversations {
     val text = listOfNotNull(from.line, said).joinToString("\n")
     builder.setContentTitle(from.name).setContentText(text)
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+      // Its header still says the workspace (`subText`, expo-notifications').
       return builder.setLargeIcon(face).setStyle(Notification.BigTextStyle().bigText(text)).build()
     }
     val sender = Person.Builder().setKey(from.key).setName(from.name).setIcon(Icon.createWithBitmap(face)).build()
     val me = Person.Builder().setName(context.applicationInfo.loadLabel(context.packageManager)).build()
-    builder.setStyle(
-      Notification.MessagingStyle(me)
-        .setGroupConversation(false)
-        .addMessage(Notification.MessagingStyle.Message(text, now, sender)),
-    )
+    val style = Notification.MessagingStyle(me).setGroupConversation(from.workspace != null)
+    if (from.workspace != null) {
+      style.setConversationTitle(from.workspace)
+      builder.setContentTitle(from.workspace).setSubText(null)
+    }
+    builder.setStyle(style.addMessage(Notification.MessagingStyle.Message(text, now, sender)))
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && publish(context, from, face)) {
       builder.setShortcutId(from.key).setLocusId(LocusId(from.key))
     } else {
@@ -53,7 +59,8 @@ internal object Conversations {
         androidx.core.app.Person.Builder().setKey(from.key).setName(from.name).setIcon(icon).build()
       val shortcut =
         ShortcutInfoCompat.Builder(context, from.key)
-          .setShortLabel(from.name)
+          // The system writes this label over the notification's title.
+          .setShortLabel(from.workspace ?: from.name)
           .setLongLived(true)
           .setPerson(person)
           .setIcon(icon)

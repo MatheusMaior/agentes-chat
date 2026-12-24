@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { cx } from "../cx";
+import { Button } from "./Button";
 import { Spinner } from "./Skeleton";
 
 export type WorkLineTone = "working" | "waiting" | "queued" | "done" | "failed" | "stopped";
@@ -22,7 +23,7 @@ export function WorkLine({
   text: ReactNode;
   /** The latest update, plain text. */
   update?: string | null;
-  /** What it waits to hear: two lines at most, all of it on hover. */
+  /** What it waits to hear, whole. */
   question?: string | null;
   /** Links and buttons after the line. */
   actions?: ReactNode;
@@ -34,15 +35,11 @@ export function WorkLine({
         {tone === "working" ? <Spinner size={14} /> : <WorkMark tone={tone} />}
       </span>
       <div className="ac-workline__body">
-        <p className="ac-workline__text">
+        <p className="ac-workline__text ac-acts">
           <span>{text}</span>
           {actions}
         </p>
-        {question ? (
-          <p className="ac-workline__question" title={question}>
-            {question}
-          </p>
-        ) : null}
+        {question ? <p className="ac-workline__question">{question}</p> : null}
         {update ? <p className="ac-workline__update">{update}</p> : null}
       </div>
     </div>
@@ -75,7 +72,7 @@ function WorkMark({ tone }: { tone: WorkLineTone }) {
   );
 }
 
-/** One action on a work's line: a link-looking button ("Tarefa #42", "Ver resultado") or Parar (`danger`). */
+/** One action on a work's line: the house link ("Tarefa #42", "Ver resultado"), or Parar (`danger`). */
 export function WorkLineAction({
   children,
   onClick,
@@ -88,14 +85,9 @@ export function WorkLineAction({
   disabled?: boolean;
 }) {
   return (
-    <button
-      type="button"
-      className={cx("ac-workline__action", danger && "ac-workline__action--danger")}
-      onClick={onClick}
-      disabled={disabled}
-    >
+    <Button variant="link" className={cx(danger && "ac-link--danger")} onClick={onClick} disabled={disabled}>
       {children}
-    </button>
+    </Button>
   );
 }
 

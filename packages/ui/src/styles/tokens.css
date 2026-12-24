@@ -24,7 +24,7 @@
   --ink: #151514;
   --ink2: #2a2a28;
   --muted: #5c5c58;
-  --faint: #6f6f6a;
+  --faint: #6a6a65;
   --agent: #0063d1;
   --agent2: #3d8bff;
   --agent-soft: #e3eefd;
@@ -76,7 +76,7 @@
   --ink: #efefec;
   --ink2: #d6d6d2;
   --muted: #aaaaa5;
-  --faint: #999993;
+  --faint: #9f9f99;
   --agent: #5aa8ff;
   --agent2: #8cc3ff;
   --agent-soft: #11253f;
@@ -235,7 +235,7 @@
   --control-px-md: 14px;
   --control-px-lg: var(--space-4);
   --control-fs-sm: 13px;
-  --control-fs-md: 14px;
+  --control-fs-md: var(--text-md);
   --control-fs-lg: 15px;
   --control-icon-sm: 16px;
   --control-icon-md: 18px;

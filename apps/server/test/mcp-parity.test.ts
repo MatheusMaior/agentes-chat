@@ -313,6 +313,12 @@ const COVERED: Record<string, string> = {
   "PUT /issues/:issueId/audience": "work.audience",
   "DELETE /reminders/:reminderId": "work.cancel_reminder",
   "PUT /issues/:issueId/criteria/:criterionId": "work.check_criterion",
+  "POST /calendar/events": "work.event_create",
+  "DELETE /calendar/events/:eventId": "work.event_delete",
+  "PATCH /calendar/events/:eventId": "work.event_update",
+  "POST /calendar/events/:eventId/rsvp": "work.event_respond",
+  "POST /calendar/proposals/:proposalId/confirm": "work.event_confirm",
+  "POST /calendar/proposals/:proposalId/dismiss": "work.event_dismiss",
   "POST /issue-columns": "work.column_create",
   "DELETE /issue-columns/:columnId": "work.column_delete",
   "PATCH /issue-columns/:columnId": "work.column_update",
@@ -415,7 +421,6 @@ const WIKI_GIT_SYNC =
   "a manager controls publication to the repository and reviews competing versions in the app (ADR 0319)";
 const GAP_AGENT_STEPS = "not in the MCP yet: these agent proposal, memory and run steps";
 const GAP_BROWSER = "not in the MCP yet: starting, restarting or stopping an agent's browser";
-const GAP_CALENDAR = "not in the MCP yet: calendar events";
 const GAP_CODE_SESSIONS = "not in the MCP yet: code sessions";
 const GAP_DASHBOARDS = "not in the MCP yet: dashboards and their widgets";
 const GAP_ENDPOINTS = "not in the MCP yet: a custom endpoint's model list and its copies";
@@ -630,13 +635,6 @@ const APP_ONLY: Record<string, string> = {
   "POST /agents/:agentId/browser/open": GAP_BROWSER,
   "POST /agents/:agentId/browser/restart": GAP_BROWSER,
   "POST /agents/:agentId/browser/stop": GAP_BROWSER,
-  // GAP_CALENDAR
-  "POST /calendar/events": GAP_CALENDAR,
-  "DELETE /calendar/events/:eventId": GAP_CALENDAR,
-  "PATCH /calendar/events/:eventId": GAP_CALENDAR,
-  "POST /calendar/events/:eventId/rsvp": GAP_CALENDAR,
-  "POST /calendar/proposals/:proposalId/confirm": GAP_CALENDAR,
-  "POST /calendar/proposals/:proposalId/dismiss": GAP_CALENDAR,
   // GAP_CODE_SESSIONS
   "POST /code-sessions": GAP_CODE_SESSIONS,
   "DELETE /code-sessions/:sessionId": GAP_CODE_SESSIONS,
@@ -670,6 +668,7 @@ const APP_ONLY: Record<string, string> = {
   "POST /widgets/:widgetId/confirm": GAP_DASHBOARDS,
   "POST /widgets/:widgetId/press": GAP_DASHBOARDS,
   "POST /widgets/:widgetId/refresh": GAP_DASHBOARDS,
+  "POST /widgets/:widgetId/allow": GAP_DASHBOARDS,
   // GAP_ENDPOINTS
   "PUT /credentials/:credentialId/models": GAP_ENDPOINTS,
   "POST /credentials/:credentialId/remove-copies": GAP_ENDPOINTS,
@@ -744,6 +743,7 @@ const APP_ONLY: Record<string, string> = {
   "POST /calls/:callId/people": AT_THE_DEVICE,
   "DELETE /calls/:callId/agents/:agentId": AT_THE_DEVICE,
   "POST /calls/:callId/agents/:agentId/quiet": AT_THE_DEVICE,
+  "DELETE /calls/:callId/agents/:agentId/screen": AT_THE_DEVICE,
   "DELETE /calls/:callId/people/:userId": AT_THE_DEVICE,
   "POST /calls/:callId/people/:userId/mute": AT_THE_DEVICE,
   "POST /calls/:callId/recordings": AT_THE_DEVICE,

@@ -54,8 +54,6 @@ export const isBrainScreen = (v: unknown): v is BrainScreen => BRAIN_SCREENS.inc
  * opens on that plan's sign-in (Back leads to every other choice). A plain screen otherwise.
  */
 export type BrainLink = BrainScreen | `key:${string}` | `add:${string}`;
-export const brainLink = (screen: BrainScreen, ai?: string): BrainLink =>
-  ai && (screen === "key" || screen === "add") ? `${screen}:${ai}` : screen;
 export function brainLinkParts(link: BrainLink): { screen: BrainScreen; ai?: string } {
   const [screen, ai] = link.split(":", 2) as [BrainScreen, string | undefined];
   return ai ? { screen, ai } : { screen };

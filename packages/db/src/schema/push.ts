@@ -44,6 +44,11 @@ export const pushDevices = pgTable(
      * compatibility kept for older ones can go once none registers. Null: a browser, or a build from before the header.
      */
     appVersion: text(),
+    /**
+     * The device is also signed in to another account or server (ADR 0154, ADR 0183): its pushes name their workspace
+     * even when this person has only one here (ADR 0071, addendum of 2026-12-23).
+     */
+    elsewhere: boolean().notNull().default(false),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     /** Last time the device registered it (each launch, each page load). */
     lastSeenAt: timestamp({ withTimezone: true }).notNull().defaultNow(),

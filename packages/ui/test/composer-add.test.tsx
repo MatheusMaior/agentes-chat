@@ -17,7 +17,6 @@ const EMOJI = {
   button: "Emoji",
   dialog: "Emojis",
   search: "Buscar emoji",
-  noResults: "Nenhum emoji encontrado.",
   recent: "Usados recentemente",
   results: "Resultados",
   categories: {
@@ -34,7 +33,7 @@ const EMOJI = {
 const ADD = {
   button: "Adicionar",
   tip: "Anexar, emoji, agente ou comando",
-  mention: "Chamar um agente",
+  mention: "Mencionar um agente",
 };
 
 function Box({ start = "", ...rest }: { start?: string } & Partial<ComposerProps>) {
@@ -98,12 +97,12 @@ describe("the composer's +", () => {
   test("each item one line, the key that does the same in the text after it; commands only while the box is empty", async () => {
     render(<Box />);
     const menu = await openAdd();
-    expect(items(menu)).toEqual(["Anexar arquivo", "Emoji:", "Chamar um agente@", "Comandos/"]);
+    expect(items(menu)).toEqual(["Anexar arquivo", "Emoji:", "Mencionar um agente@", "Comandos/"]);
     expect(menu.querySelector(".ac-menu__desc")).toBeNull();
     expect([...menu.querySelectorAll(".ac-menu__hint > kbd")].map((k) => k.textContent)).toEqual([":", "@", "/"]);
     cleanup();
     render(<Box start="oi" />);
-    expect(items(await openAdd())).toEqual(["Anexar arquivo", "Emoji:", "Chamar um agente@"]);
+    expect(items(await openAdd())).toEqual(["Anexar arquivo", "Emoji:", "Mencionar um agente@"]);
   });
 
   test("an item shows only where the box does it; with none, no +", async () => {
@@ -210,11 +209,11 @@ describe("the composer's +", () => {
     },
   );
 
-  test("Chamar um agente puts an @ at the caret, after a space, and opens the list", async () => {
+  test("Mencionar um agente puts an @ at the caret, after a space, and opens the list", async () => {
     render(<Box start="olha isso" />);
     field().focus();
     field().setSelectionRange(9, 9);
-    await pick(await openAdd(), /Chamar um agente/);
+    await pick(await openAdd(), /Mencionar um agente/);
     expect(field().value).toBe("olha isso @");
     const list = body().getByRole("listbox", { name: "Pessoas e agentes" });
     expect(

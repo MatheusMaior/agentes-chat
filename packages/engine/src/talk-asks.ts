@@ -235,7 +235,7 @@ export async function decideTalkAsk(
   });
   if (!result) throw new ConflictError("Someone already decided this", "talk_ask.decided");
   if (message && result.runs.length > 0) {
-    void wakeForRuns(deps.db, orgId, [agent.id]);
+    void wakeForRuns(deps.db, orgId, message.id, result.runs);
     await publishRouted(deps.pubsub, message, { strategy: "mention", seenBy: [agent.id], runs: result.runs });
   }
   await resolveNotifications(deps, orgId, { groupKey: talkAskGroup(ask.id), kind: "talk_request" }).catch(() => 0);

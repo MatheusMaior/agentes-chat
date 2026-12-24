@@ -9,6 +9,7 @@ import {
   mentionsAsNames,
   mentionsByName,
   postPersonMessage,
+  unreachedPeople,
 } from "../src";
 import { addMember, type Fixture, setup } from "./fixtures";
 
@@ -32,8 +33,9 @@ test("a person's full name becomes their handle: accents, spaces, any case, the 
 });
 
 test("only a whole name, the longest first", () => {
-  expect(mentionsByName("@João Vitor Araújos", [JOAO])).toBe("@João Vitor Araújos");
-  expect(mentionsByName("@João Vitor", [JOAO])).toBe("@João Vitor");
+  // Not the whole name: its first word is still his handle.
+  expect(mentionsByName("@João Vitor Araújos", [JOAO])).toBe("@joao Vitor Araújos");
+  expect(mentionsByName("@João Vitor", [JOAO])).toBe("@joao Vitor");
   expect(mentionsByName("a@João Vitor Araújo", [JOAO])).toBe("a@João Vitor Araújo");
   const both = [person("Lia", "lia"), person("Lia Mota", "lia-mota")];
   expect(mentionsByName("@Lia Mota viu", both)).toBe("@lia-mota viu");
@@ -62,6 +64,35 @@ test("a member's handle stays what it is, whoever else has that name", () => {
   expect(mentionsByName("@Dev Lima", [person("Dev Lima", "dev-lima"), ...members])).toBe("@dev-lima");
   expect(mentionsByName("oi @ana", [person("Ana", "ana")])).toBe("oi @ana");
   expect(mentionsByName("@Dev olha", [person("Dev", "dev-2")])).toBe("@dev-2 olha");
+});
+
+test("a person's handle written with its accents is that handle", () => {
+  const joao = person("João", "joao");
+  expect(mentionsByName("@João, pode ver?", [JOAO])).toBe("@joao, pode ver?");
+  expect(mentionsByName("**@JOÃO** e @João.", [JOAO])).toBe("**@joao** e @joao.");
+  expect(mentionsByName("@João viu".normalize("NFD"), [JOAO])).toBe("@joao viu".normalize("NFD"));
+  expect(mentionsByName("@João viu", [person("", "joao")])).toBe("@joao viu");
+  expect(mentionsByName("@Érica, decide?", [person("Érica Lima", "erica")])).toBe("@erica, decide?");
+  // Two people of that name: the handle still says which one.
+  expect(mentionsByName("oi @João", [joao, person("João", "joao-2")])).toBe("oi @joao");
+  // Someone's own name comes before another's handle.
+  expect(mentionsByName("oi @Érica", [person("Érica", "erica-2"), person("Eric A", "erica")])).toBe("oi @erica-2");
+});
+
+test("accents alone mention nobody else: code, links, addresses, names nobody holds and an agent's handle", () => {
+  for (const text of [
+    "`@João`",
+    "```\n@João\n```",
+    "https://x.dev/@João",
+    "[@João](https://x.dev)",
+    "a@João.com",
+    "@João/kit",
+    "@João.dev",
+    "@Joãozinho viu",
+    "@André viu",
+  ])
+    expect(mentionsByName(text, [JOAO])).toBe(text);
+  expect(mentionsByName("@João viu", [agent("Bot", "joao"), person("Bia", "bia")])).toBe("@João viu");
 });
 
 test("code and links stay as written", () => {
@@ -103,6 +134,31 @@ test("an agent's message with a member's full name is that person's mention, sto
   expect(items.map((n) => n.kind)).toEqual(["mention"]);
 });
 
+test("an accented @Name in an agent's message rings that person, not whoever holds the letters before the accent", async () => {
+  f = await setup();
+  const jo = await addMember(f.db, f.org.id, "member", "Jo");
+  const joao = await addMember(f.db, f.org.id, "member", "João Vitor");
+  await listMembers(f.db, f.org.id);
+  for (const p of [jo, joao]) await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { userId: p.id });
+  const message = await agentMessage("@João, pode aprovar?");
+  expect(message.body).toBe("@joao, pode aprovar?");
+  expect(message.mentionedUserIds).toEqual([joao.id]);
+  await drainOutbox(f.db, f.handlers);
+  const kinds = async (userId: string) =>
+    (await listNotifications({ db: f.db, pubsub: f.pubsub }, userId, f.org.id, {})).items.map((n) => n.kind);
+  expect(await kinds(joao.id)).toEqual(["mention"]);
+  expect(await kinds(jo.id)).toEqual([]);
+});
+
+test("an accented @Name of someone who doesn't read there is told to the agent as reaching nobody", async () => {
+  f = await setup();
+  await addMember(f.db, f.org.id, "member", "Érica Lima");
+  await listMembers(f.db, f.org.id);
+  expect(await unreachedPeople(f.db, { orgId: f.org.id, channelId: f.general.id, body: "@Érica, decide?" })).toEqual([
+    "erica",
+  ]);
+});
+
 test("a member's name an archived agent also had still mentions them", async () => {
   f = await setup();
   const bia = await addMember(f.db, f.org.id, "member", "Beatriz Araújo");
@@ -120,7 +176,7 @@ test("a person's own message keeps today's reading", async () => {
   const bia = await addMember(f.db, f.org.id, "member", "Beatriz Araújo");
   await listMembers(f.db, f.org.id);
   await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { userId: bia.id });
-  const body = "falei com @Beatriz Araújo";
+  const body = "falei com @Beatriz Araújo e @Béatriz";
   const message = await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, { body });
   expect(message.body).toBe(body);
   const [row] = await f.db.select().from(schema.messages).where(eq(schema.messages.id, message.id));

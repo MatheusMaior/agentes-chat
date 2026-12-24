@@ -16,6 +16,7 @@ import type { TFunction } from "i18next";
 import type { AiStatus } from "../api/types";
 import { activityVerb, toolActivity } from "../lib/activity";
 import { capitalize } from "../lib/format";
+import { agentGrammar } from "../lib/grammar";
 import { can } from "../lib/permissions";
 import { modelLimitWords, usageWhen } from "../lib/plan-usage";
 import { runOutcome } from "../lib/routine-view";
@@ -30,6 +31,7 @@ import type {
   HomeTile,
   UpdateWidgetInput,
   Widget,
+  WidgetAllow,
   WidgetCostEstimate,
   WidgetFailure,
   WidgetHeight,
@@ -372,6 +374,28 @@ export function widgetFailureText(t: TFunction, failure: WidgetFailure | null, n
   if (failure.code === "agent_reported" && failure.detail) return failure.detail;
   const key = widgetFailureKey(failure.code === "agent_reported" ? "error" : failure.code, failure.detail);
   return t(key, { name, detail: failure.detail ?? "" });
+}
+
+/**
+ * "Allow" on a failed widget, said before it is pressed (ADR 0135, addendum of 2026-12-23): for each tool, its name
+ * with its app, what it covers from now on and where to undo it (the words of "Always approve"), and that it may
+ * change things in the app when nothing says it only reads.
+ */
+export function widgetAllowWords(t: TFunction, allow: readonly WidgetAllow[], agentName: string) {
+  const g = agentGrammar(agentName);
+  return {
+    title: t("widgets.failure.allow.title", { ...g }),
+    body: t("widgets.failure.allow.body", { ...g }),
+    tools: allow.map(({ key, app, tool, reads, target }) => {
+      const actions = t("widgets.failure.allow.tool", { tool, app });
+      const note = reads ? (target ? "noteReads" : "noteReadsAll") : "note";
+      return {
+        key,
+        covers: t(`approval.always.${note}`, { ...g, actions, target: target ?? "" }),
+        caution: reads ? null : t("widgets.failure.allow.changes", { app }),
+      };
+    }),
+  };
 }
 
 /** A custom widget's words in the reader's language (ADR 0324 §4): its countdown's time left, its stars, its checks. */

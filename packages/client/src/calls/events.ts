@@ -109,6 +109,14 @@ export function callRingEndedOf(event: { type: string }): string | null {
   return typeof callId === "string" ? callId : null;
 }
 
+/**
+ * `call.ring_ended` as `removed`: someone took me out of this call. Said to me alone, and only then, while a refusal may
+ * as well be the call's end: it answers a guest without a seat the same.
+ */
+export function callRemovedIn(event: { type: string }, callId: string): boolean {
+  return callRingEndedOf(event) === callId && (event as { reason?: unknown }).reason === "removed";
+}
+
 const RECORDING_STATES = new Set<string>(["starting", "recording", "processing", "ready", "failed"]);
 const RECORDING_CHANGES = new Set<string>(["started", "stopped", "failed"]);
 const RECORDING_REASONS = new Set<string>(["person", "call_ended", "max_length", "no_start", "recorder", "disk"]);

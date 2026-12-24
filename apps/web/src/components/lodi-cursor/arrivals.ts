@@ -108,9 +108,12 @@ export const drawDelay = (index: number, count: number) =>
  * A sidebar row's marks while it lands (`useArrived`): its place among the arrivals and when its room opens. The rows
  * Lodi's cursor shows open together; anyone else's open one after another, as they draw themselves.
  */
+/** One object for every row that isn't landing, so a memoized row stays as it is. */
+const NOT_LANDING: { "data-arriving"?: number; style?: CSSProperties } = {};
+
 export function arrivalProps(arrived: ReadonlyMap<string, number>, id: string) {
   const i = arrived.get(id);
-  if (i === undefined) return {};
+  if (i === undefined) return NOT_LANDING;
   const delay = arrivals.owns(id) ? 0 : drawDelay(i, arrived.size);
   return { "data-arriving": i, style: { "--arrive-delay": `${delay}ms` } as CSSProperties };
 }

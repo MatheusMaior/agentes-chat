@@ -7,6 +7,7 @@ import {
   resolveTarget,
   runPlan,
   type ScreenAction,
+  type ScreenStep,
   screenOverview,
 } from "../src";
 import { browserSurface } from "../src/browser/surface";
@@ -66,6 +67,25 @@ describe("desktop verbs", () => {
     expect(formatPlanReport(report).summary).toBe("Dragged listitem (e31) to listitem (e32).");
     const nowhere = await runPlan({ judge, ...ids, surface, scope: "a" }, [{ do: "drag", target: "the PDF" }]);
     expect(nowhere.stopped?.reason).toBe("say where to drop it (`to`)");
+  });
+
+  test("a secret's label is never typed as text: the plan stops there and says what types the value", async () => {
+    const steps = [
+      { do: "fill", target: "Location", text: "ana" },
+      { do: "fill", target: "Location", text: "Bearer [secret:ACME_TOKEN]" },
+    ] as const;
+    for (const [kind, instead] of [
+      ["browser", "browser_type_secret"],
+      ["desktop", "desktop_ask_person"],
+    ] as const) {
+      const surface = fakeScreen(THUNAR, { kind });
+      const run = (list: ScreenStep[]) => runPlan({ judge: createFakeJudge(), ...ids, surface, scope: "a" }, list);
+      const report = await run([...steps]);
+      expect(report.stopped?.index).toBe(1);
+      expect(report.stopped?.reason).toContain(instead);
+      expect((await run([{ do: "type", text: "[secret:ACME_TOKEN]" }])).stopped?.reason).toContain(instead);
+      expect(acted(surface.actions)).toEqual([{ kind: "fill", at: { ref: "e29" }, text: "ana" }]);
+    }
   });
 
   test("type needs no target, only the text", async () => {

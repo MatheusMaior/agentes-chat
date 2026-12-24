@@ -238,7 +238,7 @@ export function LevelRow({
             options={options}
           />
         ) : (
-          <Chip icon={value === "none" ? "dash" : value === "custom" ? "settings" : "check"}>
+          <Chip icon={value === "none" ? "dash" : value === "custom" ? "sliders" : "check"}>
             {t(`access.level.${levelWord(area, value)}`)}
           </Chip>
         )}

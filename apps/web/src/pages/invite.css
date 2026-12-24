@@ -15,7 +15,7 @@
 /* The workspace: its logo (else its initial), its name, then who invited and who works there. */
 .invite__org {
   margin-bottom: 20px;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--muted);
 }
@@ -110,18 +110,18 @@
   min-width: 0;
 }
 .invite__wait-text b {
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 600;
 }
 .invite__wait-text span {
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--muted);
   overflow-wrap: anywhere;
 }
 /* A help line long enough to wrap, on `.ac-iconline` (its icon stays on the first line): the help lines' type. */
 .invite__lock {
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 /* The admin's note to someone turned down, in their words. */
@@ -132,7 +132,7 @@
   background: var(--card-well, var(--sunken));
   box-shadow: var(--card-well-shadow, none);
   color: var(--ink);
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
   overflow-wrap: anywhere;
 }

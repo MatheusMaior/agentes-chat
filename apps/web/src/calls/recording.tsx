@@ -163,6 +163,7 @@ export function useRecordControl() {
   const callId = useCallState((x) => x.callId);
   const channelId = useCallState((x) => x.channelId);
   const captionsOn = useCallState((x) => x.captionsOn);
+  const guest = useCallState((x) => x.guest);
   const { org } = useOrg();
   const orgId = useCallState((x) => x.orgId) ?? org.id;
   const recordable = useCallsRecordable(orgId);
@@ -238,7 +239,8 @@ export function useRecordControl() {
     </Dialog>
   ) : null;
 
-  // A server that doesn't record calls offers no Record; one already running can still be stopped.
-  const offered = recordable || state !== "off";
+  // A server that doesn't record calls offers no Record; one already running can still be stopped. Never a guest's to
+  // press: what is recorded stays in the conversation.
+  const offered = !guest && (recordable || state !== "off");
   return { state: calls && callId ? state : ("off" as const), onRecord: offered ? onRecord : undefined, dialog };
 }

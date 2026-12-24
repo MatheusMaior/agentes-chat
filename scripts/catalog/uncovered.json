@@ -1,0 +1,32 @@
+{
+  "kit": [
+    "AgentCamera",
+    "ButtonTint",
+    "CallTileSky",
+    "HandChip",
+    "HandFace",
+    "MessageBarTime",
+    "MessageVia",
+    "PictureCarousel",
+    "PictureTile",
+    "PixelHand",
+    "Reaction",
+    "Reactions",
+    "ResizeHandle",
+    "VoiceLevel",
+    "WidgetSizeGlyph"
+  ],
+  "routes": ["/conectado", "/dev/gallery", "/org/$orgId/call/$channelId", "/surface-link", "/v"],
+  "overlays": [
+    "apps/web/src/calls/CallAi.tsx",
+    "apps/web/src/components/ArchiveAgentDialog.tsx",
+    "apps/web/src/components/HeaderList.tsx",
+    "apps/web/src/components/Help.tsx",
+    "apps/web/src/components/ViaComputer.tsx",
+    "apps/web/src/components/code/CodeSection.tsx",
+    "apps/web/src/components/code/SessionTabs.tsx",
+    "apps/web/src/components/plugins/PluginsSection.tsx",
+    "apps/web/src/components/widgets/AllowWidgetDialog.tsx",
+    "apps/web/src/pages/GalleryPage.tsx"
+  ]
+}

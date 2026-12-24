@@ -16,6 +16,7 @@ import {
   listIssues,
   listMembers,
   markAllTasksRead,
+  markAllThreadsRead,
   markThreadRead,
   moveIssueComments,
   NEW_AGENT_DEFAULTS,
@@ -408,6 +409,25 @@ describe("a task's conversation (ADR 0145)", () => {
     expect((await unreadTaskConversations(f.db, bia.id, f.org.id)).map((u) => u.mentions)).toEqual([1]);
     await f.db.delete(schema.channelMembers).where(eq(schema.channelMembers.userId, bia.id));
     expect(await unreadTaskConversations(f.db, bia.id, f.org.id)).toEqual([]);
+  });
+
+  test("Marcar tudo como lido reads the tasks' conversations I see too; a new reply counts again", async () => {
+    f = await setup();
+    const deps = { db: f.db, pubsub: f.pubsub };
+    const bia = await addMember(f.db, f.org.id, "member", "bia");
+    for (const title of ["Exportar CSV", "Trocar o logo"]) {
+      const issue = await createIssue(deps, person(bia.id), f.org.id, { title });
+      await commentIssue(deps, person(f.owner.id), f.org.id, issue.id, "Feito");
+    }
+    expect(await unreadTaskConversations(f.db, bia.id, f.org.id)).toHaveLength(2);
+    await Bun.sleep(2);
+    expect(await markAllThreadsRead(deps, bia.id, f.org.id)).toBe(2);
+    expect(await unreadTaskConversations(f.db, bia.id, f.org.id)).toEqual([]);
+    expect(await markAllThreadsRead(deps, bia.id, f.org.id)).toBe(0);
+    await Bun.sleep(2);
+    const [again] = await listIssues(f.db, person(bia.id), f.org.id);
+    await commentIssue(deps, person(f.owner.id), f.org.id, again?.id ?? "", "Mais uma coisa");
+    expect(await unreadTaskConversations(f.db, bia.id, f.org.id)).toHaveLength(1);
   });
 
   test("an agent's mention of a person there counts like a person's", async () => {

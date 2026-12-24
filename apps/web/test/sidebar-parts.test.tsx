@@ -172,16 +172,16 @@ describe("the parts' headers", () => {
     );
   });
 
-  test("Convidar pessoas and Novo agente close Mensagens diretas for who may; a member who may neither has neither", async () => {
+  test("Convidar pessoas and Criar agente close Mensagens diretas for who may; a member who may neither has neither", async () => {
     await go();
     const dms = head("Mensagens diretas").closest(".sidebar__section") as HTMLElement;
     expect(within(dms).getByRole("button", { name: "Convidar pessoas" })).toBeTruthy();
-    await click(within(dms).getByRole("button", { name: "Novo agente" }));
+    await click(within(dms).getByRole("button", { name: "Criar agente" }));
     expect(screen().getByRole("dialog", { name: "Criar agente" })).toBeTruthy();
     cleanup();
     await go(asMember());
     const theirs = head("Mensagens diretas").closest(".sidebar__section") as HTMLElement;
-    expect(within(theirs).queryByRole("button", { name: "Novo agente" })).toBeNull();
+    expect(within(theirs).queryByRole("button", { name: "Criar agente" })).toBeNull();
   });
 });
 

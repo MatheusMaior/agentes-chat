@@ -45,6 +45,7 @@ import {
   computerKind,
   computerShape,
   computerState,
+  desktopsInstalling,
   egressOfflineText,
   egressViaText,
   folderName,
@@ -1220,7 +1221,15 @@ function DesktopUseSection({ machine: m }: { machine: Machine }) {
       <GroupedList>
         <GroupedRow
           icon="laptop"
-          label={!use.available ? t("desktop.use.unavailable") : off ? t("desktop.use.off") : t("desktop.use.ready")}
+          label={
+            desktopsInstalling(m)
+              ? t("desktop.use.installing")
+              : !use.available
+                ? t("desktop.use.unavailable")
+                : off
+                  ? t("desktop.use.off")
+                  : t("desktop.use.ready")
+          }
         />
       </GroupedList>
       {off && oneClick && oneClick.kind !== "outdated" ? (

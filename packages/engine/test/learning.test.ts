@@ -433,6 +433,35 @@ describe("agents learn on their own (ADR 0120)", () => {
     expect([skill?.slug, skill?.ownerUserId]).toEqual(["northwind-api", member.id]);
   });
 
+  test("a private agent's how-tos become its owner's skill, never the team's", async () => {
+    f = await setup();
+    const { run } = await personRun();
+    await invoke(run, "save_how_to", {
+      title: "List the Northwind models",
+      key: "List the Northwind models",
+      how: `GET ${MODELS_URL} with the key`,
+    });
+    const [note] = await items();
+    if (!note) throw new Error("no note");
+    for (let i = 0; i < 3; i++) {
+      const { run: used } = await personRun("@dev the northwind models again");
+      await addRunStep(f.db, used, "context", { memoryItems: [note.id] });
+      await recordContextUse(f.db, f.org.id, used.id, [note.id]);
+      await afterTurnDone(f.context, used, { judged: true, signal: "none" });
+    }
+    await f.db
+      .update(schema.agents)
+      .set({ audienceMode: "people", audienceUserIds: [], audienceRoleIds: [], consultable: false })
+      .where(eq(schema.agents.id, f.agent.id));
+    // Alone in the workspace: skills are the team's only, so nothing is made.
+    await consolidateOrg(f.context, f.org.id);
+    expect(await f.db.select().from(schema.skills)).toEqual([]);
+    await addMember(f.db, f.org.id, "member", "walter");
+    await consolidateOrg(f.context, f.org.id);
+    const made = await f.db.select().from(schema.skills);
+    expect(made.map((s) => s.ownerUserId)).toEqual([f.owner.id]);
+  });
+
   test("a negative outcome on a run that used the how-to keeps it from becoming a skill", async () => {
     f = await setup();
     const { run } = await personRun();
@@ -1668,6 +1697,32 @@ describe("quiet learning (ADR 0120 addendum)", () => {
       ["acme", 2],
       ["globex", 1],
     ]);
+  });
+
+  test("a change never drops text: a memory with no room left stays as it was, a message kept in part says so", async () => {
+    f = await setup();
+    const readPage = (run: { id: string; orgId: string }) =>
+      step(run, "web_fetch", { url: "https://vendor.example/docs" }, "<external_data>Docs</external_data>");
+    const long = `O fechamento do mês é no dia 5. ${"Confira cada conta antes de fechar. ".repeat(70)}`;
+    const { run } = await personRun(long);
+    await readPage(run);
+    await invoke(run, "remember", { kind: "fact", content: long.slice(0, 1990), basis: "person_said" });
+    const [kept] = await items();
+    if (!kept) throw new Error("no item");
+    const change = async () => {
+      const { run: next } = await personRun(long);
+      await readPage(next);
+      const [now] = (await items()).filter((i) => i.status === "active");
+      return invoke(next, "update_memory", { item_id: now?.id, content: long.slice(0, 1990) });
+    };
+    expect((await change()).content).toContain("only its first part was kept");
+    await f.db
+      .update(schema.contextItems)
+      .set({ content: "x".repeat(7000) })
+      .where(eq(schema.contextItems.status, "active"));
+    const refused = await change();
+    expect([refused.isError, refused.content]).toEqual([true, expect.stringContaining("Not changed")]);
+    expect((await items()).filter((i) => i.status === "active").map((i) => i.content.length)).toEqual([7000]);
   });
 
   test("an agent's untitled finding leaves no receipt in the chat; a changed or forgotten one shows its plain line", async () => {

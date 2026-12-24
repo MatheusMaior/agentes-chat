@@ -166,8 +166,5 @@
   },
   "search": {
     "placeholder": "Szukaj"
-  },
-  "picker": {
-    "none": "Nic nie pasuje do „{{text}}”."
   }
 }

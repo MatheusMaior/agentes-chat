@@ -57,6 +57,12 @@ export function usePullToFit(room: string, { scroller, flip = true }: { scroller
             return;
           }
         }
+        // A search narrowed the list to what fits under its trigger: back there, never a small layer left over it.
+        if (pulled.current.now && fit.scroll <= fit.client && fit.height <= pulled.current.base) {
+          pulled.current.now = 0;
+          setPull(0);
+          return;
+        }
         const want = pullToFit(fit);
         if (want > pulled.current.now) {
           pulled.current.now = want;

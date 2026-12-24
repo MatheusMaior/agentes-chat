@@ -291,7 +291,7 @@
     "value": "asks for your approval"
   },
   "approval.refuse": {
-    "value": "Decline"
+    "value": "Refuse"
   },
   "approval.approve": {
     "value": "Approve"
@@ -300,10 +300,10 @@
     "value": "Hold to approve"
   },
   "approval.refuseTitle": {
-    "value": "Decline the request"
+    "value": "Refuse the request"
   },
   "approval.refuseAsk": {
-    "value": "Decline the request?"
+    "value": "Refuse the request?"
   },
   "approval.leaves": {
     "value": "goes outside the company"
@@ -390,7 +390,7 @@
     "value": "It runs by itself {{when}}, without asking again."
   },
   "approval.refused": {
-    "value": "Declined"
+    "value": "Refused"
   },
   "approval.refusedSubF": {
     "value": "{{name}} will remember next time."
@@ -435,7 +435,7 @@
     "value": "Already approved."
   },
   "approval.status.refused": {
-    "value": "Already declined."
+    "value": "Already refused."
   },
   "approval.status.expired": {
     "value": "Expired without an answer."
@@ -888,9 +888,6 @@
   },
   "chat.switchPeople": {
     "value": "People"
-  },
-  "chat.switchNone": {
-    "value": "No conversation with that name."
   },
   "chat.switchWorking": {
     "value": "working"
@@ -2483,9 +2480,6 @@
   "find.filter.all": {
     "value": "All"
   },
-  "find.nothing": {
-    "value": "Nothing for “{{q}}”."
-  },
   "find.filters": {
     "value": "Filters"
   },
@@ -3035,9 +3029,6 @@
   "me.zone.all": {
     "value": "All"
   },
-  "me.zone.none": {
-    "value": "No time zone by that name"
-  },
   "delete.introGrace": {
     "value": "You have 7 days to change your mind."
   },
@@ -3250,9 +3241,6 @@
   },
   "issues.search": {
     "value": "Search tasks"
-  },
-  "issues.noMatch": {
-    "value": "No task by that name."
   },
   "issues.list.mine": {
     "value": "For you"
@@ -3542,9 +3530,6 @@
   "memory.mostUsed": {
     "value": "Most used"
   },
-  "memory.noMatch": {
-    "value": "No memory with that."
-  },
   "memory.gone": {
     "value": "This memory no longer exists."
   },
@@ -3716,44 +3701,59 @@
     "value": "{{name}}'s proposal",
     "female": "{{name}}'s proposal"
   },
+  "calendar.withNames": {
+    "value": "With {{names}}"
+  },
   "calendar.confirm": {
     "value": "Confirm"
   },
-  "calendar.due": {
-    "value": "due"
+  "calendar.tomorrow": {
+    "value": "Tomorrow"
+  },
+  "calendar.earlier": {
+    "value": "Earlier today"
+  },
+  "calendar.line": {
+    "value": "{{what}}, {{more}}"
+  },
+  "calendar.event": {
+    "value": "Event"
+  },
+  "calendar.call": {
+    "value": "Call"
+  },
+  "calendar.callIn": {
+    "value": "Call in {{place}}"
+  },
+  "calendar.callWith": {
+    "value": "Call with {{name}}"
+  },
+  "calendar.taskDue": {
+    "value": "Task due"
   },
   "calendar.allDay": {
     "value": "all day"
   },
-  "calendar.until": {
-    "value": "until {{time}}"
+  "calendar.areIn": {
+    "value": {
+      "one": "{{names}} is in",
+      "other": "{{names}} are in"
+    }
+  },
+  "calendar.lodiJoins": {
+    "value": "{{name}} joins"
+  },
+  "calendar.callInChannel": {
+    "value": "Call in a channel"
   },
   "calendar.nothingThatDay": {
     "value": "Nothing planned."
-  },
-  "calendar.after": {
-    "value": "Later"
-  },
-  "calendar.showWeek": {
-    "value": "Show only the week"
-  },
-  "calendar.showMonth": {
-    "value": "Show the month"
-  },
-  "calendar.day": {
-    "value": "Day"
-  },
-  "calendar.time": {
-    "value": "Time"
   },
   "calendar.repeats": {
     "value": "Repeats"
   },
   "calendar.going": {
     "value": "Are you going?"
-  },
-  "calendar.participantsCount": {
-    "value": "Participants · {{count}}"
   },
   "calendar.timeRange": {
     "value": "{{from}} to {{to}}"
@@ -3764,17 +3764,11 @@
   "calendar.noAnswer": {
     "value": "No answer yet"
   },
-  "calendar.agentPrepares": {
-    "value": "Prepares a summary before it starts"
-  },
   "calendar.task": {
     "value": "Task"
   },
   "calendar.conversation": {
     "value": "Conversation"
-  },
-  "calendar.deleteEvent": {
-    "value": "Delete event"
   },
   "calendar.deleteAsk": {
     "value": "Delete this event?"
@@ -3784,9 +3778,6 @@
   },
   "calendar.ends": {
     "value": "Ends"
-  },
-  "calendar.noRepeat": {
-    "value": "Doesn't repeat"
   },
   "calendar.addPeople": {
     "value": "Add a person or agent"
@@ -4060,7 +4051,7 @@
     "value": "You approved"
   },
   "intentAgents.did.youRefused": {
-    "value": "You declined"
+    "value": "You refused"
   },
   "intentAgents.did.action.issueCreated": {
     "value": "Opened task #{{number}}"
@@ -5278,9 +5269,6 @@
   "connectors.seeAll": {
     "value": "See all"
   },
-  "connectors.noResults": {
-    "value": "No app by that name. Try its address."
-  },
   "connectors.soon": {
     "value": "Soon"
   },
@@ -5395,9 +5383,6 @@
   },
   "connectors.page.address": {
     "value": "Address"
-  },
-  "connectors.fromAgent": {
-    "value": "Connect an app"
   },
   "connectors.githubApp.createInBrowser": {
     "value": "Create in the browser"
@@ -5883,9 +5868,6 @@
   "roles.none": {
     "value": "No roles yet. Create one to give some people more."
   },
-  "roles.noMatch": {
-    "value": "No role matches “{{q}}”."
-  },
   "roles.tooMany": {
     "value": "This workspace already has 100 roles. Delete one to create another."
   },
@@ -6002,9 +5984,6 @@
   },
   "roles.notHeld": {
     "value": "You don't have this permission."
-  },
-  "roles.noPermissionMatch": {
-    "value": "No permission matches “{{q}}”."
   },
   "roles.advanced": {
     "value": "Advanced"
@@ -6147,9 +6126,6 @@
   "roles.channels.onlyGeneral": {
     "value": "There's only #general for now."
   },
-  "roles.channels.noMatch": {
-    "value": "No channel matches “{{q}}”."
-  },
   "roles.channels.ungrouped": {
     "value": "Channels"
   },
@@ -6234,9 +6210,6 @@
   },
   "vault.search": {
     "value": "Search the Vault"
-  },
-  "vault.noResults": {
-    "value": "Nothing matches “{{q}}”."
   },
   "vault.missing": {
     "value": "Missing"
@@ -6916,9 +6889,6 @@
   "dashboards.agentPick.search": {
     "value": "Search agents"
   },
-  "dashboards.agentPick.noMatch": {
-    "value": "No agent with that name or role."
-  },
   "dashboards.agentPick.note": {
     "value": "Each agent reads only the apps it was given access to."
   },
@@ -7223,7 +7193,7 @@
     "value": "Whoever manages apps connects the first one."
   },
   "empty.access.action": {
-    "value": "Connect an app"
+    "value": "Add an app"
   },
   "empty.board.title": {
     "value": "See what matters on one board"
@@ -8127,9 +8097,6 @@
   },
   "phoneCall.chip.ringing": {
     "value": "Ringing"
-  },
-  "phoneCall.chip.joining": {
-    "value": "{{name}} will join in a moment"
   },
   "phoneCall.chip.sharing": {
     "value": "Sharing its screen"

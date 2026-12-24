@@ -3368,6 +3368,55 @@
       "when": 1798034764390,
       "tag": "0517_run_foreign_key_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 518,
+      "version": "7",
+      "when": 1798036254471,
+      "tag": "0518_call_participant_ai",
+      "breakpoints": true
+    },
+    {
+      "idx": 522,
+      "version": "7",
+      "when": 1798038843089,
+      "tag": "0522_routine_model",
+      "breakpoints": true
+    },
+    {
+      "idx": 523,
+      "version": "7",
+      "when": 1798041974040,
+      "tag": "0523_search_and_usage_upkeep",
+      "breakpoints": true
+    },
+    {
+      "idx": 525,
+      "version": "7",
+      "when": 1798047394144,
+      "tag": "0525_push_devices_elsewhere",
+      "breakpoints": true
+    },
+    {
+      "idx": 526,
+      "version": "7",
+      "when": 1798055407501,
+      "tag": "0526_agent_mail",
+      "breakpoints": true
+    },
+    {
+      "idx": 527,
+      "version": "7",
+      "when": 1798055841045,
+      "tag": "0527_calendar_calls",
+      "breakpoints": true
+    },
+    {
+      "idx": 528,
+      "version": "7",
+      "when": 1798063756303,
+      "tag": "0528_call_guests_and_pace",
+      "breakpoints": true
     }
   ]
 }

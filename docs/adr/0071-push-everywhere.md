@@ -21,7 +21,7 @@ Phone push changes (sending straight to Firebase and Apple, a push relay for sel
    - **A browser belongs to the session that turned it on** (`push_devices.session_id`, deleted with the session). Signing out there or everywhere, a password reset or the session running out stops its pushes, which matters on a computer people share; signing in there again subscribes it anew. Phones keep ADR 0035's rule until its revision.
 4. **A click opens the notification itself.** The push carries the notification's id and its deep link data; a click opens it where the inbox would (`useNotificationOpener`), in an open tab of the app when there is one, else in a new one at the inbox.
 5. **No push for what the person is looking at.** A push that isn't waiting on the person waits 45 seconds while they have the app open somewhere, and then goes only if it is still unread. What waits on them (an approval, a question) goes at once. This applies to phones too. While a window of the app is focused, the service worker shows the notification silently and closes it at once: a push that shows nothing makes Safari end the subscription and Chrome show its own notice.
-6. **Read in the app, gone from the browser.** What is read, done or snoozed in an open tab closes the browser notifications it still shows for it; a page coming back to the foreground asks `POST /api/app/push/stale` with the ids it shows and takes down what it returns.
+6. **Read in the app, gone from the browser.** What is read, done or snoozed in an open tab closes the browser notifications it still shows for it; a page coming back to the foreground asks `POST /api/app/push/stale` with the ids it shows and takes down what it returns. The phone does the same with its tray for the server and account it is on; with the app closed, a notification stays until the app is opened.
 7. **An agent's answer tells the person who asked.** Asking an agent and closing the tab is the common case, and nothing told them it was done: its replies in a DM were "the conversation itself", and in a channel or thread nobody heard them. Now an agent's message to the person behind its run (`humanBehindRun`; not a routine's, not one they stopped, not when it mentions them) is an `agent_reply` notification, one per conversation (`agentReplyGroup`) that later answers merge into, so it pushes once until read, on phones, browsers and the desktop app. Reading the conversation resolves it (`markChannelRead`), and the web marks a conversation read only while its tab is in view, so an answer arriving in a background tab still pushes.
 8. **Each person chooses what notifies them.** Notification kinds come in eight categories a person reads (`notice-prefs.ts`: waiting on you, agents' replies, mentions and DMs, threads, tasks, routines and missions, computers, reactions), each on or off per person in each workspace (`organization_members.notice_prefs`, only the categories changed are stored; the defaults are what pushed before: threads, tasks and reactions off). They decide the pushes to phones and browsers (`pushWorthy`) and the desktop app's banners (the realtime event's `alert`); the inbox keeps everything either way. Anything waiting on the person is `waiting`, whatever its kind. The web shows them in Configurações › Notificações, a "Você" group above the workspace's own sections, with where they arrive (this browser's switch, whether a phone gets them, the Mac app); the phone app in Você › Notificações, under its own switch (dimmed while it is off: they still decide the other devices); `GET`/`PUT /api/app/organizations/{orgId}/notification-prefs`.
 9. **While the app is open, notifications show in the island.** Push is for when the app is away; in front of it the web showed only a toast for the budget, and the phone the system's banner, with nothing to do in it. Now what reaches the person (a `notification.upserted` they keep on, `alert`, point 8) shows in one dark pill at the top of the screen: over the work area on the web and in the desktop app, growing out of the camera's island on iPhones that have one (dropping from the top elsewhere). It has the face of whoever called and the line; resting the pointer on it or a tap opens it with the whole text and the answer right there: reply (`useNotificationReply`), an agent's suggested answers, "Revisar" for an approval (its dialog on the web, its sheet on the phone, where approving keeps its hold), "Abrir". What isn't waiting on the person leaves after 6.5 seconds (time stops while it is looked at or an answer is typed); what is (an approval, a question, a browser) shrinks and stays until decided. Swiping it up, or Esc, puts it away. The rules live in one place, `@agenteschat/client/lib/island` (`raisesIsland`, `createIsland`); each app draws it its own way.
@@ -37,7 +37,7 @@ Phone push changes (sending straight to Firebase and Apple, a push relay for sel
 - A browser's notifications aren't taken down while no tab of the app is open; they are the next time one is.
 - The desktop app's own notifications aren't taken down when read elsewhere.
 - Home Screen installs use the web app manifest in [ADR 0249](0249-installable-web-app.md).
-- Left for later: phone push without Expo and through a relay for self-hosted servers, sealed phone pushes, clear on read for phones.
+- Left for later: phone push without Expo and through a relay for self-hosted servers, sealed phone pushes, clearing a phone's tray while its app is closed.
 
 ## Amendment (2026-11-08): our ask waits for the first answer (§3)
 
@@ -140,3 +140,73 @@ the row doesn't say it. The inbox keeps every one of them (`isOnScreen`, `island
 An account signed in again takes its notice away at once. `settleAccount` looks at the workspace on every change of an
 account's state (`queueTeamWatch`), where it only did when a sign-in ended and the notice waited for the sweep's next
 look, up to ten minutes.
+
+## Amendment (2026-12-23): quiet for who asked through their own AI app (§7)
+
+A person can connect an AI app (our MCP server, ADR 0119) that writes to agents in their name and reads the answers itself.
+Each of those answers still pinged the person and marked the conversation unread, though nobody but the app waited for it.
+
+1. **The mark.** As an agent's message is written, `askedByAppOf` (`app-asker.ts`) follows its run's chain to the
+   message it roots in. When a connected app sent that one (`meta.via.kind` `app`), the message carries
+   `meta.answersAppOf`, that person's id. Reads look at the mark and never walk a chain. Messages written before it stay
+   as they were.
+2. **What it silences, for that person alone.** No `agent_reply` nor `thread_reply`, so no push, and it never counts as
+   unread: channels, DMs, threads, recents, "mark as unread", the live count (`ActivityLine.quietFor`, which reaches
+   their devices as a line with `counts: false`) and the "New" line. Anyone else in the conversation hears and counts it
+   as before. The message, the list's last line and its order don't change.
+3. **What is never marked.** A message that mentions the person; anything they have to act on (a question, an approval,
+   a secret request, a screen handed to them, a card with buttons, a card of options or a vote, a tool switched off, why an agent can't answer); a DM
+   an agent sends for someone; a routine's result; an answer to a message from an outside chat (`via.kind` `surface`).
+   Nor is an answer once the person themselves took part (`tookPart`), since it answers them too: they wrote, since the
+   app's message, in the conversation it goes to or into a run of the app's request, they answered a question of one, or
+   what they wrote waited on the same run as the app's message (a run that ends unread hands both on to one that answers
+   them together).
+
+## Amendment (2026-12-23): which workspace a push is from
+
+A phone hears every workspace its person is in (ADR 0154, ADR 0183), and nothing on a push said which one: "Ana Prado"
+of the bakery and of the studio read the same.
+
+1. **Only where there is more than one.** The push carries the workspace's name (`PushMessage.workspace`) when the
+   person is in another workspace on this server, or when the device is signed in to another account or server, which
+   the phone says as it registers (`elsewhere`, `push_devices.elsewhere`; a browser's other accounts say it for it).
+   With a single workspace its name would only take room.
+2. **iPhone: the subtitle**, between the title and the text (`aps.alert.subtitle`). The notification service extension
+   leaves it where it is: iOS keeps it when it turns the push into the sender's message.
+3. **Android: the title of the conversation.** FCM's data message carries the name as `subtitle`, which
+   expo-notifications writes in the notification's header ("agentes.chat • Acme"), in every version of the app. Android
+   leaves that header out of a conversation, so for a push from someone `modules/push-faces` titles the conversation
+   with the workspace and puts the sender's name before what they said, as a group's messages read: "Acme" over
+   "Ana: …", with Ana's face. The name and the workspace side by side in the title were tried on Android 15 and 16,
+   in either order: with a long name or the notification open, Android cut one of the two. The shortcut behind the
+   conversation, whose label Android shows as the title, is then one per sender and workspace. The sender travels in
+   FCM's `sender`: `from`, as written above, is a key FCM refuses.
+4. **Browser: at the end of the title** ("Ana mentioned you · Acme"): a browser's notification has nothing between the
+   title and the text.
+5. **Through the relay.** `workspace` travels with both platforms' messages and is checked (`pushWorkspaceOf`) and
+   dropped alone when it doesn't check out, as `from` is. A relay from before this drops it.
+6. **The other workspaces' faces.** The app saved the faces of the workspace on screen only, so a push from another one
+   showed an initial until it was opened. Once a day, and when the list of workspaces changes, the app also reads the
+   agents and people of the others, on every account and server signed in to, and saves their faces. It starts as soon as
+   notifications are allowed, not at the launch after.
+
+## Amendment (2026-12-23): an agent's @mention of a person means "I need you"
+
+An @mention rings a phone, adds an inbox row and turns the badge red. Agents were told when to @mention another agent and
+never when to @mention a person, and a routine's note to its own agent rang whoever it named. The rules, in order:
+
+1. A person's own @mention always rings.
+2. Questions, approvals, secret requests, screen hand-overs, reminders and `send_dm` ring through their own flows.
+3. An agent's note to itself (`meta.notice`) rings nobody: it is stored without its handles (`forPeople`), a routine's
+   (`routine_handoff`) too now, while the agent still reads them in `notice.text`. The apps don't count such a note as a
+   mention of its reader (`mentionsReader`).
+4. A person's handle an agent writes with its accents (`@João` for `@joao`) is that person's mention (`mentionsByName`).
+   As written it mentioned nobody, or whoever holds the letters before the accent.
+5. Any other @mention by an agent rings. The server never judges the text, so doubt rings.
+6. Agents are told that the @ means "I need you" (`context.ts`, `hand_off`): what the person must decide or do, a problem
+   they must know of, news they asked for, and work that waits on them whoever asked how it is going. A status that waits
+   on nobody and a credit take their plain name. A routine reads the handles of who spoke where it reports.
+
+No model judges a mention. A missed request costs far more than one ping too many, and a judge would silence some, delay
+the ping and take back a red number already shown. `eval/behavior-cases.json` (`person-mention-*`) checks both sides of
+rule 6; every case that needs the person must reach her in every run before those words change.

@@ -59,7 +59,7 @@
   margin: 0;
   padding: 10px 0 2px;
   color: var(--ink-muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 600;
   line-height: 20px;
 }
@@ -89,7 +89,7 @@
   background: none;
   color: var(--ink);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 600;
   line-height: 20px;
   text-align: left;
@@ -110,7 +110,7 @@ html:not([data-pointer]) .issues-stalled__title:focus-visible {
 }
 .issues-stalled__meta {
   color: var(--ink-muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
 }
 /* Its pause mark leads the line (.ac-iconline), a little closer than the kit's 8. */
@@ -198,14 +198,14 @@ html:not([data-pointer]) .issues-stalled__title:focus-visible {
 }
 .issues-stage__head h2 {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 650;
   letter-spacing: 0.05em;
   text-transform: uppercase;
   color: var(--muted);
 }
 .issues-stage__head span {
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--faint);
 }
 .issues-stage__cols {
@@ -245,7 +245,7 @@ html:not([data-pointer]) .issues-stalled__title:focus-visible {
   border-radius: inherit;
   background: none;
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 20px;
   font-weight: 650;
   color: var(--ink2);
@@ -255,7 +255,7 @@ html:not([data-pointer]) .issues-stalled__title:focus-visible {
   background: color-mix(in srgb, var(--ink) 4%, transparent);
 }
 .issues-col__unfold > .tabular {
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   font-weight: 500;
   color: var(--faint);
 }
@@ -296,14 +296,14 @@ html:not([data-pointer]) .issues-col__unfold:focus-visible {
   margin: 0;
   min-width: 0;
   padding-block: calc((var(--control-h-sm) - 20px) / 2);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 20px;
   font-weight: 650;
   color: var(--ink2);
   overflow-wrap: anywhere;
 }
 .issues-col__head > .tabular {
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: var(--control-h-sm);
   color: var(--faint);
 }
@@ -330,7 +330,7 @@ html:not([data-pointer]) .issues-col__unfold:focus-visible {
   margin: 0;
   padding: 14px 8px;
   text-align: center;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   color: var(--faint);
 }
 .issues-col__drop {
@@ -419,7 +419,7 @@ html:not([data-pointer]) .issue-card:focus-visible {
 /* The title is the card: whole, never cut, a word longer than the card (a link) broken where it must. */
 .issue-card__title {
   font-weight: 600;
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 19px;
   letter-spacing: -0.01em;
   overflow-wrap: anywhere;
@@ -440,7 +440,7 @@ html:not([data-pointer]) .issue-card:focus-visible {
   --who-face: 24px;
   display: block;
   min-width: 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 20px;
   color: var(--ink2);
   overflow-wrap: anywhere;
@@ -492,7 +492,7 @@ html:not([data-pointer]) .issue-card:focus-visible {
   margin-inline-start: 0;
 }
 .issue-faces .ac-avatar-stack > .ac-avatar + .ac-avatar {
-  margin-inline-start: -6px;
+  margin-inline-start: calc(var(--stack-light, 0px) - 6px);
 }
 /* Initials and drawn portraits keep their full width. Watching for img here made WebKit recalculate styles
    across all open conversations whenever a link's icon changed, even with the board closed. */
@@ -500,7 +500,7 @@ html:not([data-pointer]) .issue-card:focus-visible {
   .ac-avatar-stack
   > .ac-avatar[data-kind="person"]:has(> :is(.ac-avatar__initials, .ac-portrait))
   + .ac-avatar {
-  margin-inline-start: 0;
+  margin-inline-start: var(--stack-light, 0px);
 }
 /* Each face is cut out of what it stands on: the card's own face, a field's. */
 .issue-card {
@@ -514,7 +514,7 @@ html:not([data-pointer]) .issue-card:focus-visible {
   z-index: var(--z-raised);
 }
 .issue-faces__more {
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
   font-weight: 500;
   color: var(--muted);
@@ -595,13 +595,13 @@ html:not([data-pointer]) .issue-list__row:focus-visible {
 }
 .issue-list__num {
   grid-area: num;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--faint);
 }
 .issue-list__title {
   grid-area: title;
   min-width: 0;
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
   font-weight: 600;
   overflow-wrap: anywhere;
@@ -632,7 +632,7 @@ html:not([data-pointer]) .issue-list__row:focus-visible {
  * tasks hold; the title takes the room left over, never under its least. With less room than that, the table scrolls
  * sideways.
  */
-@media (min-width: 721px) {
+@media (min-width: 761px) {
   /* The table scrolls in this box both ways, so its column names can stay at the top (a box that scrolls sideways
      only would hold them still against itself, not against the page). Where the page scrolls instead (a short or a
      narrow window) it is shorter than the window by the page's foot room (96) and the frame around the work area, so
@@ -731,7 +731,7 @@ html:not([data-pointer]) .issue-list__row:focus-visible {
     padding-inline-start: 14px;
     border-block: 1px solid var(--line);
     background: color-mix(in srgb, var(--ink) 3%, var(--surface));
-    font-size: 12px;
+    font-size: var(--text-xs);
     line-height: 20px;
     font-weight: 600;
     color: var(--muted);
@@ -979,7 +979,7 @@ html:not([data-pointer]) .issue-table__sort:focus-visible {
 /* An empty group while a card moves: what a drop there does. */
 .issue-list__drop {
   padding: 12px 14px;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   font-weight: 600;
   color: var(--ink2);
 }
@@ -1108,7 +1108,7 @@ body.issues-dragging
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--ink2);
 }
 .issue-critprev li {
@@ -1127,7 +1127,7 @@ body.issues-dragging
 .issue-agent-note {
   gap: 6px;
   margin: 0;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 
@@ -1144,7 +1144,7 @@ body.issues-dragging
   border-radius: var(--control-r-md);
   background: var(--sunken);
   box-shadow: var(--sunken-edge, none);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 1.45;
   color: var(--ink2);
 }
@@ -1165,7 +1165,7 @@ body.issues-dragging
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
   color: var(--faint);
 }
@@ -1183,7 +1183,7 @@ body.issues-dragging
   box-shadow: var(--field-inset);
   color: var(--ink2);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 600;
   line-height: normal;
   cursor: pointer;
@@ -1218,7 +1218,7 @@ html:not([data-pointer]) .issues-dest:focus-visible {
   overflow-wrap: anywhere;
 }
 .issue-details__count {
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
   color: var(--ink-muted);
 }
@@ -1279,7 +1279,7 @@ html:not([data-pointer]) .issues-dest:focus-visible {
   align-items: flex-start;
   gap: 10px;
   padding: 4px 2px;
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 .issue-criterion label {
   flex: 1;
@@ -1298,7 +1298,7 @@ html:not([data-pointer]) .issues-dest:focus-visible {
   gap: 4px;
   flex: none;
   height: 22px;
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   color: var(--faint);
 }
 /*
@@ -1307,13 +1307,13 @@ html:not([data-pointer]) .issues-dest:focus-visible {
  * number. The bar's ⋯ and × follow on the title's first line, 16 after it.
  */
 .ac-details__eyebrow:has(> .issue-bartitle) {
-  font-size: 20px;
+  font-size: var(--text-h2);
 }
 .issue-bartitle {
   flex: 1;
   min-width: 0;
   padding-right: 36px;
-  font-size: 20px;
+  font-size: var(--text-h2);
   line-height: 28px;
   color: var(--ink);
 }
@@ -1358,7 +1358,7 @@ html:not([data-pointer]) .issues-dest:focus-visible {
 }
 .issue-bartitle .issue-details__title,
 .issue-bartitle .issue-inplace__title.ac-inlinename {
-  font-size: 20px;
+  font-size: var(--text-h2);
   line-height: 28px;
   letter-spacing: -0.01em;
 }
@@ -1441,7 +1441,7 @@ html:not([data-pointer]) .issues-dest:focus-visible {
 }
 .issue-props .issue-github__chip,
 .issue-props .issue-link {
-  font-size: 13.5px;
+  font-size: var(--text-sm);
 }
 /* A label's or the link's name wraps inside its chip rather than ending in "…": it says which one it is. Lines of 18
    with 2 above and below keep one line at the chip's 22. */
@@ -1557,16 +1557,16 @@ html:not([data-pointer]) .issues-dest:focus-visible {
   flex-direction: column;
 }
 .issue-work__text b {
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 .issue-work__text small {
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--muted);
 }
 .issue-work__last {
   margin: 0;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 .issue-work__actions {
@@ -1587,7 +1587,7 @@ html:not([data-pointer]) .issues-dest:focus-visible {
   align-items: center;
   gap: 8px;
   padding: 2px 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 .issue-work__steps li span:nth-child(2) {
@@ -1602,7 +1602,7 @@ html:not([data-pointer]) .issues-dest:focus-visible {
   font-weight: 600;
 }
 .issue-work__steps time {
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   font-weight: 500;
   color: var(--faint);
   font-variant-numeric: tabular-nums;
@@ -1659,7 +1659,7 @@ html:not([data-pointer]) .issues-dest:focus-visible {
   box-shadow: var(--e1), var(--top);
   color: var(--ink2);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 600;
   line-height: normal;
   cursor: pointer;
@@ -1689,7 +1689,7 @@ html:not([data-pointer]) .issue-ask__other:focus-visible {
 }
 
 /* ── Responsive ─────────────────────────────────────────────────────────── */
-@media (max-width: 720px) {
+@media (max-width: 760px) {
   .issues-board {
     --cw: 78vw;
   }
@@ -1765,7 +1765,7 @@ html:not([data-pointer]) .issue-ask__other:focus-visible {
   background: transparent;
   color: var(--ink);
   font: inherit;
-  font-size: 20px;
+  font-size: var(--text-h2);
   font-weight: 650;
   letter-spacing: -0.015em;
   line-height: 1.3;
@@ -1791,7 +1791,7 @@ html:not([data-pointer]) .issue-ask__other:focus-visible {
   background: transparent;
   color: var(--ink);
   font: inherit;
-  font-size: 15px;
+  font-size: var(--text-base);
   line-height: 23px;
   resize: none;
   padding: 0;
@@ -1823,7 +1823,7 @@ html:not([data-pointer]) .issue-ask__other:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 14px;
+  font-size: var(--text-md);
   color: var(--ink-muted);
 }
 /* Files dragged over the dialog: the whole card takes them. */
@@ -1844,11 +1844,11 @@ html:not([data-pointer]) .issue-ask__other:focus-visible {
   align-items: center;
   gap: 4px;
   text-align: center;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--ink-muted);
 }
 .issue-new__drop-in b {
-  font-size: 15px;
+  font-size: var(--text-base);
   color: var(--ink);
 }
 /* The full form: one column, its fields as the strip under the title. */
@@ -2086,12 +2086,12 @@ html:not([data-pointer]) .issue-file__main:focus-visible {
   padding: 8px 10px 9px;
 }
 .issue-file__name {
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   font-weight: 600;
   overflow-wrap: anywhere;
 }
 .issue-file__meta {
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--ink-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -2136,7 +2136,7 @@ html:not([data-pointer]) .issue-file__main:focus-visible {
   background: var(--sunken);
   color: var(--ink-muted);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-sm);
   text-align: center;
   cursor: pointer;
 }
@@ -2273,7 +2273,7 @@ html:not([data-pointer]) .task-talk__summary:focus-visible {
   padding: 0 5px;
   background: var(--danger);
   color: var(--raised);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   font-weight: 700;
   font-variant-numeric: normal;
 }
@@ -2315,7 +2315,7 @@ html:not([data-pointer]) .task-talk__summary:focus-visible {
   gap: 10px;
   padding: 7px 6px;
   border-radius: 10px;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   color: inherit;
   text-decoration: none;
 }
@@ -2324,7 +2324,7 @@ html:not([data-pointer]) .task-talk__summary:focus-visible {
 }
 .issue-subl__num {
   width: 38px;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--faint);
   font-variant-numeric: tabular-nums;
 }
@@ -2337,7 +2337,7 @@ html:not([data-pointer]) .task-talk__summary:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 
@@ -2350,7 +2350,7 @@ html:not([data-pointer]) .task-talk__summary:focus-visible {
 }
 .issue-list__title > .issue-list__from {
   margin-inline-start: var(--space-2);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 400;
   color: var(--muted);
 }
@@ -2359,7 +2359,7 @@ html:not([data-pointer]) .task-talk__summary:focus-visible {
   display: flex;
   align-items: flex-start;
   gap: var(--space-1);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 20px;
   color: var(--ink2);
   overflow-wrap: anywhere;
@@ -2372,7 +2372,7 @@ html:not([data-pointer]) .task-talk__summary:focus-visible {
 .issue-work__result,
 .issue-work__ask {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
   overflow-wrap: anywhere;
 }

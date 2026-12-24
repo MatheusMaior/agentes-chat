@@ -503,7 +503,7 @@ function RoleList({ data, people, create }: { data: OrgRoles; people: Person[]; 
       </span>
       {nothing ? (
         <p className="roles-empty ac-actline">
-          <span>{t("rolesPage.noMatch", { q: query.trim() })}</span>
+          <span>{t("common.noMatch", { q: query.trim() })}</span>
           <Button size="sm" variant="ghost" onClick={() => setQuery("")}>
             {t("filters.clearSearch")}
           </Button>

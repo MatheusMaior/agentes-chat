@@ -281,7 +281,7 @@ export function RightHandMine({ agent }: { agent: Agent }) {
       <GroupedList>
         <GroupedRow
           icon="bolt"
-          label={t("rightHand.settings.connectMine")}
+          label={t("connectAi.title.any")}
           status={t("rightHand.settings.mineNobody")}
           hint={hint}
           chevron

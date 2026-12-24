@@ -90,6 +90,10 @@ test("the first unread message is past the read mark and not mine", () => {
   expect(firstUnreadId(list, "2026-11-05T10:30:00.000Z", "me")).toBe("c");
   expect(firstUnreadId(list, "2026-11-05T12:30:00.000Z", "me")).toBeNull();
   expect(firstUnreadId(list, null, "me")).toBe("a");
+  // An answer to my own AI app is not unread for me, and is for anyone else.
+  const forApp = list.map((m) => ({ ...m, meta: m.id === "a" ? { answersAppOf: "me" } : {} }));
+  expect(firstUnreadId(forApp, null, "me")).toBe("c");
+  expect(firstUnreadId(forApp, null, "bia")).toBe("a");
 });
 
 test("opened with an unread reply in a thread and nothing new at the end: the thread's root to bring into view", () => {

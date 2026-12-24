@@ -36,7 +36,7 @@ import {
   SwapLabel,
 } from "@agenteschat/ui";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { useFilePicker } from "@/components/artifacts/Upload";
 import { FlowTitle } from "@/components/FlowTitle";
@@ -44,6 +44,7 @@ import { useCopied } from "@/components/invite/copied";
 import { useOrg } from "@/components/org-context";
 import { PluginMark, pluginName, pluginWords } from "@/components/plugins/plugin-store";
 import { useDirectory } from "@/hooks/useDirectory";
+import { Trans } from "@/i18n/Trans";
 import { navigateAway } from "@/lib/navigate";
 
 /**

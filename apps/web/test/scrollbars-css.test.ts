@@ -64,7 +64,6 @@ const SIDEWAYS: Record<string, "strip" | "content"> = {
   ".newag .onb__steps": "strip",
   // The onboarding's row of assistants (ADR 0264), the most used first.
   ".onb-ask__ais": "strip",
-  ".threads-tabs": "strip",
   ".nt-segwrap": "strip",
   ".mi-files__tabs": "strip",
   ".ac-seg": "strip",

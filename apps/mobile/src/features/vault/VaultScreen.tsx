@@ -318,7 +318,7 @@ function Items({
           {shown.length === 0 ? (
             <NoResults
               icon="filter"
-              title={q.trim() ? t("mobile.vault.noResults", { q: q.trim() }) : t("vault.list.noMatch")}
+              title={q.trim() ? t("common.noMatch", { q: q.trim() }) : t("vault.list.noMatch")}
               label={t("filters.clearAll")}
               onPress={() => {
                 setQ("");

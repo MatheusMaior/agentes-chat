@@ -16,7 +16,8 @@
 // `--conversation`'s, or a new one when it doesn't know that one; its tools: our server's alone with `--agent`, else
 // the CLI's own and ours, or $FAKE_AGY_TOOLS), a text delta, a shell step (none with "BRIDGE_ONLY"), a call to our
 // server (a tool of the CLI's own with "OWN_TOOL"), the last delta with usage and the result. "LIMIT": an AGY_ERROR
-// quota line on stderr and exit 3. "ENV": the shell step's output is the env. `--effort` with a `--model` named in
+// quota line on stderr and exit 3. "WORDS": words alone, no tool; "SLOW": stops after the first words. A conversation is
+// kept as a file of its own; with no token our server offers nothing. "ENV": the shell step's output is the env. `--effort` with a `--model` named in
 // $FAKE_AGY_NO_EFFORT: refused before the turn starts, exit 1.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -157,12 +158,16 @@ if (args[0] === "-p") {
     conversation = `c3b60000-0000-4000-8000-${String(conversations.length + 1).padStart(12, "0")}`;
     writeFileSync(known, JSON.stringify([...conversations, conversation]));
   }
+  mkdirSync(path.join(dir, "conversations"), { recursive: true });
+  writeFileSync(path.join(dir, "conversations", `${conversation}.db`), prompt);
   const agent = flag("--agent");
   const lazyMcp = prompt.includes("LAZY_MCP");
   const tools = env.FAKE_AGY_TOOLS
     ? env.FAKE_AGY_TOOLS.split(",")
     : agent && !lazyMcp
-      ? ["agenteschat_agentes/post_message"]
+      ? env.AGENTES_MCP_TOKEN
+        ? ["agenteschat_agentes/post_message"]
+        : []
       : ["ask_permission", "call_mcp_tool", "run_command", "write_to_file", "agenteschat_agentes/post_message"];
   const step = (o) => out({ event: "step_update", step_update: { conversation_id: conversation, ...o } });
   out({
@@ -185,10 +190,11 @@ if (args[0] === "-p") {
     process.exit(3);
   }
   step({ step_index: 1, state: "ACTIVE", step_type: "agent_response", text_delta: "Let me check. " });
+  if (prompt.includes("SLOW")) await new Promise((resolve) => setTimeout(resolve, 120_000));
   if (prompt.includes("SUBAGENT")) {
     step({ step_index: 2, state: "ACTIVE", step_type: "agent_response", subagent_info: { subagents: [] } });
   }
-  if (!prompt.includes("BRIDGE_ONLY")) {
+  if (!/BRIDGE_ONLY|WORDS/.test(prompt)) {
     step({
       step_index: 2,
       state: "DONE",
@@ -251,7 +257,7 @@ if (args[0] === "-p") {
         output: "ok",
       },
     });
-  } else {
+  } else if (!prompt.includes("WORDS")) {
     const call = prompt.includes("OWN_TOOL") ? "view_file" : "agenteschat_agentes/post_message";
     step({
       step_index: 3,

@@ -119,6 +119,7 @@ describe("following the bottom", () => {
         glides.push(opts.behavior);
         log.scrollTop = opts.top ?? 0;
       }) as typeof log.scrollTo;
+      log.scrollTop = 1500;
       await act(() => new Promise((r) => setTimeout(r, 1600)));
       // The bar opens within the glide's 600ms, whatever a loaded machine takes to send and settle: the clock stands
       // still from the send until it opens.

@@ -1,7 +1,11 @@
+import { NO_AI_REASONS } from "@agenteschat/engine";
 import { z } from "@hono/zod-openapi";
 
 const Iso = z.string().max(40);
 const Who = z.enum(["person", "agent"]);
+
+/** How fast an agent speaks in calls. */
+export const CallPace = z.enum(["slower", "normal", "faster"]);
 
 export const CallMedia = z
   .object({
@@ -18,6 +22,10 @@ export const CallParticipant = z
     kind: Who,
     id: z.string().max(64),
     state: z.enum(["ringing", "joining", "in", "left", "declined", "missed"]),
+    joinedAt: Iso.nullable().openapi({
+      description:
+        "When they first came in, kept as they come back from a drop; null: not yet. An agent `joining` without it is still being called.",
+    }),
     voice: z.enum(["on", "capped"]).nullable().openapi({
       description: "Agents only: `capped` once the workspace's voice time for the month is used up; it still listens.",
     }),
@@ -31,8 +39,26 @@ export const CallParticipant = z
     controlledBy: z.string().max(64).nullable().optional().openapi({
       description: "Agents only: the person in control of its desktop from this call; null while nobody is.",
     }),
+    ai: z
+      .object({
+        code: z.enum(["no_ai", "limit", "budget", "not_yours", "getting_ready", "offline", "failing"]),
+        reason: z.enum(NO_AI_REASONS).optional(),
+        resetsAt: Iso.optional(),
+        people: z.array(z.string().max(64)).optional(),
+      })
+      .nullable()
+      .optional()
+      .openapi({
+        description:
+          "Agents only: why its AI can't answer in the call now; null while it can. `people`: the only ones it can't answer (absent: everyone).",
+      }),
   })
-  .extend(CallMedia.shape)
+  .extend({
+    ...CallMedia.shape,
+    guest: z.literal(true).optional().openapi({
+      description: "A person brought into a direct conversation's call who isn't in the conversation.",
+    }),
+  })
   .openapi("CallParticipant");
 
 export const CallView = z
@@ -42,6 +68,13 @@ export const CallView = z
     kind: z.enum(["dm", "channel"]),
     state: z.enum(["live", "ended"]),
     startedAt: Iso,
+    startedBy: z
+      .object({ kind: Who, id: z.string().max(64) })
+      .nullable()
+      .openapi({
+        description:
+          "Who started it; null when their account or agent is gone, or for a guest when they aren't in it now.",
+      }),
     endedAt: Iso.nullable(),
     endReason: z.enum(["empty", "idle", "service", "deleted", "stale"]).nullable(),
     participants: z.array(CallParticipant).max(200),
@@ -60,6 +93,10 @@ export const CallView = z
     meetingId: z.uuid().nullable().openapi({
       description:
         "The call is this outside meeting (`GET /meetings/{meetingId}`), which people only watch; null: none.",
+    }),
+    guest: z.literal(true).optional().openapi({
+      description:
+        "You are a guest in this direct conversation's call: `channelId` opens nothing for you, and the call is gone for you once it ends.",
     }),
   })
   .openapi("Call");
@@ -242,6 +279,13 @@ export const CallsAvailable = z
       description: "Calls can be started in this workspace now. False: hide every call button.",
     }),
     recording: z.boolean().openapi({ description: "Calls here can be recorded. False: hide Record." }),
+    guests: z.boolean().openapi({
+      description: "Anyone in the workspace can be brought into a direct call. False: only its conversation's people.",
+    }),
+    ownAi: z.boolean().openapi({
+      description:
+        "Agents here speak on their own AI in calls. False: one without AI answers there too, so don't say it won't.",
+    }),
   })
   .openapi("CallsAvailable");
 

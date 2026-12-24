@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, ne, rowsOf, schema, sql } from "@agenteschat/db";
 import { appLocale } from "@agenteschat/i18n/locale";
 import type { PlanModel } from "@agenteschat/providers/plans";
+import { answersAppOf, waitsOnPerson } from "./app-answers";
 import { approvalCardThreads, approvalOriginOf, notifiedIds } from "./approvals";
 import { agentManagerIds, agentOwnerIds, OWNER_COLUMNS } from "./audience";
 import { recordAudit } from "./audit";
@@ -145,19 +146,13 @@ export const quietForPeople = (meta: Record<string, unknown>) =>
   isQuietNotice(meta) || Boolean(meta.workUpdate) || Boolean(meta.sayNow);
 
 /**
- * A card of one of the agent's own flows that waits on a person (a question, an approval, a secret request): told by
- * that flow, never as a message.
- */
-export const waitsOnPerson = (meta: Record<string, unknown>) =>
-  Boolean(meta.questionId || meta.approvalId || meta.secretRequestId);
-
-/**
  * Job `notifications.message` (enqueued in the message's own statement):
  * people mentioned (`mention`), the other person of a DM (`dm`), the person
  * an agent answers (`agent_reply`, merged per conversation, ADR 0071), and
- * the people in a thread (`thread_reply`, merged per thread). Cards of the
- * agent's own flows (questions, approvals, secret requests) notify through
- * those flows instead.
+ * the people in a thread (`thread_reply`, merged per thread). An answer their
+ * own AI app asked for and reads (`answersAppOf`) tells that person nothing.
+ * Cards of the agent's own flows (questions, approvals, secret requests)
+ * notify through those flows instead.
  */
 export async function notifyMessage(deps: NotificationDeps, orgId: string, messageId: string) {
   const { db } = deps;
@@ -210,11 +205,12 @@ export async function notifyMessage(deps: NotificationDeps, orgId: string, messa
   };
   // Who is in this conversation's live call follows it there: nothing of it rings them until they leave.
   const inCall = await peopleInLiveCall(db, message.channelId);
-  const done = new Set<string>([...(authorUser ? [authorUser] : []), ...inCall]);
+  const viaApp = answersAppOf(meta);
+  const done = new Set<string>([...(authorUser ? [authorUser] : []), ...(viaApp ? [viaApp] : []), ...inCall]);
 
   // An agent's answer: the person behind its run hears it (ADR 0071), once per conversation until read, so they
   // can close the tab while it works. Not a routine's (its creator hears `routine_finished`), not a run that
-  // person stopped, not when they're mentioned in it (the mention says it).
+  // person stopped, not when they're mentioned in it (the mention says it), nor when their own AI app asked for it.
   const behind =
     message.authorType === "agent" && message.agentRunId && !meta.viaRoutine && !meta.canceled && !meta.agentDm
       ? await humanBehindRun(deps, orgId, message.agentRunId)
@@ -425,6 +421,45 @@ export async function notifyReaction(
 }
 
 // ── Agent questions ───────────────────────────────────────────────────────────
+
+/**
+ * An agent posted a card its person decides (a workspace change, a new agent): it waits in their inbox as well, quietly,
+ * since the agent's reply already tells them. It is a `change_request`, which draws the card itself, under the group
+ * the card's own flow resolves when it is decided, sent on, replaced or expires.
+ */
+export async function notifyCardWaits(
+  deps: NotificationDeps,
+  card: {
+    orgId: string;
+    messageId: string;
+    channelId: string;
+    threadId: string | null;
+    agentId: string;
+    forUserId: string | null;
+    groupKey: string;
+    why: string;
+    /** What it opens: a catalog action's id, or the new agent's name. */
+    of: { action: string } | { label: string };
+  },
+) {
+  await notify(deps, {
+    orgId: card.orgId,
+    userIds: await inChannel(deps, card.channelId, card.forUserId ? [card.forUserId] : []),
+    kind: "change_request",
+    groupKey: card.groupKey,
+    waiting: true,
+    quiet: true,
+    actor: agent(card.agentId),
+    source: {
+      channelId: card.channelId,
+      ...(card.threadId ? { threadId: card.threadId } : {}),
+      messageId: card.messageId,
+      agentId: card.agentId,
+      ...card.of,
+    },
+    latest: { text: notificationSnippet(card.why) },
+  });
+}
 
 /** An agent asked (`ask_user`) and waits: the person it is for, else the person behind the run, else the agent's owner. */
 export async function notifyQuestion(deps: NotificationDeps, q: QuestionRow) {
@@ -945,7 +980,8 @@ async function routineAudience(deps: Pick<NotificationDeps, "db">, orgId: string
 /**
  * A routine's run failed after a good one (§6.6): its creator (else the agent's owner) hears it
  * once per failure streak (`streakKey`: the streak's first failed run), with the run's coded reason
- * (`latest.reason`: the app says it in the person's language). Resolved by the next good run.
+ * (`latest.reason`: the app says it in the person's language). Resolved by the next good run. An action approved
+ * ahead that its time passed by is told the same way (`ahead_lapsed`, `expireApprovals`).
  */
 export async function notifyRoutineFailed(
   deps: NotificationDeps,

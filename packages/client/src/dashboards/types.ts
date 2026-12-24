@@ -211,6 +211,21 @@ export interface WidgetFailure {
   detail: string | null;
   /** With `failing` (it stopped after failing in a row): the code of the last of those failures (`detail` is its). */
   cause?: string;
+  /**
+   * What its last update was refused only for want of people's word, for a viewer who may give it ("Allow", ADR 0135):
+   * absent for anyone else. Older servers send none.
+   */
+  allow?: WidgetAllow[];
+}
+
+/** One tool of a connected app a failed widget's agent may use once allowed, as "Always approve" would keep it. */
+export interface WidgetAllow {
+  key: string;
+  app: string;
+  tool: string;
+  /** Only its queries proven read-only (SQL), of `target` (null: of the whole connection). */
+  reads: boolean;
+  target: string | null;
 }
 
 /**

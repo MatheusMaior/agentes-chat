@@ -304,6 +304,10 @@
                 "type": "integer",
                 "description": "Runs still waiting for a worker."
               },
+              "queuedLate": {
+                "type": "integer",
+                "description": "Of `queued`: those waiting over 60 seconds. At a busy hour many runs claimed at once keep `p95Ms` low while these wait."
+              },
               "p50Ms": {
                 "type": ["integer", "null"],
                 "description": "Of `runs`: how long each waited from its creation to its claim, or until now if still waiting."
@@ -336,7 +340,7 @@
                 "description": "Runs their own workspace held back, in none of the counts beside this one: it had runs at work and waits past its share of the workers, while another workspace's later run was claimed at once. One workspace's burst, not slow workers."
               }
             },
-            "required": ["windowSeconds", "runs", "queued", "p50Ms", "p95Ms", "oldestQueuedMs", "held"],
+            "required": ["windowSeconds", "runs", "queued", "queuedLate", "p50Ms", "p95Ms", "oldestQueuedMs", "held"],
             "description": "How long agents' runs for people wait for a worker (routines' background runs, which wait behind them by design, left out): those claimed in the last 5 minutes and those still waiting (created in the last hour). Growing while every process looks idle: jobs aren't being claimed."
           }
         },

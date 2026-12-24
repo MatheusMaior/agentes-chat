@@ -164,8 +164,5 @@
   },
   "search": {
     "placeholder": "Ara"
-  },
-  "picker": {
-    "none": "“{{text}}” ile eşleşen bir şey yok."
   }
 }

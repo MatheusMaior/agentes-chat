@@ -2,10 +2,11 @@ import type { Message, TeamCheck } from "@agenteschat/client";
 import { relativeTime } from "@agenteschat/client/lib/format";
 import { targetKind, teamChecksOf } from "@agenteschat/client/lib/team-checks";
 import { modeKey } from "@agenteschat/client/lib/workspace-mode";
-import { EventPill, Icon, type IconName, Tip, useMorph } from "@agenteschat/ui";
+import { EventPill, EventPillAction, Icon, type IconName, Tip, useMorph } from "@agenteschat/ui";
 import { Link } from "@tanstack/react-router";
 import { useRef } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
+import { Trans } from "@/i18n/Trans";
 import { useOrg } from "./org-context";
 import "@/chat/agent-talk.css";
 
@@ -58,13 +59,11 @@ function TeamCheckRow({ check }: { check: TeamCheck }) {
       mark={<Icon name={ICONS[targetKind(target)]} size={14} />}
       actions={
         match.channelId ? (
-          <Link
-            to="/org/$orgId/c/$channelId"
-            params={{ orgId: org.id, channelId: match.channelId }}
-            className="ac-eventpill__action"
-          >
-            {t("teamChecks.open")}
-          </Link>
+          <EventPillAction asChild>
+            <Link to="/org/$orgId/c/$channelId" params={{ orgId: org.id, channelId: match.channelId }}>
+              {t("teamChecks.open")}
+            </Link>
+          </EventPillAction>
         ) : undefined
       }
     >

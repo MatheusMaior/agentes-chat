@@ -183,6 +183,7 @@ function useStickerLabels(): StickerPickerLabels {
       search: t("media.stickers.search"),
       clearSearch: t("media.stickers.clear"),
       empty: t("media.stickers.empty"),
+      noAgents: t("media.stickers.noAgents"),
       ...stickerWords(t),
       sticker: (name: string, mood: StickerMood) => stickerLabel(t, name, mood),
     }),

@@ -183,7 +183,11 @@ function UnreadConversation({ c, onRead }: { c: Unread; onRead: () => void }) {
   const phone = useMatchMedia(PHONE_QUERY);
   const messages = useMessages(org.id, c.channelId).data ?? [];
   const unread = messages.filter(
-    (m) => m.threadId === null && m.author.id !== me.user.id && (c.lastReadAt === null || m.createdAt > c.lastReadAt),
+    (m) =>
+      m.threadId === null &&
+      m.author.id !== me.user.id &&
+      m.meta?.answersAppOf !== me.user.id &&
+      (c.lastReadAt === null || m.createdAt > c.lastReadAt),
   );
   const shown = unread.slice(-SHOWN);
   const more = Math.max(0, c.count - shown.length);

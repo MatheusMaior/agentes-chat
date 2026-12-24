@@ -161,7 +161,7 @@ export function AccessTab({ part = "all" }: { part?: "all" | "basic" | "advanced
         </Button>
       }
     >
-      {needle ? t("agentPage.access.noMatch", { q }) : t("agentPage.access.noneHere")}
+      {needle ? t("common.noMatch", { q }) : t("agentPage.access.noneHere")}
     </EmptyState>
   );
   // The team's connectors at once: a personal one stays at what its person chose.
@@ -258,7 +258,7 @@ export function AccessTab({ part = "all" }: { part?: "all" | "basic" | "advanced
                   {viewer === "admin" && !needle && !noConnectors && (
                     <AppStoreLink className="newag__addrow ac-iconline">
                       <Icon name="plug" />
-                      {t("newAgent.connectOther")}
+                      {t("connectors.add")}
                     </AppStoreLink>
                   )}
                 </Card>

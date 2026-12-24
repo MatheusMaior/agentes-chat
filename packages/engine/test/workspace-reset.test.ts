@@ -29,7 +29,7 @@ import {
   setDeletionHold,
   startFileUpload,
 } from "../src";
-import { addMember, type Fixture, SECRET, setup } from "./fixtures";
+import { addMember, type Fixture, holdAfterDelete, insertRuns, SECRET, setup } from "./fixtures";
 
 let f: Fixture;
 afterEach(() => f?.close());
@@ -225,14 +225,26 @@ describe("workspace reset", () => {
       });
     }
     await requestReset(f.db, f.owner.id, f.org.id);
-    // The operator's hold lands right after the first batch.
-    await f.db.execute(sql`create function hold_org() returns trigger language plpgsql as $$
-      begin update organizations set deletion_hold_at = now() where id = ${sql.raw(`'${f.org.id}'`)}; return null; end $$`);
-    await f.db.execute(sql`create trigger hold_org after delete on messages
-      for each statement execute function hold_org()`);
+    await holdAfterDelete(f, "messages");
     expect(await resetWorkspace(resetDeps(), f.org.id, { messageBatch: 3 })).toBe(false);
     expect(await orgMessages()).toBe(4);
     expect(await count("channels")).toBe(1);
+  });
+
+  test("its runs go in batches of their own, steps with them, and a hold placed meanwhile keeps the rest", async () => {
+    f = await setup();
+    await insertRuns(f, 7);
+    await requestReset(f.db, f.owner.id, f.org.id);
+    await holdAfterDelete(f, "agent_runs");
+    expect(await resetWorkspace(resetDeps(), f.org.id, { runBatch: 3 })).toBe(false);
+    expect([await count("agent_runs"), await count("agent_run_steps")]).toEqual([4, 4]);
+
+    await f.db.execute(sql`drop trigger hold_org on agent_runs`);
+    await setDeletionHold(f.db, f.org.id, { held: false, reason: null });
+    expect(await resetWorkspace(resetDeps(), f.org.id, { runBatch: 3 })).toBe(true);
+    expect([await count("agent_runs"), await count("agent_run_steps")]).toEqual([0, 0]);
+    // What they cost stays.
+    expect(await count("usage_records")).toBe(7);
   });
 
   test("the workspace's computer stays its own: no second one is asked for", async () => {

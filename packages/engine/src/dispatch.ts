@@ -17,6 +17,7 @@ import {
 } from "@agenteschat/db";
 import { audienceSql } from "./audience";
 import { personOfMessage, routinePostRun, runAuthorityById, samePrincipal } from "./authority";
+import { callAskBehind } from "./calls/asked";
 import { agentLineRank, frontOfLine } from "./computer-queue";
 import { dmAgents, isAgentOnlyDm } from "./dms";
 import { getMessage, type Message } from "./messages";
@@ -168,6 +169,12 @@ export async function startOrJoinRun(
         ? { main: "inline" }
         : mainArrival(message.authorUserId, Boolean(options.several), message.meta);
   const callAsk = callAskOf(message.meta);
+  /** That, or a colleague's reply to work a live call asked for: what the agent does in one call it does in turn. */
+  const callWork = await callAskBehind(
+    tx,
+    { orgId: message.orgId, agentId, triggerMessageId: message.id },
+    message.meta,
+  );
   // One active run per agent and conversation (background runs hold no slot): the message goes to it, read at its next step, instead of a second run.
   if (!options.background) {
     // Several runs may be active (in the agents' DM one per person behind them; elsewhere a person's run
@@ -231,14 +238,24 @@ export async function startOrJoinRun(
       // A run at work takes it before background work it would wait for.
       .orderBy(sql`${keepsThread} desc`, sql`${agentRuns.createdAt} desc`)
       .limit(10);
+    /** Work asked out loud in the same call by someone else, under way (below). */
+    let ahead: string | null = null;
     for (const run of active) {
       if (
         run.triggerMessageId === message.id ||
         (await holdsMessages(tx, run, message.authorUserId)) ||
         (callAsk && run.status === "waiting_input" && (await parkedOutsideCall(tx, run.id, callAsk.callId))) ||
         !(await mayJoin(tx, message, run.id))
-      )
+      ) {
+        if (
+          callWork &&
+          !ahead &&
+          (run.status === "queued" || run.status === "running") &&
+          (await callAskBehind(tx, { ...run, agentId }))?.callId === callWork.callId
+        )
+          ahead = run.id;
         continue;
+      }
       if (!run.keepsThread) {
         // Background work that leaves this conversation to the agent's other runs: an agent's message waits for its
         // end, then gets a run of its own that reads what the work did, instead of a second one working beside it. A
@@ -259,6 +276,10 @@ export async function startOrJoinRun(
         await frontOfLine(tx, run, message.id);
       return { joined: run.id };
     }
+    // Two people's asks never share a run, for each acts with its asker's rights, and two runs of the agent in one call
+    // would drive its one browser at once, on a screen everyone there watches: this one waits for the other's end.
+    // Only while it works: one that parked since it was read here has let its waiting asks go already.
+    if (ahead && (await waitOnRun(tx, ahead, message.id, ["queued", "running"]))) return { joined: ahead, waits: true };
   }
   if (options.park && message.authorAgentId && message.hop >= 1 && !options.granted && !options.background) {
     const inLine = await agentLineRank(tx, message.orgId, agentId);

@@ -8,6 +8,8 @@ import { CHROME_MAX_SCALE, weights } from "./type-scale";
 export interface CodeInputProps {
   /** How many digits the code has (one box each). */
   length: number;
+  /** The most digits it takes, boxes added for them, when `length` is only a guess. */
+  max?: number;
   value: string;
   onChange: (value: string) => void;
   /** What a screen reader says for the field ("Code for github.com"). */
@@ -28,7 +30,8 @@ export interface CodeInputProps {
  * what the field holds, with the next one to fill outlined.
  */
 export function CodeInput({
-  length,
+  length: expected,
+  max = expected,
   value,
   onChange,
   label,
@@ -40,9 +43,10 @@ export function CodeInput({
   const { colors, fieldEdges } = useTheme();
   const input = useRef<TextInputInstance | null>(null);
   const [focused, setFocused] = useState(false);
-  const digits = value.replace(/\D/g, "").slice(0, length);
+  const digits = value.replace(/\D/g, "").slice(0, max);
+  const length = Math.max(expected, digits.length);
   const change = (text: string) => {
-    const next = text.replace(/\D/g, "").slice(0, length);
+    const next = text.replace(/\D/g, "").slice(0, max);
     if (next.length > digits.length) haptics.selection();
     onChange(next);
     if (submitOnComplete && next.length === length && digits.length < length) onSubmit?.();
@@ -87,7 +91,7 @@ export function CodeInput({
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
         autoFocus={autoFocus}
-        maxLength={length}
+        maxLength={max}
         keyboardType="number-pad"
         inputMode="numeric"
         textContentType="oneTimeCode"
