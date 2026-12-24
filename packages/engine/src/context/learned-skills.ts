@@ -1,9 +1,10 @@
 import type { BlobStoreResolver, PubSub } from "@agenteschat/adapters";
-import { and, type Database, desc, eq, gt, inArray, isNull, lt, or, rowsOf, schema, sql } from "@agenteschat/db";
+import { and, type Database, desc, eq, gt, gte, inArray, isNull, lt, or, rowsOf, schema, sql } from "@agenteschat/db";
 import { recordAgentActions } from "../agent-actions";
 import { getAgent } from "../agents";
 import { editsAgent, isPrivateAgent, REACH_COLUMNS } from "../audience";
 import { runCalls } from "../continuation";
+import { corvusSkillCreatePerRun } from "../corvus";
 import { dmPeople } from "../dms";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Judge } from "../judge";
@@ -44,11 +45,22 @@ import {
   mergeEvidence,
 } from "./items";
 import { overlap } from "./judgments";
-import { askedWords, proposeSkillChange } from "./proposals";
+import { askedWords, proposeSettings, proposeSkillChange, queueSettle } from "./proposals";
 import { type ContextDeps, judgeOf, resolveSummaryModel } from "./summaries";
 
-const { skills, agentSkills, contextItems, contextUsage, outcomes, agentRuns, agentActions, routines, channels } =
-  schema;
+const {
+  skills,
+  agentSkills,
+  contextItems,
+  contextProposals,
+  contextUsage,
+  organizationSettings,
+  outcomes,
+  agentRuns,
+  agentActions,
+  routines,
+  channels,
+} = schema;
 
 /** A run's context for receipts: the run, where it ran and what started it. */
 type RunCtx = Pick<ToolContext, "orgId" | "agentId" | "runId" | "channelId" | "triggerMessageId">;
@@ -445,6 +457,156 @@ export async function createSkillAsAgent(
     first: { event: "first_skill_added", is: firstIn.skill(ctx.orgId) },
   });
   return { skill: created, enabled, review };
+}
+
+/**
+ * A skill proposed by a scheduled or manual routine (without a person in the conversation): always saved disabled
+ * (`enabled: false`), checked for secrets, permission rules and per-run/day limits (including drafts), then queued for
+ * automatic review (`proposals.settle`) before it can turn on.
+ */
+export async function createSkillFromRoutine(
+  deps: { judge?: Judge; pubsub?: PubSub },
+  ctx: ToolContext,
+  input: {
+    name: string;
+    description: string;
+    body: string;
+    creatorId: string;
+    outside: boolean;
+    routineWords?: string | null;
+  },
+): Promise<{ skill: SkillRow; proposalIds: string[] }> {
+  const [self] = await ctx.db
+    .select({ learns: schema.agents.learnsSkills })
+    .from(schema.agents)
+    .where(and(eq(schema.agents.id, ctx.agentId), eq(schema.agents.orgId, ctx.orgId)));
+  const [orgSettings] = await ctx.db
+    .select({ agentsImproveSkills: organizationSettings.agentsImproveSkills })
+    .from(organizationSettings)
+    .where(eq(organizationSettings.orgId, ctx.orgId));
+  if (self?.learns === false || orgSettings?.agentsImproveSkills === false) {
+    throw new ForbiddenError(
+      "A person set you not to learn skills on your own: report what you found in hand_off instead.",
+    );
+  }
+  const name = input.name.trim().toLowerCase();
+  const description = input.description.trim();
+  const body = input.body.trim();
+  if (!body) throw new ValidationError("Write the skill's body: the steps first, then the pitfalls.");
+  validateSkill({ name, description, body });
+  if (looksLikeSecret(`${description}\n${body}`))
+    throw new ValidationError("This looks like a credential, so it can't go in a skill.");
+  await requirePermission(ctx.db, input.creatorId, ctx.orgId, "read");
+  const [taken] = await ctx.db
+    .select({ id: skills.id, deletedAt: skills.deletedAt })
+    .from(skills)
+    .where(and(eq(skills.orgId, ctx.orgId), eq(skills.slug, name), skillsOf(null)));
+  if (taken) {
+    throw new ConflictError(
+      taken.deletedAt
+        ? `A removed skill keeps the name ${name}: pick another name.`
+        : `A skill named ${name} already exists here. Use load_skill and update_skill to refine it, or pick another name.`,
+    );
+  }
+  if (await changesPermissions(deps.judge, ctx.orgId, `${description}\n${body}`))
+    throw new ValidationError("A skill can't change permissions or approvals.");
+
+  const sinceDay = new Date(Date.now() - 24 * 3600_000);
+  const [runRow] = await ctx.db
+    .select({ createdAt: agentRuns.createdAt })
+    .from(agentRuns)
+    .where(and(eq(agentRuns.orgId, ctx.orgId), eq(agentRuns.id, ctx.runId)));
+  const runStart = runRow?.createdAt ?? new Date();
+  const [[madeActions], [madeSkillsDay], [proposedRun]] = await Promise.all([
+    ctx.db
+      .select({
+        run: sql<number>`count(*) filter (where ${agentActions.runId} = ${ctx.runId})::int`,
+        day: sql<number>`count(*)::int`,
+      })
+      .from(agentActions)
+      .where(
+        and(
+          eq(agentActions.orgId, ctx.orgId),
+          eq(agentActions.agentId, ctx.agentId),
+          eq(agentActions.kind, "skill.created"),
+          gt(agentActions.createdAt, sinceDay),
+        ),
+      ),
+    ctx.db
+      .select({ day: sql<number>`count(*)::int` })
+      .from(skills)
+      .where(
+        and(
+          eq(skills.orgId, ctx.orgId),
+          eq(skills.origin, "agent"),
+          eq(skills.ownerAgentId, ctx.agentId),
+          gt(skills.createdAt, sinceDay),
+        ),
+      ),
+    ctx.db
+      .select({ run: sql<number>`count(*)::int` })
+      .from(contextProposals)
+      .where(
+        and(
+          eq(contextProposals.orgId, ctx.orgId),
+          eq(contextProposals.target, "agent_settings"),
+          eq(contextProposals.proposedByAgentId, ctx.agentId),
+          gte(contextProposals.createdAt, runStart),
+          sql`${contextProposals.settings} @> '[{"field":"skill","to":true}]'::jsonb`,
+        ),
+      ),
+  ]);
+  const perRun = corvusSkillCreatePerRun(true);
+  if (Math.max(madeActions?.run ?? 0, proposedRun?.run ?? 0) >= perRun) {
+    throw new ValidationError(
+      `You already proposed ${perRun} skills in this routine run: put the rest in one of them with update_skill or report it in hand_off.`,
+    );
+  }
+  if (Math.max(madeActions?.day ?? 0, madeSkillsDay?.day ?? 0) >= SKILL_CREATE_LIMITS.perDay) {
+    throw new ValidationError("You made enough skills today: report what you found in hand_off and retry tomorrow.");
+  }
+
+  const skill = await ctx.db.transaction(async (tx) => {
+    const db = tx as unknown as Database;
+    const [created] = await db
+      .insert(skills)
+      .values({
+        orgId: ctx.orgId,
+        slug: name,
+        name,
+        description,
+        body,
+        source: "manual",
+        origin: "agent",
+        ownerAgentId: ctx.agentId,
+        ownerUserId: null,
+        createdByUserId: input.creatorId,
+      })
+      .onConflictDoNothing()
+      .returning();
+    if (!created) throw new ConflictError(`A skill named ${name} already exists here. Pick another name.`);
+    await db
+      .insert(agentSkills)
+      .values({ orgId: ctx.orgId, agentId: ctx.agentId, skillId: created.id, enabled: false });
+    await queueSkillDescribe(db, ctx.orgId, created.id);
+    return created;
+  });
+
+  const { proposals } = await proposeSettings(
+    { db: ctx.db },
+    {
+      orgId: ctx.orgId,
+      agentId: ctx.agentId,
+      targets: [
+        { agentId: ctx.agentId, lines: [{ field: "skill", skillId: skill.id, to: true, label: { to: skill.name } }] },
+      ],
+      rationale: description,
+      requesterId: input.creatorId,
+    },
+  );
+  const proposalIds = proposals.map((p) => p.id);
+  await queueSettle(ctx.db, ctx.orgId, proposalIds, input.outside ? "outside" : "agent", input.routineWords);
+  return { skill, proposalIds };
 }
 
 /**

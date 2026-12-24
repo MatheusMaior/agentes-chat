@@ -1,5 +1,5 @@
 import { type BlobStoreResolver, ROUTE_LIMITS } from "@agenteschat/adapters";
-import { and, asc, type Database, eq, inArray, schema } from "@agenteschat/db";
+import { and, asc, type Database, eq, inArray, isNull, schema } from "@agenteschat/db";
 import { serverText } from "@agenteschat/i18n";
 import { type AppLocale, appLocale, localeInfo } from "@agenteschat/i18n/locale";
 import { modelInfo } from "@agenteschat/providers";
@@ -31,7 +31,7 @@ import {
 } from "./proposals";
 import { type ContextDeps, judgeOf, resolveSummaryModel } from "./summaries";
 
-const { agents, channels, contextProposals, organizationMembers, organizations, users } = schema;
+const { agents, channels, contextProposals, organizationMembers, organizations, skills, users } = schema;
 
 type SettingLine = NonNullable<Proposal["settings"]>[number];
 
@@ -429,7 +429,7 @@ function changeBlock(
   lessons: ContextItem[],
   room: number,
   words: string | undefined,
-  read: { language: AppLocale; names: SettingNames },
+  read: { language: AppLocale; names: SettingNames; madeSkills?: Map<string, string> },
 ) {
   const agent = p.agentId ? team.get(p.agentId) : undefined;
   const proposer = p.proposedByAgentId ? team.get(p.proposedByAgentId) : undefined;
@@ -455,7 +455,13 @@ function changeBlock(
   } else if (p.target === "agent_access") {
     body = (p.access ?? []).map((l) => `${l.on ? "Turn on" : "Turn off"}: ${l.label}${accessLevelNote(l)}`);
   } else if (p.target === "agent_settings") {
-    body = (p.settings ?? []).map((l) => settingWords(l, read.names));
+    body = (p.settings ?? []).flatMap((l) => {
+      const line = settingWords(l, read.names);
+      const made = l.field === "skill" && l.to === true && l.skillId ? read.madeSkills?.get(l.skillId) : undefined;
+      return made
+        ? [line, `The new skill reads:\n"""${cutText(made, Math.max(MIN_CHANGE_CHARS, room - 300))}"""`]
+        : [line];
+    });
   } else if (p.target === "agent_role") {
     body = [`Role: ${JSON.stringify(agent?.role ?? "")} → ${JSON.stringify(p.proposedText)}`];
   } else {
@@ -528,6 +534,35 @@ export async function settleProposals(
   const languages = await Promise.all(rows.map((p) => reviewLanguage(db, p)));
   const languageOf = (p: Proposal) => languages[rows.indexOf(p)] ?? "en";
   const names = await settingNames(db, input.orgId, rows);
+  const skillIds = [
+    ...new Set(
+      rows.flatMap((r) =>
+        r.target === "agent_settings"
+          ? (r.settings ?? []).flatMap((l) =>
+              l.field === "skill" && l.to === true && typeof l.skillId === "string" && UUID.test(l.skillId)
+                ? [l.skillId]
+                : [],
+            )
+          : [],
+      ),
+    ),
+  ];
+  const madeSkills = new Map(
+    (skillIds.length
+      ? await db
+          .select({ id: skills.id, description: skills.description, body: skills.body })
+          .from(skills)
+          .where(
+            and(
+              eq(skills.orgId, input.orgId),
+              inArray(skills.id, skillIds),
+              eq(skills.origin, "agent"),
+              isNull(skills.deletedAt),
+            ),
+          )
+      : []
+    ).map((s) => [s.id, `${s.description}\n\n${s.body}`]),
+  );
 
   // What can't apply without a review: a lesson, an agent's own settings (a person's to weigh, ADR 0139), what came
   // after outside content or from someone who can't make it.
@@ -547,7 +582,7 @@ export async function settleProposals(
         lessonsOf(p),
         Math.floor(chars / of.length) - 100,
         input.words,
-        { language: languageOf(p), names },
+        { language: languageOf(p), names, madeSkills },
       ),
     );
   const blocks = blocksIn(INPUT_CHARS, rows);

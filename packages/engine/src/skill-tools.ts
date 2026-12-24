@@ -2,15 +2,17 @@ import type { PubSub } from "@agenteschat/adapters";
 import { and, asc, eq, inArray, isNotNull, isNull, schema, sql } from "@agenteschat/db";
 import { serverText } from "@agenteschat/i18n";
 import { recordAgentActions } from "./agent-actions";
+import { fedByInbound, fedByWebhook, runAuthorityById } from "./authority";
 import { sniffModelImage } from "./avatars";
 import { readsOrMayJoin } from "./channels";
 import { cardPlace } from "./consultations";
 import { askedFor, settleRequested } from "./context/asked";
 import { learnTrust, ownWords } from "./context/learn";
-import { changeSkillAsAgent, createSkillAsAgent } from "./context/learned-skills";
+import { changeSkillAsAgent, createSkillAsAgent, createSkillFromRoutine } from "./context/learned-skills";
 import { askedWords, proposeSettings } from "./context/proposals";
 import type { ContextDeps } from "./context/summaries";
 import { memoryResult, showRows } from "./context/tools";
+import { corvusRoutineSkillCreationEnabled } from "./corvus";
 import { ForbiddenError } from "./errors";
 import { publishAgentsChanged, publishMessageCreated } from "./events";
 import { copyToComputer, type StoredFile } from "./file-pulls";
@@ -634,12 +636,100 @@ export function createSkillToolSource(
       describe: (input) => ({ title: `Create the skill ${str(input.name)}` }),
       async execute(input, ctx) {
         try {
-          const { person } = await learnTrust(ctx);
+          const { person, outside } = await learnTrust(ctx);
           if (!person) {
+            if (!corvusRoutineSkillCreationEnabled()) {
+              return {
+                content:
+                  "Only a person's request makes a skill. Save how you did it with save_how_to: used again and again, it becomes a skill by itself.",
+                isError: true,
+              };
+            }
+            const authority = await runAuthorityById(ctx.db, ctx.orgId, ctx.runId);
+            const [routineRow] =
+              authority.kind === "routine" && authority.brief?.routineId
+                ? await ctx.db
+                    .select({ prompt: schema.routines.prompt, triggerType: schema.routines.triggerType })
+                    .from(schema.routines)
+                    .where(and(eq(schema.routines.orgId, ctx.orgId), eq(schema.routines.id, authority.brief.routineId)))
+                : [];
+            if (
+              authority.kind !== "routine" ||
+              !routineRow ||
+              fedByWebhook(authority) ||
+              fedByInbound(authority) ||
+              authority.brief?.widget ||
+              (authority.brief?.trigger !== "schedule" && authority.brief?.trigger !== "manual") ||
+              (routineRow.triggerType !== "schedule" && routineRow.triggerType !== "once")
+            ) {
+              return {
+                content:
+                  "Only a scheduled or manual routine (never a webhook, inbound event or unattended message) can propose a new skill without a person in the conversation.",
+                isError: true,
+              };
+            }
+            let creatorId: string | null = null;
+            if (
+              authority.brief?.creatorUserId &&
+              (await getMembership(ctx.db, authority.brief.creatorUserId, ctx.orgId))
+            ) {
+              creatorId = authority.brief.creatorUserId;
+            }
+            if (!creatorId) {
+              const [agentRow] = await ctx.db
+                .select({ ownerUserId: schema.agents.ownerUserId })
+                .from(schema.agents)
+                .where(and(eq(schema.agents.orgId, ctx.orgId), eq(schema.agents.id, ctx.agentId)));
+              if (agentRow?.ownerUserId && (await getMembership(ctx.db, agentRow.ownerUserId, ctx.orgId))) {
+                creatorId = agentRow.ownerUserId;
+              }
+            }
+            if (!creatorId) {
+              const [orgOwner] = await ctx.db
+                .select({ userId: schema.organizationMembers.userId })
+                .from(schema.organizationMembers)
+                .where(
+                  and(eq(schema.organizationMembers.orgId, ctx.orgId), eq(schema.organizationMembers.role, "owner")),
+                )
+                .orderBy(asc(schema.organizationMembers.createdAt))
+                .limit(1);
+              creatorId = orgOwner?.userId ?? null;
+            }
+            if (!creatorId) {
+              return {
+                content: "No active workspace member found to own the proposed skill.",
+                isError: true,
+              };
+            }
+            const routineWords = routineRow.prompt
+              ? `Routine "${authority.brief?.name ?? ""}": ${routineRow.prompt}`
+              : null;
+            const { skill, proposalIds } = await createSkillFromRoutine(
+              { judge: deps.judge, pubsub: deps.pubsub },
+              ctx,
+              {
+                name: str(input.name),
+                description: str(input.description),
+                body: str(input.body),
+                creatorId,
+                outside,
+                routineWords,
+              },
+            );
+            await publishAgentsChanged(deps.pubsub, ctx.orgId);
             return {
-              content:
-                "Only a person's request makes a skill. Save how you did it with save_how_to: used again and again, it becomes a skill by itself.",
-              isError: true,
+              content: `Saved the skill ${skill.name} (off until automatic review approves it). Include ${skill.name} and what it covers in your hand_off report.`,
+              data: {
+                skill: {
+                  id: skill.id,
+                  name: skill.name,
+                  version: skill.version,
+                  scope: "team",
+                  enabled: false,
+                  review: "queued",
+                },
+                proposalIds,
+              },
             };
           }
           const split = await personalSkillsOn(ctx.db, ctx.orgId);

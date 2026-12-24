@@ -2,6 +2,7 @@ import { decodeEntities, htmlToText } from "@agenteschat/adapters";
 import { bytesToBase64, type ToolImage } from "@agenteschat/providers";
 import { type ArtifactActor, type ArtifactDeps, createFileArtifact } from "./artifacts";
 import { MODEL_IMAGE_BYTES } from "./avatars";
+import { corvusWebSearchFallbackEnabled } from "./corvus";
 import { cutText, escapeRegExp, foldAccentsInPlace } from "./format";
 import { pictureSize } from "./image-size";
 import { rasterPicture, SVG_TYPE, sanitizeSvg } from "./live/svg";
@@ -218,6 +219,55 @@ function resultSnippet(block: string): string | null {
   return close < 0 ? null : block.slice(gt + 1, close);
 }
 
+function rssTag(block: string, tag: string): string {
+  const lower = block.toLowerCase();
+  const openPrefix = `<${tag}`;
+  let start = -1;
+  for (let at = lower.indexOf(openPrefix); at >= 0; at = lower.indexOf(openPrefix, at + 1)) {
+    const nextChar = lower.charAt(at + openPrefix.length);
+    if (nextChar === ">" || nextChar === " " || nextChar === "\t" || nextChar === "\n" || nextChar === "\r") {
+      start = at;
+      break;
+    }
+  }
+  if (start < 0) return "";
+  const gt = block.indexOf(">", start + openPrefix.length);
+  if (gt < 0 || block.charAt(gt - 1) === "/") return "";
+  const close = lower.indexOf(`</${tag}>`, gt + 1);
+  if (close < 0) return "";
+  const raw = block.slice(gt + 1, close).trim();
+  const cdataStart = raw.indexOf("<![CDATA[");
+  const inner =
+    cdataStart === 0 && raw.endsWith("]]>") ? raw.slice("<![CDATA[".length, -"]]>".length) : decodeEntities(raw);
+  return inner.trim();
+}
+
+/** Bing's RSS search results (`?format=rss`): one `<item>` per hit, ignoring `<channel>` metadata. */
+export function parseBingRss(xml: string): SearchResult[] {
+  const out: SearchResult[] = [];
+  const lower = xml.toLowerCase();
+  let from = 0;
+  for (let at = lower.indexOf("<item", from); at >= 0; at = lower.indexOf("<item", from)) {
+    const nextChar = lower.charAt(at + 5);
+    if (nextChar !== ">" && nextChar !== " " && nextChar !== "\t" && nextChar !== "\n" && nextChar !== "\r") {
+      from = at + 5;
+      continue;
+    }
+    const gt = xml.indexOf(">", at + 5);
+    if (gt < 0) break;
+    const end = lower.indexOf("</item>", gt + 1);
+    if (end < 0) break;
+    const block = xml.slice(gt + 1, end);
+    from = end + 7;
+    const url = rssTag(block, "link");
+    if (!/^https?:\/\//i.test(url) || /^https?:\/\/(?:www\.)?bing\.com\/s\//i.test(url)) continue;
+    const title = htmlToText(rssTag(block, "title"));
+    const snippet = htmlToText(rssTag(block, "description"));
+    out.push({ title, url, snippet });
+  }
+  return out;
+}
+
 /**
  * What `web_fetch` shows of a page's text: `MAX_PAGE_CHARS` from `offset`, or with `find` the passages around its
  * words. Offsets count characters of the same text, so a cut's or a passage's offset reads on from there. A cut always
@@ -401,6 +451,27 @@ export function createWebToolSource(deps: WebToolDeps = {}): ToolSource {
       return { results: parseDuckDuckGoHtml(html) };
     },
   });
+  if (corvusWebSearchFallbackEnabled()) {
+    providers.push({
+      id: "bing-rss",
+      async search(query, _limit, ctx) {
+        const open = await lentFirst(ctx.orgId, http);
+        const res = await open(`https://www.bing.com/search?q=${encodeURIComponent(query)}&format=rss`, {
+          headers: {
+            "user-agent": USER_AGENT,
+            accept: "application/rss+xml,application/xml,text/xml;q=0.9,*/*;q=0.5",
+          },
+          signal: timeout(ctx.signal),
+        });
+        const xml = await res.text();
+        const isRss = /<rss\b|<channel\b/i.test(xml.slice(0, 500));
+        if (!res.ok || (!isRss && blockedPage(xml))) {
+          throw new Error(res.ok ? "showed a bot check" : `answered ${res.status}`);
+        }
+        return { results: parseBingRss(xml) };
+      },
+    });
+  }
 
   const browser = deps.browser;
   if (browser) {
