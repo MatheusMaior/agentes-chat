@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Button, CodeWords, fonts, Text } from "@/ui";
 import { useColors, useOrgId } from "../shared/hooks";
+import { useKeptText } from "../shared/kept-text";
 import { TextArea } from "../shared/TextArea";
 
 /** As the server takes it (`PROBLEM_NOTE_MAX`). */
@@ -37,7 +38,7 @@ export function ReportProblemSheet({ onClose, ...props }: ReportProblemProps & {
   }));
   const preview = useProblemReportPreview(input, true);
   const send = useSendProblemReport();
-  const [note, setNote] = useState("");
+  const { text: note, write: setNote, forget } = useKeptText(`problem:${props.place}:${props.code ?? ""}`);
   const [replyTo, setReplyTo] = useState("");
   const [showAll, setShowAll] = useState(false);
   const [copied, setCopied] = useState<"report" | "code" | null>(null);
@@ -164,7 +165,10 @@ export function ReportProblemSheet({ onClose, ...props }: ReportProblemProps & {
           disabled={!data || emailBad || note.trim().length > NOTE_MAX}
           onPress={() =>
             data &&
-            send.mutate({ orgId, report: data.report, note: note.trim() || null, replyTo: replyTo.trim() || null })
+            send
+              .mutateAsync({ orgId, report: data.report, note: note.trim() || null, replyTo: replyTo.trim() || null })
+              // Said under the buttons (`failure`).
+              .then(forget, () => {})
           }
         />
       )}

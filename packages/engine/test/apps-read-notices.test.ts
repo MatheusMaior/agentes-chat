@@ -1,0 +1,83 @@
+import { afterEach, expect, test } from "bun:test";
+import { createMemoryRateLimiter } from "@agenteschat/adapters";
+import { schema } from "@agenteschat/db";
+import { type AppPrincipal, createAppsMcpHandler, insertMessage } from "../src";
+import { type Fixture, setup } from "./fixtures";
+
+// A person's connected AI app reads a conversation as the person does in the apps: the server's prompts to an agent
+// (notices only it reads) and an agent's own return line are not part of it.
+
+let f: Fixture;
+afterEach(() => f?.close());
+
+async function readConversation(fx: Fixture) {
+  const [grant] = await fx.db
+    .insert(schema.appGrants)
+    .values({
+      orgId: fx.org.id,
+      userId: fx.owner.id,
+      kind: "token",
+      displayKind: "token",
+      displayName: "Test app",
+      scopes: ["read"],
+    })
+    .returning({ id: schema.appGrants.id });
+  const principal: AppPrincipal = {
+    grantId: grant?.id ?? "",
+    orgId: fx.org.id,
+    orgName: "Acme",
+    userId: fx.owner.id,
+    personName: "Ana",
+    scopes: ["read"],
+    app: { name: "Test app", brand: null, host: null, kind: "token" },
+    refusal: null,
+  };
+  const serve = createAppsMcpHandler(
+    { db: fx.db, pubsub: fx.pubsub, rateLimiter: createMemoryRateLimiter(), publicUrl: "https://chat.example.com" },
+    { version: "test", maxBodyBytes: 131_072 },
+  );
+  const res = await serve(
+    new Request("https://chat.example.com/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "read_conversation", arguments: { channel_id: fx.general.id } },
+      }),
+    }),
+    principal,
+  );
+  const { result } = (await res.json()) as {
+    result?: { structuredContent?: { messages: { untrusted_text: string }[] } };
+  };
+  return (result?.structuredContent?.messages ?? []).map((m) => m.untrusted_text);
+}
+
+test("read_conversation leaves out what only the agent reads and its return lines", async () => {
+  f = await setup();
+  const agent = { type: "agent" as const, agentId: f.agent.id, runId: null, hop: 0, stretchId: null };
+  const say = (body: string, meta: Record<string, unknown> = {}) =>
+    insertMessage(f.db, { orgId: f.org.id, channelId: f.general.id, author: agent, body, meta });
+  await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId: f.general.id,
+    author: { type: "person", userId: f.owner.id },
+    body: "Can you tidy the garden plan?",
+  });
+  await say("Working on the garden plan in the background.");
+  await say("Internal: keep going and post an update.", {
+    notice: { kind: "work_check_in", text: "Internal: keep going and post an update.", from: null, refs: {} },
+  });
+  await say("Check back on the garden plan.", {
+    notice: { kind: "follow_up", text: "Check back on the garden plan.", from: null, refs: { state: "pending" } },
+  });
+  await say("The garden plan is tidy.");
+
+  expect(await readConversation(f)).toEqual([
+    "Can you tidy the garden plan?",
+    "Working on the garden plan in the background.",
+    "The garden plan is tidy.",
+  ]);
+});

@@ -750,7 +750,7 @@ export function registerAgentTools(deps: AppsToolDeps, p: AppPrincipal, tool: Re
           }
           case "copy_setup": {
             const ids = await Promise.all(need(a, "agents", args.agents).map(async (r) => (await w.agentByRef(r)).id));
-            const results = await applyAgentSetup({ db: deps.db }, p.userId, p.orgId, {
+            const results = await applyAgentSetup({ db: deps.db, pubsub: deps.pubsub }, p.userId, p.orgId, {
               setup: {
                 brain: need(a, "brain", args.brain),
                 model: args.model ?? null,

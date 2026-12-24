@@ -1,44 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { resolve, sep } from "node:path";
-import { BROWSER_EXTENSION_STORE_URL } from "@agenteschat/client/lib/browser-extension";
-import { chromium } from "playwright-core";
-import { readZip } from "../../../packages/engine/src/zip";
 import { fixture } from "./fixture";
+import { dark, launch, sessionCookies } from "./launch";
 import { allowHost, picture, sidePanel, toolbar, until } from "./panel";
 import { addPersonalTab, agentGroup, groups, openFromChat, personalLayout } from "./tab-groups";
 
-// Chromium loads unpacked folders at startup. Use this build's ZIP, the one a release sends to the Chrome Web Store.
-const archive = await Bun.file(resolve(import.meta.dir, "../.data/agentes-chat-chromium.zip")).bytes();
-const dist = mkdtempSync(resolve(tmpdir(), "agentes-browser-"));
-process.once("exit", () => rmSync(dist, { recursive: true, force: true }));
-for (const { path, data } of readZip(archive, { maxFiles: 200, maxBytes: 12_000_000 })) {
-  const file = resolve(dist, path);
-  assert(file.startsWith(dist + sep));
-  await Bun.write(file, data);
-}
-assert(await Bun.file(resolve(dist, "manifest.json")).exists());
 const manual = process.env.EXTENSION_MANUAL === "1";
-const dark = process.env.EXTENSION_DARK === "1";
 const t = await fixture();
 const { origin, orgId, model, site, other } = t;
-const ctx = await chromium.launchPersistentContext("", {
-  executablePath: process.env.CHROME_BIN,
-  channel: "chromium",
-  headless: false,
-  locale: "pt-BR",
-  colorScheme: dark ? "dark" : "light",
-  viewport: null,
-  args: [
-    `--disable-extensions-except=${dist}`,
-    `--load-extension=${dist}`,
-    "--window-size=1440,970",
-    "--window-position=0,0",
-    "--lang=pt-BR",
-    ...(dark ? ["--force-dark-mode"] : []),
-  ],
-});
+const ctx = await launch();
 const log: string[] = [];
 ctx.on("weberror", (err) => log.push(`${err.page()?.url() ?? "worker"} ${err.error().message}`));
 const page = ctx.pages()[0] ?? (await ctx.newPage());
@@ -49,54 +18,25 @@ try {
   await ctx.route(/^https?:\/\//, (route) =>
     [origin, site, other].includes(new URL(route.request().url()).origin) ? route.continue() : route.abort(),
   );
-  await ctx.addCookies(
-    t.owner
-      .cookie()
-      .split("; ")
-      .map((x) => ({ name: x.slice(0, x.indexOf("=")), value: x.slice(x.indexOf("=") + 1), url: origin })),
-  );
+  await ctx.addCookies(sessionCookies(t.owner.cookie(), origin));
   await page.goto(`${origin}/org/${orgId}/settings/devices`);
   const button = (name: string | RegExp) => page.getByRole("button", { name, exact: typeof name === "string" });
   await button("Conectar um dispositivo").click();
-  await button(/^Navegador/).click();
-  // The extension installs from the Chrome Web Store, in a new tab. This test never leaves its own sites.
-  const store = page.getByRole("link", { name: "Adicionar ao Chrome" });
-  const storeLink = async () => {
-    await store.waitFor();
-    assert.equal(await store.getAttribute("href"), BROWSER_EXTENSION_STORE_URL);
-    assert.equal(await store.getAttribute("target"), "_blank");
-  };
-  await storeLink();
+  await button(/^Extensão do navegador/).click();
+  // The extension says it is here, so there is nothing to install. The agents go with the code: every one starts on,
+  // and there is no code without one.
+  const agent = page.getByRole("switch", { name: "Dev", exact: true });
+  await agent.waitFor();
+  assert.equal(await page.getByRole("link", { name: "Adicionar ao Chrome" }).count(), 0);
   assert.equal(await button("Voltar").count(), 0);
-  await picture("00-loja");
-  await button("Já instalei").click();
-  await button("Usar código").waitFor();
-  await picture("00-conectar");
-  const back = await button("Voltar").boundingBox();
-  const useCode = await button("Usar código").boundingBox();
-  const dialog = await page.getByRole("dialog").boundingBox();
-  assert(back && useCode && dialog);
-  assert(back.x - dialog.x < 44 && dialog.x + dialog.width - useCode.x - useCode.width < 44);
-  const pairing = () => page.locator("[data-agentes-browser-pairing]").getAttribute("data-agentes-browser-pairing");
-  assert(await pairing());
-  await storeLink();
-  console.log("The Chrome Web Store link stays offered while pairing");
-  assert.equal(await page.locator("[role=dialog] pre").count(), 0);
-  let code = "";
-  if (manual) {
-    await button("Usar código").click();
-    await store.waitFor();
-    const shown = await page.locator("dialog pre, [role=dialog] pre").innerText();
-    assert(shown.startsWith(`${origin} acbp_`), "Expected the pairing address of the local fixture");
-    await button("Copiar").click();
-    await button("Copiado").waitFor();
-    // Let the real copy gesture finish first. Only the loopback test page reads back the isolated X11 clipboard.
-    await ctx.grantPermissions(["clipboard-read"], { origin });
-    code = await page.evaluate<string>("navigator.clipboard.readText()");
-    await ctx.clearPermissions();
-    assert(code === shown, "Copy must preserve the exact pairing text");
-  }
-  panel = await sidePanel(ctx, page);
+  assert.equal(await agent.getAttribute("aria-checked"), "true");
+  await agent.click();
+  await page.getByRole("switch", { name: "Lodi", exact: true }).click();
+  assert(await button("Conectar").isDisabled());
+  await agent.click();
+  await picture("00-agentes");
+  // The page's own button opens the native panel: Chrome takes it as the person's click.
+  panel = await sidePanel(ctx, page, () => button("Conectar").click());
   const { has, click, enter, sw } = panel;
   const { evaluate } = panel;
   // Count distinct prompts, including any that flash and disappear between two browser assertions.
@@ -113,28 +53,42 @@ try {
     return size;
   };
   console.log("Panel", await geometry(), await page.evaluate("navigator.userAgent"));
-  await has("Usar outro código");
+  await has("Usar outro servidor ou código");
   await has(origin);
+  await page.getByText("Confirme na extensão").waitFor();
   await picture("01-conectar");
+  const back = await button("Voltar").boundingBox();
+  const useCode = await button("Usar código").boundingBox();
+  const dialog = await page.getByRole("dialog").boundingBox();
+  assert(back && useCode && dialog);
+  assert(back.x - dialog.x < 44 && dialog.x + dialog.width - useCode.x - useCode.width < 44);
+  assert.equal(await page.locator("[role=dialog] pre").count(), 0);
   if (manual) {
-    await click("Usar outro código");
+    await button("Usar código").click();
+    const shown = await page.locator("[role=dialog] pre").innerText();
+    assert(shown.startsWith(`${origin} acbp_`), "Expected the pairing address of the local fixture");
+    await button("Copiar").click();
+    await button("Copiado").waitFor();
+    // Let the real copy gesture finish first. Only the loopback test page reads back the isolated X11 clipboard.
+    await ctx.grantPermissions(["clipboard-read"], { origin });
+    const code = await page.evaluate<string>("navigator.clipboard.readText()");
+    await ctx.clearPermissions();
+    assert(code === shown, "Copy must preserve the exact pairing text");
+    await click("Usar outro servidor ou código");
     await enter("#pairing", code);
   } else assert(!(await evaluate<boolean>("!!document.querySelector('input')")));
-  console.log(manual ? "Manual pairing" : "No-copy pairing from the owner’s Devices dialog");
+  console.log(manual ? "Manual pairing" : "No-copy pairing from the dialog in the app, whose button opened the panel");
   await click("Conectar");
-  await has("Navegador conectado");
-  const agent = page.getByRole("switch", { name: "Dev", exact: true });
-  await agent.waitFor();
-  assert.equal(await agent.getAttribute("aria-checked"), "false");
-  await agent.click();
-  await geometry();
-  await picture("02-permissao");
-  await button("Salvar").click();
+  // Ready as it connects, with nothing left to choose anywhere.
   await has("Posso abrir um site para você.");
+  await page.getByRole("status").filter({ hasText: "Navegador conectado" }).waitFor();
+  assert.equal(await page.getByRole("link", { name: "Falar com Dev" }).count(), 1);
+  await geometry();
   await picture("02-pronto");
+  await page.getByRole("dialog").getByRole("button", { name: "Fechar", exact: true }).last().click();
   assert(!(await panel.evaluate<boolean>("!!document.querySelector('textarea')")));
   await button("Meu navegador").waitFor();
-  console.log("Paired and explicitly granted Dev");
+  console.log("Paired with the agent chosen before the code");
   await openFromChat(ctx, panel, t);
   await personalLayout(ctx, panel, site);
   const work = await ctx.newPage();
@@ -246,9 +200,19 @@ try {
   assert(t.traffic.status - initial.status < 6, "Routine actions must not each require a status refresh");
   console.log("No extension prompts for the task");
 
+  // The person is in the app: a screenshot doesn't take the front from them (ADR 0304).
+  const behind = "A aba está atrás da sua, então li a página.";
+  model.plan([{ action: "tabs" }, { action: "screenshot" }], behind);
+  await tell("Capture a aba enquanto continuo no app.", true);
+  await dm.locator(".channel__messages .ac-msg").filter({ hasText: behind }).last().waitFor();
+  assert(await dm.evaluate("document.visibilityState==='visible'"));
+  assert(model.results.at(-1)?.isError);
+  assert(!model.results.at(-1)?.images?.length);
+  console.log("A screenshot of a tab behind the person's own left theirs in front");
+
   const received = "Capturei a lista de hoje.";
   model.plan([{ action: "tabs" }, { action: "screenshot" }], received);
-  await tell("Mostre uma captura da aba compartilhada.", true);
+  await tell("Mostre uma captura da aba compartilhada.");
   await until(async () => model.results.length === 2, "screenshot delivery");
   await answer(received);
   assert.equal(model.results.at(-1)?.images?.length, 1);

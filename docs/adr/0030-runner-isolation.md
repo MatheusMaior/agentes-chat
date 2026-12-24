@@ -70,11 +70,12 @@ The agent browser opens an offline agentes.chat new tab. Its language follows th
 (Portuguese or English, with English as the fallback). The clock uses the computer's time zone. No external
 font, image or page request is needed. System installs keep the extension files outside agent-owned homes,
 under `/opt/agentes-runner/browser/start/<uid>`; a regular install uses the runner's own home. Existing profiles
-and sign-ins are kept. A running browser picks up changed names and observed addresses every 30 seconds.
+and sign-ins are kept. A running browser picks up changed names at once, and an observed address when a lookup finds
+a new one.
 
 Only a workspace’s managed computer reports its public address in settings and the screen footer. Personal
 and server-hosted computers do not measure or report it. A server-authorized managed system runner
-asks this server's `/api/machines/ip` without credentials every 30 seconds; configure `TRUSTED_PROXIES` for your
+asks this server's `/api/machines/ip` without credentials every 30 seconds (every minute while idle); configure `TRUSTED_PROXIES` for your
 reverse proxy as for other IP-based features. Private LAN and tailnet addresses are hidden, and three failed
 observations clear the display. A country mark appears only when the response includes a recognized country.
 

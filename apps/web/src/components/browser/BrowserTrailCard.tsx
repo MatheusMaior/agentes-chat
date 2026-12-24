@@ -21,7 +21,7 @@ import { useTranslation } from "react-i18next";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useOrg } from "../org-context";
 import { colorOf } from "../Sky";
-import { stepText, useHeldTakeover } from "./BrowserCard";
+import { stepText, useHeldCaptcha, useHeldTakeover } from "./BrowserCard";
 import { SiteIcon } from "./SiteIcon";
 import { screenIcon, screenT } from "./screen";
 import { ScreenLine, ScreenPanelContext } from "./screen-panel";
@@ -67,10 +67,12 @@ export function BrowserTrailCard({
   const [open, setOpen] = useState(false);
   // A take over that holds the browser has its live card on the chat; the desktop's has its panel.
   const held = useHeldTakeover(agentId, runId ?? "", recent && runId !== null && screen === "browser");
+  // So does its automatic verification, for the moment its card still says how it ended.
+  const captcha = useHeldCaptcha(agentId, runId ?? "");
   const g = agentGrammar(name);
   const color = colorOf(dir.agentById.get(agentId));
   const last = steps.at(-1);
-  if (!last || held) return null;
+  if (!last || held || (captcha && screen === "browser")) return null;
   // Where the screen has a panel of its own, the trail is its last step and the way there.
   if (panel)
     return (

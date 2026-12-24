@@ -159,6 +159,22 @@ describe("data sockets", () => {
     expect(parseStreamControl(JSON.stringify({ type: "resize", cols: 80, rows: 24, pad: "x".repeat(300) }))).toBeNull();
     expect(parseStreamControl("{")).toBeNull();
   });
+
+  test("a person's pointer: a move or a click at shares of the desktop, nothing else", () => {
+    const pointer = (x: unknown, y: unknown, act: unknown) =>
+      parseStreamControl(JSON.stringify({ type: "pointer", x, y, act, key: "Enter" }));
+    expect(pointer(0, 1, "move")).toEqual({ type: "pointer", x: 0, y: 1, act: "move" });
+    expect(pointer(0.25, 0.5, "click")).toEqual({ type: "pointer", x: 0.25, y: 0.5, act: "click" });
+    const bad: [unknown, unknown, unknown][] = [
+      [-0.1, 0, "move"],
+      [0, 1.1, "move"],
+      ["0", 0, "move"],
+      [0, null, "move"],
+      [0, 0, "type"],
+      [0, 0, undefined],
+    ];
+    for (const [x, y, act] of bad) expect(pointer(x, y, act)).toBeNull();
+  });
 });
 
 test("a desktop's start: `stream.starting` names a stream; `desktop.started` its times or its error code", () => {

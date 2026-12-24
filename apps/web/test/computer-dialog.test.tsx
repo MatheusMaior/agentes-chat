@@ -202,7 +202,9 @@ describe("the computer dialog, Cloud: the workspace's own computer", () => {
     expect(text).toContain("Faltam uns 6 min");
     expect(text).toContain("Avisamos\u00a0você\u00a0em walter@acme.com.br quando\u00a0ele\u00a0ficar\u00a0pronto.");
     expect(text).not.toContain("Pode fechar esta página");
-    expect(text).toContain("4\u00a0CPUs\u00a0· 8\u00a0GB\u00a0de\u00a0memória\u00a0· 100\u00a0GB\u00a0de\u00a0disco");
+    expect(text).toContain(
+      "4\u00a0CPUs\u00a0· 8\u00a0GB\u00a0de\u00a0memória\u00a0· 100\u00a0GB\u00a0de\u00a0armazenamento",
+    );
     // The head already says whose computer this is: no line that Ada waits, no users line, no plans.
     expect(text).not.toMatch(/começa a usar|Um usuário para cada agente|plano de IA/);
     // Nothing to do but close: no screen opens, no take control.
@@ -368,7 +370,9 @@ describe("the computer dialog, Cloud: the workspace's own computer", () => {
     expect(sub()).toBe("Reiniciando");
     const text = box().textContent ?? "";
     expect(text).toContain("Reiniciando… volta em cerca de 2 min");
-    expect(text).toContain("Ele parou de responder, então reiniciamos automaticamente.");
+    expect(text).toContain(
+      "O computador parou de responder e está reiniciando, os agentes esperam e seguem sozinhos quando ele voltar",
+    );
     expect(text).not.toContain("Sem resposta");
   });
 
@@ -611,14 +615,6 @@ describe("the computer dialog, live", () => {
     } finally {
       delete (document.documentElement as { requestFullscreen?: unknown }).requestFullscreen;
     }
-  });
-
-  test("whoever may take over the browser but not the screen takes the browser: the page shows", async () => {
-    const t = await dialog({ desktop: { ...RUNNING, canControl: false }, browser: true });
-    // Watching the screen; not connected yet: no take control until it's live, and the cover alone says it opens.
-    expect(t.sockets.screens).toHaveLength(1);
-    expect(sub()).toBe("");
-    expect(box().textContent).toContain("Abrindo o computador da Ada…");
   });
 });
 

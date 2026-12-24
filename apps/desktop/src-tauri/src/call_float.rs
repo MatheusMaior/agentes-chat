@@ -2,7 +2,7 @@
 //! top, that the site fills with the call alone, and comes back as it was. The main window keeps the call because its
 //! page holds the call's media: a second window would be a second page with no call in it.
 
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Size};
 
@@ -29,7 +29,13 @@ pub struct Floating(pub Mutex<Option<Frame>>);
 
 /// The main window floats for a call now: its frame isn't the one to remember (window_state.rs).
 pub fn is_on(app: &AppHandle) -> bool {
-    app.try_state::<Floating>().is_some_and(|f| f.0.lock().unwrap_or_else(|e| e.into_inner()).is_some())
+    app.try_state::<Floating>().is_some_and(|f| kept(&f).is_some())
+}
+
+/// The kept frame, locked for a moment only: the window's own events read it on the main thread (`is_on`), and every
+/// question to the window waits for that thread, so a question asked with the lock held stops the app for good.
+fn kept(state: &Floating) -> MutexGuard<'_, Option<Frame>> {
+    state.0.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// Where the floating window goes: the bottom right corner of the screen it is on, inside the margins.
@@ -42,10 +48,9 @@ pub fn corner(screen: (f64, f64, f64, f64)) -> (f64, f64) {
 pub fn set(app: &AppHandle, on: bool) -> Result<(), String> {
     let window = app.get_window(crate::main_window::LABEL).ok_or("no main window")?;
     let state = app.state::<Floating>();
-    let mut kept = state.0.lock().unwrap_or_else(|e| e.into_inner());
     let scale = window.scale_factor().map_err(|e| e.to_string())?;
     if on {
-        if kept.is_some() {
+        if kept(&state).is_some() {
             return Ok(());
         }
         if crate::main_window::in_full_screen(&window) {
@@ -57,7 +62,14 @@ pub fn set(app: &AppHandle, on: bool) -> Result<(), String> {
         }
         let position = window.outer_position().map_err(|e| e.to_string())?.to_logical::<f64>(scale);
         let size = window.inner_size().map_err(|e| e.to_string())?.to_logical::<f64>(scale);
-        *kept = Some(Frame { x: position.x, y: position.y, width: size.width, height: size.height, maximized });
+        // A second press meanwhile keeps the first one's frame, never the small window's.
+        kept(&state).get_or_insert(Frame {
+            x: position.x,
+            y: position.y,
+            width: size.width,
+            height: size.height,
+            maximized,
+        });
         let screen = window
             .current_monitor()
             .ok()
@@ -75,7 +87,7 @@ pub fn set(app: &AppHandle, on: bool) -> Result<(), String> {
         window.set_always_on_top(true).map_err(|e| e.to_string())?;
         return Ok(());
     }
-    let Some(frame) = kept.take() else { return Ok(()) };
+    let Some(frame) = kept(&state).take() else { return Ok(()) };
     let _ = window.set_always_on_top(false);
     let _ = window.set_min_size(Some(Size::Logical(LogicalSize::new(MAIN_MIN.0, MAIN_MIN.1))));
     let _ = window.set_size(LogicalSize::new(frame.width, frame.height));

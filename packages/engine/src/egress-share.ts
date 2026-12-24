@@ -445,6 +445,14 @@ export function createEgressRelay(deps: {
       return claimed(leg);
     },
     /**
+     * Whether `orgId`'s agents' reads of pages may go through a lent computer. Its data socket reaches the process that
+     * holds the computers' sockets, so those reads are made there (`MachineMissionHooks.callsStayHere`).
+     */
+    carriesReads: async (orgId: string) => {
+      const { rows, only } = carriers(await lenders(orgId));
+      return only !== null || (serverLending() && rows.length > 0);
+    },
+    /**
      * How `orgId`'s agents' reads of pages go now: `lent`, a computer lends it its internet; `only`, the computer it
      * uses only the internet of (`carriers`), which then never goes the usual way.
      */

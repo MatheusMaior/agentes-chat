@@ -525,9 +525,7 @@ export async function voiceRecording(
   if (agent) {
     const reaches =
       clip.channelId === agent.channelId ||
-      (await agentSearchChannels(deps.db, orgId, agent.agentId, agent.channelId, { files: true })).includes(
-        clip.channelId,
-      ) ||
+      (await agentSearchChannels(deps.db, orgId, agent.agentId, agent.channelId)).includes(clip.channelId) ||
       (!!options.requester &&
         (await requesterSharedChannels(deps.db, orgId, agent.agentId, options.requester)).includes(clip.channelId));
     if (!reaches) {

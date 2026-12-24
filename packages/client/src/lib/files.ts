@@ -1,8 +1,11 @@
-import { DRIVE_FILE_BYTES } from "@agenteschat/tokens/files";
+import { DRIVE_FILE_BYTES, UPLOAD_PART_BYTES } from "@agenteschat/tokens/files";
 import { SKILL_ASSET_BYTES, SKILL_TEXT_BYTES, SKILL_ZIP_BYTES } from "@agenteschat/tokens/skills";
 import { numberFormat } from "./format";
 
-/** Same limit as the server (`ARTIFACT_LIMITS.fileBytes`), per file version. */
+/**
+ * The most a file sent in one request, or read whole, may have. A file sent by a person may be larger, up to what the
+ * server says (`useMaxFileBytes`); a server too old to say takes this.
+ */
 export const MAX_UPLOAD_BYTES = DRIVE_FILE_BYTES;
 export const MAX_UPLOAD_MB = MAX_UPLOAD_BYTES / 1024 / 1024;
 /** The text and scripts, and the images and other files, a skill keeps, in MB. */
@@ -254,8 +257,22 @@ export function formatBytes(locale: string, bytes: number) {
   }).format(rounded);
 }
 
-/** Within the upload limit (checked before sending; the server checks again). */
-export const fitsUpload = (file: { size: number }) => file.size <= MAX_UPLOAD_BYTES;
+/** Within the upload limit (`useMaxFileBytes`), checked before sending; the server checks again. */
+export const fitsUpload = (file: { size: number }, maxBytes: number) => file.size <= maxBytes;
+
+/** Files this large go up in parts (ADR 0328); a smaller one is a single request. */
+export const goesInParts = (file: { size: number }) => file.size > UPLOAD_PART_BYTES;
+
+/** `onChange` once per whole percent of an upload's progress (0 to 1), not on every packet. */
+export function byPercent(onChange: (share: number) => void) {
+  let last = -1;
+  return (share: number) => {
+    const percent = Math.floor(share * 100);
+    if (percent === last) return;
+    last = percent;
+    onChange(share);
+  };
+}
 
 /**
  * A picture's or a video's width over its height, when the server read both (`width`/`height` on the file's content or

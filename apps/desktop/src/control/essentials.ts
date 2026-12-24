@@ -176,7 +176,8 @@ export function essentialsOf(input: EssentialsInput): Essential[] {
   const login = read((h) => h.autostart);
   list.push(used ? onOff("launchAtLogin", login, { kind: "autostart" }) : item("launchAtLogin", "na"));
 
-  const permission = (id: MacPermission, on: boolean | undefined) =>
+  // Accessibility is asked in Prepare but isn't an essential: without it only app control waits, and it says so itself.
+  const permission = (id: Exclude<MacPermission, "accessibility">, on: boolean | undefined) =>
     mac && used ? onOff(id, on, { kind: "permission", permission: id }) : item(id, "na");
   // Never asked is off too: macOS keeps the app's notifications out of sight (no banner, no Notification Center) until
   // the person allows them, whichever center the app posts through.

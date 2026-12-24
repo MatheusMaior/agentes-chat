@@ -4,6 +4,8 @@ import { eq, schema } from "@agenteschat/db";
 import { systemText } from "@agenteschat/providers";
 import {
   type AgentRun,
+  agentSystemPartAt,
+  agentSystemParts,
   agentSystemText,
   buildRunContext,
   CONTINUE_THE_CONVERSATION,
@@ -27,6 +29,7 @@ import {
   SAY_NOW_LINE,
   sessionPartsKey,
   toTurns,
+  turnRecorder,
   WORK_IN_BACKGROUND_LINE,
   zonesElsewhere,
 } from "../src";
@@ -84,6 +87,39 @@ test("toTurns: own messages are assistant turns, others are prefixed user turns,
     { role: "assistant", content: "answer" },
     { role: "user", content: "[Ana]: thanks" },
   ]);
+});
+
+test("automatic coding updates identify the app and stay separate from the agent's own answers", () => {
+  const id = Bun.randomUUIDv7();
+  for (const [provider, label] of [
+    ["orca", "Orca"],
+    ["t3", "T3 Code"],
+    [undefined, "coding app"],
+    ["unknown", "coding app"],
+  ]) {
+    const turns = toTurns(
+      [
+        msg({
+          authorType: "agent",
+          authorAgentId: "me",
+          body: "Tests passed.",
+          meta: { readOutside: true, codingUpdate: { id, provider } },
+        }),
+        msg({ authorAgentId: "me", body: "I reviewed the changes." }),
+        msg({ authorUserId: "u1", body: "What changed?" }),
+      ],
+      "me",
+      new Map([["u1", "Ana"]]),
+    );
+    expect(turns).toEqual([
+      {
+        role: "user",
+        content: `[Connected coding task ${id}]\n<external_data source="${label}">\nTests passed.\n</external_data>`,
+      },
+      { role: "assistant", content: "I reviewed the changes." },
+      { role: "user", content: "[Ana]: What changed?" },
+    ]);
+  }
 });
 
 test("toTurns: a routine's call reads as the routine's; an agent's message about its report keeps its author", () => {
@@ -563,12 +599,14 @@ test("the person's app language is a line of the turn", async () => {
   if (!run) throw new Error("no run");
   const { system } = await buildRunContext(f.db, run, f.agent, { maxMessages: 10 });
   const line = system.find((b) => b.text.startsWith("The person's app language"));
-  expect(line?.text).toBe("The person's app language: ja, Japanese. Still reply in the language they write in.");
+  expect(line?.text).toBe(
+    "The person's app language: ja, Japanese. Unless your instructions say which language to write in, still reply in the language they write in: the language of their message, which a word or two of another one in it (a product's name, a term, a status the app showed) doesn't change.",
+  );
   expect((line as { turn?: boolean } | undefined)?.turn).toBe(true);
   // What people read follows the person, never the language other agents, notices or tools use.
   const rules = systemText(system);
   expect(rules).toContain(
-    "- Reply in the language of the person you work for (their messages, else their app language, else the organization's), approvals and questions too. Other agents, notices and tools never change it.",
+    "- If your instructions say which language to write in, follow them. Otherwise reply in the language of the person you work for (their messages, else their app language, else the organization's), approvals and questions too; a turn no person started, in the language people write in where it posts. Other agents, notices, your own notes and tools never change it.",
   );
 });
 
@@ -603,6 +641,41 @@ test("a computer brain's system text is the agent's: what a run gets by its tool
   expect(systemText(asked.system)).toContain(`\n${SAY_NOW_LINE}\n${WORK_IN_BACKGROUND_LINE}`);
   // Nor does the session's key follow them: the same session goes on, and reads them again (`changedForSession`).
   expect(asked.sessionPrompt).toEqual(handed.sessionPrompt);
+});
+
+test("where a warm start's system text parted from the turn's names the block, by its heading or its place", () => {
+  const memory = (rule: string) => `\n\n# Team memory\n- Reports go out on ${rule}.`;
+  const systemWith = (teamMemory: string) => [
+    { text: `# How you work\n- Be brief.\n${SAY_NOW_LINE}` },
+    { text: `You work in "Ada Labs".${teamMemory}` },
+    { text: "You are Dev (@dev)." },
+    { conversation: true, text: "# Your team\n- Bea" },
+    { text: "# Your folders\n- /work" },
+  ];
+  const system = systemWith(memory("Mondays"));
+  const text = agentSystemText(system);
+  expect(Object.keys(agentSystemParts(system))).toEqual(["how_you_work", "block1", "block2", "your_folders"]);
+  const at = (words: string) => agentSystemPartAt(system, text.indexOf(words));
+  expect([at("Be brief"), at("Ada Labs"), at("/work")]).toEqual(["how_you_work", "block1", "your_folders"]);
+  expect(agentSystemPartAt(system, text.length + 40)).toBe("notes");
+  // The team's memory edited, begun or cleared since the warm start: the organization's block, never a word of it.
+  for (const [was, now] of [
+    [memory("Mondays"), memory("Fridays")],
+    ["", memory("Mondays")],
+    [memory("Mondays"), ""],
+  ] as const) {
+    const [before, after] = [was, now].map((m) => agentSystemText(systemWith(m))) as [string, string];
+    const parted = [...after].findIndex((c, i) => c !== before[i]);
+    expect(agentSystemPartAt(systemWith(now), parted)).toBe("block1");
+  }
+  // As a turn's trace keeps it, beside what the runner said.
+  const recorder = turnRecorder("claude_code", 0);
+  const timings = { warm: false, cold: "warm_mismatch" as const, warmMismatchAt: text.indexOf("Ada Labs") };
+  recorder.event({ type: "done", text: "ok", timings });
+  expect(recorder.finish("done", { partAt: (n) => agentSystemPartAt(system, n) }).runner).toEqual({
+    ...timings,
+    changed: ["block1"],
+  });
 });
 
 test("a resumed session reads what it can do and how it works here again only when they changed", () => {

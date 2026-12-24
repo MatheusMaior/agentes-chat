@@ -6,10 +6,15 @@
  * plain JavaScript with types in portrait.d.ts and no imports).
  *
  * Our own drawings, never the vendors' marks: each system is told apart by its
- * device and what its screen shows.
- *   mac      an aluminum laptop with the screen notch; the screen shows our sky with a pixel agent
- *   windows  a light monitor on a stand; a window and a taskbar over the sky
- *   linux    a server tower: drive bays, vents, a green light (most Linux machines are servers)
+ * device and what its screen shows (the Mac boxes, with no screen, carry a generic pixel apple).
+ *   mac            a MacBook: an aluminum laptop with the screen notch; the screen shows our sky with a pixel agent
+ *   macMini        a low square aluminum box with soft corners, a generic apple on top, ports and a light in front
+ *   macStudio      the same box, narrower and taller (a Mac Studio or a Mac Pro)
+ *   imac           an all-in-one: a light bezel, a tinted chin and stand
+ *   windows        a light monitor on a stand; a window and a taskbar over the sky
+ *   windowsLaptop  a PC laptop: no notch, a dark base; the window and taskbar on its screen
+ *   linux          a server tower: drive bays, vents, a green light (most Linux machines are servers)
+ *   linuxLaptop    the PC laptop with a terminal over the sky
  *   android  a phone with a silver rail and a punch-hole camera (a phone reached through a computer)
  *   iphone   a phone with a darker rail, rounder corners and the island
  * The screen goes dark when the computer is offline and dims when it's paused.
@@ -20,6 +25,8 @@
 /** The grid's side, in cells. */
 export const COMPUTER_GRID = 48;
 export const COMPUTER_KINDS = ["mac", "windows", "linux"];
+/** Every computer's drawing: a system's own (`COMPUTER_KINDS`), and its other shapes (desktops, PC laptops). */
+export const COMPUTER_SHAPES = [...COMPUTER_KINDS, "macMini", "macStudio", "imac", "windowsLaptop", "linuxLaptop"];
 /** Phones people plug into a computer: drawn by the same engine, told apart by the camera and the rail. */
 export const PHONE_KINDS = ["android", "iphone"];
 export const COMPUTER_STATES = ["online", "paused", "offline"];
@@ -31,6 +38,11 @@ export const COMPUTER_ART = {
   mac: [3, 42],
   windows: [4, 40],
   linux: [12, 25],
+  macMini: [4, 40],
+  macStudio: [9, 30],
+  imac: [6, 36],
+  windowsLaptop: [3, 42],
+  linuxLaptop: [3, 42],
   android: [13, 23],
   iphone: [13, 23],
 };
@@ -38,12 +50,28 @@ export const COMPUTER_ART = {
  * The rows each drawing covers, in every state and frame: [first, count]. The box keeps the whole grid's height, so
  * a row that starts text at a picture's top (`.ac-faceline`) starts it at the drawing's first row instead.
  */
-export const COMPUTER_ROWS = { mac: [6, 33], windows: [5, 39], linux: [3, 42], android: [4, 42], iphone: [4, 42] };
+export const COMPUTER_ROWS = {
+  mac: [6, 33],
+  windows: [5, 39],
+  linux: [3, 42],
+  macMini: [15, 23],
+  macStudio: [11, 28],
+  imac: [4, 38],
+  windowsLaptop: [6, 33],
+  linuxLaptop: [6, 33],
+  android: [4, 42],
+  iphone: [4, 42],
+};
 
 const N = COMPUTER_GRID;
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
 const ALU = ["#fbfbf9", "#eeeeea", "#dcdcd7", "#c4c4be", "#a3a39d", "#7d7d77"];
 const GRAPHITE = ["#3a3a37", "#262624", "#161615"];
+/* A PC laptop's dark base. */
+const SLATE = ["#8a8a85", "#71716c", "#5a5a56", "#454542"];
+/* An iMac's tinted chin and stand, a light bezel around its screen. */
+const TINT = ["#d3e2f1", "#bdd2e8", "#a6c1de", "#8eafd2"];
+const BEZEL = "#f4f4f1";
 const SKY = ["#0a2f5e", "#0b4590", "#0063d1", "#2f80e0", "#5ea0ee", "#8cc3ff", "#c6e1ff"];
 const NIGHT = ["#141413", "#1b1b1a", "#222220"];
 /* A dark screen on a dark surface: a step lighter than the surface, so the switched-off computer keeps its shape. */
@@ -58,15 +86,17 @@ function painter(ctx) {
       ctx.fillRect(x, y, 1, 1);
     }
   };
-  /* A dithered ramp across a box: `f(x, y)` from 0 to 1 picks between the tones (ordered dither). */
+  /* One cell of a dithered ramp: `v` from 0 to 1 picks between the tones (ordered dither). */
+  const tone = (x, y, tones, v) => {
+    const k = Math.max(0, Math.min(1, v)) * (tones.length - 1);
+    const lo = Math.floor(k);
+    set(x, y, tones[Math.min(tones.length - 1, lo + (k - lo > BAYER[(x & 3) + (y & 3) * 4] ? 1 : 0))]);
+  };
+  /* A dithered ramp across a box: `f(x, y)` from 0 to 1 picks between the tones. */
   const ramp = (x0, y0, w, h, tones, f) => {
     for (let y = y0; y < y0 + h; y++)
-      for (let x = x0; x < x0 + w; x++) {
-        const v = Math.max(0, Math.min(1, f((x - x0) / Math.max(1, w - 1), (y - y0) / Math.max(1, h - 1))));
-        const k = v * (tones.length - 1);
-        const lo = Math.floor(k);
-        set(x, y, tones[Math.min(tones.length - 1, lo + (k - lo > BAYER[(x & 3) + (y & 3) * 4] ? 1 : 0))]);
-      }
+      for (let x = x0; x < x0 + w; x++)
+        tone(x, y, tones, f((x - x0) / Math.max(1, w - 1), (y - y0) / Math.max(1, h - 1)));
   };
   const box = (x, y, w, h, c) => {
     for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) set(i, j, c);
@@ -74,7 +104,7 @@ function painter(ctx) {
   const clear = (...pts) => {
     for (const [x, y] of pts) ctx.clearRect(x, y, 1, 1);
   };
-  return { set, ramp, box, clear };
+  return { set, tone, ramp, box, clear };
 }
 
 /* A soft floor shadow: sparse dither that fades out to the sides. */
@@ -118,11 +148,12 @@ function agent(p, x, y, state, t) {
 
 const light = (state) => (state === "offline" ? ALU[4] : state === "paused" ? WARN : OK);
 
-/* Whether cell (x, y)'s centre is inside the rounded box at (x0, y0), w×h, corner radius r. */
-function inRounded(x, y, x0, y0, w, h, r) {
-  const qx = Math.max(x0 + r - (x + 0.5), 0, x + 0.5 - (x0 + w - r));
-  const qy = Math.max(y0 + r - (y + 0.5), 0, y + 0.5 - (y0 + h - r));
-  return qx * qx + qy * qy <= r * r;
+/* Whether cell (x, y)'s centre is inside the rounded box at (x0, y0), w×h, corner radius r (`ry` tall: a corner
+   seen at a slant). */
+function inRounded(x, y, x0, y0, w, h, r, ry = r) {
+  const qx = Math.max(x0 + r - (x + 0.5), 0, x + 0.5 - (x0 + w - r)) / r;
+  const qy = Math.max(y0 + ry - (y + 0.5), 0, y + 0.5 - (y0 + h - ry)) / ry;
+  return qx * qx + qy * qy <= 1;
 }
 
 /* The phones' shared body, standing on its foot (cols 14..33, rows 4..43): a metal rail lit from the top left, a
@@ -149,6 +180,80 @@ function phone(p, state, dark, t, rail, r) {
   p.box(29, 7, 2, 1, "rgba(255,255,255,.85)");
   p.box(21, 40, 6, 1, "rgba(4,32,63,.5)");
   agent(p, 22, 17, state, t);
+}
+
+/* Windows' face on a w×h screen at (x, y): a window over the sky, the taskbar with its start mark, the agent. */
+function windowsFace(p, x, y, w, h, state, t) {
+  const ww = w - 19;
+  p.box(x + 5, y + 3, ww, 11, "#ffffff");
+  p.box(x + 5, y + 3, ww, 2, "#dfe3e8");
+  p.set(x + ww + 2, y + 3, ALU[4]);
+  p.set(x + ww + 3, y + 3, ALU[4]);
+  for (const r of [7, 9, 11]) p.box(x + 7, y + r, r === 11 ? ww - 9 : ww - 5, 1, "#c9ced6");
+  p.box(x, y + h - 3, w, 3, "rgba(236,240,245,.92)");
+  p.box(x + 2, y + h - 2, 2, 1, GRAPHITE[0]);
+  p.box(x + 5, y + h - 2, 2, 1, GRAPHITE[0]);
+  p.box(x + 9, y + h - 2, 3, 1, ALU[4]);
+  p.box(x + 13, y + h - 2, 3, 1, ALU[4]);
+  agent(p, x + w - 10, y + 9, state, t);
+}
+
+/* A Linux desktop's face on a screen at (x, y): a terminal over the sky (a prompt, its cursor blinking), the agent. */
+function linuxFace(p, x, y, w, state, t) {
+  p.box(x + 3, y + 3, 15, 9, "#141413");
+  p.set(x + 5, y + 5, OK);
+  p.set(x + 6, y + 6, OK);
+  p.set(x + 5, y + 7, OK);
+  if (state === "online" ? t % 1 > 0.5 : true) p.box(x + 8, y + 7, 3, 1, OK);
+  p.box(x + 8, y + 5, 7, 1, "rgba(95,196,138,.45)");
+  agent(p, x + w - 9, y + 11, state, t);
+}
+
+/* A PC laptop: a graphite lid with no notch over a dark base with its touchpad, `face` on the screen when it's on. */
+function pcLaptop(p, state, dark, t, face) {
+  shadow(p, 24, 37, 21, dark);
+  p.box(7, 6, 34, 26, GRAPHITE[2]);
+  p.clear([7, 6], [40, 6]);
+  screen(p, 9, 8, 30, 22, state, t, dark);
+  if (state !== "offline") face(p, 9, 8, 30, 22);
+  p.box(7, 32, 34, 1, GRAPHITE[0]);
+  p.ramp(3, 33, 42, 3, SLATE, (u, v) => 0.1 + 0.6 * v + 0.15 * Math.abs(u - 0.5));
+  p.box(19, 34, 10, 1, SLATE[0]);
+  p.clear([3, 35], [44, 35]);
+  p.box(5, 36, 38, 1, SLATE[3]);
+}
+
+/* A generic apple, 7×8 cells from (x, y): a leaf, two shoulders, a bite out of the right side. */
+const APPLE = ["....#..", "...#...", ".##.##.", "#######", "#####..", "#####..", "#######", ".##.##."];
+function apple(p, x, y, c) {
+  APPLE.forEach((row, j) => {
+    for (let i = 0; i < row.length; i++) if (row[i] === "#") p.set(x + i, y + j, c);
+  });
+}
+
+/* An aluminum box with soft corners, seen a little from above: its top (x, y, w×h, the corners `r` wide and `ry`
+   tall) over a front `depth` rows high, the apple on top. Returns the row its front's middle is on. */
+function macBox(p, { x, y, w, h, r, ry, depth }) {
+  const top = (i, j) => inRounded(i, j, x, y, w, h, r, ry);
+  const body = (i, j) => {
+    for (let k = 0; k <= depth; k++) if (top(i, j - k)) return true;
+    return false;
+  };
+  for (let j = y; j < y + h + depth; j++)
+    for (let i = x; i < x + w; i++) {
+      if (!body(i, j)) continue;
+      const u = (i - x) / (w - 1);
+      if (top(i, j)) {
+        // The polished edge where the top turns into the front, then the top's outline, then the top.
+        if (!top(i, j + 1)) p.set(i, j, ALU[0]);
+        else if (!top(i - 1, j) || !top(i + 1, j) || !top(i, j - 1)) p.set(i, j, ALU[3]);
+        else p.tone(i, j, ALU, 0.05 + 0.25 * ((j - y) / h) + 0.15 * u);
+      } else if (!body(i, j + 1) || !body(i + 1, j)) p.set(i, j, ALU[5]);
+      else if (!body(i - 1, j)) p.set(i, j, ALU[4]);
+      else p.tone(i, j, ALU, 0.48 + 0.16 * u);
+    }
+  apple(p, x + (w >> 1) - 3, y + ((h - 8) >> 1), ALU[4]);
+  return y + h + (depth >> 1);
 }
 
 const DRAW = {
@@ -184,20 +289,7 @@ const DRAW = {
     }
     p.clear([4, 5], [43, 5], [4, 32], [43, 32]);
     screen(p, 6, 7, 36, 22, state, t, dark);
-    if (state !== "offline") {
-      // A window over the sky, and the taskbar with its start mark.
-      p.box(11, 10, 17, 11, "#ffffff");
-      p.box(11, 10, 17, 2, "#dfe3e8");
-      p.set(25, 10, ALU[4]);
-      p.set(26, 10, ALU[4]);
-      for (const r of [14, 16, 18]) p.box(13, r, r === 18 ? 8 : 12, 1, "#c9ced6");
-      p.box(6, 26, 36, 3, "rgba(236,240,245,.92)");
-      p.box(8, 27, 2, 1, GRAPHITE[0]);
-      p.box(11, 27, 2, 1, GRAPHITE[0]);
-      p.box(15, 27, 3, 1, ALU[4]);
-      p.box(19, 27, 3, 1, ALU[4]);
-      agent(p, 32, 16, state, t);
-    }
+    if (state !== "offline") windowsFace(p, 6, 7, 36, 22, state, t);
     p.set(39, 30, light(state));
     // Neck and foot.
     p.ramp(21, 33, 6, 6, ALU, (u) => 0.25 + 0.4 * u);
@@ -240,6 +332,43 @@ const DRAW = {
     p.box(22, 38, 3, 2, ALU[3]);
     p.set(23, 38, ALU[5]);
     p.set(27, 39, light(state));
+  },
+  /* A Mac mini: a low square box, the ports and the light on its front. */
+  macMini(p, state, dark) {
+    shadow(p, 24, 36, 20, dark);
+    const front = macBox(p, { x: 4, y: 15, w: 40, h: 13, r: 7, ry: 4, depth: 8 });
+    for (const x of [11, 14]) p.box(x, front, 2, 1, GRAPHITE[1]);
+    p.set(17, front, GRAPHITE[1]);
+    p.box(35, front, 2, 1, light(state));
+  },
+  /* A Mac Studio (or a Mac Pro): the same box, narrower and taller, its ports low on the front. */
+  macStudio(p, state, dark) {
+    shadow(p, 24, 37, 15, dark);
+    const front = macBox(p, { x: 9, y: 11, w: 30, h: 12, r: 5, ry: 3, depth: 14 });
+    for (const x of [14, 17]) p.box(x, front + 4, 2, 1, GRAPHITE[1]);
+    p.box(21, front + 4, 4, 1, GRAPHITE[1]);
+    p.box(32, front + 4, 2, 1, light(state));
+  },
+  /* An iMac: the light bezel, a tinted chin, a slim stand of the same tint. */
+  imac(p, state, dark, t) {
+    shadow(p, 24, 40, 14, dark);
+    p.box(6, 4, 36, 22, BEZEL);
+    for (let x = 7; x < 41; x++) p.set(x, 4, ALU[1]);
+    screen(p, 8, 6, 32, 19, state, t, dark);
+    if (state !== "offline") {
+      p.box(8, 6, 32, 1, "rgba(255,255,255,.55)");
+      agent(p, 22, 14, state, t);
+    }
+    p.ramp(6, 26, 36, 6, TINT, (u, v) => 0.1 + 0.5 * v + 0.15 * Math.abs(u - 0.5));
+    p.clear([6, 4], [41, 4], [6, 31], [41, 31]);
+    p.ramp(20, 32, 8, 6, TINT, (u) => 0.35 + 0.4 * u);
+    p.ramp(15, 38, 18, 2, TINT, (u, v) => 0.2 + 0.5 * v + 0.15 * Math.abs(u - 0.5));
+  },
+  windowsLaptop(p, state, dark, t) {
+    pcLaptop(p, state, dark, t, (q, x, y, w, h) => windowsFace(q, x, y, w, h, state, t));
+  },
+  linuxLaptop(p, state, dark, t) {
+    pcLaptop(p, state, dark, t, (q, x, y, w) => linuxFace(q, x, y, w, state, t));
   },
   /* A modern Android phone: a silver rail, a punch-hole camera, app icons over a search bar, buttons on the right. */
   android(p, state, dark, t) {

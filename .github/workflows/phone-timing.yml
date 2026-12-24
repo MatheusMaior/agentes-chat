@@ -1,0 +1,174 @@
+name: Phone timing
+
+# Times conversation pushes on an iPhone 17 Simulator, by hand (apps/mobile/README.md says how to read the logs). This
+# commit's JavaScript goes into a Simulator app the iOS workflow built, on a made-up workspace and no server
+# (apps/mobile/pictures, switched in by EXPO_PUBLIC_PICTURES when the JavaScript is bundled). That a store build holds
+# none of that workspace is checked in ci.yml.
+on:
+  workflow_dispatch:
+    inputs:
+      ios_simulator:
+        description: "The run ID of an iOS Simulator build."
+        type: string
+        required: true
+      ios_baseline:
+        description: "Compare mobile app and src against this ancestor (full commit SHA) on the same device."
+        type: string
+        required: false
+      ios_agent:
+        description: "Open a recent agent DM with several screens of messages."
+        type: boolean
+        default: false
+      ios_record:
+        description: "Record the first two openings on a separate launch after timing."
+        type: boolean
+        default: false
+      ios_demo:
+        description: "Keep a Simulator copy with the sample conversations for interactive checks."
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# A run started by hand finishes: another of the same branch waits for it.
+concurrency:
+  group: phone-timing-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  timing:
+    name: Conversation pushes (iOS Simulator)
+    runs-on: xcode-27
+    timeout-minutes: 55
+    permissions:
+      contents: read
+      actions: read
+    env:
+      APP_VARIANT: preview
+      APP_PLATFORM: ios
+      EXPO_PUBLIC_PERF_LOG: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: ${{ inputs.ios_baseline && '0' || '1' }}
+      - uses: ./.github/actions/ios-simulator
+        env:
+          EXPO_PUBLIC_PICTURES: "1"
+        with:
+          run-id: ${{ inputs.ios_simulator }}
+          compare: ${{ inputs.ios_baseline }}
+      - name: Package the sample workspace for gestures on the Simulator
+        if: inputs.ios_demo
+        run: |
+          codesign --verify "$APP"
+          ditto -c -k --keepParent "$APP" "$RUNNER_TEMP/chat-demo.zip"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.ios_demo
+        with:
+          name: ios-chat-demo
+          path: ${{ runner.temp }}/chat-demo.zip
+          retention-days: 3
+      - name: Time first and repeat openings
+        working-directory: apps/mobile
+        env:
+          AGENT: ${{ inputs.ios_agent }}
+          RECORD: ${{ inputs.ios_record }}
+        run: |
+          if [ "$AGENT" = true ]; then
+            channel=$(bun -e 'import { DM_ADA_ID } from "./pictures/worlds"; console.log(DM_ADA_ID)')
+          else
+            channel=$(bun -e 'import { ENG_ID } from "../web/test/fake-api"; console.log(ENG_ID)')
+          fi
+          bundle=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist")
+          device=$(xcrun simctl list devices available -j | python3 ../../.github/actions/ios-simulator/device.py "iPhone 17")
+          test -n "$device"
+          xcrun simctl boot "$device" || true
+          xcrun simctl bootstatus "$device" -b
+          trap 'xcrun simctl shutdown "$device" || true' EXIT
+          mkdir -p "$RUNNER_TEMP/timing"
+          measure_openings() {
+            local log="$RUNNER_TEMP/timing/$3.log"
+            local finish=tour.done count=3 capture='' report target
+            if [ "${4:-}" = record ]; then finish=tour.back2; count=2; fi
+            target="[perf] $finish "
+            xcrun simctl install "$device" "$1"
+            report="$(xcrun simctl get_app_container "$device" "$bundle" data)/Library/Caches/chat-timing.log"
+            xcrun simctl ui "$device" appearance "$2"
+            # A busy simulator can take longer to start recording than the two visits.
+            # Start the walk only after the recorder has opened the video and can take SIGINT.
+            if [ "${4:-}" = record ]; then
+              local recording="$RUNNER_TEMP/$3.recording"
+              xcrun simctl io "$device" recordVideo --codec=h264 "${log%.log}.mp4" > "$recording" 2>&1 &
+              capture=$!
+              deadline=$((SECONDS + 90))
+              until grep -Fq 'Recording started' "$recording" 2>/dev/null || [ -s "${log%.log}.mp4" ]; do
+                if ! kill -0 "$capture" 2>/dev/null || [ "$SECONDS" -ge "$deadline" ]; then
+                  cat "$recording"
+                  kill -TERM "$capture" 2>/dev/null || true
+                  echo "Could not start the recording"
+                  return 1
+                fi
+                sleep 1
+              done
+            fi
+            xcrun simctl spawn "$device" log stream --style compact --level debug \
+              --predicate 'eventMessage CONTAINS "[perf]"' > "$log" 2>&1 &
+            stream=$!
+            sleep 1
+            xcrun simctl launch "$device" "$bundle" -perfTour "$channel" -perfReport "$finish"
+            deadline=$((SECONDS + 240))
+            until grep -Fq "$target" "$report" 2>/dev/null || grep -Fq "$target" "$log" || [ "$SECONDS" -ge "$deadline" ]; do
+              sleep 2
+            done
+            kill "$stream" 2> /dev/null || true
+            wait "$stream" 2> /dev/null || true
+            if [ -n "$capture" ]; then
+              kill -INT "$capture"
+              for _ in {1..30}; do kill -0 "$capture" 2>/dev/null || break; sleep 1; done
+              if kill -TERM "$capture" 2>/dev/null; then echo "Timed out saving the recording"; return 1; fi
+              wait "$capture" || true
+              test -s "${log%.log}.mp4"
+            fi
+            xcrun simctl terminate "$device" "$bundle" || true
+            # log stream sometimes drops whole bursts on a busy runner. Prefer the walk's own JS
+            # record when complete, retaining the native sampler's lines in their original order.
+            if grep -Fq "$target" "$report" 2>/dev/null; then
+              cp "$log" "$RUNNER_TEMP/$3.stream"
+              cp "$report" "$log"
+              grep -F '[perf] chatSlide ' "$RUNNER_TEMP/$3.stream" >> "$log" || true
+            fi
+            xcrun simctl uninstall "$device" "$bundle"
+            grep -F "$target" "$log"
+            grep -F '[perf] chatPush ' "$log"
+            test "$(grep -Fc '[perf] chatPush ' "$log")" -eq "$count"
+            if [ "$(grep -Fc '[perf] chatSlide ' "$log")" -ne "$count" ]; then
+              echo "::warning::Incomplete native slide samples for $3. Exclude this run from slide comparisons."
+            fi
+          }
+          if [ -n "${BEFORE_APP:-}" ]; then
+            # Reverse the order for each theme. Neither version always pays for a freshly booted device.
+            for look in light dark; do
+              measure_openings "$BEFORE_APP" "$look" "before-$look-1"
+              measure_openings "$APP" "$look" "after-$look-1"
+              measure_openings "$APP" "$look" "after-$look-2"
+              measure_openings "$BEFORE_APP" "$look" "before-$look-2"
+            done
+          else
+            for look in light dark; do measure_openings "$APP" "$look" "$look"; done
+          fi
+          # Recording can change frame times. Keep it off during every measured opening.
+          if [ "$RECORD" = true ]; then
+            if [ -n "${BEFORE_APP:-}" ]; then measure_openings "$BEFORE_APP" light "clip-before" record; fi
+            measure_openings "$APP" light "clip-after" record
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ios-chat-timing
+          path: ${{ runner.temp }}/timing

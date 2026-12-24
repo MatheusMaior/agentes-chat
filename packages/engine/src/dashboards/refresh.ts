@@ -1,10 +1,14 @@
 import { and, type Database, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
+import { type CustomWidgetSpec, withKeptData } from "@agenteschat/ui/widgets/custom";
+import { validateWidgetLook, widgetLookOf } from "@agenteschat/ui/widgets/look";
 import {
   isWidgetSchedule,
   noteLimitFor,
   validateWidgetSpec,
   WIDGET_SCHEDULE_CRON,
   type WidgetSchedule,
+  type WidgetSpec,
+  widgetSpecOf,
 } from "@agenteschat/ui/widgets/spec";
 import { getAgent } from "../agents";
 import { canTalkTo, speakerOf } from "../audience";
@@ -55,6 +59,12 @@ import {
 } from "./types";
 
 export { widgetRoutineEnded } from "./refresh-ledger";
+
+/** A stored spec when it is a custom widget's (the data people left on it), else null. */
+const customOf = (raw: unknown): CustomWidgetSpec | null => {
+  const spec: WidgetSpec | null = raw ? widgetSpecOf(raw) : null;
+  return spec?.kind === "custom" ? spec : null;
+};
 
 const {
   dashboards,
@@ -637,11 +647,18 @@ export async function applyWidgetUpdate(
     return widgetView(db, await widgetRow(db, widget.id));
   }
 
-  // A note is one line of the card's foot: shorter on a card a quarter of the board wide (`noteLimitFor`).
-  const check = validateWidgetSpec(update.spec, { noteMax: noteLimitFor(widget.w) });
+  // A note is one line of the card's foot: shorter on a card a quarter of the board wide (`noteLimitFor`). A custom
+  // widget's data goes over what people left first: a value the agent leaves out keeps their presses (ADR 0324 §5).
+  const noteMax = noteLimitFor(widget.w);
+  const check = validateWidgetSpec(withKeptData(update.spec, customOf(widget.spec)), { noteMax });
   if (!check.ok) return refuseData(db, rr.id, check.error);
-  const spec = check.spec;
+  let spec = check.spec;
   const firstBuild = widget.spec === null || widget.kind === null;
+  // Its look, from its agent only on a first build or a change request, never over a person's (ADR 0324 §2).
+  const styling = (firstBuild || change !== null) && !widget.lookSetByUser && update.look !== undefined;
+  const lookCheck = styling ? validateWidgetLook(update.look) : null;
+  if (lookCheck && !lookCheck.ok) return refuseData(db, rr.id, lookCheck.error);
+  const look = lookCheck?.ok ? lookCheck.look : widgetLookOf(widget.look);
   // The agent names it on its first build (a draft's test too) and on a change request, never over a person's title
   // and never on a plain refresh (ADR 0135 §17). Too long is refused, never cut mid-word.
   const naming = (firstBuild || change !== null) && !widget.titleSetByUser;
@@ -706,6 +723,16 @@ export async function applyWidgetUpdate(
         .for("update");
       if (!live) throw new ConflictError("The widget run ended", "widget.already_updated");
     }
+    if (spec.kind === "custom") {
+      // Presses wait on this lock (`pressWidget`): one that landed since the check is kept too.
+      const [now] = await tx
+        .select({ spec: dashboardWidgets.spec })
+        .from(dashboardWidgets)
+        .where(and(eq(dashboardWidgets.orgId, orgId), eq(dashboardWidgets.id, widget.id)))
+        .for("update");
+      const again = validateWidgetSpec(withKeptData(update.spec, customOf(now?.spec ?? null)), { noteMax });
+      if (again.ok) spec = again.spec;
+    }
     const [updated] = await tx
       .update(dashboardWidgets)
       .set({
@@ -713,6 +740,7 @@ export async function applyWidgetUpdate(
         kind: spec.kind,
         format,
         title,
+        look: look as Record<string, unknown> | null,
         prompt,
         // Instructions a change request rewrote are its asker's words: its builds think with their AI from now on.
         ...(prompt !== widget.prompt && asked?.byUserId ? { createdByUserId: asked.byUserId } : {}),

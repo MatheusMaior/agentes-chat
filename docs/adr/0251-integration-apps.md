@@ -88,8 +88,8 @@ credential, its own name on its messages, and the permissions an admin gave it, 
   carries `in_reply_to`, its run's trigger; notices, confidential threads and deleted messages never show).
 - **`/mcp`** with the same token: three tools, `list_channels`, `post_message`, `read_messages`, never a person's;
   text others wrote comes back fenced as `untrusted_text`.
-- **Limits**, per app: 120 calls a minute and 10,000 a day, 30 posts a minute and 2,000 a day; a token that names no
-  app, 30 a minute per address. Past them: 429 with `Retry-After` (`-32013` on `/mcp`). A paused, suspended or
+- **Limits**, per app: 120 calls a minute and 1,000 per 10 minutes, 30 posts a minute and 200 per 10 minutes (no
+  day window since 2026-12-21, ADR 0119 addendum); a token that names no app, 30 a minute per address. Past them: 429 with `Retry-After` (`-32013` on `/mcp`). A paused, suspended or
   deleting workspace refuses every call.
 - **Webhook**: an agent's message where the app reads queues `integration_app.deliver` in the message's own insert
   (transactional outbox), never for a notice, a confidential thread or an empty body. The delivery is a `POST` of

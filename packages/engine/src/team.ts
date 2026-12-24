@@ -31,6 +31,8 @@ import type { MachineCaller, MachineStatus } from "./machine-hub";
 import { parseMentionHandles } from "./messages";
 import { getMembership, requirePermission } from "./organizations";
 import { maySql } from "./permissions";
+import { PLUGIN_NAMES } from "./plugins/catalog";
+import { matchingPlugins, pluginMatchesFor } from "./plugins/context";
 import { personBehindCall, routineCreatorOfCall } from "./requester";
 import { getSandboxSettings } from "./sandbox";
 import { SANDBOX_FILES_SCOPE, SANDBOX_SCOPE } from "./sandbox-scope";
@@ -366,19 +368,23 @@ export const teammatesFor = (
 };
 
 /**
- * The teammates a run can reach, as `@handle (role)` (at most 10), for its general means (ADR 0109): those the
- * person behind it, or its routine's creator, may talk to.
+ * The teammates a run can reach for the person behind it or its routine's creator. Search all of them, but
+ * name at most ten in the list of general means (ADR 0109).
  */
-export async function teammateMeans(
+export async function reachableTeam(
   ctx: Pick<ToolContext, "db" | "orgId" | "agentId" | "runId" | "triggerMessageId">,
   /** Whose agents they are, when the caller knows it already (the executor, from its run in memory). */
   known?: string | null,
 ) {
   const person = known !== undefined ? known : ((await personBehindCall(ctx)) ?? (await routineCreatorOfCall(ctx)));
   const [team, talks] = await Promise.all([loadTeam(ctx.db, ctx.orgId), speakerFor(ctx.db, ctx.orgId, person)]);
-  return teammatesFor(team, ctx.agentId, person, new Set(), talks)
-    .slice(0, 10)
-    .map((a) => `@${a.handle}${a.role ? ` (${cutText(a.role, 60)})` : ""}`);
+  const agents = teammatesFor(team, ctx.agentId, person, new Set(), talks);
+  const labels = agents.slice(0, 10).map((a) => `@${a.handle}${a.role ? ` (${cutText(a.role, 60)})` : ""}`);
+  return { agents, labels };
+}
+
+export async function teammateMeans(...args: Parameters<typeof reachableTeam>) {
+  return (await reachableTeam(...args)).labels;
 }
 
 /**
@@ -427,7 +433,7 @@ const words = (s: string) =>
 /** `find_agent` as a personal workspace's agents read it (ADR 0159). */
 const FIND_AGENT_PERSONAL = {
   [FIND_AGENT_TOOL]:
-    "Find this person's other agents: who knows or can do something (e.g. bills, travel, training), what each one can do, who is responsible for it and whether it is busy now. Leave `query` empty to list them all. To ask one, use ask_agent.",
+    "Find this person's other agents by name, work or installed plugin. See what each one can do, who is responsible for it and whether it is busy now. Leave `query` empty to list them all. To ask one, use ask_agent.",
 };
 
 /**
@@ -441,7 +447,7 @@ export function createFindAgentToolSource(deps: { machines?: Pick<MachineCaller,
   const tool: ToolDefinition = {
     name: FIND_AGENT_TOOL,
     description:
-      "Find the organization's other agents: who knows or can do something (e.g. deploys, finance, design), what each one can do, who is responsible for it and whether it is busy now. Leave `query` empty to list them all. To ask one, use ask_agent.",
+      "Find the organization's other agents by name, work or installed plugin. See what each one can do, who is responsible for it and whether it is busy now. Leave `query` empty to list them all. To ask one, use ask_agent.",
     scope: "",
     inputSchema: {
       type: "object",
@@ -458,15 +464,26 @@ export function createFindAgentToolSource(deps: { machines?: Pick<MachineCaller,
       const team = (await loadTeam(db, ctx.orgId)).filter(
         (a) => a.id !== ctx.agentId && findsAgent(a, person, viaAgent(talks)),
       );
-      const query = words(String(input.query ?? ""));
+      const raw = String(input.query ?? "");
+      const query = words(raw);
+      const plugins = matchingPlugins(raw);
+      const ready = await pluginMatchesFor(
+        db,
+        ctx.orgId,
+        team.map((a) => a.id),
+        plugins,
+      );
       const scored = team
         .map((a) => {
           const name = new Set(words(`${a.name} ${a.handle} ${a.role}`));
           const body = new Set(words(a.instructions));
-          const score = query.reduce((s, w) => s + (name.has(w) ? 3 : 0) + (body.has(w) ? 1 : 0), 0);
+          const score = query.reduce(
+            (s, w) => s + (name.has(w) ? 3 : 0) + (body.has(w) ? 1 : 0),
+            ready.has(a.id) ? 3 : 0,
+          );
           return { a, score };
         })
-        .filter((x) => query.length === 0 || x.score > 0)
+        .filter((x) => (query.length === 0 && !plugins.length) || x.score > 0)
         .sort((x, y) => y.score - x.score)
         .slice(0, 10);
       if (scored.length === 0) {
@@ -498,11 +515,13 @@ export function createFindAgentToolSource(deps: { machines?: Pick<MachineCaller,
         .map(({ a }) => {
           const about = a.instructions.trim().replace(/\s+/g, " ");
           const owner = owners.find((o) => o.id === a.ownerUserId)?.name;
+          const installed = ready.get(a.id);
           // A role answers for it (ADR 0085, addendum of 2026-11-21): anyone holding it is its responsible person.
           const ownerRole = ownerRoles.find((r) => r.id === a.ownerRoleId)?.name;
           return [
             `@${a.handle}: ${a.name}${a.role ? `, ${a.role}` : ""}${presenceNote(statusOf.get(a.id))}`,
             `  Can: ${summarizeScopes(scopes.filter((s) => s.agentId === a.id).map((s) => s.scope))}`,
+            installed ? `  Ready plugins: ${installed.map((id) => PLUGIN_NAMES[id]).join(", ")}` : "",
             a.groupName ? `  Department: ${a.groupName}` : "",
             owner ? `  Responsible person: ${owner}` : "",
             ownerRole ? `  Responsible: whoever holds the ${ownerRole} role` : "",

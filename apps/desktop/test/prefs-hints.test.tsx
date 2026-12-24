@@ -1435,6 +1435,51 @@ describe("Settings › This computer › Activity", () => {
       },
     );
   });
+
+  test("another organization: the lines shown read as loading, and Show more can't page the one just left", () => {
+    let arrive = () => {};
+    let gate: Promise<void> | null = null;
+    const pages: { before?: string }[] = [];
+    const busy = (el: HTMLElement) => el.querySelector('[aria-busy="true"]');
+    return pane(
+      "selfhost",
+      <Settings section="activity" />,
+      (el) => buttonIn(el, "Show more"),
+      async (el) => {
+        gate = new Promise((done) => {
+          arrive = done;
+        });
+        pages.length = 0;
+        await act(async () =>
+          [...el.querySelectorAll<HTMLElement>('[role="radio"]')].find((r) => r.textContent === "Horizonte")?.click(),
+        );
+        await until(() => pages.length > 0);
+        expect(busy(el)?.textContent).toContain("bun test · loja-v5");
+        const more = buttonIn(el, "Show more") as HTMLButtonElement;
+        expect(more.disabled).toBe(true);
+        await act(async () => more.click());
+        expect(pages.map((p) => p.before)).toEqual([undefined]);
+        await act(async () => arrive());
+        await until(() => !busy(el));
+        expect(el.textContent).toContain("bun run build · site");
+        expect(el.textContent).not.toContain("loja-v5");
+        expect(buttonIn(el, "Show more")?.disabled).toBe(false);
+      },
+      {
+        host: (host) => {
+          const send = host.send;
+          host.send = async (home, line) => {
+            const asked = JSON.parse(line);
+            if (asked.type !== "activity") return send(home, line);
+            pages.push(asked);
+            await gate;
+            // One line a page: there is always more to show.
+            await send(home, JSON.stringify({ ...asked, limit: 1 }));
+          };
+        },
+      },
+    );
+  });
 });
 
 describe("Settings › This computer › App settings", () => {

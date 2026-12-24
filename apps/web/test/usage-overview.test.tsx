@@ -11,7 +11,7 @@ import { manyUsageRows, usageAtTheLimit } from "./fakes/usage-overview";
 import { renderApp, screen, settle } from "./render";
 
 /*
- * Configurações › IA e uso › Uso (ADR 0296): the first tab answers whether the agents' AI lasts until it renews, then
+ * Configurações › IA e uso › Consumo (ADR 0296): it answers whether the agents' AI lasts until it renews, then
  * how much was used in a period, by account, model and agent; what bills per use stays under it. An account picked
  * there (addendum of 2026-12-14) narrows it all to that account: its window's chart, its limits, its own use.
  */
@@ -40,12 +40,12 @@ const accountRows = (list: HTMLElement) =>
       : el.textContent,
   );
 
-test("Uso comes first: the answer, then how much was used by account, model and agent", async () => {
-  await renderApp(`/org/${ORG_ID}/settings/usage`, { api: createFakeApi(seedState()) });
+test("Consumo: the answer, then how much was used by account, model and agent", async () => {
+  await renderApp(`/org/${ORG_ID}/settings/usage?tab=usage`, { api: createFakeApi(seedState()) });
   await settle(6);
   const tabs = within(screen().getByRole("tablist", { name: "IA e uso" })).getAllByRole("tab");
-  expect(tabs.map((t) => t.textContent)).toEqual(["Uso", "Contas de IA", "Pessoas"]);
-  expect(tabs[0]?.getAttribute("aria-selected")).toBe("true");
+  expect(tabs.map((t) => t.textContent)).toEqual(["Contas", "Agentes", "Consumo", "Pessoas"]);
+  expect(tabs[2]?.getAttribute("aria-selected")).toBe("true");
   // Every account and this month, until one is picked.
   expect(screen().getByRole("combobox", { name: "Conta" }).textContent).toBe("Todas as contas");
   expect(screen().getByRole("combobox", { name: "Período" }).textContent).toBe("Este mês");
@@ -57,7 +57,7 @@ test("Uso comes first: the answer, then how much was used by account, model and 
   expect(within(answer).queryByRole("img")).toBeNull();
   expect(within(answer).getByRole("button", { name: "Ver detalhes" })).toBeTruthy();
   // Nothing runs out: no way to connect another account here.
-  expect(within(answer).queryByRole("button", { name: "Conectar outra conta" })).toBeNull();
+  expect(within(answer).queryByRole("button", { name: "Adicionar outra conta" })).toBeNull();
 
   const used = screen().getByRole("region", { name: "Quanto foi usado" });
   expect(text(used)).toMatch(/tokens em \S+/);
@@ -103,7 +103,7 @@ test("one account's view: its window's chart and who used it, its limits now, it
     asked.push(account ?? null);
     return overview(orgId, period, account);
   };
-  await renderApp(`/org/${ORG_ID}/settings/usage`, { api });
+  await renderApp(`/org/${ORG_ID}/settings/usage?tab=usage`, { api });
   await settle(6);
   const all = Number(
     text(screen().getByRole("region", { name: "Quanto foi usado" }).querySelector(".uso-total__value"))
@@ -141,7 +141,7 @@ test("one account's view: its window's chart and who used it, its limits now, it
 });
 
 test("a row of the list by account opens its view; the API's and one never read say why there is no answer", async () => {
-  await renderApp(`/org/${ORG_ID}/settings/usage`, { api: createFakeApi(seedState()) });
+  await renderApp(`/org/${ORG_ID}/settings/usage?tab=usage`, { api: createFakeApi(seedState()) });
   await settle(6);
   const accounts = () => screen().getByRole("region", { name: "Por conta" });
   await act(async () => fireEvent.click(within(accounts()).getByRole("button", { name: /^Chave de API/ })));
@@ -174,7 +174,7 @@ test("an account that is gone shows every account again", async () => {
       sources: view.sources?.filter((s) => s.key !== account),
     };
   };
-  await renderApp(`/org/${ORG_ID}/settings/usage`, { api: createFakeApi(state) });
+  await renderApp(`/org/${ORG_ID}/settings/usage?tab=usage`, { api: createFakeApi(state) });
   await settle(6);
   await pick("Conta", /^ChatGPT/);
   expect(screen().getByRole("combobox", { name: "Conta" }).textContent).toBe("Todas as contas");
@@ -182,7 +182,7 @@ test("an account that is gone shows every account again", async () => {
 });
 
 test("each summary stops at five rows and opens its own list, with the chart's other models separated", async () => {
-  await renderApp(`/org/${ORG_ID}/settings/usage`, { api: createFakeApi(manyUsageRows(seedState())) });
+  await renderApp(`/org/${ORG_ID}/settings/usage?tab=usage`, { api: createFakeApi(manyUsageRows(seedState())) });
   await settle(6);
   const models = within(screen().getByRole("region", { name: "Por modelo" }));
   const agents = within(screen().getByRole("region", { name: "Por agente" }));
@@ -235,7 +235,7 @@ test("only the longer list offers more, and a member still sees shares without a
     const view = (usage ?? fakeUsageOverview)(money, period);
     return { ...view, models: view.models.slice(0, 5) };
   };
-  await renderApp(`/org/${ORG_ID}/settings/usage`, { api: createFakeApi(state) });
+  await renderApp(`/org/${ORG_ID}/settings/usage?tab=usage`, { api: createFakeApi(state) });
   await settle(6);
   const more = screen().getByRole("button", { name: /Ver mais/ });
   expect(within(screen().getByRole("region", { name: "Por agente" })).getByRole("button")).toBe(more);
@@ -260,7 +260,7 @@ test("a member with no visible agents can still search a long model list, includ
     }));
     return { ...view, models, agents: [] };
   };
-  await renderApp(`/org/${ORG_ID}/settings/usage`, { api: createFakeApi(state) });
+  await renderApp(`/org/${ORG_ID}/settings/usage?tab=usage`, { api: createFakeApi(state) });
   await settle(6);
   expect(screen().queryByRole("region", { name: "Por agente" })).toBeNull();
   expect(screen().getByText(long)).toBeTruthy();
@@ -291,12 +291,12 @@ test("a plan that runs out says when, and offers another account", async () => {
       },
     };
   };
-  await renderApp(`/org/${ORG_ID}/settings/usage`, { api: createFakeApi(state) });
+  await renderApp(`/org/${ORG_ID}/settings/usage?tab=usage`, { api: createFakeApi(state) });
   await settle(6);
   const answer = screen().getByRole("region", { name: "Situação" });
   expect(text(answer)).toContain("Vai faltar");
   expect(within(answer).getByRole("heading", { level: 2 }).textContent).toMatch(/chega ao limite .+, por volta das/);
-  expect(within(answer).getByRole("button", { name: "Conectar outra conta" })).toBeTruthy();
+  expect(within(answer).getByRole("button", { name: "Adicionar outra conta" })).toBeTruthy();
   const used = screen().getByRole("region", { name: "Quanto foi usado" });
   expect(text(used)).toContain("≈ US$ 77,00 pelo preço da API, que os planos já cobrem.");
 });
@@ -310,7 +310,7 @@ test("another period asks for its own numbers, for the account picked too", asyn
     asked.push([period ?? "month", account ?? null]);
     return overview(orgId, period, account);
   };
-  await renderApp(`/org/${ORG_ID}/settings/usage`, { api });
+  await renderApp(`/org/${ORG_ID}/settings/usage?tab=usage`, { api });
   await settle(6);
   expect(screen().queryAllByRole("radiogroup")).toHaveLength(0);
   await pick("Período", "Últimos 7 dias");
@@ -332,7 +332,7 @@ test("another period asks for its own numbers, for the account picked too", asyn
 });
 
 test("at the limit: every account says where it stands, one seat's logins as one, makers that don't tell say so", async () => {
-  await renderApp(`/org/${ORG_ID}/settings/usage`, { api: createFakeApi(usageAtTheLimit(seedState())) });
+  await renderApp(`/org/${ORG_ID}/settings/usage?tab=usage`, { api: createFakeApi(usageAtTheLimit(seedState())) });
   await settle(6);
   const answer = screen().getByRole("region", { name: "Situação" });
   expect(text(answer)).toContain("No limite");
@@ -367,7 +367,8 @@ test("at the limit: every account says where it stands, one seat's logins as one
   ).toBe("97% livre");
   // A maker that doesn't tell its usage says so, never an empty row.
   expect(text(row(/^Conta sem nome/))).toContain("não mostra o uso por aqui");
-  expect(text(row(/^gemino/))).toContain("O Google não mostra o uso por aqui.");
+  // Gemini's usage is read: its row never says Google doesn't share it.
+  expect(text(row(/^gemino/))).not.toContain("não mostra o uso por aqui");
   // The same seat's three logins on three computers are one row, its newest reading the one it shows.
   const dora = row(/^Claude \(dora@/);
   expect(text(dora)).toContain("Team · 3 logins");
@@ -391,7 +392,7 @@ test("under the line, a bar a day split by agent; the legend's pointer keeps one
     },
   });
   try {
-    await renderApp(`/org/${ORG_ID}/settings/usage`, { api: createFakeApi(usageAtTheLimit(seedState())) });
+    await renderApp(`/org/${ORG_ID}/settings/usage?tab=usage`, { api: createFakeApi(usageAtTheLimit(seedState())) });
     await settle(6);
     await act(async () => fireEvent.click(screen().getByRole("button", { name: "Ver detalhes" })));
     await settle(6);

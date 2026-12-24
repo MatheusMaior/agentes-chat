@@ -1,11 +1,16 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { applyStyles, pastListEdge } from "@agenteschat/ui/testing";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
 import { act, cleanup, render } from "@testing-library/react";
 import { PdfCover } from "@/components/artifacts/PdfCover";
+import { PdfStage } from "@/components/live/media/PdfStage";
 import { type PdfLib, pdfJs } from "@/lib/pdf";
+import { appCss } from "./app-css";
+import { createFakeApi, seedState } from "./fake-api";
+import { renderPage } from "./render";
 
 const realLoad = pdfJs.load;
 const realObserver = globalThis.IntersectionObserver;
@@ -86,5 +91,51 @@ describe("a PDF's first page on its cover", () => {
     expect(view.getByText("PDF")).toBeTruthy();
     expect(view.queryByRole("img")).toBeNull();
     expect(view.container.querySelector(".pdf-cover")?.hasAttribute("data-drawn")).toBe(false);
+  });
+});
+
+describe("a PDF in the viewer", () => {
+  // The first two pages are read at once, whatever is on screen.
+  test.each([
+    [900, [1, 2, 3]],
+    [1500, [1, 2]],
+  ])("its third page %i px below what is on screen: pages read %p", async (away, read) => {
+    const pages = new Set<number>();
+    const doc = {
+      numPages: 3,
+      getPage: async (n: number) => {
+        pages.add(n);
+        return {
+          getViewport: ({ scale }: { scale: number }) => ({ width: 600 * scale, height: 800 * scale }),
+          render: () => ({ promise: Promise.resolve(), cancel() {} }),
+        };
+      },
+    };
+    pdfJs.load = async () =>
+      ({ getDocument: () => ({ promise: Promise.resolve(doc), destroy: async () => {} }) }) as unknown as PdfLib;
+    const edge = pastListEdge(away);
+    const unstyle = applyStyles(await appCss("components/live/media/media.css"));
+    try {
+      const marks = {
+        pins: [],
+        focusId: null,
+        showResolved: false,
+        draft: null,
+        tool: "move",
+        onOpenPin() {},
+      } as const;
+      await renderPage(
+        <PdfStage src="/files/d.pdf" zoom={1} marks={marks} onMark={() => {}} onPages={() => {}} onPage={() => {}} />,
+        { api: createFakeApi(seedState()), org: true },
+      );
+      await settle();
+      expect([...pages].sort()).toEqual(read);
+      // Gone by in one scroll: read or not, no page that far keeps its pixels.
+      await act(async () => edge.scroll(0, 1500));
+      expect([...document.querySelectorAll("canvas")].map((c) => c.width)).toEqual([0, 0, 0]);
+    } finally {
+      unstyle();
+      edge.undo();
+    }
   });
 });

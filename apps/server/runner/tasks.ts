@@ -56,6 +56,7 @@ import {
   yieldRoute,
 } from "./accounts";
 import { codexThreadKey, unwrapShell } from "./brain-codex";
+import { CODEX_EXEC_NO_ANALYTICS } from "./brain-route";
 import { coAuthorLines } from "./co-authors";
 import { commandApproval, ownBranches } from "./command-gate";
 import { gb } from "./computer-now";
@@ -158,6 +159,10 @@ export function roomNews(said: TaskRoomReport | null, now: TaskRoomReport, since
   return sinceMs >= TASK_ROOM_QUIET_MS && JSON.stringify(said) !== JSON.stringify(now);
 }
 
+/** What a task with the agent's tools reads first (ADR 0032 addendum 2026-12-21). */
+export const AGENT_TOOLS_LINE =
+  "You can use the agent's connections (Notion, GitHub and the others it has) and its other agentes.chat tools through the `agentes` MCP server, with the agent's own access. Nobody can be asked from inside this task: when a call needs a person's approval, finish without it and say in your result what is needed.";
+
 export const DEFAULT_TASK_MAX_SECONDS = 4 * 3600;
 /** Hard cap on `maxSeconds` (a day). */
 export const TASK_MAX_SECONDS_CAP = 24 * 3600;
@@ -218,7 +223,7 @@ interface Entry {
   files: string[];
   /** Protocol 6: the first pull request URL seen in its output. */
   prUrl?: string;
-  /** Protocol 5: the mission this task works for, and its token for the local `agentes` MCP server. */
+  /** Protocol 5: the mission this task works for; its token (or an agent-tools task's) for the local `agentes` MCP server. */
   missionId?: string;
   mcpToken?: string;
   /** Protocol 8: the server's token for its tools (ADR 0032), sent with each relayed call. */
@@ -590,6 +595,8 @@ export function executorCommand(
       "--json",
       "--skip-git-repo-check",
       "--ignore-rules",
+      "-c",
+      q(CODEX_EXEC_NO_ANALYTICS),
       ...(c ? ["-C", q(c.cwd), "--sandbox", c.sandbox] : []),
       ...(c?.sandbox === "workspace-write"
         ? ["-c", q("sandbox_workspace_write.network_access=true"), "-c", q(codexWritableRoots(addDirs))]
@@ -1285,9 +1292,14 @@ export class TaskManager {
         : undefined;
     // Protocol 14: a read item (ADR 0044) can't edit, whatever its prompt says.
     const readOnly = Boolean(missionId) && req.mission?.mode === "plan";
+    // The server's token for the task's tools: a mission's, else the agent's own (ADR 0032 addendum 2026-12-21).
+    const sentToken = missionId ? req.mission?.mcpToken : executor !== "shell" ? req.mcpToken : undefined;
+    const serverToken = isRunToolToken(sentToken) ? sentToken : undefined;
+    // A task outside a mission with that token: the agent's tools through our MCP server, its prompt answered here.
+    const agentTools = !missionId && !hosted && Boolean(serverToken && this.opts.mcp);
     let extra: string[] = [];
     let mcpToken: string | undefined;
-    const input = where ? `${where}\n\n${prompt}` : prompt;
+    const input = [where, agentTools ? AGENT_TOOLS_LINE : "", prompt].filter(Boolean).join("\n\n");
     // On an account, Claude Code's endpoint and proxies are pinned in its own `--settings`, as a turn's: a project's
     // settings never send its sign-in elsewhere.
     const accountSettings =
@@ -1356,21 +1368,37 @@ export class TaskManager {
       });
     } else if (missionId) {
       this.log(`task ${taskId} works for a mission, but this runner has no MCP endpoint`);
+    } else if (executor === "codex" && agentTools && this.opts.mcp) {
+      mcpToken = newMcpToken();
+      writeFileSync(path.join(dir, MCP_TOKEN_FILE), mcpToken, { mode: 0o600 });
+      extra = missionExecutorArgs("codex", {
+        configFile: path.join(dir, "mcp.json"),
+        command: this.opts.mcp.command,
+        taskId,
+        socketPath: this.opts.mcp.socketPath,
+        rules: "",
+        resumed: Boolean(codexThread),
+      });
     } else if (executor === "claude" && this.opts.mcp) {
       // Outside a mission, Claude Code keeps the computer owner's own settings, plus the deny list, and every
-      // push asks our prompt tool, which answers on this computer alone (ADR 0053 §3).
+      // push asks our prompt tool, which answers on this computer alone (ADR 0053 §3). With the server's token it
+      // also gets the agent's own tools through the bridge.
+      if (agentTools) {
+        mcpToken = newMcpToken();
+        writeFileSync(path.join(dir, MCP_TOKEN_FILE), mcpToken, { mode: 0o600 });
+      }
       const configFile = path.join(dir, "mcp.json");
       const settingsFile = path.join(dir, "settings.json");
       const config = claudeMcpConfig({
         command: this.opts.mcp.command,
         taskId,
         socketPath: this.opts.mcp.socketPath,
-        token: newMcpToken(),
+        token: mcpToken ?? newMcpToken(),
         cwd,
         folders: [cwd],
         runnerHome: path.dirname(this.opts.root),
         branches: own,
-        task: "local",
+        task: agentTools ? "agent" : "local",
       });
       writeFileSync(configFile, JSON.stringify(config), { mode: 0o600 });
       writeFileSync(
@@ -1507,7 +1535,7 @@ export class TaskManager {
       ...(session ? { session } : {}),
       ...(missionId ? { missionId } : {}),
       ...(mcpToken ? { mcpToken } : {}),
-      ...(mcpToken && isRunToolToken(req.mission?.mcpToken) ? { serverToken: req.mission.mcpToken } : {}),
+      ...(mcpToken && serverToken ? { serverToken } : {}),
       ...(commitMessage && startSha ? { commit: commitMessage, startSha } : {}),
       ...(coAuthors.length > 0 ? { coAuthors } : {}),
       ...(signIn ? { account: signIn.account } : {}),
@@ -1561,13 +1589,13 @@ export class TaskManager {
     if (w && denial) addDenial(w, { ...denial, command: w.redact(denial.command) });
   }
 
-  /** For the MCP bridge: a mission task's token and whether it still runs. */
+  /** For the MCP bridge: a task's token (a mission's, or one with the agent's tools) and whether it still runs. */
   mcpTask(taskId: string): McpTaskInfo | null {
     const t = this.journal.tasks.find((x) => x.taskId === taskId);
-    if (!t?.missionId || !t.mcpToken) return null;
+    if (!t?.mcpToken || !(t.missionId || t.serverToken)) return null;
     return {
       token: t.mcpToken,
-      missionId: t.missionId,
+      missionId: t.missionId ?? "",
       running: t.status === "running",
       cwd: t.cwd,
       ...(t.serverToken ? { serverToken: t.serverToken } : {}),

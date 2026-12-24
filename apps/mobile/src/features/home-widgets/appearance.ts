@@ -19,11 +19,22 @@ export function cardLook(dir: Directory, agentId: string): CardLook {
   };
   if (agent) {
     colors.agent = agent.name;
-    try {
-      colors.face = stillFace(agent.id, look, 48)?.encodeToBase64(ImageFormat.PNG, 100);
-    } catch {
-      // The name is still useful on its own.
-    }
+    // The larger transparent portrait is only needed on a standalone reading. Cache it with this appearance.
+    const png = (px: number, frame: boolean | "unframed") => {
+      try {
+        const image = stillFace(agent.id, look, px, frame);
+        try {
+          return image?.encodeToBase64(ImageFormat.PNG, 100);
+        } finally {
+          image?.dispose();
+        }
+      } catch {
+        return undefined;
+      }
+    };
+    colors.face = png(48, true);
+    let portrait: string | undefined;
+    colors.makePortrait = () => (portrait ??= png(240, "unframed"));
     looks.set(agent, colors);
   }
   return colors;

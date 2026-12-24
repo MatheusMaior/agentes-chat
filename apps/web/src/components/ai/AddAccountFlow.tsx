@@ -1,10 +1,11 @@
 import type { AccountLoginStart, AccountLoginStatus, MachineAccount, MachineAccountKind } from "@agenteschat/client";
 import { keys, useAccountLogin, useAiAccounts, useMachines } from "@agenteschat/client";
-import { accountInLine, accountTitle, reusableAccount, signInOf } from "@agenteschat/client/lib/ai-accounts";
+import { accountInLine, reusableAccount, signInOf } from "@agenteschat/client/lib/ai-accounts";
 import { useStalled } from "@agenteschat/client/lib/devices";
 import { errorText, loginStartErrorText } from "@agenteschat/client/lib/errors";
 import {
   beginLogin,
+  comingBack,
   freeDuplicate,
   geminiNotShared,
   isEmailVerificationCode,
@@ -30,7 +31,7 @@ import { openSignInTab, openWaitingTab, sendSignInTab } from "@/lib/sign-in-tab"
 import { useSignInCalls } from "./sign-in-host";
 
 /*
- * "Add account" (ADR 0041 §2, ADR 0059): the computer starts the
+ * An account's sign-in (ADR 0041 §2, ADR 0059): the computer starts the
  * provider's own sign-in and its link opens here, in a window of its own: the
  * account chosen there is the one connected. Claude: the code Claude shows
  * goes to the computer by itself as soon as it lands in the field ("Paste",
@@ -319,11 +320,11 @@ function AddAccountFlow({
   const [enterprise, setEnterprise] = useState(provider === GEMINI_ENTERPRISE_PROVIDER);
   const signInProvider = keyProvider ?? (kind === "antigravity" && enterprise ? GEMINI_ENTERPRISE_PROVIDER : undefined);
   // On Windows the Antigravity CLI keeps its sign-in in the user's one Credential Manager (ADR 0143).
-  const machines = useMachines(orgId, kind === "antigravity" && !host);
+  const [starting, setStarting] = useState(false);
+  const machines = useMachines(orgId, (kind === "antigravity" || starting) && !host);
   const os = host ? host.os : machines.data?.find((m) => m.id === machineId)?.os;
   const windows = kind === "antigravity" && os === "windows";
   const [login, setLogin] = useState<AccountLoginStart | null>(null);
-  const [starting, setStarting] = useState(false);
   // Why the sign-in didn't start, in the person's language.
   const [startFailed, setStartFailed] = useState<string | null>(null);
   const [opened, setOpened] = useState(false);
@@ -739,7 +740,7 @@ function AddAccountFlow({
       setKeeping(false);
     }
   };
-  const labelOf = (account: MachineAccount) => t("connectAi.useAnyway", { email: accountTitle(t, account) });
+  const labelOf = (account: MachineAccount) => t("connectAi.useAnyway", { email: accountInLine(t, account) });
   const instead = other
     ? { label: labelOf(other), use: () => onAdded(other) }
     : free && onUse
@@ -821,6 +822,10 @@ function AddAccountFlow({
     );
   };
 
+  // Away for our own update or just gone, the server waits for it and the sign-in goes on by itself.
+  const startingLine = comingBack(machines.data?.find((m) => m.id === machineId))
+    ? t("agentPage.work.brain.add.startingBack")
+    : t("agentPage.work.brain.add.starting", { computer });
   /**
    * The step that starts a sign-in: its button (or the footer's) beside its title, and "Asking…" while it starts. With
    * `quiet` the place above says what it is, so only the button and that wait are left.
@@ -829,14 +834,12 @@ function AddAccountFlow({
     quiet ? (
       <>
         {signIn(label)}
-        {starting && (
-          <span className="agp-addacct__starting">{t("agentPage.work.brain.add.starting", { computer })}</span>
-        )}
+        {starting && <span className="agp-addacct__starting">{startingLine}</span>}
       </>
     ) : (
       <Step n={n} side={signIn(label)}>
         {heading}
-        {starting && <span>{t("agentPage.work.brain.add.starting", { computer })}</span>}
+        {starting && <span>{startingLine}</span>}
       </Step>
     );
   const signInHint = t("agentPage.work.brain.add.stepOneHint", { computer, brand: t(`aiAccounts.connect.${kind}`) });

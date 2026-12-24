@@ -70,6 +70,8 @@ export function registerOperatorCaptcha(api: OpenAPIHono, deps: OperatorDeps) {
       path: "/analytics/captcha",
       tags,
       summary: "CAPTCHA outcomes, actual spend and latency, without solution artifacts",
+      description:
+        "`outcomes.attempts`: attempts by end state and reason. `outcomes.beforeAttempt`: browser_solve calls that ended before an attempt existed (no challenge, unsupported or ambiguous, no form, a policy refusal), by reason and challenge kind; a site or provider filter leaves them out.",
       request: {
         query: z.object({
           from: Day,
@@ -90,6 +92,14 @@ export function registerOperatorCaptcha(api: OpenAPIHono, deps: OperatorDeps) {
             days: z.array(Totals.extend({ day: Day })),
             groups: z.array(Usage),
             groupsMore: z.boolean(),
+            outcomes: z.object({
+              attempts: z.array(
+                z.object({ state: z.string(), reason: z.string().nullable(), count: z.number().int().nonnegative() }),
+              ),
+              beforeAttempt: z.array(
+                z.object({ reason: z.string(), kind: z.string().nullable(), count: z.number().int().nonnegative() }),
+              ),
+            }),
           }),
         ),
         ...errors,

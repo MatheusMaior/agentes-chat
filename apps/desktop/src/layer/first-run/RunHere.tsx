@@ -185,7 +185,7 @@ export function RunHere({
         if (!warned.current || skipped.current) await host.hideLayer({ afterSitePaints: true }).catch(() => {});
       } catch (e) {
         if (e === "cancelled") backToSteps();
-        else setSetup((s) => s && { ...s, end: "failed" });
+        else setSetup((s) => s && { ...s, end: "failed", foreign: e === "foreign" });
       }
     },
     [host, ask, usage, backToSteps],
@@ -275,8 +275,19 @@ export function RunHere({
       <HereSetup
         {...setup}
         port={status?.port ?? null}
+        dir={status?.dir ?? ""}
         previouslyShared={!!status?.reach}
         onCancel={cancelSetup}
+        onNewDatabase={() =>
+          void host.newLocalFolder().then(
+            // The owner is known: the same choice again, in the new folder. Else back to the form, which asks for them.
+            () =>
+              ask
+                ? runSetup(setup.way ? "everywhere" : "here", { name, email }, setup.way ?? undefined)
+                : backToSteps(),
+            () => setSetup((s) => s && { ...s, foreign: false }),
+          )
+        }
         onRetry={() => void runSetup(setup.way ? "everywhere" : "here", { name, email }, setup.way ?? undefined)}
         onContinue={finish}
         onSkipReach={() => {

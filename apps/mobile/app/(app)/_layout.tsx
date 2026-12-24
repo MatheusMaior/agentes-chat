@@ -4,7 +4,7 @@ import { Sheet } from "@lodev09/react-native-true-sheet/navigation/expo-router";
 import type { ErrorBoundaryProps } from "expo-router";
 import { type ComponentRef, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import { useArrival } from "@/features/arrival/useArrival";
 import { usePlanTurnedOn } from "@/features/billing/PaidMoment";
 import { useCallRings } from "@/features/calls/entry";
@@ -186,6 +186,8 @@ function AppSheets() {
       workspaces: sheet([0.76, 1]),
       newChannel: sheet([0.45, 1]),
       fileShare: sheet([0.7, 1]),
+      // A web view is no nested scroller on Android: a drag down its conversation would pull the sheet away.
+      supportChat: Platform.OS === "android" ? { ...sheet([1]), draggable: false } : sheet([1]),
     }),
     [sheet],
   );
@@ -221,6 +223,9 @@ function AppSheets() {
       <Sheet.Screen name="new-channel" options={o.newChannel} />
       <Sheet.Screen name="new-chat" options={full} />
       <Sheet.Screen name="file-share" options={o.fileShare} />
+      {/* Contact us and Send feedback, from Você's Help. */}
+      <Sheet.Screen name="support-chat" options={o.supportChat} />
+      <Sheet.Screen name="feedback" options={auto} />
       <Sheet.Screen name="code" options={full} />
       <Sheet.Screen name="chart" options={full} />
       {/* A call (ADR 0297): the whole screen; pulled down, it goes on in the line over the tabs. */}

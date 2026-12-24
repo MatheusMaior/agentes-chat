@@ -289,7 +289,8 @@ describe("a workspace being deleted opens as ever, read-only, under a line on to
     cleanup();
     await open(`/org/${ORG_ID}/settings/access`, { deletion: deletion(soon(6)) });
     expect(frozen()).toBeNull();
-    expect(screen().getByRole("radio", { name: "Nativos" })).toBeTruthy();
+    await click(within(screen().getByRole("list", { name: "Agentes e acesso" })).getByRole("button", { name: /^Ada/ }));
+    expect(within(screen().getByRole("dialog", { name: "Ada" })).getAllByRole("radiogroup").length).toBeGreaterThan(0);
     // Importar e exportar keeps the workspace as a file and brings no agent in.
     const card = (name: string) => screen().queryByRole("region", { name });
     cleanup();
@@ -497,7 +498,10 @@ describe("the desktop app lists every server's workspaces (ADR 0154)", () => {
     const asked = inDesktop(CLOUD_SERVER, OWN);
     const { router } = await open(`/org/${ORG_ID}/issues`);
     const group = await yourWorkspaces();
-    expect(lines(group)).toEqual(["agentes.chat", "Acme", "Beta", "agentes.exemplo.com.br · Seu servidor", "Oficina4"]);
+    expect(lines(group)).toEqual(["agentes.chat", "Acme", "Beta", "agentes.exemplo.com.br", "Oficina4"]);
+    // The address alone, on one line: its whole text on hover where an ellipsis cuts it.
+    const headings = [...group.querySelectorAll(".ac-menu__heading--plain")];
+    expect(headings.map((h) => h.getAttribute("title"))).toEqual(["agentes.chat", "agentes.exemplo.com.br"]);
     await click(within(group).getByRole("menuitem", { name: /^Oficina/ }));
     expect(asked).toContainEqual({ kind: "openWorkspace", server: OWN, orgId: "oficina" });
     // Each way says what it does: here, named; another server, through the app's window; another account (ADR 0183).
@@ -520,7 +524,7 @@ describe("the desktop app lists every server's workspaces (ADR 0154)", () => {
     inDesktop(OWN, CLOUD_SERVER);
     const { router } = await open(`/org/${ORG_ID}/issues`);
     expect(lines(await yourWorkspaces())).toEqual([
-      "agentes.exemplo.com.br · Seu servidor",
+      "agentes.exemplo.com.br",
       "Acme",
       "Beta",
       "agentes.chat",
@@ -538,7 +542,7 @@ describe("the desktop app lists every server's workspaces (ADR 0154)", () => {
   });
 
   test("a personal workspace's account menu the same: its workspaces by server, then Adicionar workspace", async () => {
-    const own = "agentes.exemplo.com.br · Seu servidor";
+    const own = "agentes.exemplo.com.br";
     for (const [here, other, servers] of [
       [CLOUD_SERVER, OWN, ["agentes.chat", expect.anything(), "Beta", own, "Oficina4"]],
       [OWN, CLOUD_SERVER, [own, expect.anything(), "Beta", "agentes.chat", "Oficina4"]],
@@ -575,6 +579,51 @@ describe("adding a password (the account menu)", () => {
     state.me.user = { ...state.me.user, hasPassword: false };
     await open(`/org/${ORG_ID}/issues?account=password`, { state });
     expect(screen().getByRole("dialog", { name: "Adicionar uma senha" })).toBeTruthy();
+  });
+
+  test("the desktop app's owner on its own server: the app signs them in again, with no sign-in page", async () => {
+    const asked: Record<string, unknown>[] = [];
+    const app = window as { __agentesDesktop?: unknown; __TAURI_INTERNALS__?: unknown };
+    app.__agentesDesktop = { version: "0.6.0" };
+    app.__TAURI_INTERNALS__ = {
+      invoke: async (cmd: string, args: { request: Record<string, unknown> }) => {
+        if (cmd !== "this_mac") return {};
+        asked.push(args.request);
+        // The app moves the window itself: its sign-in never answers here.
+        if (args.request.kind === "signIn") return new Promise(() => {});
+        if (args.request.kind === "status") return { orgs: [], local: true };
+        return {};
+      },
+    };
+    try {
+      const state = seedState({ addPasswordError: new ApiError(403, "reauth.sign_in", "Sign in again") });
+      if (!state.me) throw new Error("signed in");
+      state.me.user = { ...state.me.user, hasPassword: false, confirmsOnThisMac: true };
+      const { router } = await open(`/org/${ORG_ID}/issues?account=password`, { state });
+      await settle(4);
+      const dialog = screen().getByRole("dialog", { name: "Adicionar uma senha" });
+      await type(within(dialog).getByLabelText("Nova senha"), "a-long-enough-Passw0rd!");
+      await click(within(dialog).getByRole("button", { name: "Salvar senha" }));
+      await settle(4);
+      expect(dialog.textContent).toContain("Entre de novo para adicionar uma senha.");
+      await click(within(dialog).getByRole("button", { name: "Entrar de novo" }));
+      await settle(4);
+      expect(asked).toContainEqual({ kind: "signIn" });
+      expect(JSON.parse(sessionStorage.getItem("agentes.thisMac.return") ?? "{}").to).toBe(
+        `/org/${ORG_ID}/issues?account=password`,
+      );
+      // Still signed in and on the same page, the button pressed while the app works.
+      expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/issues`);
+      expect(
+        within(dialog)
+          .getByRole("button", { name: /Entrar de novo/ })
+          .hasAttribute("disabled"),
+      ).toBe(true);
+    } finally {
+      delete app.__agentesDesktop;
+      delete app.__TAURI_INTERNALS__;
+      sessionStorage.clear();
+    }
   });
 });
 

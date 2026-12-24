@@ -121,7 +121,7 @@ test("an address with an account: a pending link in its oldest workspace, its di
     surface: "Example Chat",
     display: "+1 555 0100",
     locale: "pt-BR",
-    url: `https://app.example.com/org/${f.org.id}/settings/notifications?link=asked`,
+    url: `https://app.example.com/org/${f.org.id}/settings/links?link=asked`,
   });
 });
 

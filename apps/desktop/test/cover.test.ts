@@ -1,13 +1,17 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, jest, spyOn, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { readInstance } from "@agenteschat/client/lib/server";
+import { setupDom } from "@agenteschat/ui/testing/dom";
 import { versionProblem } from "../src/control/server";
 import { networkFix, networkWords, privateTitle } from "../src/cover/network";
 import { answeredAs, STUCK_STEPS_MS, stuckAction } from "../src/cover/stuck";
 import { desktopEn } from "../src/i18n/keys.en";
 import { desktopPtBR } from "../src/i18n/keys.pt-BR";
 
+setupDom();
+
+const showAnyway = [desktopEn.cover.showAnyway, desktopPtBR.cover.showAnyway];
 const COVER = join(import.meta.dir, "../src/cover");
 const read = (file: string) => readFileSync(file, "utf8");
 
@@ -108,11 +112,48 @@ test("a page that never paints: a server that moved is followed, something else 
   expect(answeredAs(saved, null)).toEqual({ as: "app" });
 });
 
-test("the cover never steps aside on its own while the page hasn't painted", () => {
-  const main = read(join(COVER, "main.ts"));
-  // Only the person's "Show it anyway" hides it; the old 15 s give-up left a blank window.
-  expect(main.match(/invoke\("cover_hide"\)/g)).toHaveLength(1);
-  expect(main).toContain('words.showAnyway, () => void invoke("cover_hide")');
+test("the cover never steps aside on its own while the page hasn't painted: only Show it anyway hides it", async () => {
+  const page = new DOMParser().parseFromString(read(join(COVER, "../../cover.html")), "text/html");
+  const cover = page.querySelector("main") as HTMLElement;
+  for (const canvas of cover.querySelectorAll("canvas")) canvas.remove();
+  document.body.append(cover);
+  const w = window as { __coverFade?: () => void; __TAURI_INTERNALS__?: unknown };
+  const asked: string[] = [];
+  w.__TAURI_INTERNALS__ = {
+    invoke: async (command: string) => {
+      asked.push(command);
+      return command === "cover_server" ? "https://chat.example.com" : null;
+    },
+  };
+  // The server answers as itself the whole time: only its page never paints.
+  const fetch = spyOn(globalThis, "fetch").mockImplementation((async () =>
+    Response.json({
+      name: "agentes.chat",
+      version: "1.0.0",
+      api: 1,
+      minApi: 1,
+    })) as unknown as typeof globalThis.fetch);
+  jest.useFakeTimers();
+  try {
+    // A page of its own: another file's cover may have loaded in this process.
+    await import(`${COVER}/main.ts?stuck`);
+    for (let second = 0; second < 600; second++) {
+      jest.advanceTimersByTime(1000);
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+    }
+    expect(asked.filter((command) => command === "cover_retry")).toHaveLength(2);
+    expect(cover.dataset.showing).toBe("stuck");
+    expect(asked).not.toContain("cover_hide");
+    const button = [...cover.querySelectorAll("button")].find((b) => showAnyway.includes(b.textContent ?? ""));
+    button?.click();
+    expect(asked.filter((command) => command === "cover_hide")).toHaveLength(1);
+  } finally {
+    w.__coverFade?.();
+    jest.useRealTimers();
+    fetch.mockRestore();
+    delete w.__TAURI_INTERNALS__;
+    cover.remove();
+  }
 });
 
 test("over the server here the cover never turns reach off: the window opens it at loopback (ADR 0265 §5)", () => {
@@ -134,13 +175,6 @@ test("over the server here the cover never turns reach off: the window opens it 
   }
   expect(main).not.toContain("tailnet_status");
   expect(main).not.toContain("tailnet_sign_in");
-});
-
-test("the cover's fake answers only while designing in a browser, never in the app", () => {
-  const main = read(join(COVER, "main.ts"));
-  expect(main).toContain(
-    'if (import.meta.env.DEV && !("__TAURI_INTERNALS__" in window)) await import("../dev/fake-cover");',
-  );
 });
 
 test("each time a saved server opens, the cover asks its app API again and stays over one this app can't use", () => {

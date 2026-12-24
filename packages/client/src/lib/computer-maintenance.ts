@@ -1,11 +1,11 @@
 import type { TFunction } from "i18next";
 import type { ComputerMaintenance } from "../api/types";
-import { clockAt, durationText } from "./format";
+import { durationText } from "./format";
 
 /**
  * What we do to the workspace's own computer (ADR 0257), worded the same on the web, the desktop app and the phone:
- * a short label for its chip, one line with about when it is back, and the details its tip opens (what, why, since
- * when, expected back, what still works). Never sleep: a computer in standby has no maintenance (ADR 0161).
+ * a short label for its chip, one line with about when it is back, and what its tip opens (what is happening and
+ * whether the agents wait, then about when it is done). Never sleep: a computer in standby has no maintenance (ADR 0161).
  */
 
 const KINDS = ["moving", "restarting", "updating", "converting", "host_maintenance", "reconnecting"] as const;
@@ -49,23 +49,19 @@ export function maintenanceWhen(t: TFunction, m: ComputerMaintenance, now = new 
 }
 
 /**
- * The tip's lines: why (in plain words), since when, expected back or done, and what still works meanwhile.
+ * The tip's paragraphs, a blank line apart: what is happening and that the agents wait for it (or keep working), then
+ * about when it is done ("ETA: 2 min"), when that is known.
  */
-export function maintenanceDetails(t: TFunction, locale: string, m: ComputerMaintenance, now = new Date()) {
-  // Away mid-copy, it doesn't work meanwhile: a move, not "copying while it works".
-  const step = m.detail === "copying" && m.away ? null : m.detail;
-  const why = step === "unresponsive" || step === "copying" || step === "handover" ? step : kindOf(m);
-  const eta = m.eta && Date.parse(m.eta) > now.getTime() ? m.eta : null;
-  return [
-    say(t, `machines.maintenance.why.${why}`),
-    ...(m.since ? [t("machines.maintenance.since", { time: clockAt(locale, m.since, now) })] : []),
-    ...(eta
-      ? [
-          t(m.away ? "machines.maintenance.expectedBack" : "machines.maintenance.expectedDone", {
-            time: clockAt(locale, eta, now),
-          }),
-        ]
-      : []),
-    t(m.away ? "machines.maintenance.meanwhile" : "machines.maintenance.working"),
-  ];
+export function maintenanceDetails(t: TFunction, m: ComputerMaintenance, now = new Date()) {
+  const what = m.away
+    ? `machines.maintenance.tip.away.${m.detail === "unresponsive" ? "unresponsive" : kindOf(m)}`
+    : `machines.maintenance.tip.working.${m.detail === "copying" ? "copying" : "other"}`;
+  const left = m.eta ? Date.parse(m.eta) - now.getTime() : null;
+  const eta =
+    left === null
+      ? null
+      : left > 0
+        ? t("machines.maintenance.tip.eta", { time: durationText(t, left) })
+        : t("machines.maintenance.tip.late");
+  return [say(t, what), ...(eta ? [eta] : [])];
 }

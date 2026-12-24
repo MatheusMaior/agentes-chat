@@ -147,5 +147,9 @@ export const vaultUses = pgTable(
     origin: text(),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index().on(t.itemId, t.createdAt), index().on(t.orgId, t.createdAt)],
+  (t) => [
+    index().on(t.itemId, t.createdAt),
+    index().on(t.orgId, t.createdAt),
+    index().on(t.runId).where(sql`${t.runId} is not null`),
+  ],
 );

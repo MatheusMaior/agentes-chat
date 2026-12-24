@@ -10,7 +10,7 @@ import type {
 import { maintenanceLine, maintenanceShort } from "@agenteschat/client/lib/computer-maintenance";
 import { offlineCauseText } from "@agenteschat/client/lib/devices";
 import { clockAt, firstName, namesText } from "@agenteschat/client/lib/format";
-import { computerKind, toolWords } from "@agenteschat/client/lib/machines";
+import { computerKind, computerShape, toolWords } from "@agenteschat/client/lib/machines";
 import type { TFunction } from "i18next";
 import type { ComputerState, PortraitKind } from "@/computer/cells";
 import type { IconName } from "@/ui";
@@ -109,12 +109,12 @@ export function statusView(
 /** Ready to take work (ready, in use by someone, or running tasks). */
 export const isUp = (s: DeviceStatus) => s.kind === "ready" || s.kind === "in_use" || s.kind === "busy";
 
-export function computerPortrait(d: Pick<ComputerDevice, "os" | "status">): {
+export function computerPortrait(d: Pick<ComputerDevice, "os" | "model" | "formFactor" | "status">): {
   kind: PortraitKind;
   state: ComputerState;
 } {
   const state = d.status.kind === "offline" ? "offline" : d.status.kind === "paused" ? "paused" : "online";
-  return { kind: computerKind(d.os), state };
+  return { kind: computerShape(d), state };
 }
 
 /** A phone that waits on someone, or can't be used, is drawn dimmed. */
@@ -352,9 +352,15 @@ export interface DeviceWaitInfo {
   device: string;
   host: string | null;
   reason: string | null;
+  /** With `permission`: the OS permission (`devices.permission.names`). */
+  detail: string | null;
   lastSeenAt: string | null;
   /** It came back, or the wait ended: the card is a decided pill. */
   over: boolean;
+  /** The device's owner, whom the agent works for, and with `asked` the request its owner answers on the card. */
+  ownerUserId: string | null;
+  requesterUserId: string | null;
+  requestId: string | null;
 }
 
 export function deviceWaitOf(meta: Record<string, unknown> | null | undefined): DeviceWaitInfo | null {
@@ -368,7 +374,11 @@ export function deviceWaitOf(meta: Record<string, unknown> | null | undefined): 
     device: str(w.deviceName) ?? str(w.device) ?? "",
     host: str(w.hostName) ?? str(w.host),
     reason: str(w.reason) ?? str(w.code),
+    detail: str(w.detail),
     lastSeenAt: str(w.lastSeenAt),
     over: state !== null && state !== "waiting",
+    ownerUserId: str((w.device as Record<string, unknown> | undefined)?.ownerUserId),
+    requesterUserId: str(w.requesterUserId),
+    requestId: str(w.requestId),
   };
 }

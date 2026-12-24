@@ -7,7 +7,7 @@ import {
   type ScreenObservation,
   screenOverview,
 } from "./observation";
-import type { PlanReport, ScreenStep, ScreenVerb, StepReport } from "./plan";
+import { type PlanReport, pressesOf, type ScreenStep, type ScreenVerb, type StepReport } from "./plan";
 
 /**
  * A plan's report as the agent reads it (ADR 0054): what was done, where it
@@ -38,13 +38,19 @@ const DONE: Record<ScreenVerb, string> = {
   type: "Typed",
 };
 
+/** The key a `press` step presses, and how many times. */
+const pressed = (step: ScreenStep, kind: ScreenKind) => {
+  const { count } = kind === "browser" ? pressesOf(step) : {};
+  return `${step.key ?? ""}${count ? ` ${count} times` : ""}`;
+};
+
 /** One step in a few words ("click "the Sign in button""). */
 export function stepLabel(step: ScreenStep, kind: ScreenKind = "browser"): string {
   switch (step.do) {
     case "open":
       return `open ${step.app ?? step.path ?? step.url ?? step.target ?? ""}`.trim();
     case "press":
-      return `press ${step.key ?? ""}`.trim();
+      return `press ${pressed(step, kind)}`.trim();
     case "scroll":
       return `scroll ${step.direction ?? "down"}${step.target ? ` over "${step.target}"` : ""}`;
     case "type":
@@ -65,7 +71,7 @@ export function stepLabel(step: ScreenStep, kind: ScreenKind = "browser"): strin
 function stepLine(r: StepReport, kind: ScreenKind): string {
   const what =
     r.step.do === "press"
-      ? `${DONE.press} ${r.step.key ?? ""}`
+      ? `${DONE.press} ${pressed(r.step, kind)}`
       : r.step.do === "scroll"
         ? `${DONE.scroll} ${r.step.direction ?? "down"}${r.note ? ` over ${r.note}` : ""}`
         : r.step.do === "type"

@@ -10,6 +10,7 @@ import {
   createChannel,
   createFileArtifact,
   drainOutbox,
+  type FileAccessInput,
   fileReach,
   getArtifact,
   grantScopes,
@@ -20,6 +21,7 @@ import {
   postPersonMessage,
   receiveMachineUpload,
   runRoutineNow,
+  setFileAccess,
   shareSavedFile,
   surfaceRoomFiles,
   type ToolContext,
@@ -459,20 +461,84 @@ describe("a routine's own files", () => {
     );
   });
 
-  test("but not the creator's other files in that DM", async () => {
+  test("and the creator's other files in the DM it reports to: nobody new reads them", async () => {
     await world();
     const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id });
     const theirs = await createArtifact(f.artifactDeps, { type: "person", userId: f.owner.id }, f.org.id, {
-      title: "Meu",
-      content: { kind: "document", markdown: "meu" },
+      title: "Fornecedores",
+      content: { kind: "document", markdown: "lista de fornecedores" },
       channelId: dm.id,
     });
     const run = ctxOf(await routineRun({ target: { type: "dm" } }));
-    expect((await call(run, "list_artifacts", {})).content).not.toContain(theirs.id);
-    expect((await call(run, "read_artifact", { artifact_id: theirs.id })).isError).toBe(true);
-    // Nor by search, which reads that DM's messages.
+    expect((await call(run, "list_artifacts", {})).content).toContain(theirs.id);
+    expect((await call(run, "read_artifact", { artifact_id: theirs.id })).content).toContain("lista de fornecedores");
     await drainOutbox(f.db, f.handlers);
-    expect((await call(run, "search_context", { query: "meu", kinds: ["file"] })).content).not.toContain(theirs.id);
+    expect((await call(run, "search_context", { query: "fornecedores", kinds: ["file"] })).content).toContain(
+      theirs.id,
+    );
+  });
+
+  test("never another person's DM, nor that DM's files from a routine reporting where others read", async () => {
+    const { bob } = await world();
+    const bobsDm = await openDm(f.db, bob.id, f.org.id, { agentId: f.agent.id });
+    const bobs = await createArtifact(f.artifactDeps, { type: "person", userId: bob.id }, f.org.id, {
+      title: "Fornecedores",
+      content: { kind: "document", markdown: "lista de fornecedores" },
+      channelId: bobsDm.id,
+    });
+    const mine = ctxOf(await routineRun({ target: { type: "dm" } }));
+    const read = await call(mine, "read_artifact", { artifact_id: bobs.id });
+    expect(read.isError).toBe(true);
+    expect(read.content).not.toContain("lista de fornecedores");
+    const inGeneral = ctxOf(await routineRun());
+    expect((await call(inGeneral, "read_artifact", { artifact_id: bobs.id })).content).not.toContain(
+      "lista de fornecedores",
+    );
+  });
+
+  test("a private Drive file that names the agent: read where only its creator reads the report, not in a channel", async () => {
+    const { bob } = await world();
+    const sheet = await createArtifact(f.artifactDeps, { type: "person", userId: bob.id }, f.org.id, {
+      title: "Estoque",
+      content: { kind: "document", markdown: "estoque da semana" },
+    });
+    const closed: FileAccessInput = {
+      place: "edit",
+      workspace: "none",
+      users: [],
+      roles: [],
+      agents: "none",
+      agentRows: [],
+    };
+    await setFileAccess(f.artifactDeps, bob.id, f.org.id, sheet.id, closed);
+    const toBob = ctxOf(await agentRunRow(f, (await fire(f, (await routineOf(bob.id)).id, new Date())).agentRunId));
+    const refused = await call(toBob, "read_artifact", { artifact_id: sheet.id });
+    expect(refused.isError).toBe(true);
+    expect(refused.content).toContain("gives you access to it by name");
+    expect(refused.content).not.toContain("share it with the whole workspace");
+    await setFileAccess(f.artifactDeps, bob.id, f.org.id, sheet.id, {
+      ...closed,
+      agentRows: [{ id: f.agent.id, level: "view" }],
+    });
+    expect((await call(toBob, "read_artifact", { artifact_id: sheet.id })).content).toContain("estoque da semana");
+    await join(bob.id);
+    const toGeneral = ctxOf(
+      await agentRunRow(
+        f,
+        (
+          await fire(
+            f,
+            (
+              await routineOf(bob.id, { target: { type: "channel", channelId: f.general.id } })
+            ).id,
+            new Date(),
+          )
+        ).agentRunId,
+      ),
+    );
+    const there = await call(toGeneral, "read_artifact", { artifact_id: sheet.id });
+    expect(there.isError).toBe(true);
+    expect(there.content).not.toContain("estoque da semana");
   });
 
   test("hand_off's message carries the card of what the run saved", async () => {

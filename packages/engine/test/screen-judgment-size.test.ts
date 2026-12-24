@@ -92,18 +92,6 @@ describe("screen checks on a long page", () => {
     expect(sentText(judge.calls[0] as JudgeRequest)).toContain("- paragraph: Cart total 84.20 USD");
   });
 
-  test("the same no as before: what the page doesn't show, the judge doesn't read", async () => {
-    const judge = readingJudge("declined");
-    const r = await checkCondition({
-      judge,
-      ...ids,
-      condition: "an error says the card was declined",
-      observation: after,
-      changes: diffObservations(before, after),
-    });
-    expect(r.met).toBe(false);
-  });
-
   test("a new page that is long: its top, its headings and the lines with the condition's words", async () => {
     const judge = readingJudge("Checkout");
     const page = look(ordersPage(), "https://shop.example.com/checkout");

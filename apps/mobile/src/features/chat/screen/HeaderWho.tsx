@@ -179,7 +179,7 @@ export function MemberButton({
   return (
     <PressScale
       accessible={!!label}
-      accessibilityElementsHidden={!label}
+      aria-hidden={!label}
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
@@ -224,7 +224,7 @@ export function NamePill({
   return (
     <View pointerEvents="box-none" style={[styles.nameSlot, { top }]}>
       {portraits ? (
-        <View pointerEvents="none" accessibilityElementsHidden style={styles.behindName}>
+        <View pointerEvents="none" aria-hidden style={styles.behindName}>
           {portraits}
         </View>
       ) : null}

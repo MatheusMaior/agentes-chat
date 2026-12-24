@@ -6,7 +6,7 @@ setupDom();
 
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import {
-  addAccount,
+  addAi,
   brainDialog,
   brainNotes,
   brainScreen,
@@ -46,22 +46,20 @@ async function open(state = seedState(), api = createFakeApi(state)) {
 }
 /** "Como trabalha" under the name: where, who thinks, the browser. */
 const sentence = () => screen().getByRole("region", { name: "Como trabalha" });
+const MAC: AiComputer = {
+  machineId: "machine_1",
+  name: "MacBook",
+  online: true,
+  mine: true,
+  canAdd: true,
+  keys: true,
+  brains: { claude_code: true, codex: true },
+};
 /** The AI accounts on the MacBook (the Conta field lists them), and the own sign-ins its runner reported there. */
 const listOn = (api: ReturnType<typeof createFakeApi>, accounts: MachineAccount[], own?: AiComputer["own"]) =>
   fakeMachinesOf.get(api)?.setAiAccounts({
     accounts: accounts.map((a) => ({ ...a, machineId: "machine_1", computer: "MacBook" })),
-    computers: [
-      {
-        machineId: "machine_1",
-        name: "MacBook",
-        online: true,
-        mine: true,
-        canAdd: true,
-        keys: true,
-        brains: { claude_code: true, codex: true },
-        ...(own ? { own } : {}),
-      },
-    ],
+    computers: [{ ...MAC, ...(own ? { own } : {}) }],
   });
 /** The MacBook's row in the AI accounts: the own sign-ins its runner reported there. */
 const reportOwn = (api: ReturnType<typeof createFakeApi>, own: AiComputer["own"]) => listOn(api, [], own);
@@ -366,14 +364,18 @@ describe("Quem pensa: the account on the computer and the effort (ADR 0041)", ()
     const rows = await openAccounts(d);
     expect(rows.map((r) => r.title)).not.toContain("A conta que os seus agentes dividem");
     expect(rows.some((r) => r.mark === "openai")).toBe(false);
-    // Another AI comes from the list's foot, in this same dialog: showing its steps starts nothing.
-    await addAccount(d);
-    expect(brainScreen(d)).toBe("Adicionar conta");
-    await toScreen(d, "ChatGPT");
-    expect(brainScreen(d)).toBe("Adicionar conta do ChatGPT");
+    // Another AI comes from the list's foot, through the one flow: showing its steps starts nothing.
+    const flow = await addAi(d);
+    await click(within(flow).getByRole("button", { name: "ChatGPT" }));
+    expect(brainScreen(flow)).toBe("Seu plano do ChatGPT");
     expect(state.calls.some((c) => c.method === "machines.beginAccountLogin")).toBe(false);
+    // Back to the choices, then to Ada's own dialog.
+    await click(within(flow).getByRole("button", { name: "Voltar" }));
+    expect(brainScreen(flow)).toBe("Adicionar IA");
+    await click(within(flow).getByRole("button", { name: "Voltar" }));
+    expect(screen().getByRole("dialog", { name: "Quem pensa pela Ada" })).toBeTruthy();
   });
-  test("a computer someone else connected, with no account of hers there: Adicionar conta says who signs a plan in", async () => {
+  test("a computer someone else connected, with no account of hers there: Adicionar IA says who signs a plan in", async () => {
     const state = seedState();
     const api = createFakeApi(state);
     fakeMachinesOf.get(api)?.pair({
@@ -386,13 +388,19 @@ describe("Quem pensa: the account on the computer and the effort (ADR 0041)", ()
     });
     await api.sandbox.setTarget(ORG_ID, ADA_ID, "machine_1");
     // Ada is Walter's: her plan would be his, and only Theo adds sign-ins on his MacBook.
+    fakeMachinesOf.get(api)?.setAiAccounts({ accounts: [], computers: [{ ...MAC, mine: false, canAdd: false }] });
     api.agents.brain = async () => fakeAgentBrain(ADA_ID, { ownSignIn: false, canManageAccounts: false });
     await open(state, api);
     const d = await brainDialog();
     // Nothing of a plan to pick there: the keys are all there is.
     expect((await openAccounts(d)).every((r) => r.group === "Chaves de API")).toBe(true);
-    await addAccount(d);
-    expect(d.textContent).toContain("Só Theo conecta um plano no MacBook.");
+    const flow = await addAi(d);
+    await click(within(flow).getByRole("button", { name: "Claude" }));
+    expect(flow.textContent).toContain("Só Theo conecta um plano no MacBook.");
+    // Ada stays on Theo's: a computer of Walter's own wouldn't take her plan, a key does.
+    expect(within(flow).queryByRole("button", { name: "Conectar meu computador" })).toBeNull();
+    await click(within(flow).getByRole("button", { name: "Usar uma chave de API agora" }));
+    expect(brainScreen(flow)).toBe("Adicionar uma chave de API");
   });
   test("onto a plan brain from the API: what can think there, the computer's own sign-in or a free account, never a plan with nothing there", async () => {
     const plus: MachineAccount = { ...work, id: "acct_plus", kind: "codex", label: "Pessoal", plan: "Plus" };
@@ -538,18 +546,26 @@ describe("Quem pensa: the account on the computer and the effort (ADR 0041)", ()
       account: "acct_cw",
       accounts: [chatgpt("acct_cw", "Trabalho")],
     });
-    // The computer finishes the sign-in as soon as the page asks.
-    fakeMachinesOf.get(api)?.endLogin("login_1", { state: "done", account: chatgpt("acct_cp", "Pessoal") });
+    // The computer finishes the sign-in as soon as the page asks, and Ada's computer lists the account then.
+    const added = chatgpt("acct_cp", "Pessoal");
+    fakeMachinesOf.get(api)?.endLogin("login_1", { state: "done", account: added });
+    const brain = await api.agents.brain(ORG_ID, ADA_ID);
+    api.agents.brain = async () => {
+      const signedIn = state.calls.some((c) => c.method === "machines.beginAccountLogin");
+      return fakeAgentBrain(ADA_ID, { ...brain, accounts: [...brain.accounts, ...(signedIn ? [added] : [])] });
+    };
     const d = await brainDialog();
     expect(notes(d)).toContain("No limite, espera a conta renovar.");
     await click(within(d).getByRole("button", { name: "Adicionar outra conta" }));
     await settle(6);
-    expect(within(d).getByRole("region", { name: "Adicionar conta do ChatGPT" })).toBeTruthy();
-    await signIn(d, "Entrar com ChatGPT");
+    // The one flow, straight on ChatGPT's sign-in: one more account, nobody moved onto it.
+    const flow = screen().getByRole("dialog", { name: "Seu plano do ChatGPT" });
+    await signIn(flow, "Entrar com ChatGPT");
+    expect(brainScreen(flow)).toBe("Quem usa Pessoal?");
+    await click(within(flow).getByRole("button", { name: "Deixar de reserva" }));
     // Ada keeps thinking with her own account: the new one comes after it.
-    expect(brainScreen(d)).toBe("Quem pensa pela Ada");
     expect(brainCalls(state)).toEqual([]);
-    expect(notes(d)).toContain("No limite, segue com Pessoal.");
+    expect(notes(await brainDialog())).toContain("No limite, segue com Pessoal.");
   });
 });
 

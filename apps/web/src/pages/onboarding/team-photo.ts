@@ -132,7 +132,7 @@ function baselineOf(g: Ctx, top: number, line: number) {
  * clouds painted over. Without the pointer's light and the passing agents: the team's sky has neither.
  */
 function skyOf(cols: number, rows: number) {
-  const options = teamSky(1, 0);
+  const options = teamSky(1);
   const c = canvasOf(cols, rows);
   const g = context(c);
   const palette = typeof options.palette === "function" ? options.palette(RAISED) : options.palette;

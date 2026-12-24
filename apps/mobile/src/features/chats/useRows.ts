@@ -57,6 +57,9 @@ export function useRowFacts(): (row: ConversationRow, agent?: AgentRowState) => 
   const inCalls = useCallPresence();
   const ctx = useMemo<RowContext>(() => {
     const names = new Map((channels ?? []).map((c) => [c.id, c.name]));
+    const callCounts = new Map<string, number>();
+    for (const where of inCalls.values())
+      if (where.channelId) callCounts.set(where.channelId, (callCounts.get(where.channelId) ?? 0) + 1);
     const roleNames = new Map((roles ?? []).map((r) => [r.id, r.name]));
     const atWork = new Map<string, string[]>();
     for (const w of work) {
@@ -79,6 +82,7 @@ export function useRowFacts(): (row: ConversationRow, agent?: AgentRowState) => 
         const where = inCalls.get(`agent:${id}`);
         return where ? inCallWords(t, where, where.channelId ? names.get(where.channelId) : undefined) : null;
       },
+      callIn: (id) => callCounts.get(id) ?? 0,
     };
   }, [t, i18n.language, now, dir, presence, channels, roles, work, org, when, inCalls]);
   const [read] = useState(createRowReader);

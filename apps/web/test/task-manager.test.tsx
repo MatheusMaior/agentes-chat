@@ -23,7 +23,9 @@ import type {
 import { keys, TASK_MANAGER_POLL_MS } from "@agenteschat/client";
 import { formatTime } from "@agenteschat/client/lib/format";
 import { usageWhenShort } from "@agenteschat/client/lib/plan-usage";
+import { applyStyles, seen, styleOf } from "@agenteschat/ui/testing";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
+import { appCss } from "./app-css";
 import {
   ADA_ID,
   ATLAS_ID,
@@ -1641,7 +1643,7 @@ describe("what holds the waiting work", () => {
     expect(screen().getAllByRole("button", { name: "Ver fila: MacBook" })).toHaveLength(1);
   });
 
-  test("Ver uso opens Uso; Ver fila opens the computer's line in place", async () => {
+  test("Ver uso opens Consumo; Ver fila opens the computer's line in place", async () => {
     const { router } = await openStrip(full());
     const region = strip() as HTMLElement;
     await click(within(region).getByRole("button", { name: "Ver fila: MacBook" }));
@@ -1651,6 +1653,7 @@ describe("what holds the waiting work", () => {
     await settle(3);
     await click(within(region).getByRole("button", { name: "Ver uso: Plano do Claude no limite" }));
     expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/settings/usage`);
+    expect(router.state.location.search).toMatchObject({ tab: "usage" });
   });
 
   test("a plan that isn't mine says the same words; a person's ok opens its conversation", async () => {
@@ -1817,12 +1820,15 @@ describe("why a task waits", () => {
         taskManager: view([
           waiting("r1", "Aprovar o envio do relatório", undefined, null, { status: "waiting_approval", routine }),
           waiting("r2", "Montar o relatório da semana", undefined, null, { status: "running", routine }),
+          waiting("r3", "Ler os e-mails da manhã", undefined, null, { status: "waiting_approval", background: false }),
         ]),
       }),
       "task-manager",
     );
     const asks = rowOf("Aprovar o envio do relatório");
     const works = rowOf("Montar o relatório da semana");
+    await act(async () => fireEvent.click(agentToggle("Ada")));
+    const alone = rowOf("Ler os e-mails da manhã");
     for (const row of [asks, works]) {
       expect(row.dataset.look).toBe("flat");
       expect(row.querySelector(".tm-cell--name .tm-mark")).toBeNull();
@@ -1832,12 +1838,27 @@ describe("why a task waits", () => {
     expect(asks.querySelector(".tm-cell--state > .tm-mark .rq-wait")).not.toBeNull();
     expect(works.querySelector(".tm-cell--state > .tm-mark")).toBeNull();
     expect(works.querySelector(".tm-cell--name .ac-avatar--running")).not.toBeNull();
-    const css = readFileSync(join(import.meta.dir, "../src/pages/task-manager.css"), "utf8");
-    const narrow = css.slice(css.indexOf("@container tm (max-width: 760px)"));
-    expect(narrow).toContain('.tm-row:not(.tm-row--agent, .tm-row--ended, [data-look="flat"]) > .tm-cell--state,');
-    expect(narrow).toMatch(
-      /\.tm-row\[data-look="flat"\] \{\s*grid-template-columns: minmax\(0, 1fr\) auto auto var\(--tm-act\);/,
-    );
+    // With no room for the columns a row its agent leads keeps that cell; one that tells its agent apart drops it.
+    const css = await appCss("pages/task-manager.css");
+    // Faded out it would still take its room from the words; there, nothing around it may hide it.
+    const takesRoom = (el: Element) => {
+      const room = styleOf(el, "display") !== "none";
+      expect(seen(el)).toBe(room);
+      return room;
+    };
+    const states = () => [asks, works, alone].map((row) => takesRoom(row.querySelector(".tm-cell--state") as Element));
+    const wide = applyStyles(css, { container: 1000 });
+    expect(states()).toEqual([true, true, true]);
+    wide();
+    const narrow = applyStyles(css, { container: 760 });
+    expect(states()).toEqual([true, true, false]);
+    // The mark shows by itself there: the words beside it go.
+    const parts = [...(asks.querySelector(".tm-cell--state") as HTMLElement).children];
+    expect(parts.map((el) => [el.matches(".tm-mark"), takesRoom(el)])).toEqual([
+      [false, false],
+      [true, true],
+    ]);
+    narrow();
   });
 
   test("a paused conversation says how long it has been paused, never a clock of days", async () => {

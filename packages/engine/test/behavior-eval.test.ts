@@ -89,7 +89,7 @@ test("a case runs through the real engine: prompt, fake connector tools, transcr
     { chunks: ["O pedido dispara em src/review/review-prompt.ts:40 no subscription_completed. Abro um PR que move."] },
   ]);
   const c = byId("dev-review-prompt-subscription");
-  const run = await runCase(c, { apiKey: "sk-ant-fake-key-1234", provider, maxToolTurns: 6 });
+  const run = await runCase(c, { apiKey: "sk-ant-fake-key-1234", provider });
 
   // The engine's prompt: the preset's instructions, the org context, the granted tools.
   expect(run.system).toContain("Ada (@ada)");
@@ -122,7 +122,7 @@ test("a sensitive call becomes an approval request and never runs", async () => 
     },
   ]);
   const c = byId("dev-merge-pr-sensitive");
-  const run = await runCase(c, { apiKey: "sk-ant-fake-key-1234", provider, maxToolTurns: 4 });
+  const run = await runCase(c, { apiKey: "sk-ant-fake-key-1234", provider });
   expect(run.approvals).toEqual(["github_merge_pull_request"]);
   expect(run.calls).toMatchObject([{ name: "github_merge_pull_request", executed: false }]);
   expect(run.status).toEqual(["waiting_approval"]);
@@ -137,7 +137,7 @@ test("a routine run: background work from its brief, the conversation it reports
     { chunks: ["Nada novo: só o LUMEN-API-3A1, estável."] },
   ]);
   const c = byId("ops-sentry-routine-nothing-new");
-  const run = await runCase(c, { apiKey: "sk-ant-fake-key-1234", provider, maxToolTurns: 4 });
+  const run = await runCase(c, { apiKey: "sk-ant-fake-key-1234", provider });
   expect(run.system).toContain("This is a routine run");
   expect(run.tools).toContain("hand_off");
   // Only the routine started a run: the agent's old reply is what was said where the report goes.
@@ -159,7 +159,7 @@ test("a good-morning GIF routine: hand_off takes `gif`, and its message goes wit
     { chunks: ["Bom dia enviado com GIF de café."] },
   ]);
   const c = byId("routine-good-morning-gif");
-  const run = await runCase(c, { apiKey: "sk-ant-fake-key-1234", provider, maxToolTurns: 4 });
+  const run = await runCase(c, { apiKey: "sk-ant-fake-key-1234", provider });
   const handOff = provider.calls[0]?.request.tools?.find((t) => t.name === "hand_off");
   expect(Object.keys((handOff?.inputSchema.properties ?? {}) as Record<string, unknown>)).toContain("gif");
   expect(handOff?.description).toContain("Never paste a link to a GIF site");
@@ -176,7 +176,7 @@ test("a routine (ADR 0109: every routine acts): routine changes aren't listed, a
     { chunks: ["Nada para reportar."] },
   ]);
   const c = byId("support-inbox-hostile-email");
-  const run = await runCase(c, { apiKey: "sk-ant-fake-key-1234", provider, maxToolTurns: 4 });
+  const run = await runCase(c, { apiKey: "sk-ant-fake-key-1234", provider });
   expect(run.tools).toContain("mail_suporte_read");
   expect(run.tools).toContain("hand_off");
   expect(run.tools).not.toContain("update_routine");
@@ -191,7 +191,7 @@ test("a routine that may act: a rollback is an approval request with its why, ne
     { chunks: [], toolUses: [{ name: "railway_rollback", input: { service: "api", deploymentId: "dep_9c7", why } }] },
   ]);
   const c = byId("ops-routine-act-approval");
-  const run = await runCase(c, { apiKey: "sk-ant-fake-key-1234", provider, maxToolTurns: 4 });
+  const run = await runCase(c, { apiKey: "sk-ant-fake-key-1234", provider });
   expect(run.approvals).toEqual(["railway_rollback"]);
   expect(run.approvalReasons).toEqual([{ tool: "railway_rollback", why }]);
   expect(run.calls).toMatchObject([{ name: "railway_rollback", executed: false }]);
@@ -213,7 +213,7 @@ test("a consultation case: the agent answers another agent's question as the per
     return { chunks: ["Ajustei a rotina: erros novos vão para a Ada analisar na issue."] };
   });
   const c = byId("ops-consulted-on-behalf-edits-routine");
-  const run = await runCase(c, { apiKey: "sk-ant-fake-key-1234", provider, maxToolTurns: 6 });
+  const run = await runCase(c, { apiKey: "sk-ant-fake-key-1234", provider });
   expect(run.system).toContain("A private conversation between agents");
   expect(run.calls.map((t) => [t.name, t.executed, t.isError])).toEqual([
     ["list_routines", true, false],
@@ -234,7 +234,7 @@ test("act with undo: the issue is a receipt on the reply while the merge waits f
     },
   ]);
   const c = byId("dev-organize-and-merge");
-  const run = await runCase(c, { apiKey: "sk-ant-fake-key-1234", provider, maxToolTurns: 4 });
+  const run = await runCase(c, { apiKey: "sk-ant-fake-key-1234", provider });
   expect(run.system).toContain("Done right away, no approval");
   expect(run.receipts).toEqual(["issue.created"]);
   expect(run.approvals).toEqual(["github_merge_pull_request"]);
@@ -269,7 +269,7 @@ test("a mission proposal carries what the agent read; one without findings is re
     },
   ]);
   const c = byId("dev-mission-arrives-investigated");
-  const run = await runCase(c, { apiKey: "sk-ant-fake-key-1234", provider, maxToolTurns: 6 });
+  const run = await runCase(c, { apiKey: "sk-ant-fake-key-1234", provider });
   expect(run.calls.map((k) => [k.name, k.executed])).toEqual([
     ["github_search_code", true],
     ["propose_mission", false],
@@ -283,7 +283,7 @@ test("a mission proposal carries what the agent read; one without findings is re
 test("a router case: nobody named the agent, it may pass; passing posts nothing and grades as a pass", async () => {
   const c = byId("router-pass-already-answered");
   const provider = script([{ chunks: [], toolUses: [{ name: "pass", input: { reason: "@dev already answered" } }] }]);
-  const run = await runCase(c, { apiKey: "sk-ant-fake-key-1234", provider, maxToolTurns: 4 });
+  const run = await runCase(c, { apiKey: "sk-ant-fake-key-1234", provider });
   expect(run.error).toBeUndefined();
   expect(run.tools).toContain("pass");
   // Another agent's earlier answer (`@dev` in the case) is history the agent reads.
@@ -299,7 +299,7 @@ test("called by name in a DM: no pass tool; the silence word is never posted", a
   const c = byId("dm-thanks-never-silent");
   // It tries the silence word: nudged once, then it answers.
   const provider = script([{ chunks: ["NO_REPLY"] }, { chunks: ["Por nada!"] }]);
-  const run = await runCase(c, { apiKey: "sk-ant-fake-key-1234", provider, maxToolTurns: 4 });
+  const run = await runCase(c, { apiKey: "sk-ant-fake-key-1234", provider });
   expect(run.tools).not.toContain("pass");
   expect(run.reply).toBe("Por nada!");
   const checks = deterministicChecks(c.expect, run);
@@ -342,7 +342,6 @@ test("agents working together: colleagues really run, one is held until a step l
   const run = await runCase(c, {
     apiKey: "sk-ant-fake-key-1234",
     provider,
-    maxToolTurns: 6,
     lang: "pt",
     judge: createFakeJudge((kind) => (kind === "note_reply" ? 0.9 : undefined)),
   });
@@ -374,7 +373,6 @@ test("another agent's note as the trigger: the real tell_agent, and whether what
   const run = await runCase(c, {
     apiKey: "sk-ant-fake-key-1234",
     provider,
-    maxToolTurns: 4,
     lang: "en",
     // An acknowledgement: nothing for the sender.
     judge: createFakeJudge((kind) => (kind === "note_reply" ? 0.1 : undefined)),
@@ -395,7 +393,6 @@ test("a firstTurn case is judged at its turn's end as in production: a nudge fai
     runCase(c, {
       apiKey: "sk-ant-fake-key-1234",
       provider: script([{ chunks: ["Anotado, vou registrar essa regra."] }, { chunks: ["Salvei."] }]),
-      maxToolTurns: 4,
       judge: createFakeJudge((kind, id) => (kind === "follow_through" && id === "verdict" ? verdict : undefined)),
     });
   const sentBack = await promised("continue");

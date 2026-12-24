@@ -5,6 +5,7 @@ import {
   actionHash,
   agentStatuses,
   approverIds,
+  BROWSER_SCOPE,
   createRole,
   decideApproval,
   decidingKeys,
@@ -12,6 +13,7 @@ import {
   ensureRightHand,
   ForbiddenError,
   getApproval,
+  grantScopes,
   listApprovals,
   missingPermissions,
   notifiedIds,
@@ -287,4 +289,43 @@ test("an access request from someone's private agent goes to who manages it, nev
   await decideApproval({ db: f.db, pubsub: f.pubsub }, walt.id, f.org.id, row.id, { decision: "approve" });
   await drainOutbox(f.db, f.handlers);
   expect(await scopes()).toContain("browser:use");
+});
+
+test("a person's own browsers that have no name are offered by their computer's, so two are told apart", async () => {
+  f = await setup({ permissionTools: true });
+  await grantScopes(f.db, f.org.id, f.agent.id, [{ connectionId: null, scope: BROWSER_SCOPE }]);
+  const pair = async (computer: string, name: string) => {
+    const [machine] = await f.db
+      .insert(schema.machines)
+      .values({ orgId: f.org.id, name: computer, kind: "connected", pairedByUserId: f.owner.id })
+      .returning();
+    if (!machine) throw new Error("no machine");
+    await f.db.insert(schema.browserDevices).values({
+      orgId: f.org.id,
+      ownerUserId: f.owner.id,
+      name,
+      machineId: machine.id,
+      tokenHash: crypto.randomUUID(),
+    });
+  };
+  await pair("Laptop", "");
+  await pair("Office PC", "");
+  await pair("Mini", "Work");
+  const dm = await openPersonAgentDm(f.db, f.org.id, f.owner.id, f.agent.id);
+  await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, dm.id, { body: "hi" });
+  const [run] = await f.db
+    .update(schema.agentRuns)
+    .set({ status: "running" })
+    .where(eq(schema.agentRuns.channelId, dm.id))
+    .returning();
+  if (!run) throw new Error("no run");
+  const missing = await missingPermissions({
+    db: f.db,
+    orgId: f.org.id,
+    agentId: f.agent.id,
+    runId: run.id,
+    channelId: dm.id,
+  });
+  const own = missing.filter((m) => m.browser).map((m) => m.label);
+  expect(own.sort()).toEqual(['Your own browser "Laptop"', 'Your own browser "Office PC"', 'Your own browser "Work"']);
 });

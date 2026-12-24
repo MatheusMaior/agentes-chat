@@ -38,6 +38,7 @@ import {
   useWide,
 } from "@/ui";
 import { router } from "@/ui/navigation";
+import { LiveCallNotices } from "../calls/entry";
 import { useRowMenus } from "../channel-sectors/menus";
 import { betweenGestures, prepareRecent, prepareScreen } from "../chat/prepare-screen";
 import { useRowMyHandle, useRowNamesComputers } from "../chat/row-data";
@@ -89,6 +90,7 @@ import {
   type HomeSectorSection,
   type HomeView,
   type HomeViewChoice,
+  hasUnreadMark,
   homeViewChoiceOf,
   homeViewChoices,
   homeViewOf,
@@ -109,6 +111,7 @@ import { RecentPlaceRow } from "./RecentPlaceRow";
 import { firstChatOf, useChatOpener } from "./split";
 import { TeamPeek } from "./TeamPeek";
 import { teamPeekers } from "./team-peek";
+import { UnreadHint, UnreadRows, UnreadSpot } from "./UnreadHint";
 import { getHomeLayout, setHomeLayout, useHomeLayout } from "./useHomeLayout";
 import { useAgentRowStates } from "./useHomeNow";
 import { useConversationRows, useRowFacts } from "./useRows";
@@ -559,17 +562,19 @@ function Home() {
                 index={2 + i}
                 moves={section.rows.length <= MOVING_ROWS}
               >
-                <HomeRow
-                  row={r}
-                  facts={factsOf(r, agentStateOf(r))}
-                  divider={!kept && i > 0}
-                  live={!closed && live++ < LIVE_ROWS}
-                  pinLabel={menus.pinLabelOf(r)}
-                  onHold={menus.openRowMenu}
-                  holdLabel={holdLabel}
-                  holdActions={menus.rowActionsOf}
-                  onMute={muteRow}
-                />
+                <UnreadSpot id={r.key} unread={hasUnreadMark(r)}>
+                  <HomeRow
+                    row={r}
+                    facts={factsOf(r, agentStateOf(r))}
+                    divider={!kept && i > 0}
+                    live={!closed && live++ < LIVE_ROWS}
+                    pinLabel={menus.pinLabelOf(r)}
+                    onHold={menus.openRowMenu}
+                    holdLabel={holdLabel}
+                    holdActions={menus.rowActionsOf}
+                    onMute={muteRow}
+                  />
+                </UnreadSpot>
               </LandRow>
             );
             const unread = closedUnread(section.rows);
@@ -621,18 +626,20 @@ function Home() {
               // (`HomeRow`). The row's key is on the box that travels: a conversation that goes to the top with
               // a new message moves there, and the ones it passes move down.
               <LandRow key={r.key} land={load.landing} fresh={fresh.has(r.key)} index={2 + i} moves>
-                <HomeRow
-                  row={r}
-                  facts={factsOf(r, agentStateOf(r))}
-                  divider={i > 0}
-                  live={!collapsed.includes("recent") && live++ < LIVE_ROWS}
-                  pinLabel={menus.pinLabelOf(r)}
-                  onHold={menus.openRowMenu}
-                  holdLabel={holdLabel}
-                  holdActions={menus.rowActionsOf}
-                  onMute={muteRow}
-                  pinned={pinMark(r)}
-                />
+                <UnreadSpot id={r.key} unread={hasUnreadMark(r)}>
+                  <HomeRow
+                    row={r}
+                    facts={factsOf(r, agentStateOf(r))}
+                    divider={i > 0}
+                    live={!collapsed.includes("recent") && live++ < LIVE_ROWS}
+                    pinLabel={menus.pinLabelOf(r)}
+                    onHold={menus.openRowMenu}
+                    holdLabel={holdLabel}
+                    holdActions={menus.rowActionsOf}
+                    onMute={muteRow}
+                    pinned={pinMark(r)}
+                  />
+                </UnreadSpot>
               </LandRow>
             ))
           )}
@@ -643,88 +650,99 @@ function Home() {
       ),
   };
   return (
-    <LargeTitleScreen
-      title={t("mobile.chats.title")}
-      {...header}
-      // The sky stands behind the bar and the large title and scrolls with them: the title is drawn with it.
-      drawnTitle
-      backdrop={empty || failed ? undefined : <GreetingSky />}
-      below={empty || failed ? undefined : <Greeting after={ask} />}
-      pull={pull}
-      frame={swipeToYou}
-      {...(peekers ? { pastEnd: (scroll) => <TeamPeek scroll={scroll} agents={peekers} /> } : {})}
-    >
-      <HomeFocus
-        onFresh={setFresh}
-        recent={
-          !opener
-            ? recent
-                .slice(0, RECENT_PREFETCH)
-                .filter((r) => r.kind === "dm" || r.kind === "channel")
-                .map((r) => r.channelId)
-                .join(" ")
-            : ""
-        }
-      />
-      {opener ? <OpenFirstChat channelId={first?.channelId ?? null} threadId={first?.threadId ?? null} /> : null}
-      {/* Being deleted, its line comes first and alone: its work stopped, nothing else is news (ADR 0088 §7). */}
-      {org?.deletion ? (
-        <DeletingNotice />
-      ) : (
-        <>
-          <ConfirmEmailNotice />
-          <InvitedNotice />
-          <SetupNotice />
-          <OutageNotices />
-        </>
-      )}
-      {list.stale && !failed ? <HomeServerNotice retry={list.refetch} /> : null}
-      {failed ? (
-        <HomeServerError retry={list.refetch} />
-      ) : empty ? (
-        <FirstAgentEmpty />
-      ) : (
-        // One box for the stand-ins and the rows that take their place: the stand-ins fade over the rows as they land.
-        <View collapsable={false}>
-          {load.skeleton ? (
-            <SkeletonOver leaving={load.landing}>
-              {/* Recentes as it will stand (closed if the person closed it, no count until it is known): a header
+    <UnreadRows>
+      <LargeTitleScreen
+        title={t("mobile.chats.title")}
+        {...header}
+        // The sky stands behind the bar and the large title and scrolls with them: the title is drawn with it.
+        drawnTitle
+        backdrop={empty || failed ? undefined : <GreetingSky />}
+        below={empty || failed ? undefined : <Greeting after={ask} />}
+        pull={pull}
+        frame={swipeToYou}
+        // Past the end, the team peeking up; over the list's edges, the way to unread rows out of view.
+        pastEnd={(scroll, edges) => (
+          <>
+            {peekers ? <TeamPeek scroll={scroll} agents={peekers} /> : null}
+            <UnreadHint scroll={scroll} edges={edges} />
+          </>
+        )}
+      >
+        <HomeFocus
+          onFresh={setFresh}
+          recent={
+            !opener
+              ? recent
+                  .slice(0, RECENT_PREFETCH)
+                  .filter((r) => r.kind === "dm" || r.kind === "channel")
+                  .map((r) => r.channelId)
+                  .join(" ")
+              : ""
+          }
+        />
+        {opener ? <OpenFirstChat channelId={first?.channelId ?? null} threadId={first?.threadId ?? null} /> : null}
+        {/* Being deleted, its line comes first and alone: its work stopped, nothing else is news (ADR 0088 §7). */}
+        {org?.deletion ? (
+          <DeletingNotice />
+        ) : (
+          <>
+            <ConfirmEmailNotice />
+            <InvitedNotice />
+            <LiveCallNotices />
+            <SetupNotice />
+            <OutageNotices />
+          </>
+        )}
+        {list.stale && !failed ? <HomeServerNotice retry={list.refetch} /> : null}
+        {failed ? (
+          <HomeServerError retry={list.refetch} />
+        ) : empty ? (
+          <FirstAgentEmpty />
+        ) : (
+          // One box for the stand-ins and the rows that take their place: the stand-ins fade over the rows as they land.
+          <View collapsable={false}>
+            {load.skeleton ? (
+              <SkeletonOver leaving={load.landing}>
+                {/* Recentes as it will stand (closed if the person closed it, no count until it is known): a header
                   tapped meanwhile still opens or closes it. */}
-              <CollapsibleSection
-                title={t("mobile.chats.recent")}
-                collapsed={collapsed.includes("recent")}
-                onToggle={() => toggle("recent")}
-              >
-                <SkeletonList rows={6} />
-              </CollapsibleSection>
-            </SkeletonOver>
-          ) : null}
-          {list.loading ? null : layout.order.filter((part) => shows(layout, part)).map((part) => parts[part])}
-        </View>
-      )}
-      {others.length > 0 && shows(layout, LAST_PART) ? (
-        <CollapsibleSection
-          title={t(modeKey(org, "shell.otherChannels"))}
-          collapsed={collapsed.includes("otherChannels")}
-          onToggle={() => toggle("otherChannels")}
-          hold={holdFor(LAST_PART, t(modeKey(org, "shell.otherChannels")))}
-        >
-          {/* In the list's own rows, as every channel of the home: the tile, the name, the chevron to open it. */}
-          {others.map((o, i) => (
-            <ListRow
-              key={o.id}
-              divider={i > 0}
-              leading={<ChannelTile channelId={o.id} icon="lock" size={LIST_AVATAR} />}
-              title={`#${o.name}`}
-              {...(o.topic ? { sub: o.topic, subLines: 1 } : {})}
-              chevron
-              accessibilityRole="button"
-              opens={!opener}
-              onPress={() => (opener ? opener.open({ channelId: o.id, threadId: null }) : router.push(chatHref(o.id)))}
-            />
-          ))}
-        </CollapsibleSection>
-      ) : null}
-    </LargeTitleScreen>
+                <CollapsibleSection
+                  title={t("mobile.chats.recent")}
+                  collapsed={collapsed.includes("recent")}
+                  onToggle={() => toggle("recent")}
+                >
+                  <SkeletonList rows={6} roomy />
+                </CollapsibleSection>
+              </SkeletonOver>
+            ) : null}
+            {list.loading ? null : layout.order.filter((part) => shows(layout, part)).map((part) => parts[part])}
+          </View>
+        )}
+        {others.length > 0 && shows(layout, LAST_PART) ? (
+          <CollapsibleSection
+            title={t(modeKey(org, "shell.otherChannels"))}
+            collapsed={collapsed.includes("otherChannels")}
+            onToggle={() => toggle("otherChannels")}
+            hold={holdFor(LAST_PART, t(modeKey(org, "shell.otherChannels")))}
+          >
+            {/* In the list's own rows, as every channel of the home: the tile, the name, the chevron to open it. */}
+            {others.map((o, i) => (
+              <ListRow
+                key={o.id}
+                divider={i > 0}
+                leading={<ChannelTile channelId={o.id} icon="lock" size={LIST_AVATAR} />}
+                title={`#${o.name}`}
+                {...(o.topic ? { sub: o.topic, subLines: 1 } : {})}
+                chevron
+                accessibilityRole="button"
+                opens={!opener}
+                onPress={() =>
+                  opener ? opener.open({ channelId: o.id, threadId: null }) : router.push(chatHref(o.id))
+                }
+              />
+            ))}
+          </CollapsibleSection>
+        ) : null}
+      </LargeTitleScreen>
+    </UnreadRows>
   );
 }

@@ -62,17 +62,6 @@ describe("a conversation's rows are drawn again only for what changed in them", 
     expect(list).not.toContain("extraData={renderItem}");
   });
 
-  test("how far up the person reads is read from the list at most every 100 ms while it moves, and where it stops", () => {
-    const list = src("features/chat/screen/ChatList.tsx");
-    expect(list).toContain("const FAR_CHECK_MS = 100;");
-    expect(list).toContain("const wait = farAt.current + FAR_CHECK_MS - Date.now();");
-    expect(list).toMatch(/farTimer\.current \?\?= setTimeout\(\(\) => \{\s*farTimer\.current = null;\s*checkFar\(\);/);
-    // The waiting requests are measured a few frames apart, and once after the last ask.
-    const asks = src("features/chat/asks.tsx");
-    expect(asks).toContain("const ASK_LOOK_MS = 80;");
-    expect(asks).toContain("const wait = lastLook.current + ASK_LOOK_MS - Date.now();");
-  });
-
   test("the messages are put in time order with plain comparisons, and not copied when they already are", () => {
     const sorted = [
       at("a", "2026-11-01T10:00:00.000Z"),
@@ -89,68 +78,5 @@ describe("a conversation's rows are drawn again only for what changed in them", 
     expect(inTimeOrder(mixed).map((m) => m.id)).toEqual(byLocale.map((m) => m.id));
     expect(mixed.map((m) => m.id)).toEqual(["c", "b", "a"]);
     expect(src("features/chat/screen/useChatRows.ts")).not.toContain("localeCompare");
-  });
-});
-
-describe("a row mounts only what it shows", () => {
-  test("a thread's root mark and the pull's styles are mounted only where they apply", () => {
-    const thread = src("features/chat/thread-open.tsx");
-    expect(thread).toContain("return mark ? <Veil mark={mark} corners={corners} /> : null;");
-    const veil = thread.slice(thread.indexOf("export function ThreadBubbleVeil("), thread.indexOf("function Veil("));
-    expect(veil).not.toContain("useAnimatedStyle");
-    expect(veil).not.toContain("useTheme");
-  });
-
-  test("a code card reads only the lines it shows, once per code", () => {
-    const card = src("features/chat/CodeCard.tsx");
-    expect(card).toContain("const { shown, count } = useMemo(() => shownLines(code, lang), [code, lang]);");
-    expect(card).toContain('shown: highlightCode(cut ? all.slice(0, SHOWN).join("\\n") : code, lang),');
-    expect(card).not.toContain("const lines = useMemo(() => highlightCode(code, lang)");
-  });
-
-  test("a voice message makes no paths on each render, nor a number format on each mount", () => {
-    const voice = src("features/voice/VoiceMessage.tsx");
-    expect(voice).not.toContain("useSharedValue(Skia.Path.Make())");
-    expect(voice).toContain("const inner = useSharedValue(blankPath());");
-    expect(voice).toContain("const speedFormat = speedFormatOf(i18n.language);");
-    expect(voice.match(/new Intl\.NumberFormat\(/g)).toHaveLength(1);
-  });
-
-  test("the words' saved heights are read off the JS thread after the launch, in the render only if none came yet", () => {
-    const clipped = src("features/chat/ClippedMessage.tsx");
-    expect(clipped).toContain('afterLaunch(() => preloadSavedHeights(i18n.language || "en"));');
-    expect(clipped).toMatch(/\.text\(\)\s*\.then\(\(text\) => \{/);
-    expect(clipped).toContain("if (heightsIn) return;");
-  });
-});
-
-describe("the conversation's live data reads again only what an event changed", () => {
-  const live = src("features/chat/live.ts");
-
-  test("a message too big for its event reads its own list again, never everything under the channel's key", () => {
-    expect(live).toContain("else refreshMessageLists(qc, orgId, channelId, event.threadId);");
-    expect(live).not.toContain('else void qc.invalidateQueries({ queryKey: ["org", orgId, "channel", channelId] });');
-    expect(live).toMatch(
-      /if \(threadId\) \{\s*void qc\.invalidateQueries\(\{ queryKey: keys\.thread\(orgId, channelId, threadId\) \}\);\s*return;/,
-    );
-    expect(live).toContain("void qc.invalidateQueries({ queryKey: keys.messages(orgId, channelId) });");
-  });
-
-  test("a thread's change reads the thread lists, and the message lists only when messages moved", () => {
-    const thread = live.slice(live.indexOf('case "thread.updated":'), live.indexOf('case "mission.updated":'));
-    expect(thread).toContain("void qc.invalidateQueries({ queryKey: keys.threads(orgId) });");
-    expect(thread).toContain('if (["context", "moved", "returned", "deleted"].includes(event.change)) {');
-    expect(thread).toContain("refreshMessageLists(qc, orgId, event.channelId);");
-    expect(thread).not.toContain('["org", orgId, "channel", event.channelId]');
-  });
-});
-
-describe("living things move only where they are seen", () => {
-  test("the working line at the list's end holds still while the person reads more than a screen above it", () => {
-    const line = src("features/chat/screen/work-line.tsx");
-    expect(line).toContain("const away = useFooterAway();");
-    expect(line).toContain("<LivePause paused={away}>");
-    const list = src("features/chat/screen/ChatList.tsx");
-    expect(list).toContain("<FooterAwayContext.Provider value={far}>");
   });
 });

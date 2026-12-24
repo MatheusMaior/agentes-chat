@@ -40,14 +40,18 @@ import {
 import {
   AUTO_MODEL,
   catalogModelOf,
+  claudeFamilyOf,
   contextWindowOf,
   isAutoModel,
   isContextLimit,
   isImageModel,
+  isNewerModel,
   looksLikeImageModel,
   MODEL_CATALOG,
   makerOfModel,
+  modelLabelOf,
   modelProvider,
+  newestClaudeModels,
   parseCustomModel,
 } from "@agenteschat/providers";
 import { CLI_UPDATE_COMMAND, cliVersionProblem, type FloorCli } from "@agenteschat/providers/cli-floors";
@@ -73,6 +77,7 @@ import {
 } from "@agenteschat/providers/plans";
 import { type Agent, getAgent, rememberAgentSetup, setupOfAgent } from "./agents";
 import { accountServes, accountsServing } from "./ai-accounts/serves";
+import type { AiStatusDeps } from "./ai-status";
 import {
   type AgentAudience,
   answersOthers,
@@ -114,6 +119,7 @@ import {
   type machineOnline,
   mayBeHome,
   publishMachineAgentsChanged,
+  setAgentComputerTarget,
   shownOnline,
   shownReachable,
 } from "./machines";
@@ -333,7 +339,26 @@ export const CLAUDE_CODE_MODELS: readonly BrainModelOption[] = (
     { value: "sonnet", modelId: "claude-sonnet-5-5", recommended: true },
     { value: "haiku", modelId: "claude-haiku-5-5" },
   ] as const
-).map((o) => ({ ...o, label: MODEL_CATALOG[o.modelId]?.label.replace(/^Claude /, "") ?? o.value }));
+).map((o) => ({ ...o, label: modelLabelOf(o.modelId) }));
+
+/**
+ * What a Claude Code release's aliases run when its computer lists none for them (a runner before protocol 110, or a
+ * list that failed): from 2.1.354 on, `opus` and `sonnet` run the 5.6 models (Claude Code's changelog). Its own list
+ * wins where it has one: an Enterprise plan can keep both on 5.5.
+ */
+const CLAUDE_CODE_ALIAS_MOVES = [
+  { version: "2.1.354", alias: "opus", model: "claude-opus-5-6" },
+  { version: "2.1.354", alias: "sonnet", model: "claude-sonnet-5-6" },
+] as const;
+
+/** What a computer's Claude Code lists, with what its version's aliases run where the list leaves them out. */
+function claudeListed(claude: schema.MachineExecutors["claude"] | undefined) {
+  const listed = claude?.models ?? [];
+  const moved = CLAUDE_CODE_ALIAS_MOVES.filter(
+    (m) => cliVersionAtLeast(claude?.version, m.version) === true && !listed.some((l) => l.id === m.alias),
+  ).map((m) => ({ id: m.alias, resolved: m.model }));
+  return [...moved, ...listed];
+}
 
 /** Codex's models: the OpenAI rows of the catalog (any other name is accepted as typed). */
 export const codexModels = (): BrainModelOption[] =>
@@ -354,23 +379,33 @@ export const codexModels = (): BrainModelOption[] =>
  */
 export function withListed(
   reserve: readonly BrainModelOption[],
-  listed: readonly { id: string; label?: string; resolved?: string; overflow?: boolean }[] = [],
+  listed: readonly { id: string; label?: string; resolved?: string; overflow?: boolean; efforts?: string[] }[] = [],
   current?: string | null,
 ): BrainModelOption[] {
+  // The levels the CLI says a model takes (protocol 110 and later), in the apps' words: its picker shows only those.
+  const levelsOf = (value: string) => {
+    const efforts = listed.find((m) => m.id === value)?.efforts?.filter(isBrainEffort) ?? [];
+    return efforts.length ? { efforts } : {};
+  };
   const out: BrainModelOption[] = [];
   /** The model each choice runs now. */
   const runs: string[] = [];
   for (const r of reserve) {
     const resolved = listed.find((m) => m.id === r.value)?.resolved;
     if (!resolved || !r.modelId || (catalogModelOf(resolved) ?? resolved) === r.modelId) {
-      out.push(r);
+      out.push({ ...r, ...levelsOf(r.value) });
       runs.push(r.modelId ?? r.value);
       continue;
     }
     const { modelId: before, ...alias } = r;
     const now = catalogModelOf(resolved);
-    const label = listed.find((m) => m.id === r.value)?.label || r.label;
-    out.push({ ...alias, label, ...(now ? { modelId: now } : {}) }, { value: before, label: r.label, modelId: before });
+    // Claude Code calls an alias by its family alone ("Opus"): named by the model it runs, never the bare alias.
+    const said = listed.find((m) => m.id === r.value)?.label;
+    const label = modelLabelOf(resolved, said && said.toLowerCase() !== r.value ? said : undefined);
+    out.push(
+      { ...alias, label, ...(now ? { modelId: now } : {}), ...levelsOf(r.value) },
+      { value: before, label: r.label, modelId: before },
+    );
     runs.push(resolved, before);
   }
   const shown = listed.filter((m) => !m.overflow || m.id === current);
@@ -383,9 +418,35 @@ export function withListed(
     // A variant of a model (`claude-fable-5-2[1m]`, which Claude Code just calls "Fable") by its model's name and
     // the variant, so it isn't read as a second Fable.
     const variant = m.id.match(/\[(\w+)\]$/)?.[1];
-    const base = modelId && MODEL_CATALOG[modelId]?.label.replace(/^Claude /, "");
-    const label = variant && base ? `${base} · ${variant.toUpperCase()}` : m.label || m.id;
-    out.push({ value: m.id, label, ...(modelId ? { modelId } : {}) });
+    // An alias it names by itself alone ("Zephyr" for `zephyr`) by the model it runs.
+    const bare = m.resolved && (!m.label || m.label.toLowerCase() === m.id);
+    const name = modelLabelOf(m.resolved ?? m.id, bare ? undefined : m.label);
+    // Its CLI's own name where it says a version ("Sonnet 5.5 (dated)"), not just a family.
+    const label = variant
+      ? `${name} · ${variant.toUpperCase()}`
+      : !bare && m.label && /\d/.test(m.label)
+        ? m.label
+        : name;
+    out.push({ value: m.id, label, ...(modelId ? { modelId } : {}), ...levelsOf(m.id) });
+  }
+  return out;
+}
+
+/**
+ * Claude Code's choices with each family's newest Claude model no choice runs yet, by its full id, before that
+ * family's alias: Claude Code runs a full id it doesn't know of yet, so a new model is chosen the day a row names it,
+ * not when the computer's CLI moves its alias. Never one older than what an alias runs (one moved to a model with no
+ * row yet).
+ */
+function withNewestClaude(choices: BrainModelOption[], listed: readonly { resolved?: string }[]): BrainModelOption[] {
+  const runs = [...choices.flatMap((o) => [o.value, o.modelId ?? o.value]), ...listed.flatMap((m) => m.resolved ?? [])];
+  const out = [...choices];
+  for (const [family, id] of newestClaudeModels()) {
+    if (runs.some((r) => claudeFamilyOf(r) === family && !isNewerModel(id, r))) continue;
+    const at = out.findIndex((o) => o.value === family);
+    // A family Claude Code has no alias for (one offered to verified organizations only) is never offered.
+    if (at < 0) continue;
+    out.splice(at, 0, { value: id, label: modelLabelOf(id), modelId: id });
   }
   return out;
 }
@@ -414,7 +475,10 @@ function modelChoices(
   machine?: { executors?: schema.MachineExecutors | null } | null,
   current?: string | null,
 ) {
-  if (kind === "claude_code") return withListed(CLAUDE_CODE_MODELS, machine?.executors?.claude?.models, current);
+  if (kind === "claude_code") {
+    const listed = claudeListed(machine?.executors?.claude);
+    return withNewestClaude(withListed(CLAUDE_CODE_MODELS, listed, current), listed);
+  }
   if (kind === "codex") return withListed(codexModels(), machine?.executors?.codex?.models, current);
   if (kind === "cursor") return cursorModels(machine?.executors?.cursor?.models);
   if (kind === "opencode") return opencodeModels(machine?.executors?.opencode?.models);
@@ -858,7 +922,7 @@ const NO_ACCOUNTS: BrainAccounts = { accounts: [], canManageAccounts: false, acc
  * Whose plans may think for the agent: its owner's, or with no one person as its owner (none, or a role several hold),
  * the plans that serve whoever is choosing.
  */
-const planPersonOf = (agent: Pick<Agent, "ownerUserId">, userId: string) => agent.ownerUserId ?? userId;
+export const planPersonOf = (agent: Pick<Agent, "ownerUserId">, userId: string) => agent.ownerUserId ?? userId;
 
 /**
  * The accounts on the agent's computer it may think with: its owner's, every one that serves the whole workspace
@@ -902,6 +966,12 @@ async function brainAccounts(
 
 interface BrainDeps {
   db: Database;
+  pubsub?: PubSub;
+  /**
+   * What the AI status reads besides the database (`ai-status.ts`): given, a person's right hand goes back to the
+   * workspace's AI only where that AI answers them (`setPersonalBrain`).
+   */
+  ai?: Omit<AiStatusDeps, "db">;
 }
 
 /**
@@ -1201,6 +1271,17 @@ async function setPersonalBrain(
       await db
         .delete(schema.rightHandBrains)
         .where(and(eq(schema.rightHandBrains.orgId, orgId), eq(schema.rightHandBrains.userId, userId)));
+      // Their DM thinks with the workspace's AI from now on: where none answers them (no key, no plan that serves
+      // them), the save would say it went through while every message of theirs fails with no AI. Refused, so they
+      // keep their own and the screen says why. Asked after the delete, as their DM will read it; not in one
+      // transaction, as the gateway reads keys on its own connection.
+      if (deps.ai) {
+        const refused = await refuseNoWorkspaceAi({ ...deps.ai, db }, agent, userId).catch((e: unknown) => e);
+        if (refused) {
+          await db.insert(schema.rightHandBrains).values(current).onConflictDoNothing();
+          throw refused;
+        }
+      }
       await audit(null);
     }
     return personalView(db, userId, orgId, agent);
@@ -1322,6 +1403,20 @@ async function setPersonalBrain(
     });
   }
   return personalView(db, userId, orgId, agent);
+}
+
+/** Throws `brain.workspace_no_ai` when the right hand, as `userId`'s DM sees it now, has no AI to answer them. */
+async function refuseNoWorkspaceAi(deps: AiStatusDeps, agent: Agent, userId: string) {
+  const { agentAiState } = await import("./ai-status");
+  const ai = await agentAiState(deps, agent, undefined, userId);
+  if (ai.state !== "no_ai") return null;
+  throw new ConflictError(
+    "The workspace's AI can't answer you: keep your own AI or add one first",
+    "brain.workspace_no_ai",
+    {
+      reason: ai.reason ?? null,
+    },
+  );
 }
 
 /**
@@ -1535,7 +1630,18 @@ export async function setAgentBrain(
   const { roleIds } = membership;
   if (access.scope === "mine") return setPersonalBrain(deps, userId, orgId, access.agent, input);
   const rightHand = isRightHand(access.agent);
-  const agent = await settingsAgent(deps.db, access.agent, userId, input.account);
+  const asked = isBrainKind(input.brain) ? input.brain : brainOf(access.agent.brain);
+  // Moved there only once the save's checks pass (`homeOnAccount` below); until then it is read as if it were there.
+  const home =
+    !rightHand && !access.agent.machineId && typeof input.account === "string" && input.account
+      ? await accountHome(deps.db, orgId, input.account, asked)
+      : null;
+  const agent = await settingsAgent(
+    deps.db,
+    home ? { ...access.agent, machineId: home.id } : access.agent,
+    userId,
+    input.account,
+  );
   const from = brainOf(agent.brain);
   if (input.brain !== undefined && !isBrainKind(input.brain)) {
     throw new ValidationError("Choose model, claude_code, codex or cursor", "brain.invalid");
@@ -1633,6 +1739,7 @@ export async function setAgentBrain(
       : (changed && isComputerBrain(brain)) || newPlan
         ? false
         : agent.planForOthers;
+  if (home) await homeOnAccount(deps, userId, orgId, agentId, home);
   // Choosing a model its plan refused for this key (switched off there) asks the plan again: the next turn tries it.
   const picked = typeof input.model === "string" ? planModelById(input.model) : undefined;
   if (account && picked) {
@@ -1826,6 +1933,52 @@ export async function setAgentBrain(
       ? await brainAccounts(deps.db, userId, orgId, shown, shownMachine, admin, roleIds)
       : accounts;
   return view(shown, shownMachine, machines, fresh, userId, roleIds, admin);
+}
+
+/** The computer a plan's account of the brain asked lives on; null for an account of another brain, or none. */
+async function accountHome(db: Database, orgId: string, accountId: string, brain: BrainKind) {
+  const { machineAccounts, machines } = schema;
+  const [home] = await db
+    .select({ id: machines.id, kind: machines.kind, accountKind: machineAccounts.kind })
+    .from(machineAccounts)
+    .innerJoin(machines, eq(machines.id, machineAccounts.machineId))
+    .where(and(eq(machineAccounts.orgId, orgId), eq(machineAccounts.id, accountId)));
+  return home && home.accountKind === brain ? { id: home.id, kind: home.kind } : null;
+}
+
+/**
+ * An agent with no computer given a plan's account: a plan's panel signs it in on a computer the person may give the
+ * agent (`withHomeComputer` in the apps), and the agent moves there. On one of the workspace's own computers (host,
+ * managed) the workspace's other agents with none that the person may move there go too, as when the server's own
+ * computer joins (`joined` in host-computer.ts); a person's own connected computer homes only the agent they chose.
+ */
+async function homeOnAccount(
+  deps: BrainDeps,
+  userId: string,
+  orgId: string,
+  agentId: string,
+  home: { id: string; kind: string },
+) {
+  await setAgentComputerTarget(deps, userId, orgId, agentId, home.id, { wakeWaits: false });
+  if (home.kind !== "host" && home.kind !== "managed") return;
+  const { agents } = schema;
+  const others = await deps.db
+    .select({ id: agents.id })
+    .from(agents)
+    .where(
+      and(
+        eq(agents.orgId, orgId),
+        isNull(agents.machineId),
+        isNull(agents.archivedAt),
+        isNull(agents.builtin),
+        ne(agents.id, agentId),
+      ),
+    );
+  for (const other of others) {
+    await setAgentComputerTarget(deps, userId, orgId, other.id, home.id).catch((error: unknown) => {
+      if (!(error instanceof ForbiddenError)) throw error;
+    });
+  }
 }
 
 /**
@@ -2231,7 +2384,9 @@ export function brainModelLabel(
   const value = kind === "claude_code" && !isAutoModel(stored) ? claudeCodeModel(undefined, stored) : stored;
   // By the name its computer's CLI gives it (`withListed`); a full id by its alias's name while the alias runs it.
   const options = brainModelOptions(kind, machine, value);
-  return (options.find((o) => o.value === value) ?? options.find((o) => o.modelId === value))?.label ?? value;
+  const option = options.find((o) => o.value === value) ?? options.find((o) => o.modelId === value);
+  // A full id its computer doesn't list (a model pinned on an older CLI) by the catalog's name.
+  return option?.label ?? modelLabelOf(value);
 }
 
 /**

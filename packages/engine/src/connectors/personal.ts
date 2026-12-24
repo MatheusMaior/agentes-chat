@@ -8,8 +8,9 @@ import { ForbiddenError, NotFoundError } from "../errors";
 import { can, type Membership, requirePermission } from "../organizations";
 import { ownerApprovers, personalUseCheck } from "../personal-use";
 import { ALL_TOOLS, grantedScopeKeys, grantKey, isAllowed, listAgentScopes, toolAccess } from "../tools/scopes";
-import type { ToolContext, ToolDefinition } from "../tools/types";
+import type { ListedFor, ToolContext, ToolDefinition } from "../tools/types";
 import { isOwnGitAccount } from "./own-github";
+import { activeService } from "./transport";
 
 const { connectorConnections } = schema;
 type ConnectorConnection = typeof connectorConnections.$inferSelect;
@@ -102,13 +103,7 @@ export async function connectionFor(db: Database, actorId: string, orgId: string
   const [c] = await db
     .select()
     .from(connectorConnections)
-    .where(
-      and(
-        eq(connectorConnections.id, id),
-        eq(connectorConnections.orgId, orgId),
-        isNull(connectorConnections.revokedAt),
-      ),
-    );
+    .where(and(eq(connectorConnections.id, id), activeService(orgId)));
   if (!c) throw new NotFoundError("Connection not found");
   if (mayConnection(c, actorId, membership, act)) return c;
   if (othersPersonal(c, actorId) && !(act === "remove" && can(membership, "manage_connectors")))
@@ -124,9 +119,9 @@ export async function connectionFor(db: Database, actorId: string, orgId: string
  * person is behind the run (`personalUseCheck` with `ownerOnly`): anyone else, or nobody, gets nothing of it. The
  * person and grants are read only when a personal connection is among them, so the usual run pays nothing.
  */
-export async function usableConnections(ctx: ToolContext, connections: ConnectorConnection[]) {
+export async function usableConnections(ctx: ToolContext, connections: ConnectorConnection[], run?: ListedFor) {
   if (!connections.some((c) => c.ownerUserId)) return { connections, ownGrants: null };
-  const authority = ctx.runId ? await runAuthorityById(ctx.db, ctx.orgId, ctx.runId) : null;
+  const authority = await (run?.authority ?? (ctx.runId ? runAuthorityById(ctx.db, ctx.orgId, ctx.runId) : null));
   const [check, keys] = await Promise.all([
     personalUseCheck(ctx, authority, { ownerOnly: true }),
     grantedScopeKeys(ctx.db, ctx.orgId, ctx.agentId),
@@ -181,13 +176,7 @@ export async function takeConnectionOffAgent(
   const [c] = await db
     .select()
     .from(connectorConnections)
-    .where(
-      and(
-        eq(connectorConnections.id, connectionId),
-        eq(connectorConnections.orgId, orgId),
-        isNull(connectorConnections.revokedAt),
-      ),
-    );
+    .where(and(eq(connectorConnections.id, connectionId), activeService(orgId)));
   const agent = await getAgent(db, orgId, agentId);
   if (!agent) throw new NotFoundError("Agent not found");
   const may = c && (c.ownerUserId === actorId || seesOthersOnAgent(membership, agent, actorId));

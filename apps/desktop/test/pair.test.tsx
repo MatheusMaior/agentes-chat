@@ -196,7 +196,7 @@ describe("pairing from the app", () => {
     expect(nextOffer(list, signedOut, { loaded: false, homes: [] }, [])).toBeNull();
   });
 
-  test("Get this Mac ready: what agents get here in four rows, each one's meaning behind its ⓘ, no switch and no checkbox; it pairs, opens at login and goes on to Prepare", () => {
+  test("Get this Mac ready: what agents get here in five rows, each one's meaning behind its ⓘ, no switch and no checkbox; it pairs, opens at login and goes on to Prepare", () => {
     const target: PairTarget = { server: FAKE_SERVER, orgId: "o-norte", name: "Estúdio Norte", logo: null };
     return mount({ screen: "pairOffer", target }, layer, async (el, host, store) => {
       await until(() => el.querySelector("h1")?.textContent === "Get this Mac ready for Estúdio Norte's agents?");
@@ -209,11 +209,12 @@ describe("pairing from the app", () => {
       expect(el.querySelector(".dk-sh__lead")?.textContent).toBe(
         "Only if you want this Mac to do agents' work too. With Not now you still use Estúdio\u00a0Norte here as usual.",
       );
-      // The four rows, the coding tools found here by name (behind the ⓘ, still read by screen readers).
+      // The five rows, the coding tools found here by name (behind the ⓘ, still read by screen readers).
       await until(() => el.textContent?.includes("Claude Code and Codex, already here."));
       const lines = [...el.querySelectorAll(".dk-sh__rows > .dk-crow")];
       expect(lines.map((row) => row.textContent)).toEqual([
-        "The agents' own browserWithout your logins and passwords.",
+        "The agents' own browserWithout your logins and passwords. Connect your own Chrome in Devices for them to use when you ask.",
+        "Your apps, when no browser canAgents use them through the system's accessibility, never your mouse or keyboard.",
         "Commands and coding toolsClaude Code and Codex, already here. They run as your user.",
         "Your folders only with your OKEach request shows in the chat and in the menu bar.",
         "Opens by itself when the Mac startsSo agents come back without you having to remember.",
@@ -248,7 +249,7 @@ describe("pairing from the app", () => {
         const tools = norte()?.access?.tools;
         return tools?.claude === true && tools.codex === false && tools.commands === true && tools.browser === false;
       });
-      await until(() => el.querySelector("h1")?.textContent === "macOS asks three things, once");
+      await until(() => el.querySelector("h1")?.textContent === "macOS asks four things, once");
     });
   });
 
@@ -304,10 +305,10 @@ describe("pairing from the app", () => {
     );
   });
 
-  test("Prepare: three rows between hairlines, read live; notifications and Screen Recording asked once, then System Settings with the wait under the row", () =>
+  test("Prepare: four rows between hairlines, read live; notifications and Screen Recording asked once, then System Settings with the wait under the row", () =>
     mount(SETTINGS, layer, async (el, host) => {
       await act(async () => host.showLayer({ screen: "prepare", org: "Estúdio Norte", server: FAKE_SERVER }));
-      await until(() => el.querySelector("h1")?.textContent === "macOS asks three things, once");
+      await until(() => el.querySelector("h1")?.textContent === "macOS asks four things, once");
       expect(el.querySelector(".dk-sh__step")?.textContent).toBe("This Mac · 2 of 2");
       expect(el.querySelector(".dk-sh__lead")).toBeNull();
       // Kept from the start: macOS quitting the app now brings it back here.
@@ -318,11 +319,12 @@ describe("pairing from the app", () => {
       await until(() => end("Screen Recording") === "Allow");
       // Rows, not a card in the card; Local Network is asked only when an Android phone pairs over Wi-Fi.
       expect(el.querySelector(".dk-sh .dk-card")).toBeNull();
-      expect(el.querySelectorAll(".dk-sh__rows > .dk-crow").length).toBe(3);
+      expect(el.querySelectorAll(".dk-sh__rows > .dk-crow").length).toBe(4);
       expect([...el.querySelectorAll(".dk-crow__title")].map((n) => n.textContent)).toEqual([
         "Notifications",
         "Screen Recording",
         "Full Disk Access",
+        "Accessibility",
       ]);
       // Why each is asked, behind its ⓘ: no line under the names.
       expect(el.querySelector(".dk-crow__text small")).toBeNull();
@@ -330,6 +332,7 @@ describe("pairing from the app", () => {
         "About Notifications",
         "About Screen Recording",
         "About Full Disk Access",
+        "About Accessibility",
       ]);
       expect(end("Notifications")).toBe("Allow");
       expect(end("Full Disk Access")).toBe("Allow");
@@ -337,7 +340,7 @@ describe("pairing from the app", () => {
       expect(el.querySelector(".dk-sh__help")).toBeNull();
       expect(button(el, "Do it later")).toBeTruthy();
       // The rows' glyphs in the sheets' picture column, no tile; each Allow bordered: Continue is the one primary.
-      expect(el.querySelectorAll(".dk-sh__rows > .dk-crow > .dk-sh__icon").length).toBe(3);
+      expect(el.querySelectorAll(".dk-sh__rows > .dk-crow > .dk-sh__icon").length).toBe(4);
       expect(el.querySelector(".dk-sh .dk-logo")).toBeNull();
       expect([...el.querySelectorAll(".dk-sh .ac-btn--primary")].map((b) => b.textContent)).toEqual(["Continue"]);
 
@@ -375,6 +378,14 @@ describe("pairing from the app", () => {
       host.mac.screen = true;
       await until(() => end("Screen Recording") === "On", 8000);
       expect(el.querySelector(".dk-sh__wait")).toBeNull();
+      // Accessibility: its pane, and the wait under it with no Quit & Reopen (it applies at once).
+      await act(async () => button(rowOf(el, "Accessibility"), "Allow")?.click());
+      expect(host.mac.panes).toEqual(["screen", "disk", "accessibility"]);
+      await until(() => waits("Accessibility") !== null);
+      expect(waits("Accessibility")).toBe("In the System Settings that opened, turn on agentes.chat in the list.");
+      host.mac.accessibility = true;
+      await act(async () => window.dispatchEvent(new Event("focus")));
+      await until(() => end("Accessibility") === "On");
       // All on: Continue alone.
       expect(button(el, "Do it later")).toBeUndefined();
       expect(host.mac.networkAsks).toBe(0);
@@ -419,7 +430,7 @@ describe("pairing from the app", () => {
       { screen: "prepare", org: "Estúdio Norte", server: FAKE_SERVER, resumed: true },
       layer,
       async (el, host) => {
-        await until(() => el.querySelector("h1")?.textContent === "macOS asks three things, once");
+        await until(() => el.querySelector("h1")?.textContent === "macOS asks four things, once");
         const end = (title: string) => rowOf(el, title)?.querySelector(".dk-crow__end")?.textContent;
         await until(() => end("Screen Recording") === "On");
         expect(rowOf(el, "Screen Recording")?.querySelector(".dk-sh__on")).toBeTruthy();
@@ -496,13 +507,24 @@ describe("pairing from the app", () => {
       { macReady: true },
     ));
 
+  test("a pair link to a workspace this Mac works for already: said at once, and no second computer is made", () =>
+    mount({ screen: "pairLink", server: FAKE_SERVER, code: FAKE_LINKS.here }, layer, async (el, host, store) => {
+      await until(() => el.querySelector("h1")?.textContent === "This Mac is already connected to Acme");
+      expect(el.querySelector(".dk-sh__lead")?.textContent).toBe("Its agents can work on this Mac now.");
+      expect(button(el, "Connect")).toBeUndefined();
+      const homes = store.getSnapshot().homes.length;
+      await act(async () => button(el, "Close")?.click());
+      expect(host.layer.route).toBeNull();
+      expect(store.getSnapshot().homes).toHaveLength(homes);
+    }));
+
   test("a pair link on a Mac with a permission off: once it's in, Prepare follows as its own route", () =>
     mount({ screen: "pairLink", server: FAKE_SERVER, code: FAKE_LINKS.live }, layer, async (el, host) => {
       await until(() => button(el, "Connect"));
       await act(async () => button(el, "Connect")?.click());
       await until(() => host.layer.route?.screen === "prepare");
       expect(host.layer.route).toEqual({ screen: "prepare", org: "Estúdio Norte", server: FAKE_SERVER });
-      await until(() => el.querySelector("h1")?.textContent === "macOS asks three things, once");
+      await until(() => el.querySelector("h1")?.textContent === "macOS asks four things, once");
     }));
 
   test("a pair link cancelled while waiting: the runner stops asking and nothing joins", () =>

@@ -116,8 +116,16 @@ export interface OpenedMessages {
   open: (id: string) => void;
   /** The newest message, the reader's answer (`answerIds`) and the ones that mention them: whole however long. */
   answer: (id: string) => boolean;
+  /**
+   * A press opens (or closes) something long in a row, starting where it was pressed. The list, at its end, would push
+   * the row up as it grows, its start off the screen: it stops following, so the row grows down.
+   */
+  grows: (open: boolean) => void;
 }
 export const OpenedMessagesContext = createContext<OpenedMessages | null>(null);
+
+/** `grows` of the conversation this is drawn in; nothing to tell outside one. */
+export const useRowGrows = () => useContext(OpenedMessagesContext)?.grows;
 
 /** The message whose "See more" was just tapped: its words take the screen reader's focus once they show open. */
 let focusOnOpen: string | null = null;
@@ -135,6 +143,8 @@ export function ClippedMessage({
   ink,
   lead,
   onEnd,
+  stamp,
+  lift = 0,
   children,
 }: {
   /** Where the words end in what holds them (their top plus their height), after each layout (`useBubbleCap`). */
@@ -146,6 +156,13 @@ export function ClippedMessage({
   ink?: string | undefined;
   /** The words folded to their start, shown until "Ver mais". */
   lead?: ReactNode;
+  /**
+   * The bubble's time and receipt, at its end after the words: on their last line (`lift`, that line's height, when
+   * the words keep its room there: `MessageText`'s `stamp`), else on a line of its own, beside "Ver mais" when folded.
+   * `spoken`: whether a screen reader should read its time, false where the words' room already says it.
+   */
+  stamp?: (spoken: boolean) => ReactNode;
+  lift?: number;
   children: ReactNode;
 }) {
   const { t, language } = useRowEnv();
@@ -222,22 +239,27 @@ export function ClippedMessage({
         ))}
       </View>
       {foldable && !open ? (
-        // A 20-point line: 12 of slop around it gives the 44-point target.
-        <Pressable
-          accessibilityRole="button"
-          hitSlop={12}
-          onPress={() => {
-            focusOnOpen = id;
-            setTapped(true);
-            screen?.open(id);
-          }}
-          style={({ pressed }) => [styles.more, shows !== null && styles.overFade, pressed && styles.pressed]}
-        >
-          <Text variant="label" tone="ink2" style={ink ? { color: ink } : undefined}>
-            {t("channel.long.more")}
-          </Text>
-          <Icon name="chev" size={14} color={ink ?? colors.ink2} />
-        </Pressable>
+        <View style={stamp ? styles.moreRow : undefined}>
+          {/* A 20-point line: 12 of slop around it gives the 44-point target. */}
+          <Pressable
+            accessibilityRole="button"
+            hitSlop={12}
+            onPress={() => {
+              focusOnOpen = id;
+              setTapped(true);
+              screen?.open(id);
+            }}
+            style={({ pressed }) => [styles.more, shows !== null && styles.overFade, pressed && styles.pressed]}
+          >
+            <Text variant="label" tone="ink2" style={ink ? { color: ink } : undefined}>
+              {t("channel.long.more")}
+            </Text>
+            <Icon name="chev" size={14} color={ink ?? colors.ink2} />
+          </Pressable>
+          {stamp?.(lead != null || !lift)}
+        </View>
+      ) : stamp ? (
+        <View style={lift ? [styles.lift, { height: lift, marginTop: -lift }] : undefined}>{stamp(!lift)}</View>
       ) : null}
     </View>
   );
@@ -249,5 +271,7 @@ const styles = StyleSheet.create({
   fade: { position: "absolute", left: 0, right: 0, bottom: 0, height: FADE },
   more: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 4, marginTop: 4 },
   overFade: { marginTop: -CLEAR },
+  lift: { justifyContent: "flex-end" },
+  moreRow: { flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between", gap: 8 },
   pressed: { opacity: 0.6 },
 });

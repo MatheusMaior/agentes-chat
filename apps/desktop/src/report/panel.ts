@@ -30,6 +30,17 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, te
   return node;
 }
 
+/** The panel's words in a React window: the raw templates (the panel fills them in), English under what's missing. */
+export function reportWords(i18n: {
+  language: string;
+  getResource(lng: string, ns: string, key: string): unknown;
+}): DesktopTranslations["report"] {
+  return {
+    ...(i18n.getResource("en", "translation", "desktop.report") as DesktopTranslations["report"]),
+    ...(i18n.getResource(i18n.language, "translation", "desktop.report") as Partial<DesktopTranslations["report"]>),
+  };
+}
+
 /** Builds the panel into `host` (emptied first). Returns a function that removes it. */
 export function mountReportPanel(
   host: HTMLElement,

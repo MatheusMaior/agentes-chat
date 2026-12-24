@@ -13,7 +13,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { createPortal } from "react-dom";
-import { AgentWho } from "@/components/AgentAvatar";
+import { AgentWho, PersonWho } from "@/components/AgentAvatar";
 
 /**
  * Minimal toasts in the design language (glass, overlay shadow, icon + words, the tone's soft glow from the right).
@@ -36,14 +36,16 @@ export interface Toast {
 }
 
 /**
- * An agent named in a toast. Toasts draw outside the workspace (no directory there), so the caller hands its look.
+ * Who a toast names, an agent (its look) or a person (`person`, with their photo when they have one). Toasts draw outside
+ * the workspace (no directory there), so the caller hands the face.
  */
 export interface ToastWho {
   name: string;
   appearance?: AgentAppearance;
+  person?: { image?: string | null };
 }
 
-/** Words for a toast: plain, or naming an agent (`who`), drawn with its face before its name. */
+/** Words for a toast: plain, or naming someone (`who`), drawn with their face before their name. */
 export type ToastText = string | { text: string; who: ToastWho };
 
 export interface ToastAction {
@@ -235,7 +237,7 @@ export const toastLifts = (heights: readonly number[]) =>
   heights.map((_, i) => ({ y: heights.slice(i + 1).reduce((sum, h) => sum + h, 0), n: heights.length - 1 - i }));
 
 /**
- * A toast's words, a command or a setting in them as code; the agent it names with its face before the name
+ * A toast's words, a command or a setting in them as code; the agent or person it names with their face before the name
  * (`.ac-who`), as in the conversation.
  */
 function ToastWords({ toast }: { toast: Toast }) {
@@ -246,6 +248,8 @@ function ToastWords({ toast }: { toast: Toast }) {
       {splitAtNames(toast.text, [who.name]).map((part, i) =>
         typeof part === "string" ? (
           codeAndBold(part, `w${i}`)
+        ) : who.person ? (
+          <PersonWho key="who" name={who.name} image={who.person.image} />
         ) : (
           <AgentWho key="who" name={who.name} appearance={who.appearance} />
         ),

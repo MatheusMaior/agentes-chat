@@ -1,6 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { and, eq, schema } from "@agenteschat/db";
-import { APP_TOOL_NAMES, AREA_READ_TOOL_NAMES, areaToolNames, openWaits, sha256 } from "@agenteschat/engine";
+import {
+  APP_TOOL_NAMES,
+  AREA_READ_TOOL_NAMES,
+  areaToolNames,
+  insertMessage,
+  openWaits,
+  sha256,
+} from "@agenteschat/engine";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { callTool, connectApp, mcp, token } from "./ai-apps";
@@ -284,7 +291,28 @@ describe("protocol", () => {
     expect(res.status).toBe(429);
     expect(Number(res.headers.get("retry-after"))).toBeGreaterThan(0);
     expect(res.headers.get("www-authenticate")).toBeNull();
-    expect(((await res.json()) as { id: number; error: { code: number } }).error.code).toBe(-32013);
+    const error = ((await res.json()) as { error: { code: number; message: string; data: Record<string, unknown> } })
+      .error;
+    expect(error.code).toBe(-32013);
+    expect(error.message).toContain("at most 120 in 1 min");
+    expect(error.data).toMatchObject({ limit: 120, window_seconds: 60, resets_at: expect.any(String) });
+  });
+
+  test("the workspace's own limit per 10 minutes: past it 429 says so, and waits 10 minutes at most", async () => {
+    const { b, orgId } = await setup();
+    const app = await connectApp(t, b, orgId);
+    await t.db.update(schema.organizations).set({ limitMcpCallsPer10Min: 2 }).where(eq(schema.organizations.id, orgId));
+    const list = () => mcp(t, app.access, { jsonrpc: "2.0", id: 9, method: "tools/list" });
+    expect((await list()).status).toBe(200);
+    expect((await list()).status).toBe(200);
+    const res = await list();
+    expect(res.status).toBe(429);
+    const retry = Number(res.headers.get("retry-after"));
+    expect(retry).toBeGreaterThan(0);
+    expect(retry).toBeLessThanOrEqual(600);
+    const error = ((await res.json()) as { error: { message: string; data: Record<string, unknown> } }).error;
+    expect(error.message).toContain("at most 2 in 10 min");
+    expect(error.data).toMatchObject({ retry_after: retry, limit: 2, window_seconds: 600 });
   });
 
   test("CORS on /mcp: any origin, Authorization allowed, x-agentes-client not", async () => {
@@ -388,7 +416,7 @@ describe("tools", () => {
   });
 
   test("in a channel the agent is mentioned; read_conversation reads the task's conversation", async () => {
-    const { b, orgId, channelId } = await setup();
+    const { b, orgId, channelId, ownerId } = await setup();
     const app = await connectApp(t, b, orgId);
     const sent = (
       await callTool(t, app.access, "send_to_agent", {
@@ -401,9 +429,18 @@ describe("tools", () => {
     const [message] = await t.db.select().from(schema.messages).where(eq(schema.messages.id, sent.task_id));
     expect(message?.body).toBe("@dev summarize the week");
     await t.drain();
-    const read = (await callTool(t, app.access, "read_conversation", { task_id: sent.task_id })).structuredContent as {
-      messages: { author: { kind: string; name: string }; untrusted_text: string; via?: string }[];
+    type Read = {
+      messages: {
+        id: string;
+        author: { kind: string; name: string };
+        untrusted_text: string;
+        via?: string;
+        reply_count?: number;
+        last_reply_at?: string;
+      }[];
     };
+    const read = (await callTool(t, app.access, "read_conversation", { task_id: sent.task_id }))
+      .structuredContent as Read;
     expect(read.messages.map((m) => [m.author.kind, m.untrusted_text])).toContainEqual([
       "person",
       "@dev summarize the week",
@@ -412,6 +449,22 @@ describe("tools", () => {
     expect(
       read.messages.some((m) => m.author.kind === "agent" && m.untrusted_text === "Here is the launch copy."),
     ).toBe(true);
+    // A reply in the task message's thread: a read of the whole channel says how many replies it has, and when the last
+    // came.
+    const reply = await insertMessage(t.db, {
+      orgId,
+      channelId,
+      threadId: sent.task_id,
+      author: { type: "person", userId: ownerId },
+      body: "and the numbers?",
+    });
+    const channel = (await callTool(t, app.access, "read_conversation", { channel_id: channelId }))
+      .structuredContent as Read;
+    expect(channel.messages.find((m) => m.id === sent.task_id)).toMatchObject({
+      reply_count: 1,
+      last_reply_at: reply.createdAt.toISOString(),
+    });
+    expect(channel.messages.filter((m) => m.reply_count !== undefined)).toHaveLength(1);
     const both = await callTool(t, app.access, "read_conversation", { task_id: sent.task_id, channel_id: channelId });
     expect(both.isError).toBe(true);
   });
@@ -577,9 +630,10 @@ describe("tools", () => {
     const { b, orgId, ownerId } = await setup();
     const app = await connectApp(t, b, orgId);
     for (let i = 0; i < 20; i++)
-      await t.adapters.rateLimiter.consume(`mcp:send:0:${ownerId}:${orgId}`, { limit: 20, windowMs: 60_000 });
+      await t.adapters.rateLimiter.consume(`mcp:send:${ownerId}:${orgId}:60000`, { limit: 20, windowMs: 60_000 });
     const res = await callTool(t, app.access, "send_to_agent", { agent: "dev", message: "x", wait_seconds: 0 });
     expect(res.isError).toBe(true);
+    expect(res.content[0]?.text).toContain("at most 20 in 1 min");
     expect(res.content[0]?.text).toContain("retry_after");
   });
 

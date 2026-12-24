@@ -1,4 +1,4 @@
-import { EmptyState, scrollMotion } from "@agenteschat/ui";
+import { EmptyState, scrollMotion, watchNear } from "@agenteschat/ui";
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from "pdfjs-dist";
 import { type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -179,15 +179,7 @@ function PdfPage({
   }, [doc, n, near, page]);
 
   // Near the screen (a screen's height or so around it): drawn; far: its pixels let go.
-  useEffect(() => {
-    const el = box.current;
-    if (!el || typeof IntersectionObserver === "undefined") return setNear(true);
-    const io = new IntersectionObserver((entries) => setNear(entries.some((e) => e.isIntersecting)), {
-      rootMargin: "1200px 0px",
-    });
-    io.observe(el);
-    return () => io.disconnect();
-  }, []);
+  useEffect(() => (box.current ? watchNear(box.current, setNear, 1200) : undefined), []);
 
   const base = page?.getViewport({ scale: 1 });
   const baseW = base?.width ?? 0;

@@ -15,13 +15,15 @@ import {
 } from "@agenteschat/client/lib/blocks";
 import { formatTime } from "@agenteschat/client/lib/format";
 import { PAGE_SANDBOX } from "@agenteschat/client/lib/isolated-page";
-import { BoundedMap, Button, MenuItem, MoreMenu, Spinner } from "@agenteschat/ui";
+import { BoundedMap, Button, MenuItem, MoreMenu, Spinner, watchNear } from "@agenteschat/ui";
 import { chartRamp } from "@agenteschat/ui/sky/chart";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { usePageUrl } from "@/components/artifacts/HtmlFrame";
 import { useArtifactViewer } from "@/components/artifacts/viewer-context";
+import { useChannelActions } from "@/components/channel-actions";
 import { useOrg } from "@/components/org-context";
+import { QUOTE_FILE } from "@/components/QuoteSelection";
 import { CardSky, colorOf } from "@/components/Sky";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useReveal } from "@/hooks/useReveal";
@@ -63,20 +65,6 @@ function loadFontFace() {
     )
     .catch(() => "");
   return fontFace;
-}
-
-/** Close to the viewport, with room to spare: a long conversation keeps only the frames near what is on screen. */
-function useNearScreen<T extends HTMLElement>() {
-  const ref = useRef<T>(null);
-  const [near, setNear] = useState(typeof IntersectionObserver !== "function");
-  useEffect(() => {
-    const el = ref.current;
-    if (!el || typeof IntersectionObserver !== "function") return;
-    const seen = new IntersectionObserver(([e]) => setNear(e?.isIntersecting ?? true), { rootMargin: "600px 0px" });
-    seen.observe(el);
-    return () => seen.disconnect();
-  }, []);
-  return { ref, near };
 }
 
 /** The sandboxed frame: the page, how tall it says it is, what it proposes. */
@@ -215,7 +203,11 @@ export function LiveBlock({
   const dir = useDirectory(org.id);
   const agent = dir.anyAgent(agentId);
   const blockKey = `${id}@${version}`;
-  const { ref, near } = useNearScreen<HTMLDivElement>();
+  // Near what is on screen: a long conversation keeps only the frames near it. The box comes only once the person runs
+  // the page, after the first effect.
+  const [box, ref] = useState<HTMLDivElement | null>(null);
+  const [near, setNear] = useState(false);
+  useEffect(() => (box ? watchNear(box, setNear) : undefined), [box]);
   const [draft, setDraft] = useState<Extract<BlockEvent, { type: "draft" }> | null>(null);
   const [broken, setBroken] = useState(false);
   const [sent, setSent] = useState(keptOf(blockKey).sent ?? null);
@@ -223,6 +215,7 @@ export function LiveBlock({
   const [open, setOpen] = useState(keptOf(blockKey).open ?? false);
   const shown = useRef<HTMLDivElement>(null);
   const reveal = useReveal(shown, open);
+  const actions = useChannelActions();
   const [run, setRun] = useState(big || (keptOf(blockKey).run ?? false));
   const changedAt = useRef(0);
   // Taller than the card: cut with a fade, "Ver mais" under it, which opens it whole for good.
@@ -275,6 +268,8 @@ export function LiveBlock({
         <Button
           size="sm"
           onClick={() => {
+            // The card grows down from here: a conversation at its end would push it up, its start off the screen.
+            actions?.letGo?.();
             keptOf(blockKey).run = true;
             setRun(true);
           }}
@@ -379,7 +374,7 @@ export function LiveBlockCard({ id, version }: { id: string; version?: number })
   const agentId = a.createdBy.id;
   const subtitle = a.inDrive ? t("blocks.inDrive") : a.content.subtitle;
   return (
-    <section className="live-block ac-msgcard" aria-label={a.title}>
+    <section className="live-block ac-msgcard" aria-label={a.title} {...{ [QUOTE_FILE]: a.id }}>
       <CardSky color={colorOf(dir.anyAgent(agentId))} />
       <header className="live-block__head ac-actline">
         <span className="live-block__titles">

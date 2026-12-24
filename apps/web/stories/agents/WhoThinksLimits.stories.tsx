@@ -106,12 +106,12 @@ export const AtLimitWaits: StoryObj = {
   tags: ["long-text"],
 };
 
-/** Add another account, before any limit: Claude's sign-in, for one more account after its own. */
+/** Add another account, before any limit: the one flow, on Claude's sign-in, for one more account after its own. */
 export const AddAnotherAccount: StoryObj = screen(agent, {
   prepare: onMac([work], { account: work.id }),
   play: async () => {
     await opened();
     await press("Add another account");
-    await dialogOpen(/Add a Claude account/);
+    await dialogOpen(/Your Claude plan/);
   },
 });

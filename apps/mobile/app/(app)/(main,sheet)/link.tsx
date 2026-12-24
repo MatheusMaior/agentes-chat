@@ -4,11 +4,13 @@ import { useCallback, useEffect, useRef } from "react";
 import { ActivityIndicator, View } from "react-native";
 import { openOwnPage } from "@/features/ai/parts";
 import { linkWorkspace, resolveLink } from "@/features/links/app-links";
+import { landsOnRoot } from "@/features/links/landing";
 import { takeLink } from "@/features/links/pending";
+import { somethingHeld } from "@/features/shared/hold-screen";
 import { useColors, useErrorToast } from "@/features/shared/hooks";
 import { serverUrl } from "@/lib/server";
 import { useOrg } from "@/providers/org";
-import { landOn } from "@/ui/navigation";
+import { closeToHome, goBack, landOn, leaveWorkspace, router } from "@/ui/navigation";
 
 /** How long a link waits for its workspace and its lookup before it gives up and says so: never a screen that waits forever. */
 const LINK_WAIT_MS = 10_000;
@@ -19,6 +21,9 @@ const LINK_WAIT_MS = 10_000;
  * one. Its bar's back leaves at any moment; a lookup that takes too long gives up as one that failed. A workspace they
  * aren't in opens the address on the website instead. One that can't open (a DM a workspace being deleted won't
  * start) lands on Conversas, saying why.
+ *
+ * Over a screen with something not saved (`somethingHeld`) it goes back before it leads anywhere: that screen asks
+ * with itself in front, and the person who stays is where they were, not on a link that waits.
  */
 export default function LinkRoute() {
   const p = useLocalSearchParams<{
@@ -50,9 +55,14 @@ export default function LinkRoute() {
   const land = useCallback((href: Href) => {
     if (settled.current) return;
     settled.current = true;
-    landOn(href);
+    if (!somethingHeld()) return landOn(href);
+    goBack();
+    if (landsOnRoot(href)) router.dismissTo(href);
+    else router.push(href);
   }, []);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `p` is what the effect reads one by one
   useEffect(() => {
+    if (settled.current) return;
     takeLink();
     if (foreign !== null) {
       if (foreign !== "/") openOwnPage(`${serverUrl()}${foreign}`);
@@ -60,7 +70,14 @@ export default function LinkRoute() {
       return;
     }
     if (wanted !== orgId) {
-      setOrgId(wanted);
+      if (!somethingHeld()) return setOrgId(wanted);
+      settled.current = true;
+      goBack();
+      leaveWorkspace(() => {
+        setOrgId(wanted);
+        closeToHome();
+        router.push({ pathname: "/link", params: p });
+      });
       return;
     }
     let alive = true;

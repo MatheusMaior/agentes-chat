@@ -408,6 +408,52 @@ describe("a change in the workspace that names all it does", () => {
     );
   });
 
+  test("a tap the server refuses says why on the card, in the reader's words; one already done ends as nothing to change", async () => {
+    const channelCard: WorkspaceActionCard = {
+      ...invite(),
+      params: {
+        action: "update_channel",
+        input: { channelId: "c-vendas", audienceRoleIds: ["r-vendas"] },
+        words: { channel: "vendas" },
+        needs: "manage_channels",
+        why: "Só o time de vendas lê o canal.",
+      },
+    };
+    const state = withLodiCard(seedState(), channelCard);
+    let tries = 0;
+    const api: ApiClient = {
+      ...createFakeApi(state),
+      actionCards: {
+        get: async (_orgId, messageId) => ({ messageId, channelId: DM, threadId: null, card: channelCard }),
+        decide: async () => {
+          tries++;
+          if (tries === 1)
+            throw new ApiError(400, "channel.roles_private", "Only a private channel is limited to roles");
+          return {
+            card: {
+              ...channelCard,
+              params: { ...channelCard.params, stale: true },
+              state: "dismissed",
+              decidedByUserId: "u-walter",
+              decidedAt: new Date().toISOString(),
+            },
+          };
+        },
+      },
+    };
+    await renderApp(`/org/${ORG_ID}/dm/agent/${LODI_ID}`, { api });
+    await settle(8);
+    await click(within(cardGroup()).getByRole("button", { name: "Aplicar" }));
+    expect(within(cardGroup()).getByRole("alert").textContent).toBe(
+      "Só um canal privado pode ser limitado a funções. Torne o canal privado primeiro.",
+    );
+    // Said once, on the card: no toast repeats it.
+    expect(document.querySelector(".ac-toast")).toBeNull();
+    await click(within(cardGroup()).getByRole("button", { name: "Aplicar" }));
+    expect(cardGroup().textContent).toContain("Já estava assim, nada a mudar");
+    expect(within(cardGroup()).queryByRole("alert")).toBeNull();
+  });
+
   test("removing an API key names the key and its provider, on a danger button", async () => {
     const state = withLodiCard(seedState(), removeKey);
     await goWith(state, removeKey);

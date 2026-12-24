@@ -10,7 +10,6 @@ import { renderApp, screen, settle } from "./render";
 type DesktopWindow = { __agentesDesktop?: unknown; __TAURI_INTERNALS__?: unknown };
 const win = () => window as unknown as DesktopWindow;
 const nav = () => document.getElementById("app-nav") as HTMLElement;
-const gear = () => nav().querySelector<HTMLElement>(".sidebar__foot .sidebar__voice-row > .sidebar__gear");
 
 afterEach(() => {
   cleanup();
@@ -18,17 +17,26 @@ afterEach(() => {
   delete win().__TAURI_INTERNALS__;
 });
 
-describe("Settings at the sidebar's foot, beside the person (ADR 0260, ADR 0265 §6)", () => {
-  test("in a browser: a gear after the person's name that opens the workspace's settings, none in the column", async () => {
+describe("Settings in a team's workspace: in my face's menu, no gear in the sidebar (ADR 0160 addendum of 2026-12-19)", () => {
+  /** My face's menu, opened from the keyboard (Radix menus open so here). */
+  const openMine = async () => {
     await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(seedState()) });
     await settle(8);
-    const tile = gear();
-    expect(tile?.tagName).toBe("A");
-    expect(tile?.getAttribute("aria-label")).toBe("Configurações");
-    expect(tile?.getAttribute("href")).toBe(`/org/${ORG_ID}/settings`);
-    // The voice panel's gear, as the person's card ends; the column keeps one only on the rail.
-    expect(tile?.closest(".sidebar__me")).not.toBeNull();
-    expect(nav().querySelector(".sidebar__col .sidebar__settings")).toBeNull();
+    const tile = screen().getByRole("button", { name: /^Conta: / });
+    tile.focus();
+    await act(async () => {
+      fireEvent.keyDown(tile, { key: "Enter" });
+      fireEvent.keyUp(tile, { key: "Enter" });
+    });
+    await settle(4);
+    return screen().getAllByRole("menu")[0] as HTMLElement;
+  };
+
+  test("in a browser: no gear in the column or the list; my menu's Configurações, and no computer's", async () => {
+    const menu = await openMine();
+    expect(nav().querySelector(".sidebar__gear, .sidebar__settings")).toBeNull();
+    expect(within(menu).getByRole("menuitem", { name: "Configurações" })).toBeTruthy();
+    expect(within(menu).queryByRole("menuitem", { name: /^Este / })).toBeNull();
   });
 
   const inTheApp = (local: boolean) => {
@@ -44,35 +52,27 @@ describe("Settings at the sidebar's foot, beside the person (ADR 0260, ADR 0265 
     };
     return asked;
   };
-  const openMenu = async () => {
-    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(seedState()) });
-    await settle(8);
-    const tile = gear();
-    expect(tile?.tagName).toBe("BUTTON");
-    await act(async () => fireEvent.click(tile as HTMLElement));
-    await settle(4);
-    return screen().getByRole("dialog", { name: "Configurações" });
-  };
 
-  test("in the desktop app: a menu with the workspace's settings and this Mac's, which the app opens", async () => {
+  test("in the desktop app: this Mac's settings under Configurações, which the app opens", async () => {
     const asked = inTheApp(false);
-    const menu = await openMenu();
-    const workspace = within(menu).getByRole("link", { name: /^Configurações de Acme/ });
-    expect(workspace.getAttribute("href")).toBe(`/org/${ORG_ID}/settings`);
-    expect(workspace.textContent).toContain("Pessoas, agentes, aplicativos e o plano.");
-    const mac = within(menu).getByRole("button", { name: /^Este Mac/ });
-    expect(mac.textContent).toContain("Pastas, ferramentas e o app.");
-    await act(async () => fireEvent.click(mac));
+    const menu = await openMine();
+    const items = within(menu)
+      .getAllByRole("menuitem")
+      .map((el) => el.textContent);
+    expect(items.slice(items.indexOf("Configurações"), items.indexOf("Configurações") + 2)).toEqual([
+      "Configurações",
+      "Este Mac",
+    ]);
+    await act(async () => fireEvent.click(within(menu).getByRole("menuitem", { name: "Este Mac" })));
     await settle(4);
     expect(asked).toContainEqual({ kind: "settings" });
-    expect(screen().queryByRole("dialog", { name: "Configurações" })).toBeNull();
   });
 
-  test("on the server the app runs on this Mac, the same row says This server", async () => {
+  test("on the server the app runs on this Mac, the same item says This server", async () => {
     inTheApp(true);
-    const menu = await openMenu();
-    expect(within(menu).getByRole("button", { name: /^Este servidor/ })).toBeTruthy();
-    expect(within(menu).queryByRole("button", { name: /^Este Mac/ })).toBeNull();
+    const menu = await openMine();
+    expect(within(menu).getByRole("menuitem", { name: "Este servidor" })).toBeTruthy();
+    expect(within(menu).queryByRole("menuitem", { name: "Este Mac" })).toBeNull();
   });
 });
 
@@ -105,18 +105,21 @@ describe("A personal workspace's search and settings (ADR 0159)", () => {
     expect(opened).toBe(1);
   });
 
-  test("Settings is a gear on a line of its own at the bottom, named in its tip; in a browser it opens the settings", async () => {
+  test("Help and the Settings gear on a line of their own at the bottom, named in their tips; in a browser the gear opens the settings", async () => {
     await open();
     const line = nav().querySelector<HTMLElement>(".sidebar__gearline");
-    // With no calls here, the gear alone on its line (calls put the microphone and the sound before it).
-    expect(line?.querySelectorAll("a, button")).toHaveLength(1);
+    // Out of a call, Help and the gear alone on their line (no microphone or sound).
+    expect([...(line?.querySelectorAll("a, button") ?? [])].map((el) => el.getAttribute("aria-label"))).toEqual([
+      "Ajuda",
+      "Configurações",
+    ]);
     const gear = line?.querySelector<HTMLElement>(".sidebar__gear") ?? null;
     expect(gear?.tagName).toBe("A");
     expect(gear?.getAttribute("aria-label")).toBe("Configurações");
     expect(gear?.getAttribute("title")).toBe("Configurações");
     expect(gear?.textContent).toBe("");
     expect(gear?.getAttribute("href")).toBe(`/org/${ORG_ID}/settings`);
-    // Under More; Send feedback is in the person's menu, not on this line.
+    // Under More; Send feedback is in Help's menu.
     expect(line?.previousElementSibling?.classList.contains("sidebar__end")).toBe(true);
     expect(within(nav()).queryByText("Configurações")).toBeNull();
     expect(within(nav()).queryByText("Enviar feedback")).toBeNull();

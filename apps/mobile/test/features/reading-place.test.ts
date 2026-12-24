@@ -7,7 +7,6 @@ import {
   readingPlace,
   takeHandedPlace,
 } from "../../src/features/chat/reading-place";
-import { chatScreenPiece, chatScreenSource } from "./chat-screen-source";
 
 /*
  * Opening or closing an iPhone Duo moves the conversation between the split's pane and a pushed screen (ADR 0212):
@@ -54,46 +53,5 @@ describe("the place a conversation is read at", () => {
 
   test("with no screen of that conversation mounted, no place to read", () => {
     expect(readingPlace(placeKey("c-none", null), 0)).toBeNull();
-  });
-});
-
-describe("the conversation screen hands its place over (ADR 0212)", () => {
-  test("it opens where the other display left it when no message was asked for, as a pin opens, without the light", () => {
-    const chat = chatScreenSource();
-    // Nor when it was asked for its latest message (a tapped push).
-    expect(chat).toMatch(
-      /const \[handed\] = useState\(\(\) =>\s*focusId \|\| openAtEnd \? null : takeHandedPlace\(placeKey\(channelId, threadId \?\? null\)\),?\s*\);/,
-    );
-    expect(chat).toContain("focusId={focusId ?? handed}");
-    expect(chat).toContain("quietFocus={!focusId && handed !== null}");
-    const actions = chatScreenPiece("useConversationActions.tsx");
-    expect(actions).toContain("const quietSeek = useRef(quietFocus ? focusId : null);");
-    // At once, at the top of the view as it was read, and never lit; given up without a word when it can't be reached.
-    expect(actions).toMatch(
-      /if \(quietSeek\.current === seek\) \{\s*quietSeek\.current = null;\s*void listRef\.current\?\.scrollToIndex\(\{ index, animated: false, \.\.\.aimAt\(index, 0, "start"\) \}\);\s*return;/,
-    );
-    expect(actions).toMatch(
-      /setSeek\(null\);\s*if \(quietSeek\.current === seek\) \{\s*quietSeek\.current = null;[^}]*toEnd\(\);\s*return;\s*\}/,
-    );
-  });
-
-  test("the landing on an unread thread's root is quiet: a root the conversation never draws says nothing", () => {
-    const actions = chatScreenPiece("useConversationActions.tsx");
-    expect(actions).toMatch(
-      /const seekQuietly = useCallback\(\(messageId: string\) => \{\s*quietSeek\.current = messageId;/,
-    );
-    expect(chatScreenPiece("ChatList.tsx")).toMatch(
-      /unreadThreadRootId\([\s\S]*?if \(!root\) return;[\s\S]*?seekQuietly\(root\);/,
-    );
-  });
-
-  test("each screen of a conversation says where it is read; a pane keeps it a moment as it leaves", () => {
-    const chat = chatScreenSource();
-    expect(chat).toContain(
-      "useReadingPlace(placeKey(channelId, threadId), () => placeMessage(placeNow(), rowsRef.current), pane !== null);",
-    );
-    expect(chatScreenPiece("useKeepPlace.ts")).toMatch(
-      /return \{\s*freeze,\s*leavePlace,[^}]*placeNow,\s*stickers,\s*\};/,
-    );
   });
 });

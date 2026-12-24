@@ -1,16 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { durations } from "@agenteschat/tokens";
 import { pullWhileSearching, rootOpacity, SEARCH_RISE, searchIn, searchLift, searchOut } from "../src/ui/search-swap";
 
 const APP = join(import.meta.dir, "..");
 const read = (path: string) => readFileSync(join(APP, path), "utf8");
-const files = (dir: string): string[] =>
-  readdirSync(dir).flatMap((name) => {
-    const path = join(dir, name);
-    return statSync(path).isDirectory() ? files(path) : /\.tsx?$/.test(name) ? [path] : [];
-  });
 
 describe("the search at a tab root's foot crossfades with the root's content, in the root's own list", () => {
   test("a list scrolled down goes to its top for the search, and the root's content stays where it was on the screen", () => {
@@ -58,41 +53,6 @@ describe("the search at a tab root's foot crossfades with the root's content, in
     expect(swap).toContain("transform: [{ translateY: searchShift.get() + searchLift(k.get(), rise) }],");
   });
 
-  test("it runs on the UI thread: the swap's values, the styles and the list's scroll change in one frame", () => {
-    const swap = read("src/ui/SearchSwap.tsx");
-    expect(swap).toContain(
-      "scheduleOnUI(swapSearch, active, scroll, top, restAt, rootAt, aside, rootShift, searchShift, move, k);",
-    );
-    const worklet = swap.slice(swap.indexOf("function swapSearch("), swap.indexOf("export interface SearchSwapProps"));
-    expect(worklet).toContain('"worklet";');
-    // Every swap counts, so going twice to the same place still goes.
-    expect(worklet.match(/move\.set\(\{ n: move\.get\(\)\.n \+ 1, to \}\);/g)).toHaveLength(2);
-    // The scroll is a reaction to the swap, run with the styles that read the same values: never a frame apart.
-    expect(swap).toContain("if (before !== null && to.n !== before.n) scrollTo(scroll, 0, to.to, false);");
-    // Where the list is comes from its layout, not from a scroll event that may never have come.
-    expect(swap).toContain("return frame && mark ? frame.pageY - mark.pageY : null;");
-    expect(swap).toContain("<Animated.View ref={top} collapsable={false} style={styles.top} />");
-    // The rules are worklets too.
-    expect(read("src/ui/search-swap.ts").match(/"worklet";/g)).toHaveLength(4);
-    // React Native measures a scroll against the content it has: the way back goes past the search's content.
-    expect(read("src/ui/LargeTitleScreen.tsx").match(/scrollToOverflowEnabled=\{slot !== null\}/g)).toHaveLength(2);
-  });
-
-  test("the root's content is never unmounted: set aside, it holds still, takes no touch and hides from VoiceOver", () => {
-    const swap = read("src/ui/SearchSwap.tsx");
-    expect(swap).toContain("<LivePause paused={active}>{children(rootY)}</LivePause>");
-    expect(swap).not.toMatch(/\{active \? null :/);
-    expect(swap).toContain('pointerEvents={active ? "none" : "auto"}');
-    expect(swap).toContain("accessibilityElementsHidden={active}");
-    expect(swap).toContain('importantForAccessibility={active ? "no-hide-descendants" : "auto"}');
-    // Set aside, it holds where the root was: its title and art don't move as the list goes to the search's top.
-    expect(swap).toContain("useDerivedValue(() => (aside.get() ? rootAt.get() - restAt.get() : live.get()))");
-    // The search's content leaves the tree once faded, as it last was (a close clears the words first).
-    expect(swap).toContain("if (gone && before === false) scheduleOnRN(hide);");
-    expect(swap).toContain("if (!latest.current) setShown(false);");
-    expect(swap).toContain("{active ? body : lastBody.current}");
-  });
-
   test("the list keeps its refresh control while the search is on, so neither content is remounted as it comes or goes", () => {
     // React Native's ScrollView on iOS renders `{refreshControl}{contentContainer}`, or `{contentContainer}` alone with
     // no refresh control: React matches the unkeyed content by its place, so it keeps its identity (the root's list,
@@ -117,73 +77,5 @@ describe("the search at a tab root's foot crossfades with the root's content, in
       expect(control.startsWith("pull ?")).toBe(true);
       expect(control).not.toMatch(/searching|slot|active/);
     }
-  });
-
-  test("both root screens hold the two contents in the list the bar follows; only the iPhone's toolbar hands a slot", () => {
-    const shell = read("src/ui/LargeTitleScreen.tsx");
-    const system = shell.slice(
-      shell.indexOf("function SystemTitleScreen("),
-      shell.indexOf("function DrawnTitleScreen("),
-    );
-    expect(system).toContain("<SearchSwap active={searching} body={slot.body} scroll={list} rest={-headerHeight}>");
-    expect(system).toMatch(/\{slot \? \([\s\S]*?\) : \(\s*content\(\)\s*\)\}/);
-    const drawn = shell.slice(shell.indexOf("function DrawnTitleScreen("));
-    expect(drawn).toContain(
-      "<SearchSwap active={searching} body={slot.body} scroll={scroll.ref} rest={-headerHeight} y={y}>",
-    );
-    expect(drawn).toMatch(/\{slot \? \([\s\S]*?\) : \(\s*root\(y\)\s*\)\}/);
-    // The large title drawn in the content follows the root's own scroll, held while it is set aside.
-    expect(drawn).toContain("<LargeTitleHead y={at}");
-    expect(drawn).toContain("<CoverParallax y={at}");
-    // The slot is the iPhone's toolbar's alone; Android, a wide window and iOS before 26 keep the root as it was.
-    expect(read("src/features/dock/SectionBar.tsx")).toContain(
-      "return useDocked() ? <Docked section={section}>{children}</Docked> : children;",
-    );
-    // Everything that reads the slot: the tab roots' screen; the Drive, whose own field gives way to the toolbar's; and
-    // the team past Chats' end, which stands on the toolbar's glass where the toolbar is.
-    const src = join(APP, "src");
-    const readers = files(src)
-      .filter((file) => readFileSync(file, "utf8").includes("useContext(SearchSlot)"))
-      .map((file) => relative(src, file))
-      .sort();
-    expect(readers).toEqual([
-      "features/chats/TeamPeek.tsx",
-      "features/drive/DriveScreen.tsx",
-      "ui/LargeTitleScreen.tsx",
-    ]);
-  });
-
-  test("the preview photographs the search open with its bar, and the list back where it was once the search is left", () => {
-    const tabs = read("app/preview/(dock)/(tabs)/_layout.tsx");
-    const steps = [
-      '{ name: "tb-chats-again", ms: 3600, run: () => router.navigate("/preview" as never) },',
-      '{ name: "tb-search", ms: 4200, run: () => stage.search?.focus() },',
-      '{ name: "tb-typed", ms: 4200, run: () => stage.search?.type("relatório de vendas") },',
-      '{ name: "tb-left", ms: 3600, run: () => stage.search?.cancel() },',
-      '{ name: "tb-chats-end", ms: 3600, run: () => stage.scroll?.current?.scrollToEnd({ animated: false }) },',
-      '{ name: "tb-search-end", ms: 4200, run: () => stage.search?.focus() },',
-      '{ name: "tb-left-end", ms: 3600, run: () => stage.search?.cancel() },',
-      '{ name: "tb-search-page", ms: 4200, run: () => router.navigate("/preview/search" as never) },',
-    ];
-    const at = steps.map((step) => tabs.indexOf(step));
-    expect(at.every((i) => i > 0)).toBe(true);
-    expect([...at].sort((a, b) => a - b)).toEqual(at);
-    // The preview leaves the search by the close's own action, on the app's own screens.
-    expect(read("src/features/dock/SectionBar.tsx")).toContain("cancel: end,");
-    const screens = read("src/features/preview/PreviewScreens.tsx");
-    expect(screens).toContain(
-      'return stage.v === "toolbar" ? <SectionRoot section={section}>{screen}</SectionRoot> : screen;',
-    );
-    // Its lists are built as the app's roots' are, so a swap that remounted the root's content in the app would do so
-    // in the pictures too: each has a pull (the refresh control beside the content), and the lead is Conversas, with
-    // its sky behind the bar and the place under its title.
-    expect(screens).toContain("const pull = usePullRefresh(NOTHING_TO_READ);");
-    expect(screens).toMatch(/<LargeTitleScreen\s+title=\{title\}\s+pull=\{pull\}/);
-    expect(screens).toContain("backdrop: <GreetingSky />,");
-    expect(screens).toContain("below: <Greeting />,");
-    const chats = read("src/features/chats/ChatsScreen.tsx");
-    expect(chats).toContain("backdrop={empty || failed ? undefined : <GreetingSky />}");
-    expect(chats).toContain("below={empty || failed ? undefined : <Greeting after={ask} />}");
-    expect(chats).toContain("pull={pull}");
   });
 });

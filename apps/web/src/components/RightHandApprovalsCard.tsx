@@ -132,6 +132,7 @@ function RoutineGroup({
                   <span className="rq__wt">
                     <b>{row.count > 1 ? `${row.title} × ${row.count}` : row.title}</b>
                     {under && <small>{inlineWords(under, "dg")}</small>}
+                    {row.why && <span className="rq__why rq__why--whole">{inlineWords(row.why, "dg-w")}</span>}
                   </span>
                 </div>
               </li>

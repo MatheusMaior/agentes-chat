@@ -1,5 +1,5 @@
 import type { TFunction } from "i18next";
-import type { AgentGroup, AgentSetup, AgentSetupResult } from "../api/types";
+import type { AccountReleaseResult, AgentGroup, AgentSetup, AgentSetupResult } from "../api/types";
 import { groupOf } from "./agent-groups";
 import type { AgentOwnerLike } from "./agent-owner";
 
@@ -83,8 +83,8 @@ export function sectorToStart(groups: readonly AgentGroup[], agentIds: readonly 
   return shared.size === 1 && only ? only : (groups[0]?.id ?? none);
 }
 
-/** The agents a "Mudar IA" changed (its AI, or only its Autonomia), each with the setup that puts it back. */
-export const setupsBefore = (results: readonly AgentSetupResult[]): SetupChange[] =>
+/** The agents a "Mudar IA" changed (its AI, or only its Autonomia) or an account let go, each with the setup back. */
+export const setupsBefore = (results: readonly (AgentSetupResult | AccountReleaseResult)[]): SetupChange[] =>
   results.flatMap((r) => (r.before ? [{ agentId: r.agentId, setup: r.before }] : []));
 
 /** Agents that go back to the same setup, in one call each. */

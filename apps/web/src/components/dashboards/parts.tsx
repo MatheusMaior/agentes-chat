@@ -23,7 +23,6 @@ import {
   HintLine,
   Icon,
   type IconName,
-  InfoHint,
   type LineFact,
   Menu,
   MenuCheckboxItem,
@@ -76,13 +75,10 @@ export function roleNames(roles: readonly OrgRole[], ids: readonly string[]): st
  * Who sees a board, as one icon beside its title (a globe for the whole workspace, a lock for you alone, people for
  * roles): its hint names them, then who made it, how many widgets it holds and when it changed.
  */
-export function BoardInfo({
-  board,
-  widgets,
-}: {
-  board: Pick<DashboardSummary, "audience" | "roleIds" | "owner" | "mine" | "updatedAt">;
-  widgets: number;
-}) {
+export function useBoardInfo(
+  board: Pick<DashboardSummary, "audience" | "roleIds" | "owner" | "mine" | "updatedAt">,
+  widgets: number,
+) {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
   const now = useNow(60_000);
@@ -101,17 +97,19 @@ export function BoardInfo({
     t("dashboards.meta.widgets", { count: widgets }),
     t("dashboards.meta.updated", { when: relativeTime(t, i18n.language, board.updatedAt, new Date(now)) }),
   ].filter((l): l is string => Boolean(l));
-  return (
-    <span className="db-meta">
-      <InfoHint icon={AUDIENCE_ICON[audience]} name={t("dashboards.audience.label")} align="start">
+  return {
+    name: t("dashboards.audience.label"),
+    icon: AUDIENCE_ICON[audience],
+    text: (
+      <span className="db-meta">
         {lines.map((l) => (
           <span key={l} className="db-meta__line">
             {l}
           </span>
         ))}
-      </InfoHint>
-    </span>
-  );
+      </span>
+    ),
+  };
 }
 
 /**

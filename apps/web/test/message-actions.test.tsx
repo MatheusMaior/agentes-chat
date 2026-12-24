@@ -133,6 +133,28 @@ describe("message action bars", () => {
     expect(document.body.textContent).toContain("Link copiado.");
   });
 
+  test("a work report offers an in-place reply and an explicit thread, with separate composers", async () => {
+    const state = seedState();
+    const report = state.messages.find((m) => m.id === "m-2");
+    if (!report) throw new Error("missing report");
+    report.meta = { workEnd: { id: "job", status: "done" } };
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
+    await settle(8);
+    const row = document.querySelector('[data-message-id="m-2"]') as HTMLElement;
+    await click(within(row).getByRole("button", { name: "Responder" }));
+    await settle(4);
+    expect(document.querySelector(".thread-panel")).toBeNull();
+    expect(document.querySelector(".composer-quote")).toBeTruthy();
+    await click(document.querySelector(".composer-reply__close") as HTMLElement);
+    const menu = await openMenu(within(row).getByRole("button", { name: "Mais ações da mensagem" }));
+    await click(within(menu).getByRole("menuitem", { name: "Responder na thread" }));
+    await settle(6);
+    const panel = screen().getByRole("complementary", { name: "Thread" });
+    expect(within(panel).getByRole("combobox", { name: "Responder na thread" })).toBeTruthy();
+    expect(panel.textContent).toContain("Achei a causa");
+    expect(document.querySelector(".composer-quote")).toBeNull();
+  });
+
   test("Responder opens the message's thread in the panel; the reply there takes the rest out of the channel", async () => {
     const state = seedState();
     await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
@@ -203,7 +225,7 @@ describe("message action bars", () => {
     }
     expect(row("w2").className).toContain("ac-msg--grouped");
     for (const id of ["j1", "j2"]) {
-      expect(row(id).querySelector(".ac-msg__bubble-check .ac-receipt__check")).not.toBeNull();
+      expect(row(id).querySelector(".ac-msg__in-time .ac-receipt__check")).not.toBeNull();
       expect(row(id).querySelector(".ac-msg__stamp")).toBeNull();
     }
     // The part a message doesn't use is left empty, which the kit hides: no row's bar moves for what ends its line.

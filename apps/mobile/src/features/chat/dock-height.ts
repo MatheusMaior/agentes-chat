@@ -1,3 +1,19 @@
+/** Room below the final message when the conversation is at rest. */
+export const LIST_END_AIR = 22;
+/** The transition from the conversation to the composer's background, in points. */
+export const DOCK_FADE = 16;
+const EDGE_LEAD = 32;
+
+/**
+ * The glass field floats over the list. UIKit handles its scroll edge, so there is no backdrop to draw.
+ * Solid controls keep the old transition, starting below the working line when it is docked.
+ */
+export function dockFade({ lead, glass }: { lead: boolean; glass: boolean }) {
+  if (glass) return null;
+  if (!lead) return { top: 0, height: DOCK_FADE };
+  return { top: -EDGE_LEAD, height: EDGE_LEAD + DOCK_FADE };
+}
+
 /**
  * The conversation's dock height (the composer's box with the lines over it), kept outside the screen's state: what is
  * drawn from it (the keyboard's gesture area, an empty conversation's greeting, the skeleton) redraws alone when it

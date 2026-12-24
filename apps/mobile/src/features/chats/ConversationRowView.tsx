@@ -14,6 +14,7 @@ import {
   LineIcon,
   ListRow,
   PressScale,
+  ROOMY_ROW,
   SCREEN_X,
   Tag,
   Text,
@@ -38,12 +39,11 @@ import type { RowFacts } from "./rowFacts";
 import { chatOfRow, useChatOpener, useIsChosen } from "./split";
 import { useRowFacts } from "./useRows";
 
-/** The avatar column, which every face fills: an agent, a person, a channel. */
-const AVATAR = LIST_AVATAR;
 /** The open conversation's row beside the list (ADR 0212): the ink this faint over the page, in both themes. */
 const CHOSEN_TINT = 0.08;
 
 export interface ConversationItemProps {
+  roomy?: boolean;
   row: ConversationRow;
   /** What it says, worked out once per screen (`useRowFacts`). */
   facts: RowFacts;
@@ -88,6 +88,7 @@ export interface ConversationItemProps {
 export const ConversationItem = memo(function ConversationItem({
   row: r,
   facts,
+  roomy = false,
   divider = false,
   live = false,
   onHold,
@@ -103,6 +104,7 @@ export const ConversationItem = memo(function ConversationItem({
 }: ConversationItemProps) {
   const { t, i18n } = useTranslation();
   const c = useColors();
+  const avatar = roomy ? ROOMY_ROW.avatar : LIST_AVATAR;
   // Beside the list (ADR 0212) the open conversation's row stays lit, and a press opens it there: nothing is pushed.
   // Conversas and Threads each light their own (the opener's split).
   const opener = useChatOpener();
@@ -118,27 +120,27 @@ export const ConversationItem = memo(function ConversationItem({
   const leading =
     r.kind === "dm" ? (
       agentDm ? (
-        <AgentFace agentId={r.with.id} size={AVATAR} mode={facts.face} live={live} presence />
+        <AgentFace agentId={r.with.id} size={avatar} mode={facts.face} live={live} presence />
       ) : (
-        <Face who={{ type: r.with.type, id: r.with.id }} size={AVATAR} live={false} presence />
+        <Face who={{ type: r.with.type, id: r.with.id }} size={avatar} live={false} presence />
       )
     ) : r.kind === "mission" && r.mission ? (
-      <AgentFace agentId={r.mission.agentId} size={AVATAR} mode={facts.face} live={live} />
+      <AgentFace agentId={r.mission.agentId} size={avatar} mode={facts.face} live={live} />
     ) : worker ? (
-      <AgentFace agentId={worker} size={AVATAR} mode="run" live={live} />
+      <AgentFace agentId={worker} size={avatar} mode="run" live={live} />
     ) : r.kind === "thread" || r.kind === "mission" ? (
-      <Face who={r.face} size={AVATAR} live={live} />
+      <Face who={r.face} size={avatar} live={live} />
     ) : r.kind === "channel" && r.face ? (
       // Who is in it, agents first, in place of a # (ADR 0159, amendment of 2026-11-29).
       <GroupFace
         agentIds={r.face.agentIds}
         personIds={r.face.personIds}
         count={r.face.count}
-        size={AVATAR}
+        size={avatar}
         working={facts.working}
       />
     ) : (
-      <ChannelTile size={AVATAR} />
+      <ChannelTile size={avatar} />
     );
   // A thread on a GIF or a sticker has no words of its own to title it (ADR 0091).
   const name = r.kind === "channel" ? r.name : r.kind === "dm" ? r.with.name : r.title || t("mobile.chat.thread");
@@ -203,6 +205,7 @@ export const ConversationItem = memo(function ConversationItem({
   const a11y = [
     name,
     role,
+    pinned ? t("sidebarFavorites.marked") : null,
     meta ?? null,
     facts.presence,
     facts.status,
@@ -210,7 +213,7 @@ export const ConversationItem = memo(function ConversationItem({
     facts.label,
     facts.time,
     r.unread > 0 ? t("mobile.chats.unreadLabel", { count: r.unread }) : null,
-    mention ? t("shell.unreadMentions", { count: badge }) : null,
+    mention && r.kind === "channel" ? t("shell.unreadForYou", { count: badge }) : null,
     r.kind === "mission" && badge > 0
       ? t("mobile.tabs.withCount", { label: t("mobile.home.waiting"), count: badge })
       : null,
@@ -250,6 +253,7 @@ export const ConversationItem = memo(function ConversationItem({
                 accessibilityState: { checked: picked },
               }
             : {})}
+          roomy={roomy}
           leading={leading}
           title={name}
           {...(role ? { titleAside: <Tag label={role} /> } : {})}
@@ -291,7 +295,7 @@ export const ConversationItem = memo(function ConversationItem({
         accessibilityRole="button"
         accessibilityLabel={more.label}
         onPress={more.open}
-        style={styles.moreTarget}
+        style={[styles.moreTarget, { start: SCREEN_X + (avatar - TOUCH) / 2, top: avatar / 2 }]}
         ripple={{ borderless: true }}
       />
     </View>
@@ -485,8 +489,6 @@ function RowTrigger({
 const styles = StyleSheet.create({
   moreTarget: {
     position: "absolute",
-    start: SCREEN_X + (AVATAR - TOUCH) / 2,
-    top: AVATAR / 2,
     width: TOUCH,
     height: TOUCH,
   },

@@ -91,6 +91,12 @@ export const ServerHereFailing: StoryObj = {
   tags: ["long-text"],
 };
 
+/** Another app's database in the data folder: Quit, or a new database in the app's own folder. */
+export const ServerHereForeign: StoryObj = {
+  ...cover("server=here&phase=foreign", { covers: ["cover/foreign"] }),
+  tags: ["long-text"],
+};
+
 /** Acme on a Tailscale address while Tailscale is off on this Mac. */
 export const PrivateNetworkOff: StoryObj = {
   ...cover("server=private", { covers: ["cover/private"] }),

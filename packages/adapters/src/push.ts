@@ -21,8 +21,13 @@ export interface PushMessage {
   priority?: "default" | "high";
   /** The app's notification category (iOS `aps.category`): the buttons it shows on the lock screen. */
   category?: string;
-  /** A call ringing the person (ADR 0298): Android shows it on the app's calls channel, over what is on screen. */
+  /**
+   * A call ringing the person (ADR 0298): Android shows it on the app's calls channel, over what is on screen, and a
+   * later push of the same notification replaces it there and rings again.
+   */
   ring?: boolean;
+  /** How long the push service keeps it for a phone that is away; a day when absent. */
+  ttlSeconds?: number;
   /**
    * iOS: news the person doesn't have to act on (ADR 0071, addendum of 2026-12-07). It goes straight to the
    * notification list, with no sound and no banner, and the screen stays dark (`interruption-level: passive`).
@@ -114,6 +119,8 @@ export interface PushResult {
    * that platform's credentials): not a failure, and the device stays for when it does.
    */
   skipped?: boolean;
+  /** The HTTP status the push service refused it with. */
+  status?: number;
   error?: string;
 }
 

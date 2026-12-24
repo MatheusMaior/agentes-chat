@@ -20,7 +20,7 @@ import {
 import { liveSubLine } from "@agenteschat/client/lib/agent-computer";
 import { managesAgent } from "@agenteschat/client/lib/audience";
 import { computerName } from "@agenteschat/client/lib/computer";
-import { withServerTries } from "@agenteschat/client/lib/errors";
+import { errorText, withServerTries } from "@agenteschat/client/lib/errors";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import {
   BUTTON,
@@ -193,6 +193,7 @@ export function AgentScreen({
   view,
   run,
   canTakeOver,
+  callId,
   banner,
   top,
 }: {
@@ -201,7 +202,9 @@ export function AgentScreen({
   run: LiveRun | null;
   /** No hold or pause on it (the server still decides who may). */
   canTakeOver: boolean;
-  /** The agent held or its computer paused. */
+  /** The call it was opened from: control taken here is shared with everyone in it. */
+  callId?: string;
+  /** The agent held, its computer paused, or the call that sees this control. */
   banner: ReactNode;
   /** The screen's bar, saying `sub` under its title. */
   top: (sub: string) => ReactNode;
@@ -373,15 +376,19 @@ export function AgentScreen({
   const take = async () => {
     setTaking(true);
     try {
-      if (waiting) await actions.takeControl(waiting.id);
+      if (callId && status?.canControl) await actions.takeover(agentId, run?.runId, "desktop", callId);
+      else if (waiting) await actions.takeControl(waiting.id);
       else if (status?.canControl) await actions.takeover(agentId, run?.runId, "desktop");
       // Whoever may take over the agent's browser but not its screen takes the browser, as on the web.
       else await actions.takeover(agentId, run?.runId);
       await view.desktopQ.refetch();
       successHaptic();
     } catch (err) {
-      const busy = (err as { status?: number }).status === 409;
-      toast({ title: busy ? t("browser.card.busy") : t("mobile.app.failed"), icon: "x" });
+      const { status: http, code } = err as { status?: number; code?: string };
+      const title = code?.startsWith("call.")
+        ? errorText(t, err)
+        : t(http === 409 ? "browser.card.busy" : "mobile.app.failed");
+      toast({ title, icon: "x" });
     } finally {
       setTaking(false);
     }

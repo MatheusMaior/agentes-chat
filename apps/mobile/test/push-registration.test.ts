@@ -1,6 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { keptRegistration, REREGISTER_MS, registrationDue, registrationKey } from "../src/lib/push-registration";
 
 const device = { token: "tok", platform: "ios", locale: "pt-BR", appId: "app", sandbox: false };
@@ -34,17 +32,5 @@ describe("the push registration goes to the servers again only when it says some
     expect(registrationDue("not json", key, at)).toBe(true);
     // A clock set back past it: sent again.
     expect(registrationDue(kept, key, at - 1)).toBe(true);
-  });
-
-  test("asked for, it always goes; kept only once every server took it; forgotten with the token", () => {
-    const push = readFileSync(join(import.meta.dir, "../src/lib/push.ts"), "utf8");
-    expect(push).toContain(
-      "if (!ask && !registrationDue(kept, key, Date.now()) && (await readValue(STORED.pushToken)) === token) return true;",
-    );
-    expect(push).toContain(
-      "await writeValue(PUSH_REGISTERED, results.every(Boolean) ? keptRegistration(key, Date.now()) : null);",
-    );
-    const unregister = push.slice(push.indexOf("export async function unregisterPush("));
-    expect(unregister.match(/await writeValue\(PUSH_REGISTERED, null\);/g)).toHaveLength(2);
   });
 });

@@ -125,7 +125,7 @@ function ConversationList() {
           refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
           ListEmptyComponent={
             list.loading ? (
-              <SkeletonList rows={6} />
+              <SkeletonList rows={6} roomy />
             ) : list.failed && rows.length === 0 ? (
               <LoadFailed onRetry={() => void list.refetch()} size="page" />
             ) : (

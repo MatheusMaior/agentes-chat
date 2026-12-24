@@ -1,5 +1,6 @@
 package chat.agentes.homewidgets
 
+import android.app.AlarmManager
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -75,8 +76,13 @@ internal object HomeCards {
     edit.apply()
   }
 
-  fun open(context: Context, key: String? = null): Intent {
-    val path = if (key == null) "dashboards" else "home-widget/${Uri.encode(key)}"
+  /** `press`: its button's, which opens the address the card keeps, else the widget (ADR 0324 §7). */
+  fun open(context: Context, key: String? = null, press: Boolean = false): Intent {
+    val path = when {
+      key == null -> "dashboards"
+      press -> "home-widget/${Uri.encode(key)}?press=button"
+      else -> "home-widget/${Uri.encode(key)}"
+    }
     return Intent(Intent.ACTION_VIEW, Uri.parse("agenteschat://$path"))
       .setPackage(context.packageName)
       .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
@@ -93,8 +99,29 @@ internal object HomeCards {
       val intent = open(context, card?.optString("key"))
       val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
       views.setOnClickPendingIntent(android.R.id.background, PendingIntent.getActivity(context, id, intent, flags))
+      val key = card?.optString("key")
+      if (key != null && card.optJSONObject("button") != null) {
+        val press = PendingIntent.getActivity(context, id, open(context, key, press = true), flags)
+        views.setOnClickPendingIntent(R.id.home_widget_button, press)
+      }
       manager.updateAppWidget(id, views)
     }
+    nextTurn(context)
+  }
+
+  /**
+   * A countdown switches to the system clock at 99:59:59 and says its words at zero (ADR 0324 §7). Wake the
+   * provider at the next of those turns to draw it again, without waking the phone for it.
+   */
+  private fun nextTurn(context: Context) {
+    val now = System.currentTimeMillis()
+    val next = all(context).mapNotNull { countdownAt(it) }.flatMap { listOf(it - CLOCK_WINDOW_MS, it) }
+      .filter { it > now }.minOrNull()
+    val alarms = context.getSystemService(AlarmManager::class.java) ?: return
+    val intent = Intent(context, HomeWidgetProvider::class.java).setAction(HomeWidgetProvider.TURN)
+    val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+    val pending = PendingIntent.getBroadcast(context, 0, intent, flags)
+    if (next == null) alarms.cancel(pending) else alarms.setAndAllowWhileIdle(AlarmManager.RTC, next, pending)
   }
 }
 
@@ -102,13 +129,22 @@ internal object HomeCards {
 class HomeWidgetProvider : AppWidgetProvider() {
   companion object {
     const val PINNED = "chat.agentes.homewidgets.PINNED"
+    const val TURN = "chat.agentes.homewidgets.TURN"
   }
 
   override fun onReceive(context: Context, intent: Intent) {
-    if (intent.action != PINNED) return super.onReceive(context, intent)
-    val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
-    val key = intent.data?.lastPathSegment ?: return
-    HomeCards.choose(context, id, key)
+    when (intent.action) {
+      PINNED -> {
+        val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+        val key = intent.data?.lastPathSegment ?: return
+        HomeCards.choose(context, id, key)
+      }
+      TURN -> {
+        val manager = AppWidgetManager.getInstance(context) ?: return
+        HomeCards.update(context, manager, manager.getAppWidgetIds(ComponentName(context, HomeWidgetProvider::class.java)))
+      }
+      else -> super.onReceive(context, intent)
+    }
   }
 
   override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) =

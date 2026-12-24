@@ -225,12 +225,12 @@ th.pu-num .pu-sort {
 .ac-dialog.pu-drawer {
   left: auto;
   right: 0;
-  top: 0;
+  top: var(--window-top);
   bottom: 0;
   transform: none;
   width: min(480px, 100%);
   max-height: none;
-  height: 100dvh;
+  height: calc(100dvh - var(--window-top));
   border-radius: 0;
   animation: none;
 }

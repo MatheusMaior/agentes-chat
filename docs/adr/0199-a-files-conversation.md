@@ -177,7 +177,8 @@ blocks between lines of text is a later step.
   most 20, 1,000 characters each (the apps say so past 20 instead of failing on send).
 - The server checks each source and writes `meta.quotes` ({ text, source: { kind: "message", messageId, threadId,
   author, authorName } | { kind: "file", artifactId, title } }): a message one may quote here (as `replyTo`) whose
-  words hold the passage (marks and links read as the apps show them), or this conversation's own file. A source that
+  words hold the passage (marks and links read as the apps show them), this conversation's own file, or a live file of
+  this channel (a panel an agent drew in a message here: its words are the panel's, not the message's). A source that
   doesn't check out is left out, never refused: the passage stays in the words, with no source.
 - The agent and the router read one line before the text: each passage's start and where it came from, in order
   (`quotesLine`). A message quoting only one agent's words is for that agent, as a quote reply is.

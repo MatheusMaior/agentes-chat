@@ -34,6 +34,7 @@ import {
   EMAIL_PICTURES,
   type EmailArt,
   type EmailDoc,
+  type EmailHelp,
   type EmailLocale,
   type Inline,
   type Look,
@@ -56,7 +57,7 @@ import { withoutTrailingSlashes } from "./url-text";
 import { budgetPercent } from "./usage";
 import { isPersonalWorkspace } from "./workspace-mode";
 
-export { EMAIL_DARK_HEAD, EMAIL_PICTURES, type EmailArt, type EmailLocale } from "./email/layout";
+export { EMAIL_DARK_HEAD, EMAIL_PICTURES, type EmailArt, type EmailHelp, type EmailLocale } from "./email/layout";
 
 const {
   users,
@@ -648,9 +649,20 @@ function withoutQuery(url: string): string {
  * One email's content: our words in the subject, preheader, headline and buttons; what people typed or
  * agents wrote only in the body, made inert. `sender`: the self-hosted server's host, or null on agentes.chat.
  */
-function docOf(t: EmailTemplate, sender: string | null): EmailDoc {
+function docOf(t: EmailTemplate, sender: string | null, help?: EmailHelp): EmailDoc {
   const lang = emailLocale(t.locale);
   const w = wordsFor(lang);
+  // Not where the body already says whom to write to (`support`), nor on an invite to an event, which may go outside.
+  const reach =
+    !help || "support" in t || t.kind === "calendar_invite"
+      ? null
+      : help.chat
+        ? help.replies
+          ? w.help.replyOrApp
+          : w.help.app
+        : help.email
+          ? w.help.write(help.email)
+          : null;
   const doc = (
     subject: string,
     preheader: string,
@@ -666,7 +678,7 @@ function docOf(t: EmailTemplate, sender: string | null): EmailDoc {
     scene,
     blocks,
     // The logo says who sent it; a self-hosted server also names itself.
-    footer: sender ? [why, w.sentBy(sender)] : [why],
+    footer: [why, ...(reach ? [reach] : []), ...(sender ? [w.sentBy(sender)] : [])],
   });
   const fallback = (url: string): Block => ({ fallback: w.fallback, url });
   switch (t.kind) {
@@ -1432,7 +1444,7 @@ export function renderEmail(
   art: EmailArt = emailArtAt(t.url && URL.canParse(t.url) ? new URL(t.url).origin : ""),
 ) {
   const sender = URL.canParse(art.home) && !isAgentesCloud(art.home) ? new URL(art.home).host : null;
-  const doc = docOf(t, sender);
+  const doc = docOf(t, sender, art.help);
   return { subject: doc.subject, preheader: doc.preheader, ...renderDoc(doc, art) };
 }
 

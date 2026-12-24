@@ -18,31 +18,21 @@ export function openDetails(within: Element) {
   details.dispatchEvent(new Event("toggle"));
 }
 
-/** IA e uso opens on Uso (ADR 0296): its tab, clicked again. */
-export async function usageTab() {
-  await act(async () => fireEvent.mouseDown(screen().getByRole("tab", { name: "Uso" }), { button: 0 }));
+const tab = async (name: string) => {
+  await act(async () => fireEvent.mouseDown(screen().getByRole("tab", { name }), { button: 0 }));
   await settle(4);
-}
+};
 
-/** IA e uso's Contas de IA: the accounts, their permissions and order. */
-export async function accountsTab() {
-  await act(async () => fireEvent.mouseDown(screen().getByRole("tab", { name: "Contas de IA" }), { button: 0 }));
-  await settle(4);
-}
+/** IA e uso's Consumo (ADR 0296): how much was used, and the API's budget. */
+export const usageTab = () => tab("Consumo");
 
-/** "Ordem de uso" from the ⋯ in the header of Contas de IA's page: its dialog. */
+/** IA e uso opens on Contas, every AI and who uses it: its tab, clicked again. */
+export const accountsTab = () => tab("Contas");
+
+/** "Ordem de uso" from its row on Contas ("Quando uma conta chega no limite"): its dialog. */
 export async function openOrder() {
-  const head = document.querySelector(".settings__head-acts") as HTMLElement;
-  const more = within(head).getByRole("button", { name: "Mais opções" });
-  more.focus();
-  await act(async () => {
-    fireEvent.keyDown(more, { key: "Enter" });
-    fireEvent.keyUp(more, { key: "Enter" });
-  });
-  await settle(2);
-  await act(async () =>
-    fireEvent.click(within(screen().getByRole("menu")).getByRole("menuitem", { name: "Ordem de uso" })),
-  );
+  const limit = screen().getByRole("region", { name: "Quando uma conta chega no limite" });
+  await act(async () => fireEvent.click(within(limit).getByRole("button", { name: /^Passar para a próxima conta/ })));
   await settle(4);
   return screen().getByRole("dialog", { name: "Ordem de uso" });
 }

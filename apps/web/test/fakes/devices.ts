@@ -105,8 +105,8 @@ export function createFakeDevices(
       record("devices.list", orgId);
       return clone({ browsers: [], browserAgents: [], ...current(), devicesHelp: help });
     },
-    pairBrowser: async (orgId) => {
-      record("devices.pairBrowser", orgId);
+    pairBrowser: async (orgId, input) => {
+      record("devices.pairBrowser", orgId, input);
       return {
         id: "browser-pair",
         server: "https://example.com",

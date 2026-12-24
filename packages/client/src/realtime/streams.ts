@@ -50,17 +50,6 @@ export interface RunReadEvent {
   messageIds: string[];
 }
 
-/** `run.continued`: "Continuar" under the stopped reply `messageId`; `newRunId` picks up where `runId` stopped. */
-export interface RunContinuedEvent {
-  type: "run.continued";
-  channelId: string;
-  threadId: string | null;
-  agentId?: string;
-  runId: string;
-  newRunId: string;
-  messageId: string;
-}
-
 /** `run.canceled` (expected from the backend with `POST …/runs/{id}/cancel`). */
 export interface RunCanceledEvent {
   type: "run.canceled";
@@ -223,8 +212,6 @@ export type LiveWork =
       phoneId?: string;
       /** What it wrote before this call (`agent.tool`'s `said`): the live trail quotes it above the call's line. */
       said?: string;
-      /** Automatic browser verification's attempt id, never a token or provider response body. */
-      captchaAttemptId?: string;
       /** A call of the computer brain's own in a code session (`agent.step`, ADR 0215): its line, as in a terminal. */
       cli?: CliLine;
       /**
@@ -335,21 +322,10 @@ export interface AgentToolEvent {
   requestId?: string | null;
   /** On the end of a call that reached a phone (ADR 0215 §18): which phone, for a code session to show it. */
   phoneId?: string | null;
-  /** Automatic verification attempt id. No tokens or provider response bodies cross this event boundary. */
-  captchaAttemptId?: string | null;
 }
 
 /** What an `agent.tool` end tells of its call. */
-type CallEndFields =
-  | "failed"
-  | "slip"
-  | "held"
-  | "why"
-  | "refusal"
-  | "requestId"
-  | "autoApproved"
-  | "phoneId"
-  | "captchaAttemptId";
+type CallEndFields = "failed" | "slip" | "held" | "why" | "refusal" | "requestId" | "autoApproved" | "phoneId";
 
 /** A computer brain's own call (Claude Code's Read, Codex's shell) that ended with no `agent.tool`: its step line. */
 export interface AgentStepEvent {
@@ -396,8 +372,16 @@ export interface StreamsState {
   runs: Record<string, LiveRun>;
   /** Runs heard to stop, and when: late deltas for them are ignored. */
   finished: Record<string, number>;
-  /** A routine's runs working in the background: never a row, never "trabalhando" (`isBackgroundEvent`). */
+  /**
+   * Runs working in the background (a routine's, and long work's once it moved there, ADR 0121): never a row, never
+   * "trabalhando" (`isBackgroundEvent`).
+   */
   background?: Record<string, true>;
+  /**
+   * Those runs as they go, by run id: what each does now, for long work's line (`workRunOf`, `workNow`). No row is drawn from
+   * them, and they keep their latest calls only (`ASIDE_CALLS`), without the calls' output.
+   */
+  aside?: Record<string, LiveRun>;
   /** Runs whose message came without its body (too big for its event): it is on its way over HTTP. */
   landing?: Record<string, true>;
 }
@@ -524,8 +508,7 @@ type StreamEvent =
   | AgentToolProgressEvent
   | RunCanceledEvent
   | RunSteeredEvent
-  | RunReadEvent
-  | RunContinuedEvent;
+  | RunReadEvent;
 
 /**
  * A routine's background run holds no conversation: the events that say so (`background: true`)
@@ -534,13 +517,52 @@ type StreamEvent =
 function backgroundRun(state: StreamsState, event: StreamEvent): StreamsState | null {
   const runId = "runId" in event && typeof event.runId === "string" ? event.runId : null;
   if ((event as { background?: unknown }).background !== true) {
-    return runId && state.background?.[runId] ? state : null;
+    return runId && state.background?.[runId] ? aside(state, runId, event) : null;
   }
   // Announced at post time (no run yet): no "pensando…" for it either.
-  if (!runId || state.background?.[runId]) return state;
-  const { [runId]: _row, ...runs } = state.runs;
-  return { ...state, runs, background: { ...state.background, [runId]: true } };
+  if (!runId) return state;
+  // The server flags a work run's end too (`run.finished`, `run.canceled`): that end still drops it aside.
+  const ends = event.type === "run.finished" || event.type === "run.canceled";
+  if (state.background?.[runId]) return ends ? aside(state, runId, event) : state;
+  // Long work moving there: its row goes, and what it was doing stays aside for its line.
+  const { [runId]: row, ...runs } = state.runs;
+  return {
+    ...state,
+    runs,
+    background: { ...state.background, [runId]: true },
+    ...(row && !ends ? { aside: { ...state.aside, [runId]: trimAside(row) } } : {}),
+  };
 }
+
+/** The calls a run in the background keeps: enough for its line's last steps, never its whole day. */
+export const ASIDE_CALLS = 12;
+
+const trimAside = (r: LiveRun): LiveRun => ({
+  ...r,
+  work: (r.work ?? []).slice(-ASIDE_CALLS).map((w) => (w.kind === "call" ? { ...w, output: [] } : w)),
+  output: [],
+  code: null,
+});
+
+/**
+ * A background run's event, applied to its run aside as to a row. Only its end drops it: a pause between its turns
+ * (`agent.idle`) keeps what it last did.
+ */
+function aside(state: StreamsState, runId: string, event: StreamEvent): StreamsState {
+  const current = state.aside?.[runId];
+  if (event.type === "run.finished" || event.type === "run.canceled") {
+    if (!current) return state;
+    const { [runId]: _done, ...rest } = state.aside ?? {};
+    return { ...state, aside: rest };
+  }
+  const next = applyEvent({ runs: current ? { [runId]: current } : {}, finished: {} }, event).runs[runId] ?? current;
+  if (!next || next === current) return state;
+  return { ...state, aside: { ...state.aside, [runId]: trimAside(next) } };
+}
+
+/** A long work's run as it goes (ADR 0121), while this app hears it: what `workNow` reads. */
+export const workRunOf = (state: StreamsState, runId: string | null | undefined) =>
+  runId ? state.aside?.[runId] : undefined;
 
 export function applyChannelEvent(state: StreamsState, event: StreamEvent, now = Date.now()): StreamsState {
   const quiet = backgroundRun(state, event);
@@ -648,7 +670,6 @@ function applyEvent(state: StreamsState, event: StreamEvent): StreamsState {
             ...(event.service ? { service: event.service } : {}),
             ...(event.serviceIcon ? { serviceIcon: event.serviceIcon } : {}),
             detail: event.detail ?? null,
-            ...(event.captchaAttemptId ? { captchaAttemptId: event.captchaAttemptId } : {}),
             code: event.code ?? null,
             ...(event.command ? { command: event.command } : {}),
             output: [],
@@ -1109,6 +1130,10 @@ export function reconcileRuns(
       ...(a.replyInThread !== undefined ? { replyInThread: a.replyInThread } : {}),
     });
   }
+  // Marked here too: its live events after a reload or a reconnect may not say so (`backgroundRun`).
+  const quiet = active.filter((a) => a.background && !s.background?.[a.runId]);
+  if (quiet.length)
+    s = { ...s, background: { ...s.background, ...Object.fromEntries(quiet.map((a) => [a.runId, true as const])) } };
   return s;
 }
 

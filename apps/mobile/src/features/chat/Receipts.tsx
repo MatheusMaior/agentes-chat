@@ -1,4 +1,11 @@
-import { type AgentAction, type Message, useApi, useCardProposalRows } from "@agenteschat/client";
+import {
+  type AgentAction,
+  type Message,
+  useApi,
+  useAskUndo,
+  useCardProposalRows,
+  useSetChatPrefs,
+} from "@agenteschat/client";
 import {
   hookToCopy,
   type ReceiptRow,
@@ -6,14 +13,17 @@ import {
   receiptPieces,
   receiptRows,
   receiptUnder,
+  unaskedPeople,
 } from "@agenteschat/client/lib/actions";
 import { managesRoutinesOf } from "@agenteschat/client/lib/audience";
+import { errorText } from "@agenteschat/client/lib/errors";
 import { receiptProposalId } from "@agenteschat/client/lib/shown-receipts";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type GestureResponderEvent, Platform, Pressable, StyleSheet, View } from "react-native";
 import Animated, { FadeIn, LayoutAnimationConfig } from "react-native-reanimated";
-import { Disclosure, GroupedFooter, LineIcon, Text, useReducedMotion, useToast } from "@/ui";
+import { useOrg } from "@/providers/org";
+import { Disclosure, GroupedFooter, LineIcon, RowAction, Text, useReducedMotion, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
 import { CHAT_CARD_EDGES } from "@/ui/rhythm";
 import { ChangeInChat } from "../agents/InstructionProposalCard";
@@ -105,6 +115,7 @@ function ReceiptsCard({ message: m, list, onTap, onLongPress }: ReceiptsProps) {
         {lines.files ? <UnderLine text={lines.files} /> : null}
         {lines.own ? <UnderLine text={lines.own} /> : null}
         {lines.undone ? <UndoneLine text={lines.undone} /> : r.refs ? null : <CopyHook action={a} />}
+        {r.refs ? null : <UnaskedActions action={a} message={m} />}
       </View>
     );
   };
@@ -300,6 +311,7 @@ function CopyHook({ action: a }: { action: AgentAction }) {
       const hook = await api.routines.hook(orgId, routineId);
       // The copy's word is copyText's to say (Android 13 and later say it themselves); a refusal is said everywhere.
       const ok = await copyText(hook.url, {
+        sensitive: true,
         confirm: () => toast({ title: t("routines.webhookCopied"), icon: "check" }),
       });
       if (!ok) toast({ title: t("agentActions.errors.generic"), icon: "x" });
@@ -321,6 +333,45 @@ function CopyHook({ action: a }: { action: AgentAction }) {
         {t("agentActions.copyWebhook")}
       </Text>
     </Pressable>
+  );
+}
+
+/**
+ * An approval the agent's own rules send to the people who set it to never ask, done at once (`approval.unasked`):
+ * for them, Undo (a reply asking the agent to put it back) and "Ask me next time" (such approvals come as a card).
+ */
+function UnaskedActions({ action: a, message }: { action: AgentAction; message: Message }) {
+  const { t } = useTranslation();
+  const { orgId, org } = useOrg();
+  const meId = useRowMeId();
+  const toast = useToast();
+  const undo = useAskUndo(orgId);
+  const prefs = useSetChatPrefs(orgId);
+  if (!meId || !org || !unaskedPeople(a).includes(meId)) return null;
+  const cards = org.chatPrefs?.approvalCards === true;
+  const failed = (error: unknown) => toast({ title: errorText(t, error), icon: "x" });
+  const summary = typeof a.params.summary === "string" ? a.params.summary : (a.target.title ?? "");
+  return (
+    <>
+      {undo.isSuccess ? <UnderLine text={t("agentActions.approval.undoSent")} /> : null}
+      {cards ? <UnderLine text={t("agentActions.approval.askNextOn")} /> : null}
+      <View style={styles.acts}>
+        {undo.isSuccess ? null : (
+          <RowAction
+            label={t("agentActions.approval.undo")}
+            disabled={undo.isPending}
+            onPress={() =>
+              undo.mutate({ message, body: t("agentActions.approval.undoMessage", { summary }) }, { onError: failed })
+            }
+          />
+        )}
+        <RowAction
+          label={t(cards ? "agentActions.approval.dontAsk" : "agentActions.approval.askNext")}
+          disabled={prefs.isPending}
+          onPress={() => prefs.mutate({ approvalCards: !cards }, { onError: failed })}
+        />
+      </View>
+    </>
   );
 }
 
@@ -366,6 +417,7 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.6 },
   under: { marginTop: 2 },
   copyHook: { alignSelf: "flex-start", marginTop: 6, paddingVertical: 2 },
+  acts: { flexDirection: "row", flexWrap: "wrap", columnGap: 12, marginTop: 4, marginLeft: -4 },
   group: { overflow: "hidden" },
   hd: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 10 },
   it: {

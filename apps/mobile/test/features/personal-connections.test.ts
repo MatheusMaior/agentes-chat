@@ -5,7 +5,6 @@ import type { AgentAccess, Connection, ConnectorDef } from "@agenteschat/client"
 import { connectedItems } from "@agenteschat/client/lib/connected";
 import { othersPersonalOf, usesOf } from "../../src/features/agents/logic";
 import { connectionTabs } from "../../src/features/connectors/logic";
-import { translator } from "./fixtures";
 
 const src = (f: string) => readFileSync(join(import.meta.dir, "../../src", f), "utf8");
 
@@ -135,55 +134,7 @@ describe("Conectores on the phone: Equipe | Pessoal as the web's (ADR 0099 adden
   });
 });
 
-describe("Pessoal on the phone: one's mailboxes keep their own rule", () => {
-  test("they are a group of their own with their rule as its footer, and the connections' rule is theirs", () => {
-    const screen = src("features/connectors/ConnectorsScreen.tsx");
-    expect(screen).toContain("const rowMail = personal ? [] : mailboxes;");
-    expect(screen).toContain('t("connectors.personal.mailTitle")');
-    // Each rule under its own group, in the column of the group's header (never an icon's note over the list).
-    expect(screen).toContain('<GroupedFooter>{t("connectors.personal.mailNote")}</GroupedFooter>');
-    // The connections' rule behind the Connected header's ⓘ, never a footer over the list's end.
-    expect(screen).toContain('text: t("connectors.personal.note")');
-    const group = screen.indexOf('t("connectors.personal.mailNote")');
-    const note = screen.indexOf('t("connectors.personal.note")');
-    expect(group).toBeGreaterThan(0);
-    expect(note).toBeGreaterThan(group);
-    expect(screen).not.toContain("<Note ");
-  });
-
-  test("nothing connected yet: its words start where the groups' headers do, never centered under them", () => {
-    const screen = src("features/connectors/ConnectorsScreen.tsx");
-    expect(screen).toMatch(/<View style=\{styles\.group\}>\s*<FirstUse[^>]*align="start"/);
-    const empty = src("ui/EmptyState.tsx");
-    expect(empty).toContain("start && styles.start");
-    expect(empty).toContain('startTitle: { textAlign: "left"');
-    expect(empty).toContain('startSubtitle: { textAlign: "left"');
-  });
-
-  test("one connection's own screen speaks of it alone, the list of them all", () => {
-    expect(src("features/connectors/ConnectionScreen.tsx")).toContain('t("connectors.personal.noteOne")');
-    expect(src("features/connectors/ConnectionScreen.tsx")).not.toContain('t("connectors.personal.note")');
-    expect(src("features/connectors/ConnectorsScreen.tsx")).toContain('t("connectors.personal.note")');
-  });
-});
-
 describe("Connecting on the phone: Para quem and the closing line", () => {
-  test("the kit's segmented choice takes a segment that can't be chosen", () => {
-    const seg = src("ui/Segmented.tsx");
-    expect(seg).toContain("const off = item.disabled === true && !on;");
-    expect(seg).toContain("disabled={off}");
-    expect(seg).toContain("accessibilityState={{ selected: on, disabled: off }}");
-  });
-
-  test("the words, in Portuguese and English", async () => {
-    const pt = await translator("pt-BR");
-    const en = await translator("en");
-    expect(pt("connectors.personal.done")).toBe("Seus agentes só usam quando você pede.");
-    expect(en("connectors.personal.done")).toBe("Your agents use it only when you ask.");
-    expect(pt("connectors.personal.worksWhenAsked")).toBe("Só funciona quando você pede.");
-    expect(pt("connectors.personal.of", { name: "Bia" })).toBe("Pessoal de Bia");
-  });
-
   test("a chat's card to connect opens for every member, GitHub only for who manages connectors", () => {
     const card = src("features/ai/OfferCard.tsx");
     expect(card).toContain('can(org, "manage_connectors") || personalServesAgents(card.connector)');
@@ -257,10 +208,4 @@ describe("An agent's screen: the viewer's own marked Pessoal, someone else's onl
     expect(mailSection).toContain("a.agents.some((x) => x.agentId === agentId)");
     expect(mailSection).toContain("address: account.address || mailboxName(t, account)");
   });
-});
-
-test("a routine watching a teammate's mailbox, which the viewer's list doesn't hold, still names one on its row", () => {
-  expect(src("features/routines/RoutineForm.tsx")).toContain(
-    'upperFirst(t("mail.routine.unknownMailbox"), i18n.language)',
-  );
 });

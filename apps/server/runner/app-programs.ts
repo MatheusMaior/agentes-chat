@@ -12,7 +12,7 @@ import type { AppProgram, AppProgramInfo } from "@agenteschat/adapters/runner-co
 import { CLI_PINS } from "@agenteschat/providers/cli-pins";
 import { CODE_PROGRAMS, DESKTOP_APT_PACKAGES, DESKTOP_PROGRAMS } from "@agenteschat/setup/src/programs";
 import { chromeVersion, findChrome } from "./browser";
-import { ChromeForTesting } from "./chrome-for-testing";
+import { ChromeInstaller, forgetChromeForTesting } from "./chrome-install";
 import { CliCopies } from "./cli-copies";
 import { envValue, isExecutable, isFile, NO_CWD_LOOKUP, ownCommand, windowsPython } from "./executors";
 import { hasBunTerminal } from "./launch";
@@ -131,7 +131,7 @@ interface ProgramSources {
   desktopSupported: boolean;
   /** A broken system browser takes precedence over any copy the runner could download. */
   browser(): "ready" | "broken" | "missing";
-  chrome: Pick<ChromeForTesting, "possible" | "ensure">;
+  chrome: Pick<ChromeInstaller, "possible" | "ensure">;
   copies: Pick<CliCopies, "ready" | "file" | "ensure">;
   run(command: PackageCommand): Promise<void>;
   refresh(): void;
@@ -140,7 +140,8 @@ interface ProgramSources {
 function localPrograms(): ProgramSources {
   const home = appProgramsHome();
   const log = (line: string) => console.error(line);
-  const chrome = new ChromeForTesting({ home, log });
+  const chrome = new ChromeInstaller({ log, find: () => findChrome() });
+  void forgetChromeForTesting(home);
   return {
     platform: process.platform,
     // WinGet is a Windows app execution alias, which may not be a regular file.
@@ -158,11 +159,9 @@ function localPrograms(): ProgramSources {
         return !!file && path.isAbsolute(file) && executable(file);
       }),
     browser: () => {
-      const system = findChrome();
-      const file = system ?? chrome.file();
-      // A Windows Chrome for Testing zip has no version directory and --version would open a window.
-      if (file && executable(file) && (process.platform === "win32" || !!chromeVersion(file))) return "ready";
-      return system ? "broken" : "missing";
+      const file = findChrome();
+      if (file && executable(file) && chromeVersion(file)) return "ready";
+      return file ? "broken" : "missing";
     },
     chrome,
     copies: new CliCopies({

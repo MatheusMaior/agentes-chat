@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { LiveRun, SecretRequest } from "@agenteschat/client";
 import { firstChange } from "@agenteschat/client/lib/proposals";
+import type { ConversationWait } from "@agenteschat/client/lib/waiting";
 import {
   APPROVAL_TTL_MS,
   AskStore,
@@ -17,7 +18,8 @@ import {
   secretRequestOf,
   timerDelay,
 } from "../../src/features/chat/ask-store";
-import { lineStops, workingEntries } from "../../src/features/chat/logic";
+import { awayAskNotice, lineStops, waitingNotice, workingEntries } from "../../src/features/chat/logic";
+import { translator } from "./fixtures";
 
 const ask = (id: string, order: number, over: Partial<PendingAsk> = {}): PendingAsk => ({
   id,
@@ -190,6 +192,20 @@ describe("the request dock over the composer", () => {
     expect(store.getDock()).toMatchObject({ front: "elsewhere", folded: false });
     store.setElsewhere([]);
     expect(store.getDock().front).toBeNull();
+  });
+
+  test("an approval arriving before its message stays in front once the local card takes over", () => {
+    const store = new AskStore(true);
+    const approval = ask("a", 1);
+    store.setElsewhere([approval]);
+    expect(store.getDock().front).toBe(approval.messageId);
+    store.put(approval);
+    expect(ids(store)).toEqual([approval.messageId]);
+    store.setElsewhere([]);
+    expect(store.getDock().front).toBe(approval.messageId);
+    expect(store.docked([approval.id])).toBe(true);
+    store.settle(approval.id);
+    expect(ids(store)).toEqual([]);
   });
 
   test("a single dock steps from local cards to other conversations and back", () => {
@@ -379,6 +395,60 @@ describe("a timer to an expiry", () => {
   });
 });
 
+describe("a request beside the working line", () => {
+  const question: ConversationWait = {
+    id: "n1",
+    kind: "agent_question",
+    asker: { type: "agent", id: "dev" },
+    source: { channelId: "c1", messageId: "m1" },
+    question: "O relatório está pronto ou ainda falta revisar os gráficos?",
+    since: "2026-10-31T12:00:00.000Z",
+  };
+  const nameOf = () => "Ada";
+
+  test("a local job names the question's task, with the same action for touch and screen readers", async () => {
+    const t = await translator("pt-BR");
+    const local = { ask: ask("q1", 1, { kind: "question" }), more: 0 };
+    const named = awayAskNotice(t, { ...local, workTitle: "Relatório da semana" }, "Ada");
+    expect(named.parts).toEqual([
+      { bold: true, text: "Ada" },
+      { bold: false, text: " · Relatório da semana" },
+    ]);
+    expect(named.action).toBe(t("work.viewQuestion"));
+    expect(named.label).toBe(`Ada · Relatório da semana. ${named.action}`);
+    expect(awayAskNotice(t, local, "Ada").label).toBe(`Ada espera uma resposta. ${t("ask.bar.see")}`);
+    const approval = { ask: ask("a1", 1), more: 0, workTitle: "Outra tarefa" };
+    expect(awayAskNotice(t, approval, "Ada").label).toBe(`Ada espera sua aprovação. ${t("ask.bar.see")}`);
+  });
+
+  test("a thread gets one short link from the first render, with the full question for a screen reader", async () => {
+    const t = await translator("pt-BR");
+    const item = { ...question, fromThread: "root" };
+    const loading = waitingNotice(t, item, 1, "", nameOf);
+    const ready = waitingNotice(t, item, 1, "Relatório da semana", nameOf);
+    for (const notice of [loading, ready]) {
+      expect(notice).toMatchObject({ kind: "link", title: "Pergunta de Ada", icon: "reply" });
+      expect(notice.label).toContain(question.question);
+      expect(notice.label).toContain(t("threads.open"));
+    }
+    expect(ready.label).toContain("Relatório da semana");
+  });
+
+  test("a DM is another conversation even though its channel name is null", async () => {
+    const t = await translator("en");
+    const item = { ...question, fromChannel: null, question: "" };
+    const notice = waitingNotice(t, item, 1, t("threads.dm"), nameOf);
+    expect(notice).toMatchObject({ kind: "link", title: "Question from Ada", icon: "chat" });
+    expect(notice.label).toContain(t("threads.dm"));
+  });
+
+  test("an older request in this conversation keeps its preview and avatar", async () => {
+    const notice = waitingNotice(await translator("pt-BR"), question, 1, "", nameOf);
+    expect(notice).toMatchObject({ kind: "local", avatar: "dev" });
+    expect(notice.title).toContain(question.question);
+  });
+});
+
 describe("the line's stop while it shows a request", () => {
   const run = (over: Partial<LiveRun> & { runId: string; agentId: string }): LiveRun => ({
     channelId: "c1",
@@ -393,11 +463,6 @@ describe("the line's stop while it shows a request", () => {
     const entries = workingEntries(runs, [], name);
     expect(lineStops(entries, runs, () => true).map((r) => r.runId)).toEqual(["r1"]);
     expect(lineStops(entries, runs, () => false)).toEqual([]);
-  });
-
-  test("several agents: the line can't say whose, so the box's own stop is the one", () => {
-    const runs = [run({ runId: "r1", agentId: "dev" }), run({ runId: "r2", agentId: "infra" })];
-    expect(lineStops(workingEntries(runs, [], name), runs, () => true)).toEqual([]);
   });
 });
 

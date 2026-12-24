@@ -42,10 +42,10 @@ const SINGLETONS = [
 ];
 const fromApp = path.join(projectRoot, "package.json");
 
-// Picture builds of the preview app only (.github/workflows/phone.yml): three modules and the pictures stub become the
-// made-up workspace's stand-ins in ./pictures. With the flag off nothing resolves there, so no other build holds any of
-// it; a store build that sets the flag is refused here, before anything is bundled, and so is any EAS build (a preview
-// build there goes to testers; EAS sets EAS_BUILD in its cloud and in `eas build --local`).
+// Timing builds of the preview app only (.github/workflows/phone-timing.yml): three modules and the pictures stub become
+// the made-up workspace's stand-ins in ./pictures. With the flag off nothing resolves there, so no other build holds any
+// of it; a store build that sets the flag is refused here, before anything is bundled, and so is any EAS build (a
+// preview build there goes to testers; EAS sets EAS_BUILD in its cloud and in `eas build --local`).
 const PICTURES = process.env.EXPO_PUBLIC_PICTURES === "1";
 if (PICTURES && ((process.env.APP_VARIANT ?? "production") !== "preview" || process.env.EAS_BUILD)) {
   throw new Error("EXPO_PUBLIC_PICTURES=1 is for picture builds of the preview app (APP_VARIANT=preview), never EAS's");
@@ -67,8 +67,10 @@ const resolveBase = (context, moduleName, platform) => {
     return { type: "sourceFile", filePath: path.join(projectRoot, "src/lib/webcrypto.ts") };
   }
   // The web app's camera backgrounds, named by its package.json `imports` (which Metro doesn't read): reached only when
-  // the picture builds bundle the web's fakes, and never run on the phone.
+  // the timing builds bundle the web's fakes, and never run on the phone.
   if (moduleName === "#segmenter" || moduleName === "#segmenter-runtime") return { type: "empty" };
+  // A Vite asset address (`?url`: the web's strong noise suppression files), reached the same way and never run here.
+  if (moduleName.endsWith("?url")) return { type: "empty" };
   const singleton = SINGLETONS.some((name) => moduleName === name || moduleName.startsWith(`${name}/`));
   if (singleton && context.originModulePath !== fromApp) {
     return context.resolveRequest({ ...context, originModulePath: fromApp }, moduleName, platform);

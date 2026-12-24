@@ -6,6 +6,7 @@ export { changeActorOf, originFor, originOfActor, personHides } from "./access";
 export { askAgentAbout, cleanSelection, type LiveAskDeps, type LiveAskSelection } from "./ask";
 export {
   type AssetSource,
+  assetFile,
   copyAssetFrom,
   getAsset,
   LIVE_ASSET_BYTES,
@@ -70,7 +71,7 @@ export {
   type LiveTiming,
 } from "./docs";
 export { DOCUMENT_TOOL_LIMITS, documentTools } from "./document-tools";
-export { type FileFont, readFileFonts } from "./file-fonts";
+export { type FileFont, readFileFonts, sortedFileFonts } from "./file-fonts";
 export {
   AGENT_IMAGE_WAIT_MS,
   type AgentImageContext,

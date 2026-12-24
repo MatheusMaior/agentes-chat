@@ -22,8 +22,8 @@ import { WORKSPACE_COMPUTER_KIND } from "@agenteschat/client/lib/computer";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { usdSign } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { computerKind } from "@agenteschat/client/lib/machines";
-import { handleAfterRename, workspaceBudgetText } from "@agenteschat/client/lib/new-agent";
+import { computerShape } from "@agenteschat/client/lib/machines";
+import { workspaceBudgetText } from "@agenteschat/client/lib/new-agent";
 import { planLabel, planOfAccount } from "@agenteschat/client/lib/no-ai";
 import { can } from "@agenteschat/client/lib/permissions";
 import { brainPlan } from "@agenteschat/client/lib/plans";
@@ -57,7 +57,6 @@ import {
   DialogFooter,
   GroupHeading,
   Icon,
-  Input,
   ProviderLogo,
   Select,
   type SelectOption,
@@ -198,7 +197,7 @@ export function RightHandMinePicker({
   const connectMine = connect
     ? () => {
         setOpen(false);
-        connect.open({ agentId: agent.id, onBack: () => setOpen(true) });
+        connect.open({ account: true, agentIds: [agent.id], onBack: () => setOpen(true) });
       }
     : null;
   let face: ReactNode = null;
@@ -266,8 +265,8 @@ export function RightHandMinePicker({
         agent={agent}
         target={{ kind: "lodi", agentId: agent.id, scope: "mine" }}
         title={t("rightHand.settings.mineTitle", g)}
-        // "Adicionar conta", at the account list's foot: Connect, its Back opening this again. On a billing hold nothing
-        // connects before the plan, whose one way in is the hold's banner (ADR 0162).
+        // At the account list's foot, "Adicionar IA", its Back opening this again. On a billing hold nothing connects
+        // before the plan, whose one way in is the hold's banner (ADR 0162).
         {...(connectMine && !held ? { onAdd: connectMine } : {})}
       />
     </>
@@ -317,7 +316,7 @@ function RightHandComputerRow({ agent }: { agent: Agent }) {
       value: m.machineId,
       label: m.name,
       description: `${m.online ? t("rightHand.place.online") : t("rightHand.place.offline")} · ${t(placeAudienceKey(m.audience), g)}`,
-      leading: <ComputerIcon kind={computerKind(m.os)} size={16} />,
+      leading: <ComputerIcon kind={computerShape(m)} size={16} />,
     })),
   ];
   const picker =
@@ -451,7 +450,6 @@ function RightHandForm({ agent }: { agent: Agent }) {
   const usesApi = useWorkspaceUsesApi(org.id);
   const defaultBudget = useSettings(org.id).data?.defaultAgentBudgetUsd;
   const { solo } = usePersonalView();
-  const [name, setName] = useState(agent.name);
   const [budget, setBudget] = useState(agent.monthlyBudgetUsd == null ? "" : String(agent.monthlyBudgetUsd));
   const [looking, setLooking] = useState(false);
   const [choosing, setChoosing] = useState(false);
@@ -471,11 +469,6 @@ function RightHandForm({ agent }: { agent: Agent }) {
   const firstOf = (id: string | null | undefined) => (id ? dir.memberById.get(id)?.name.split(" ")[0] : undefined);
   const save = (patch: Parameters<typeof update.mutate>[0], onSuccess?: () => void) =>
     update.mutate(patch, { onSuccess, onError: (e) => toast.show(errorText(t, e), "error") });
-  const rename = () => {
-    const next = name.trim();
-    if (!next || next === agent.name) return setName(agent.name);
-    save({ name: next, handle: handleAfterRename(agent, next) });
-  };
   const saveBudget = () => {
     const typed = budget.trim().replace(",", ".");
     const amount = typed === "" ? null : Number(typed);
@@ -515,14 +508,11 @@ function RightHandForm({ agent }: { agent: Agent }) {
               >
                 <AgentAvatar agentId={agent.id} name={agent.name} size="md" />
               </button>
-              <Input
-                aria-label={t("rightHand.settings.name")}
-                value={name}
-                maxLength={60}
-                onChange={(e) => setName(e.target.value)}
-                onBlur={rename}
-                onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-              />
+              {/* Fixed (ADR 0137, addendum of 2026-12-21): linked chats and help pages reach it by these. */}
+              <span className="rh-set__fixed">
+                <b>{agent.name}</b>
+                <span className="muted">@{agent.handle}</span>
+              </span>
             </span>
           </SettingRow>
           <SettingRow
@@ -605,7 +595,9 @@ function RightHandForm({ agent }: { agent: Agent }) {
         title={t("rightHand.settings.workspaceTitle", g)}
         note={t("rightHand.settings.workspaceOnly")}
         {...(connect && !hold
-          ? { onAdd: () => connect.open({ agentId: agent.id, onBack: () => setChoosing(true) }) }
+          ? {
+              onAdd: () => connect.open({ account: true, agentIds: [agent.id], onBack: () => setChoosing(true) }),
+            }
           : {})}
         // On a billing hold nothing changes before the plan (ADR 0162).
         disabled={!!hold}

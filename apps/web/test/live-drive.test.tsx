@@ -273,7 +273,7 @@ describe("live files in the Drive", () => {
 });
 
 describe("a live file's card in a message", () => {
-  test("draws the file as it is now, says how much it holds, and opens its page", async () => {
+  test("says how much the file holds as it is now, and opens its page", async () => {
     const { api, live } = setup();
     const deck = await live.addFile(ORG_ID, { kind: "slides", title: "Pitch" });
     const page = await renderPage(
@@ -283,8 +283,9 @@ describe("a live file's card in a message", () => {
       { api, org: true },
     );
     await settle(6);
-    const tile = await waitFor(() => document.querySelector(".artifact-tile") as HTMLElement);
-    expect(tile.querySelector(".lf-cover--slides")).toBeTruthy();
+    const tile = await waitFor(
+      () => screen().getByRole("button", { name: "Abrir Pitch" }).parentElement as HTMLElement,
+    );
     expect(tile.textContent).toContain("Apresentação · 1 slide");
     await click(within(tile).getByRole("button", { name: "Abrir Pitch" }));
     await settle(4);

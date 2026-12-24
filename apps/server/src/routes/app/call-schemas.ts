@@ -25,6 +25,12 @@ export const CallParticipant = z
       description:
         "Agents only: its office group. Agents of one group whose rooms are offices sit in one office on camera; null keeps its own room.",
     }),
+    screenAsked: z.boolean().optional().openapi({
+      description: "Agents only: someone asked for its screen, so it goes before one its work opened by itself.",
+    }),
+    controlledBy: z.string().max(64).nullable().optional().openapi({
+      description: "Agents only: the person in control of its desktop from this call; null while nobody is.",
+    }),
   })
   .extend(CallMedia.shape)
   .openapi("CallParticipant");
@@ -51,6 +57,10 @@ export const CallView = z
       .object({ id: z.uuid(), startedAt: Iso.nullable(), state: z.enum(["starting", "recording"]) })
       .nullable()
       .openapi({ description: "The recording running now (`startedAt`: when filming began); null: none." }),
+    meetingId: z.uuid().nullable().openapi({
+      description:
+        "The call is this outside meeting (`GET /meetings/{meetingId}`), which people only watch; null: none.",
+    }),
   })
   .openapi("Call");
 
@@ -148,6 +158,7 @@ export const CallMediaRequest = z
         .nullable()
         .optional()
         .openapi({ description: "My raised hand: when it went up (ms since the epoch), null while down." }),
+      weak: z.boolean().optional().openapi({ description: "My connection has been poor for a while." }),
     }),
     z.object({ op: z.literal("agent_camera"), sessionId: SessionId, agentId: z.uuid(), on: z.boolean() }).openapi({
       description: "Turns an agent's camera on or off for everyone in the call.",
@@ -166,6 +177,7 @@ const CallTrack = z.object({
 export const CallMarks = z
   .object({
     hand: z.number().nullable().optional().openapi({ description: "When the hand went up (ms), null while down." }),
+    weak: z.boolean().optional().openapi({ description: "A person on a weak connection." }),
     quiet: z.boolean().optional().openapi({ description: "An agent stopped from speaking." }),
     screen: z.boolean().optional().openapi({ description: "An agent showing its computer's screen." }),
     camera: z.boolean().optional().openapi({ description: "An agent's camera: on unless turned off." }),
@@ -247,6 +259,10 @@ export const CallUtterance = z
     endMs: z.number().int(),
     text: z.string().max(10_000),
     lang: z.string().max(16).nullable(),
+    mark: z.enum(["cut", "hand", "hand_down"]).nullable().openapi({
+      description:
+        "`cut`: an agent's line cut short by someone talking (`text` is what played); `hand`, `hand_down`: a raised hand going up or down (`text` is empty).",
+    }),
   })
   .openapi("CallUtterance");
 

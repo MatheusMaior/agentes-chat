@@ -913,6 +913,69 @@ describe("listing a server's tools", () => {
     expect(tries).toBe(2);
   });
 
+  test.each([
+    ["never listed here", false],
+    ["listed here before", true],
+  ])(
+    "a server that is down and hangs, %s, holds one claim for 3 seconds: its tools come back once it answers",
+    async (_, worked) => {
+      f = await setup();
+      const mcp = fakeGithubMcp();
+      let hold: Promise<void> | null = null;
+      let down = !worked;
+      const connect: typeof mcp.connect = async (c, headers) => {
+        await hold;
+        if (down) throw new Error("connect ETIMEDOUT");
+        return mcp.connect(c, headers);
+      };
+      await github(f);
+      const source = createConnectorToolSource({ ...depsOf(f), connect });
+      expect((await source.tools(ctxOf(f))).length > 0).toBe(worked);
+      if (worked) {
+        // One refresh that failed soon after: the last list is kept, until it is too old to serve.
+        down = true;
+        setSystemTime(new Date(Date.now() + 61_000));
+        await source.tools(ctxOf(f));
+        await Bun.sleep(20);
+      }
+
+      setSystemTime(new Date(Date.now() + 11 * 60_000));
+      let release = () => {};
+      hold = new Promise((resolve) => {
+        release = resolve;
+      });
+      const waited = async () => {
+        const started = performance.now();
+        expect(await source.tools(ctxOf(f))).toEqual([]);
+        return performance.now() - started;
+      };
+      expect(await waited()).toBeLessThan(4000);
+      expect(await waited()).toBeLessThan(500);
+      down = false;
+      release();
+      await Bun.sleep(50);
+      expect((await source.tools(ctxOf(f))).length).toBeGreaterThan(0);
+    },
+    10_000,
+  );
+
+  test("a server that failed once and answers again, slower than half a second, has its tools", async () => {
+    f = await setup();
+    const mcp = fakeGithubMcp();
+    let down = true;
+    const connect: typeof mcp.connect = async (c, headers) => {
+      if (down) throw new Error("connect ETIMEDOUT");
+      await Bun.sleep(800);
+      return mcp.connect(c, headers);
+    };
+    await github(f);
+    const source = createConnectorToolSource({ ...depsOf(f), connect });
+    expect(await source.tools(ctxOf(f))).toEqual([]);
+    down = false;
+    setSystemTime(new Date(Date.now() + 61_000));
+    expect((await source.tools(ctxOf(f))).length).toBeGreaterThan(0);
+  });
+
   test("a change to the connection lists again at once", async () => {
     f = await setup();
     const mcp = fakeGithubMcp();

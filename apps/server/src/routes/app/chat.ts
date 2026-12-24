@@ -360,7 +360,7 @@ export function chatRoutes(deps: AppDeps) {
       security,
       summary: "A message link's pill: where the message is and who wrote it, never its text",
       description:
-        "404 for a message the viewer can't see: a private channel they can't see, a DM they aren't in, a deleted message. `name` is the channel's, or for a DM who else is in it. `threadId`: the thread a reply is in, else null.",
+        "404 for a message the viewer can't see: a private channel they can't see, a DM they aren't in, a file they can't read, a task they can't see, a deleted message. `name` is the channel's, for a DM who else is in it, for a file's or a task's conversation its title. `threadId`: the thread a reply is in, else null; a file's or a task's message always has one.",
       request: { params: OrgParams.extend({ messageId: z.uuid() }) },
       responses: {
         200: json(
@@ -368,7 +368,7 @@ export function chatRoutes(deps: AppDeps) {
             id: z.uuid(),
             channelId: z.uuid(),
             threadId: z.uuid().nullable(),
-            kind: z.enum(["channel", "dm"]),
+            kind: z.enum(["channel", "dm", "file", "task"]),
             name: z.string(),
             author: z.string(),
           }),
@@ -410,7 +410,7 @@ export function chatRoutes(deps: AppDeps) {
                 id: z.uuid(),
                 channelId: z.uuid(),
                 threadId: z.uuid().nullable(),
-                kind: z.enum(["channel", "dm"]),
+                kind: z.enum(["channel", "dm", "file", "task"]),
                 name: z.string(),
                 author: z.string(),
               }),
@@ -787,7 +787,7 @@ export function chatRoutes(deps: AppDeps) {
               .max(MAX_MESSAGE_QUOTES)
               .optional()
               .openapi({
-                description: `"Citar": the passages quoted in \`body\` as Markdown quote lines, in order, each with its source: \`messageId\` (a message of this channel and, from a thread, of that thread, as \`replyTo\`) or \`artifactId\` (this conversation's own file, ADR 0199). Stored as \`meta.quotes\` ({ text, source: { kind: "message", messageId, threadId, author, authorName } | { kind: "file", artifactId, title } }), up to ${MAX_MESSAGE_QUOTES}, ${QUOTE_TEXT_CHARS} characters each; a passage its message doesn't hold, or a source that can't be quoted here, is left out (its words stay in \`body\`). A message quoting only one agent's words is for that agent, as a quote reply is.`,
+                description: `"Citar": the passages quoted in \`body\` as Markdown quote lines, in order, each with its source: \`messageId\` (a message of this channel and, from a thread, of that thread, as \`replyTo\`) or \`artifactId\` (this conversation's own file, ADR 0199, or a file of this channel: a panel, a document or a page a message here carries). Stored as \`meta.quotes\` ({ text, source: { kind: "message", messageId, threadId, author, authorName } | { kind: "file", artifactId, title } }), up to ${MAX_MESSAGE_QUOTES}, ${QUOTE_TEXT_CHARS} characters each; a passage its message doesn't hold, or a source that can't be quoted here, is left out (its words stay in \`body\`). A message quoting only one agent's words is for that agent, as a quote reply is.`,
               }),
             clientId: z
               .string()
@@ -849,7 +849,7 @@ export function chatRoutes(deps: AppDeps) {
       security,
       summary: "Once an AI is connected, the agent answers what it couldn't (Responder agora)",
       description:
-        "The id is a no-AI card (`meta.noAi`: its agent's failed run in that conversation starts again on the person's message) or the person's message (its failed runs start again on that same message, \"Tentar de novo\" with no second copy, else a `no_ai` decision is routed again; long work goes on with its own Continuar). Who asked, the agent's owner or an admin. 409 `ai.still_missing` while there's still no AI; 409 `run.not_restartable` when that run had already done something (a tool, a reply, an approval), so starting over would repeat it; 403 `audience.only` or `audience.nobody` when the agent no longer answers who asked (an agent moved onto a plan answers only its owner until they turn on \"Atende outras pessoas\"). Pressed again, it returns the runs that answer it. On a stretch's pause card (`meta.actionCard.kind` `stretch_paused`, ADR 0089) it is Continuar: the wake-ups it holds start at hop 1 in a fresh stretch, once (pressed again, no runs); who asked, the agents' owners or an admin. On a long-work pause card (`usage_paused`, ADR 0118) it is Continuar agora: where the agent's long work never uses paid extra usage (someone else's plan lent to it, or the team's right hand) the run goes on up to the plan's own allowance, and 409 `run.continue_extra_off` once that window is used up (`run.continue_extra_used_up` when the plan has no extra usage left).",
+        "The id is a no-AI card (`meta.noAi`: its agent's failed run in that conversation starts again on the person's message) or the person's message (its failed runs start again on that same message, \"Tentar de novo\" with no second copy, else a `no_ai` decision is routed again; long work goes on with its own Continuar). Who asked, the agent's owner or an admin. 409 `ai.still_missing` while there's still no AI; 409 `run.not_restartable` when that run had already done something (a tool, a reply, an approval), so starting over would repeat it; 403 `audience.only` or `audience.nobody` when the agent no longer answers who asked (an agent moved onto a plan answers only its owner until they turn on \"Atende outras pessoas\"). Pressed again, it returns the runs that answer it. On a long-work pause card (`usage_paused`, ADR 0118) it is Continuar agora: where the agent's long work never uses paid extra usage (someone else's plan lent to it, or the team's right hand) the run goes on up to the plan's own allowance, and 409 `run.continue_extra_off` once that window is used up (`run.continue_extra_used_up` when the plan has no extra usage left).",
       request: { params: OrgParams.extend({ messageId: z.uuid() }) },
       responses: {
         200: json(z.object({ runs: z.array(z.object({ agentId: z.uuid(), runId: z.uuid() })) })),

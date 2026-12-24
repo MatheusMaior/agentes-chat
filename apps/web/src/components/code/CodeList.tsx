@@ -6,6 +6,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
+import { ErrorState, LoadingList } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useStreams } from "@/realtime/context";
@@ -145,6 +146,8 @@ export function CodeList({ activeId }: { activeId: string | null }) {
             <span className="code-row__title">{t("codeSessions.list.newRow")}</span>
           </span>
         </Link>
+        {list.isLoading && <LoadingList />}
+        {list.isError && <ErrorState error={list.error} onRetry={() => void list.refetch()} />}
         {groups.map(([repo, sessions]) => (
           <div key={repo} className="code-group">
             <div className="code-group__h">
@@ -181,7 +184,7 @@ export function CodeList({ activeId }: { activeId: string | null }) {
             })}
           </div>
         ))}
-        {list.data && list.data.length === 0 && <p className="code-list__empty">{t("codeSessions.list.empty")}</p>}
+        {list.isSuccess && list.data.length === 0 && <p className="code-list__empty">{t("codeSessions.list.empty")}</p>}
       </div>
     </aside>
   );

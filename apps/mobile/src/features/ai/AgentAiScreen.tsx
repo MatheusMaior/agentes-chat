@@ -1,19 +1,10 @@
 import type { AgentBrain, BrainScope, MachineAccount } from "@agenteschat/client";
-import {
-  keys,
-  useAgentBrain,
-  useAiAccounts,
-  useAiChoice,
-  useAiStatus,
-  useApi,
-  useMachines,
-  useModels,
-} from "@agenteschat/client";
+import { keys, useAgentBrain, useAiAccounts, useAiChoice, useApi, useMachines, useModels } from "@agenteschat/client";
 import { CLI_OF_BRAIN } from "@agenteschat/client/lib/activity";
 import {
-  accountAbout,
   accountChoices,
   accountInLine,
+  accountSub,
   limitOrderText,
   offersSignInAgain,
   ownSignInListed,
@@ -27,10 +18,10 @@ import { computerNameOf } from "@agenteschat/client/lib/computer";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { firstName, namesText } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { aiChoiceOf, aiStateOf, planOfAccount, planOfKind } from "@agenteschat/client/lib/no-ai";
+import { aiChoiceOf, planOfAccount, planOfKind } from "@agenteschat/client/lib/no-ai";
 import { modelLimitText } from "@agenteschat/client/lib/plan-usage";
 import { brainMissingHint, brainPlan, geminiPersonal, isPlanId, planFreeHint } from "@agenteschat/client/lib/plans";
-import { apiProviderOf, isAuto, providerLabel } from "@agenteschat/client/lib/providers";
+import { apiModelName, apiProviderOf, isAuto, providerLabel } from "@agenteschat/client/lib/providers";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import { limitOffers, planState } from "@agenteschat/ui/plan-state";
 import { useQueryClient } from "@tanstack/react-query";
@@ -41,10 +32,7 @@ import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-na
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useOrg } from "@/providers/org";
 import {
-  Button,
-  FacePile,
   Glass,
-  GROUPED_ROW,
   GroupedFooter,
   GroupedHeader,
   GroupedList,
@@ -69,25 +57,30 @@ import { LoadFailed } from "../shared/FirstUse";
 import { useColors, useDirectory, useMeId, usePullRefresh } from "../shared/hooks";
 import { changesAgentAi } from "../shared/owner";
 import { PushedHeader } from "../shared/parts";
-import { openAgentAddAccount } from "./AgentAddAccountScreen";
+import { AgentAccountPicker } from "./AgentAccountPicker";
 import { openAgentAdvanced } from "./AgentAdvancedScreen";
 import { AiChoiceFields } from "./AiChoice";
-import { agentAiHref, agentSignInHref } from "./brain-flow";
 import { CliFetchNote } from "./CliFetchNote";
-import { answerOnce } from "./connect-flow";
 import { EffortRow, useEffortChoice } from "./EffortRow";
 import { choiceText } from "./hub";
 import {
-  type AccountRowAct,
+  type AccountSelection,
+  type AgentAccountOption,
   accountInput,
   accountKindOf,
   accountRowAct,
   accountSaved,
+  accountToast,
+  agentAccountSub,
   agentAccounts,
   agentChain,
+  beforeKeyChange,
   modelInput,
   modelRows,
   modelSections,
+  type PreviousBrain,
+  selectedAgentAccount,
+  switchOtherAgents,
   takenFrom,
   thinkingUsage,
 } from "./logic";
@@ -98,111 +91,55 @@ import { useSaveBrain } from "./useSaveBrain";
 /*
  * An agent's AI on the phone (the web's "Quem pensa", ADR 0059; ADR 0032, addendum of 2026-12-10), from "Pensa com"
  * on its profile: the agent with the AI it thinks with on its corner, over what thinks in one sentence ("Opus 5.5 pelo
- * Claude"); then its accounts listed on the screen itself, one row per account (its owner's on its computer, that
- * computer's own sign-in, the workspace's keys), the one in use checked. A tap thinks with that one at once, said under
- * the list with "Desfazer" (and "Trocar também" for its owner's other agents left on the old one); a row that needs a
- * sign-in first (signed out, or one more login of an account other agents use) opens it, and "Adicionar conta" closes
- * the list. Then the model and the effort, and "Mais opções" (ADR 0086: context, who it answers, using the same AI in
- * other agents). Whoever may change its AI opens it (its owner, by name or by role, and who manages it:
- * `changesAgentAi`); only its owner picks an account or lets other people talk to it on the plan (`canUsePlans`). A
- * notice about the agent opens it at the step it asked for (`brain-flow.ts`), the message answered once the agent can
- * think.
+ * Claude"). The active account opens a sheet with the plan logins and workspace keys. Choosing a row previews the
+ * selection. A single confirmation applies it, with Undo in a toast. Signing in and adding an AI are the one flow's
+ * (`openConnectAi`), over this screen. Then the model and the effort, and “Mais opções” (ADR 0086: context, who it
+ * answers, using the same AI in other agents). Whoever may change its AI opens it (its owner, by name or by role, and
+ * who manages it: `changesAgentAi`); only its owner picks an account or lets other people talk to it on the plan
+ * (`canUsePlans`).
  */
 
 /** The computer's own sign-in's row (no account of its own). */
 const OWN = "own";
 
-/** What an agent thought with, to put back ("Undo"). */
-interface Had {
-  brain: AgentBrain["brain"];
-  account: string | null;
-  model: string | null;
-}
-
-/**
- * A switch made here, said under the account as the web says it: what changed, with "Undo"; the others of its
- * owner's agents still on the account it left, with "Switch them too"; who that left on the old one.
- */
+/** A saved switch and everything its toast needs to undo it, including a later "Switch them too". */
 interface Switched {
   line: string;
+  told?: string;
   /** The account it thinks with now, in a sentence ("Conta da Ana"). */
   said: string;
-  before: Had;
+  before: PreviousBrain;
   /** A key picked here: the whole choice it had, which "Undo" saves back (its key included). */
   undoTo?: AiChoice;
+  /** Keep the team action tied to the account that was actually picked. */
+  target?: Pick<AgentBrain, "brain" | "account">;
   /** The others "Switch them too" offers: its owner's agents still on the account it left (one that thinks for all). */
   team: { id: string; name: string }[];
   /** The account it left, in a sentence. */
   from: string;
   /** The ones "Switch them too" moved, with what each had. */
-  others: (Had & { id: string; name: string })[];
+  others: { id: string; name: string; before: PreviousBrain }[];
   /** The ones the server kept on the old account. */
   missed: string[];
   /** A login taken from other agents: "Undo" gives it back to them once this one lets go of it. */
   giveBack?: () => Promise<void>;
-  /** False where "Undo" couldn't put it back (a key saved for it over another key): the change is only said. */
+  /** The previous choice must be known to offer Undo. */
   undoable?: boolean;
 }
 
-/** A row of the account list as drawn: its mark (or a key's tile), its words, and what a tap does. */
-interface ListRow {
-  key: string;
-  label: string;
-  sub?: string | undefined;
-  mark?: string | null | undefined;
-  icon?: "key" | undefined;
-  /** Listed but not pickable: its mark dimmed. */
-  off: boolean;
-  /** Its line says what waits on a sign-in (signed out, a refused key), in amber. */
-  amber?: boolean | undefined;
-  /** How full its plan is, or its state, at the row's end; `full`: at its limit, in amber. */
-  value?: string | undefined;
-  full?: boolean | undefined;
-  checked: boolean;
-  act: AccountRowAct;
-  onPress?: (() => void) | undefined;
-}
-
 /** Opens an agent's AI. */
-export const openAgentAi = (agentId: string) => router.push(agentAiHref(agentId) as never);
-
-/**
- * The message a notice opened this screen from (`from`), answered once the agent can think, as the web's
- * `useAnswerOnceConnected`: an account picked here, or one a step over it connected. Only after it was seen without
- * an AI here, so a screen opened on an agent that already thinks answers nothing; once per message with Connect's own
- * answer (`answerOnce`).
- */
-function useAnswerOnceReady(agentId: string, from: string | undefined) {
-  const api = useApi();
-  const { orgId } = useOrg();
-  const state = aiStateOf(useAiStatus(orgId, from !== undefined).data, agentId);
-  const waited = useRef(false);
-  useEffect(() => {
-    if (!from || state === undefined) return;
-    if (state === "no_ai") waited.current = true;
-    else if (waited.current) answerOnce(from, (id) => api.chat.answerNow(orgId, id));
-  }, [from, state, api, orgId]);
-}
+export const openAgentAi = (agentId: string) => router.push(`/agent-ai/${agentId}` as never);
 
 /** Opens an agent's model, from its AI. `scope`: which of the right hand's two AIs (its own by default). */
 export const openAgentModel = (agentId: string, scope?: BrainScope) =>
   router.push(`/agent-model/${agentId}${scope ? `?scope=${scope}` : ""}` as never);
 
-interface AgentAiProps {
-  agentId: string;
-  /** The message a notice opened it from: answered once the agent can think. */
-  from?: string;
-  /** Opened under a step adding an account (a notice's key or plan): the new one is said against what it has now. */
-  adding?: boolean;
-}
-
-export function AgentAiScreen(props: AgentAiProps) {
+export function AgentAiScreen({ agentId }: { agentId: string }) {
   const dir = useDirectory();
   const meId = useMeId();
   // Whoever may not change its AI loads none of it (its accounts, its keys): what it thinks with, and the lock.
-  if (!changesAgentAi(dir.memberById, meId, dir.agentById.get(props.agentId)))
-    return <AgentAiLocked agentId={props.agentId} />;
-  return <AgentAiPage {...props} />;
+  if (!changesAgentAi(dir.memberById, meId, dir.agentById.get(agentId))) return <AgentAiLocked agentId={agentId} />;
+  return <AgentAiPage agentId={agentId} />;
 }
 
 /** The agent, the AI it thinks with on its corner, then what thinks in one sentence. */
@@ -211,9 +148,12 @@ function AgentAiHero({ agentId }: { agentId: string }) {
   const c = useColors();
   const dir = useDirectory();
   const agent = dir.agentById.get(agentId);
-  const thinks = brainLine(t, agent?.brain, t("brain.model"), { agents: dir.agents });
-  // Through the API: its maker's mark.
   const models = useModels().data?.models;
+  const apiModel =
+    agent && models
+      ? apiModelName(t, agent.model, models.find((m) => m.id === agent.model)?.label, agent.brain?.maker ?? undefined)
+      : t("brain.model");
+  const thinks = brainLine(t, agent?.brain, apiModel, { agents: dir.agents });
   const mark = thinks.mark ?? apiProviderOf(agent?.model, models ?? []);
   return (
     <View style={styles.hero}>
@@ -252,7 +192,7 @@ function AgentAiLocked({ agentId }: { agentId: string }) {
   );
 }
 
-function AgentAiPage({ agentId, from, adding: addingNow = false }: AgentAiProps) {
+function AgentAiPage({ agentId }: { agentId: string }) {
   const { t, i18n } = useTranslation();
   const { orgId, org } = useOrg();
   const hold = usePlanHold(orgId, org);
@@ -275,13 +215,12 @@ function AgentAiPage({ agentId, from, adding: addingNow = false }: AgentAiProps)
   const { pending, save } = useSaveBrain(agentId);
   const qc = useQueryClient();
   const [switched, setSwitched] = useState<Switched | null>(null);
-  // A key tapped while its save is on its way: its row is checked on the tap (an account's is `pending.account`).
-  const [tapped, setTapped] = useState<string | null>(null);
-  // "Add account" opened: what it had and the account it left, so the one a sign-in brings is said on coming back.
-  const adding = useRef<{ before: Had; left: MachineAccount | undefined; keyId: string | null } | null>(null);
-  // Opened under a notice's step: armed with what it has once that loads (`adding`).
-  const armed = useRef(addingNow);
-  useAnswerOnceReady(agentId, allowed ? from : undefined);
+  // The toast can outlive the render that made it. Only the last saved switch can be undone.
+  const latest = useRef<Switched | null>(null);
+  const changing = useRef(false);
+  const [switching, setSwitching] = useState(false);
+  // Preview the confirmed choice while it saves, including the read of a login’s current holders.
+  const [tapped, setTapped] = useState<AccountSelection | null>(null);
   // Looking at the plan: its usage is looked up again (it comes back as `machine.updated`).
   useEffect(() => {
     void api.machines.refreshAccountUsage(orgId).catch(() => undefined);
@@ -310,47 +249,79 @@ function AgentAiPage({ agentId, from, adding: addingNow = false }: AgentAiProps)
           return other && other.ownerUserId === agent?.ownerUserId ? [{ id: other.id, name: other.name }] : [];
         })
       : [];
-  const hadNow = (): Had | null => (view ? { brain: view.brain, account: view.account, model: view.model } : null);
+  const hadNow = (): PreviousBrain | null =>
+    view ? { brain: view.brain, account: view.account, model: view.model, effort: view.effort } : null;
   // Someone else's plan: its owner hears it (said with the switch).
   const lentTo = (a: MachineAccount) => !a.mine && a.ownerId !== agent?.ownerUserId;
   // At its limit: the agent waits there until the plan renews (the row says until when, in amber).
   const full = (a: MachineAccount) => a.usage != null && planState(a.usage, Date.now(), !lentTo(a)).state === "limited";
-  // Another account picked: switched at once and said under the list with "Undo", no toast. A login made for one
-  // agent thinks for one: picking another agent's takes it from that one, and "Undo" gives it back to them.
-  const choose = async (a: MachineAccount | null) => {
-    const before = hadNow();
-    if (!view || !before || pending.account !== undefined || tapped !== null) return;
-    if (view.brain !== "model" && (a?.id ?? null) === view.account) return;
-    const others = a ? takenFrom(a, name) : [];
-    const input = { ...(a ? { brain: a.kind } : kind ? { brain: kind } : {}), ...accountInput(view, a) };
-    const left = current;
-    const giveBack =
-      a && others.length > 0 ? await giveBackLogin(api.agents, orgId, loginHolders(a, agentId)) : undefined;
-    const saved = await save(others.length > 0 ? { ...input, moveAccount: true } : input, null);
-    if (!saved) return;
-    const told = a && lentTo(a) ? t("connectAi.chat.told", { name: firstName(a.ownerName ?? "") }) : null;
-    setSwitched({
-      line: [accountSaved(t, i18n.language, name, a, input, saved), told].filter(Boolean).join(" "),
-      said: a ? accountInLine(t, a) : "",
-      before,
-      ...(giveBack ? { giveBack } : {}),
-      team: teamOn(left, a),
-      from: left ? accountInLine(t, left) : "",
-      others: [],
-      missed: [],
-    });
-  };
-  // One of the workspace's keys picked: the agent thinks through the API with it, said with "Undo" as an account.
-  const pickKey = async (r: AiChoiceRow) => {
-    const before = hadNow();
-    if (!before || r.selected || pending.account !== undefined || tapped !== null) return;
-    const had = choice.current;
-    setTapped(r.key);
+  // Guard the first await as well: taking a login reads the agents losing it before the save begins.
+  const runSwitch = async (work: () => Promise<void>) => {
+    if (changing.current) return;
+    changing.current = true;
+    setSwitching(true);
     try {
+      await work();
+    } catch (error) {
+      toast({ title: errorText(t, error), icon: "x" });
+    } finally {
+      changing.current = false;
+      setTapped(null);
+      setSwitching(false);
+    }
+  };
+  const announce = (change: Switched) => {
+    latest.current = change;
+    setSwitched(change.team.length || change.missed.length ? change : null);
+    toast(
+      accountToast(t, change, () => {
+        if (latest.current === change) void runSwitch(() => undo(change));
+      }),
+    );
+  };
+  // A login made for one agent thinks for one. Undo gives it back after releasing it here.
+  const choose = (a: MachineAccount | null) =>
+    runSwitch(async () => {
+      const before = hadNow();
+      if (!view || !before || !view.canEdit) return;
+      if (view.brain !== "model" && (a?.id ?? null) === view.account) return;
+      setTapped({ account: a?.id ?? null });
+      const others = a ? takenFrom(a, name) : [];
+      const input = { ...(a ? { brain: a.kind } : kind ? { brain: kind } : {}), ...accountInput(view, a) };
+      const left = current;
+      const giveBack =
+        a && others.length > 0 ? await giveBackLogin(api.agents, orgId, loginHolders(a, agentId)) : undefined;
+      const saved = await save(others.length > 0 ? { ...input, moveAccount: true } : input, null);
+      if (!saved) return;
+      const told = a && lentTo(a) ? t("connectAi.chat.told", { name: firstName(a.ownerName ?? "") }) : null;
+      announce({
+        line: accountSaved(t, name, a, input, saved),
+        ...(told ? { told } : {}),
+        said: a
+          ? accountInLine(t, a)
+          : kind
+            ? ownSignInName(t, view.ownSignIn && view.canUsePlans, computer, kind)
+            : "",
+        before,
+        ...(giveBack ? { giveBack } : {}),
+        target: { brain: saved.brain, account: saved.account },
+        team: teamOn(left, a),
+        from: left ? accountInLine(t, left) : "",
+        others: [],
+        missed: [],
+      });
+    });
+  const pickKey = (r: AiChoiceRow) =>
+    runSwitch(async () => {
+      const before = hadNow();
+      if (!before || r.selected || !view?.canEdit) return;
+      const had = beforeKeyChange(choice.current, agent?.hasCredential);
+      setTapped({ key: r.key });
       await choice.save(choice.choose(r));
+      await brain.refetch({ cancelRefetch: false });
       const label = r.apiKey?.label ?? "";
-      setSwitched({
-        line: t("agentPage.work.saved.brain", { ...g, brain: label }),
+      announce({
+        line: [name, label].filter(Boolean).join(" · "),
         said: label,
         before,
         ...(had ? { undoTo: had } : { undoable: false }),
@@ -359,141 +330,70 @@ function AgentAiPage({ agentId, from, adding: addingNow = false }: AgentAiProps)
         others: [],
         missed: [],
       });
-    } catch (error) {
-      toast({ title: errorText(t, error), icon: "x" });
-    } finally {
-      setTapped(null);
-    }
-  };
-  // "Add account", or a row's own sign-in: its screen over this one; coming back with the account a sign-in brought
-  // (or a key saved for it), the change is said here.
-  const arm = () => {
-    const before = hadNow();
-    if (!before || !view) return false;
-    adding.current = { before, left: current, keyId: view.keyId ?? null };
-    return true;
-  };
-  const startAdd = () => {
-    if (arm()) openAgentAddAccount(agentId, from);
-  };
-  /** At its limit with nothing to go on with: one more account of its AI, signed in for this agent to think with now. */
-  const addNow = () => {
-    if (!kind || !arm()) return;
-    const plan = current ? planOfAccount(current) : planOfKind(kind);
-    router.push(agentSignInHref(agentId, { plan, from }) as never);
-  };
-  /** A row's sign-in, for this agent: that login signed in again, or one more login of its account. */
-  const signIn = (a: MachineAccount, how: "again" | "also") => {
-    if (how === "also") arm();
-    router.push(
-      agentSignInHref(agentId, {
-        plan: planOfAccount(a),
-        ...(how === "again" ? { again: a.id } : a.email ? { email: a.email } : {}),
-        from,
-      }) as never,
-    );
-  };
-  // biome-ignore lint/correctness/useExhaustiveDependencies: once, when what it has first loads
-  useEffect(() => {
-    if (armed.current && view && arm()) armed.current = false;
-  }, [view !== undefined]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: only when the account, brain or key it thinks with changes
-  useEffect(() => {
-    const was = adding.current;
-    if (!was || !view) return;
-    // A key saved for it: on the API now, or on another of the workspace's keys. Else an account a sign-in brought.
-    const key = view.brain === "model" && (was.before.brain !== "model" || (view.keyId ?? null) !== was.keyId);
-    const account = view.brain !== "model" && view.account !== was.before.account;
-    if (!account && !key) return;
-    adding.current = null;
-    if (key) {
-      setSwitched({
-        line: accountSaved(t, i18n.language, name, null, { model: view.model }, view),
-        said: "",
-        before: was.before,
-        team: [],
-        from: "",
-        others: [],
-        missed: [],
-        // Undo puts back a plan it left; another key it was on, it couldn't.
-        undoable: was.before.brain !== "model",
-      });
-      return;
-    }
-    const now = view.accounts.find((x) => x.id === view.account);
-    const said = now ? accountInLine(t, now) : "";
-    setSwitched({
-      line: t("agentPage.work.brain.v2.added", { ...g, account: said }),
-      said,
-      before: was.before,
-      team: teamOn(was.left, now),
-      from: was.left ? accountInLine(t, was.left) : "",
-      others: [],
-      missed: [],
     });
-  }, [view?.account, view?.brain, view?.keyId]);
+  /** One more AI, starting with this agent; `spare`, for nobody yet: next in the order at the limit. */
+  const addOne = (spare = false) =>
+    openConnectAi({
+      add: "1",
+      agentId,
+      ...(kind ? { plan: current ? planOfAccount(current) : planOfKind(kind) } : {}),
+      ...(spare ? { spare: "1" } : {}),
+    });
+  /** A row's sign-in, for this agent: that login signed in again, or one more login of its account. */
+  const signIn = (a: MachineAccount, how: "again" | "also") =>
+    openConnectAi(
+      how === "again" ? { again: a.id } : { agentId, plan: planOfAccount(a), ...(a.email ? { email: a.email } : {}) },
+    );
   const refreshAgents = () => {
-    for (const key of [keys.agents(orgId), keys.aiAccounts(orgId), keys.aiStatus(orgId)])
+    for (const key of [keys.agents(orgId), keys.aiAccounts(orgId), keys.credentials(orgId)])
       void qc.invalidateQueries({ queryKey: key });
   };
-  /** "Switch them too": the others left on the old account onto this one, each by the server's own rules. */
-  const switchTeam = async () => {
-    if (!switched || switched.team.length === 0 || !view) return;
-    // Its row goes on the tap (nothing to press twice); the sentence says what came of it once the server answers.
-    const shown = switched;
-    setSwitched({ ...shown, team: [] });
-    const others = [...shown.others];
-    const missed: string[] = [];
-    for (const a of shown.team) {
-      // What it had, read before anything changes ("Undo" puts it back); one the server refuses keeps its own.
-      const was = await api.agents.brain(orgId, a.id).catch(() => null);
-      const ok =
-        was !== null &&
-        (await api.agents.setBrain(orgId, a.id, { brain: view.brain, account: view.account }).then(
-          () => true,
-          () => false,
-        ));
-      if (ok && was) others.push({ id: a.id, name: a.name, brain: was.brain, account: was.account, model: was.model });
-      else missed.push(a.name);
-    }
-    refreshAgents();
-    const names = [name, ...others.map((o) => o.name)];
-    setSwitched({
-      ...shown,
-      others,
-      missed,
-      team: [],
-      line:
-        names.length > 1 ? t("connectAi.doneAll", { names: namesText(t, names, 2), label: shown.said }) : shown.line,
+  // The optional team action stays available after the toast leaves, as long as this account is still selected.
+  const followUp =
+    switched?.target && switched.target.brain === view?.brain && switched.target.account === view.account
+      ? switched
+      : null;
+  const switchTeam = (shown: Switched) =>
+    runSwitch(async () => {
+      const { target } = shown;
+      if (!target || latest.current !== shown || !shown.team.length) return;
+      const { others, missed } = await switchOtherAgents(
+        shown.team,
+        shown.before.account,
+        (id) => api.agents.brain(orgId, id),
+        (id) => api.agents.setBrain(orgId, id, target),
+      );
+      refreshAgents();
+      const names = [name, ...others.map((o) => o.name)];
+      announce({
+        ...shown,
+        others,
+        missed,
+        team: [],
+        line: others.length ? t("connectAi.doneAll", { names: namesText(t, names, 2), label: shown.said }) : shown.line,
+      });
     });
-  };
-  /** "Undo": each agent the switch changed back to what it had, and a login it took back to the agents it left. */
-  const undo = async () => {
-    if (!switched) return;
-    const { before, others, giveBack, undoTo } = switched;
-    // The card goes on the tap; the toast says it's back once the server has it (and the login is given back).
+  const undo = async ({ before, others, giveBack, undoTo }: Switched) => {
+    latest.current = null;
     setSwitched(null);
     if (undoTo) {
-      await choice.save(undoTo).then(
-        () => toast({ title: t("agentPage.work.brain.v2.undone"), icon: "check" }),
-        (error: unknown) => toast({ title: errorText(t, error), icon: "x" }),
+      await choice.save(undoTo);
+      await brain.refetch({ cancelRefetch: false });
+    } else {
+      const restored = await save(
+        before.brain === "model" ? { brain: "model", effort: before.effort } : before,
+        null,
+        giveBack,
       );
-      return;
+      if (!restored) return;
     }
-    await save(
-      before.brain === "model"
-        ? { brain: "model" }
-        : { brain: before.brain, account: before.account, model: before.model },
-      t("agentPage.work.brain.v2.undone"),
-      undefined,
-      undefined,
-      giveBack,
-    );
-    for (const o of others)
-      await api.agents
-        .setBrain(orgId, o.id, { brain: o.brain, account: o.account, model: o.model })
-        .catch(() => undefined);
-    if (others.length > 0) refreshAgents();
+    if (others.length) {
+      const results = await Promise.allSettled(others.map((o) => api.agents.setBrain(orgId, o.id, o.before)));
+      refreshAgents();
+      const failed = results.find((r) => r.status === "rejected");
+      if (failed) throw failed.reason;
+    }
+    toast({ title: t("agentPage.work.brain.v2.undone"), icon: "check" });
   };
 
   const usage = view && kind ? thinkingUsage(view, kind) : undefined;
@@ -502,7 +402,7 @@ function AgentAiPage({ agentId, from, adding: addingNow = false }: AgentAiProps)
   const chain = view
     ? agentChain(view, agent?.ownerUserId)
     : { next: null, moves: false, goesOnWith: undefined, waits: false, ownFirst: false };
-  // At its limit with another account of its order that has room, its runs go on there: no way out by hand.
+  // At its limit, another account in the order may already cover the agent’s runs.
   const waits = limited && (chain.waits || !chain.moves);
   const signedOut = current != null && signInOf(current) === "signed_out" && current.mine;
   const signInAgain = current != null && offersSignInAgain(current) && current.mine;
@@ -549,8 +449,9 @@ function AgentAiPage({ agentId, from, adding: addingNow = false }: AgentAiProps)
   const pairer = useMachines(orgId, lockedHere).data?.find((m) => m.id === view?.computer?.machineId)?.pairedBy;
   // Who signs an account in here, as the web's: who adds accounts on its computer, off a billing hold.
   const signs = view?.canManageAccounts === true && !hold;
-  // The account picked while its save is on its way, else the saved one: its row is checked on the tap.
-  const account = pending.account !== undefined ? pending.account : view?.account;
+  // Only a confirmed choice can replace the active account while its save is in flight.
+  const selection = selectedAgentAccount(view, choice.selected?.key ?? null, pending, tapped);
+  const ownChecked = "account" in selection && selection.account === null;
 
   /** The logins of the account a row stands for (`sameAs`), on the agent's computer. */
   const loginsOf = (r: AiChoiceRow) => {
@@ -558,12 +459,12 @@ function AgentAiPage({ agentId, from, adding: addingNow = false }: AgentAiProps)
     return view ? view.accounts.filter((a) => (a.sameAs ?? a.id) === id) : [];
   };
   /** A row of the list: what it says, whether it is the one in use, and what a tap does (`accountRowAct`). */
-  const accountRow = (r: AiChoiceRow): ListRow | null => {
+  const accountRow = (r: AiChoiceRow): AgentAccountOption | null => {
     if (!view) return null;
     const text = choiceText(t, r, i18n.language);
     const lead = text.mark ? { mark: text.mark } : { icon: "key" as const };
     if (r.type === "key") {
-      const checked = tapped !== null ? r.key === tapped : pending.account === undefined && r.selected;
+      const checked = "key" in selection && selection.key === r.key;
       return {
         key: r.key,
         label: text.label,
@@ -578,7 +479,7 @@ function AgentAiPage({ agentId, from, adding: addingNow = false }: AgentAiProps)
     if (r.type !== "plan") {
       // The computer's own sign-in in use, where its row isn't listed on its own (`OWN`).
       if (ownRow) return null;
-      return { key: r.key, label: text.label, ...lead, off: false, checked: r.selected, act: "current" };
+      return { key: r.key, label: text.label, ...lead, off: false, checked: ownChecked, act: "current" };
     }
     const logins = loginsOf(r);
     const pick = accountChoices(logins, [view.account])[0];
@@ -595,12 +496,13 @@ function AgentAiPage({ agentId, from, adding: addingNow = false }: AgentAiProps)
       signs,
     });
     if (act === null) return null;
-    const checked = tapped === null && logins.some((l) => l.id === account);
+    const checked = "account" in selection && logins.some((l) => l.id === selection.account);
     const out = now ? signInAgain : act === "again";
     return {
       key: r.key,
       label: text.label,
-      sub: act === "locked" ? text.sub : (accountAbout(t, pick, name) ?? text.sub),
+      sub: agentAccountSub(t, pick, name, act, text.sub),
+      summary: !out && a.mine ? accountSub(a) : undefined,
       ...lead,
       off: act === "locked",
       amber: out,
@@ -622,7 +524,28 @@ function AgentAiPage({ agentId, from, adding: addingNow = false }: AgentAiProps)
     const out = accountRow(r);
     return out ? [out] : [];
   });
-  const ownChecked = tapped === null && account === null;
+  if (ownRow && kind && view) {
+    rows.unshift({
+      key: OWN,
+      mark: kind,
+      label: ownSignInName(t, view.ownSignIn && view.canUsePlans, computer, kind),
+      checked: ownChecked,
+      off: false,
+      act: ownChecked ? "current" : "use",
+      onPress: ownChecked ? undefined : () => void choose(null),
+    });
+  }
+  const activeRow = rows.find((r) => r.checked);
+  const addAccount = mayAdd
+    ? {
+        label: refused
+          ? t("aiAccounts.page.newKey")
+          : signInAgain
+            ? t("agentPage.work.brain.signInAgain")
+            : t("aiFlow.title"),
+        onPress: () => (signInAgain && current ? signIn(current, "again") : openConnectAi({ add: "1", agentId })),
+      }
+    : null;
 
   return (
     <View style={[styles.screen, { backgroundColor: c.grouped }]}>
@@ -657,94 +580,17 @@ function AgentAiPage({ agentId, from, adding: addingNow = false }: AgentAiProps)
             >
               {t("agentPage.work.brain.account")}
             </GroupedHeader>
-            {choice.loading && rows.length === 0 ? (
-              <SkeletonList rows={2} />
+            {choice.loading && !activeRow ? (
+              <SkeletonList rows={1} />
             ) : (
-              <GroupedList>
-                {ownRow && kind ? (
-                  <GroupedRow
-                    key={OWN}
-                    leading={<ProviderLogo id={kind} size="row" />}
-                    label={ownSignInName(t, view.ownSignIn && view.canUsePlans, computer, kind)}
-                    checked={ownChecked}
-                    disabled={!view.canEdit}
-                    {...(ownChecked ? {} : { onPress: () => void choose(null) })}
-                  />
-                ) : null}
-                {rows.map((r) => (
-                  <GroupedRow
-                    key={r.key}
-                    leading={r.mark ? <ProviderLogo id={r.mark} size="row" off={r.off} /> : undefined}
-                    {...(r.icon ? { icon: r.icon } : {})}
-                    label={r.label}
-                    {...(r.sub ? { sub: r.sub } : {})}
-                    {...(r.amber ? { subTone: "amber" as const } : {})}
-                    {...(r.value ? { value: r.value, ...(r.full ? { valueTone: "amber" as const } : {}) } : {})}
-                    checked={r.checked}
-                    // Only a row it can't take is dimmed (the one in use isn't): a tap while a switch saves does
-                    // nothing (`choose`).
-                    disabled={!view.canEdit || r.act === "locked"}
-                    {...(r.onPress ? { onPress: r.onPress } : {})}
-                  />
-                ))}
-                {mayAdd ? (
-                  <GroupedRow
-                    key="add"
-                    icon="plus"
-                    label={
-                      refused
-                        ? t("aiAccounts.page.newKey")
-                        : signInAgain
-                          ? t("agentPage.work.brain.signInAgain")
-                          : t("agentPage.work.brain.addAccount")
-                    }
-                    chevron
-                    onPress={() => (signInAgain && current ? signIn(current, "again") : startAdd())}
-                  />
-                ) : null}
-              </GroupedList>
+              <AgentAccountPicker
+                rows={rows}
+                canEdit={view.canEdit}
+                busy={switching}
+                add={addAccount}
+                ownFirst={ownFirst ? OWN : null}
+              />
             )}
-            {switched ? (
-              <View style={styles.notes}>
-                <GroupedList>
-                  <ChangeRow
-                    key="switched"
-                    agents={[agentId]}
-                    text={switched.line}
-                    {...(switched.undoable === false
-                      ? {}
-                      : { action: t("agentPage.work.brain.v2.undo"), onPress: () => void undo() })}
-                  />
-                  {switched.missed.length > 0 ? (
-                    <ChangeRow
-                      key="missed"
-                      agents={[]}
-                      text={t("agentPage.work.brain.v2.missed", {
-                        count: switched.missed.length,
-                        names: namesText(t, switched.missed, 2),
-                      })}
-                    />
-                  ) : null}
-                  {switched.team.length > 0 ? (
-                    <ChangeRow
-                      key="team"
-                      agents={switched.team.map((a) => a.id)}
-                      text={t("agentPage.work.brain.v2.alsoUses", {
-                        count: switched.team.length,
-                        names: namesText(
-                          t,
-                          switched.team.map((a) => a.name),
-                          2,
-                        ),
-                        account: switched.from,
-                      })}
-                      action={t("agentPage.work.brain.v2.alsoSwitch")}
-                      onPress={() => void switchTeam()}
-                    />
-                  ) : null}
-                </GroupedList>
-              </View>
-            ) : null}
             {kind === "antigravity" && geminiPersonal(current) ? (
               <Note icon="info" inset>
                 {t("connectAi.plan.gemini.warning")}
@@ -755,34 +601,13 @@ function AgentAiPage({ agentId, from, adding: addingNow = false }: AgentAiProps)
                 {t("connectAi.accountsLocked", { name: pairer?.name.split(" ")[0] ?? "", computer })}
               </Note>
             ) : null}
-            {accountNote ? <GroupedFooter>{accountNote}</GroupedFooter> : null}
-            {kind && (ownFirst || addsOne) ? (
+            {/* A signed-out row already says how to reconnect in its caption. */}
+            {accountNote && !(signedOut && activeRow?.amber) ? <GroupedFooter>{accountNote}</GroupedFooter> : null}
+            {kind && addsOne ? (
               <>
                 <Gap />
                 <GroupedList>
-                  {ownFirst ? (
-                    <GroupedRow
-                      icon="laptop"
-                      label={t("agentPage.work.brain.limit.ownFirst")}
-                      labelLines={0}
-                      disabled={pending.account !== undefined || tapped !== null}
-                      onPress={() => void choose(null)}
-                    />
-                  ) : (
-                    <GroupedRow
-                      icon="plus"
-                      label={t("usageCard.addAccount")}
-                      onPress={() =>
-                        waits
-                          ? addNow()
-                          : openConnectAi({
-                              plan: planOfKind(kind),
-                              more: "1",
-                              ...(view?.computer ? { machine: view.computer.machineId } : {}),
-                            })
-                      }
-                    />
-                  )}
+                  <GroupedRow icon="plus" label={t("usageCard.addAccount")} onPress={() => addOne(!waits)} />
                 </GroupedList>
               </>
             ) : null}
@@ -790,11 +615,7 @@ function AgentAiPage({ agentId, from, adding: addingNow = false }: AgentAiProps)
             {choice.selected ? (
               <>
                 <Gap />
-                <AiChoiceFields
-                  target={{ kind: "agent", agentId }}
-                  parts={["model", "effort"]}
-                  disabled={pending.account !== undefined || tapped !== null}
-                />
+                <AiChoiceFields target={{ kind: "agent", agentId }} parts={["model", "effort"]} disabled={switching} />
                 {modelLimit || model?.needs ? (
                   <GroupedFooter>
                     {[modelLimit, model?.needs ? t(`brain.modelHow.${model.needs}`) : null].filter(Boolean).join("\n")}
@@ -806,6 +627,8 @@ function AgentAiPage({ agentId, from, adding: addingNow = false }: AgentAiProps)
             <GroupedList>
               <GroupedRow
                 label={t("agentPage.work.brain.v2.more")}
+                labelLines={0}
+                subLines={0}
                 sub={advancedContents(t, {
                   kind: view.brain,
                   autoModel: isAuto(view.brain === "model" ? agent?.model : view.effectiveModel),
@@ -814,7 +637,34 @@ function AgentAiPage({ agentId, from, adding: addingNow = false }: AgentAiProps)
                 chevron
                 onPress={() => openAgentAdvanced(agentId)}
               />
+              {followUp && followUp.team.length > 0 ? (
+                <GroupedRow
+                  accent
+                  label={t("agentPage.work.brain.v2.alsoSwitch")}
+                  sub={t("agentPage.work.brain.v2.alsoUses", {
+                    count: followUp.team.length,
+                    names: namesText(
+                      t,
+                      followUp.team.map((a) => a.name),
+                      2,
+                    ),
+                    account: followUp.from,
+                  })}
+                  labelLines={0}
+                  subLines={0}
+                  disabled={switching}
+                  onPress={() => void switchTeam(followUp)}
+                />
+              ) : null}
             </GroupedList>
+            {followUp && followUp.missed.length > 0 ? (
+              <GroupedFooter>
+                {t("agentPage.work.brain.v2.missed", {
+                  count: followUp.missed.length,
+                  names: namesText(t, followUp.missed, 2),
+                })}
+              </GroupedFooter>
+            ) : null}
           </>
         )}
       </ScrollView>
@@ -822,48 +672,8 @@ function AgentAiPage({ agentId, from, adding: addingNow = false }: AgentAiProps)
   );
 }
 
-/**
- * One change said under the account, a row of its own card: the agents it is about on top, the sentence, then its
- * button ("Undo", "Switch them too") at a finger's size, never a link inside the words.
- */
-function ChangeRow({
-  agents,
-  text,
-  action,
-  onPress,
-}: {
-  agents: string[];
-  text: string;
-  action?: string;
-  onPress?: () => void;
-}) {
-  const { colors } = useTheme();
-  return (
-    <View style={styles.change}>
-      {agents.length > 0 ? (
-        <FacePile size={CHANGE_FACE} ground={colors.raised}>
-          {agents.map((id) => (
-            <AgentFace key={id} agentId={id} size={CHANGE_FACE} live={false} />
-          ))}
-        </FacePile>
-      ) : null}
-      <Text variant="subhead" tone="muted">
-        {text}
-      </Text>
-      {action && onPress ? (
-        <View style={styles.changeAct}>
-          <Button size="sm" variant="secondary" label={action} onPress={onPress} />
-        </View>
-      ) : null}
-    </View>
-  );
-}
-
 /** The agent's face over what it thinks with, the AI's mark on its corner. */
 const HERO_FACE = 76;
-
-/** The faces over a change's sentence. */
-const CHANGE_FACE = 28;
 
 /** How far the dock travels to leave the screen, past its own height. */
 const DOCK_OUT = 28;
@@ -1064,14 +874,10 @@ export function AgentModelScreen({ agentId, scope }: { agentId: string; scope?: 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   in: { paddingHorizontal: 16, paddingTop: 8 },
-  hero: { alignItems: "center", gap: 10, paddingTop: 6, paddingBottom: 4 },
+  hero: { alignItems: "center", gap: 12, paddingTop: 8, paddingBottom: 4 },
   center: { textAlign: "center" },
   // The AI's mark on the face's corner, ringed in the page's gray so it reads apart from the face.
   badge: { position: "absolute", right: -6, bottom: -6, padding: 4, borderRadius: 12 },
-  notes: { marginTop: 12 },
-  // A change's row: its faces, its sentence and its button one under the other, on the rows' edges.
-  change: { paddingHorizontal: GROUPED_ROW.padX, paddingTop: 14, paddingBottom: 16, gap: 8, alignItems: "flex-start" },
-  changeAct: { marginTop: 4 },
   // Floating over the list on the screen's own sides, as everything else on it.
   dock: { position: "absolute", left: SCREEN_X, right: SCREEN_X, borderRadius: 28 },
   dockGlass: {

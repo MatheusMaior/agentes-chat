@@ -1,12 +1,14 @@
 //! The app icon the person picked on this computer (ADR 0179), from the site's Settings › Account › This device
 //! (`this_mac` `appIcon`): the Dock's icon on macOS and the windows' (the taskbar's) on Windows and Linux, while
-//! the app runs. The bundle keeps the default one, so Finder, Launchpad and the Dock of a closed app show that:
-//! changing the bundle would break its signature. Kept in `app-icon.json` (the app's config folder) and shown again
-//! at launch and whenever a window is made. The ids are the site's (packages/client `app-icons.ts`); the images come
-//! from packages/ui/scripts/app-icons.mjs. The pick can also be one of a workspace's agents: the site draws it (it
-//! has the agent engine) and sends both pictures, kept beside the choice, so the Dock shows it on every server.
+//! the app runs. The bundle keeps the default one, so Finder and Launchpad show that: changing the bundle would break
+//! its signature. The Dock of a closed app shows the pick through the Dock tile plug-in (`dock-tile/DockTile.m`),
+//! which reads the Dock's picture kept here (`app-icon-dock.png`). Kept in `app-icon.json` (the app's config
+//! folder) and shown again at launch and whenever a window is made. The ids are the site's (packages/client
+//! `app-icons.ts`); the images come from packages/ui/scripts/app-icons.mjs. The pick can also be one of a workspace's
+//! agents: the site draws it (it has the agent engine) and sends both pictures, kept beside the choice, so the Dock
+//! shows it on every server.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
@@ -42,6 +44,9 @@ pub fn find(id: &str) -> Option<&'static Icon> {
 const CHOICE: &str = "app-icon.json";
 const AGENT_DOCK: &str = "app-icon-agent.png";
 const AGENT_WINDOW: &str = "app-icon-agent-window.png";
+/// The Dock's picture for the Dock tile plug-in (`dock-tile/DockTile.m` reads this name), absent for the bundle's
+/// icon; written again whenever the icon is shown, so a pick made before the plug-in shipped reaches it too.
+const DOCK_TILE: &str = "app-icon-dock.png";
 /// A picture the site drew is a PNG of at most this many bytes (the Dock's is 512 px).
 const MAX_PICTURE: usize = 1 << 20;
 
@@ -166,14 +171,31 @@ pub fn show(app: &AppHandle) {
 
 #[cfg(target_os = "macos")]
 fn apply(app: &AppHandle, picked: Picked) {
-    dock_image(
-        app,
-        match picked {
-            Picked::Icon(icon) if icon.id == ICONS[0].id => None,
-            Picked::Icon(icon) => Some(icon.dock.to_vec()),
-            Picked::Agent { dock, .. } => Some(dock),
-        },
-    );
+    let png = match picked {
+        Picked::Icon(icon) if icon.id == ICONS[0].id => None,
+        Picked::Icon(icon) => Some(icon.dock.to_vec()),
+        Picked::Agent { dock, .. } => Some(dock),
+    };
+    let changed = folder(app).is_some_and(|dir| keep_dock_tile(&dir, png.as_deref()));
+    dock_image(app, png, changed.then(|| format!("{}.dockTile", app.config().identifier)));
+}
+
+/// Keeps the Dock tile plug-in's picture (none removes it); true when that changed the file. Written beside and
+/// renamed, so the plug-in never reads half a picture.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn keep_dock_tile(dir: &Path, png: Option<&[u8]>) -> bool {
+    let path = dir.join(DOCK_TILE);
+    match png {
+        Some(bytes) if std::fs::read(&path).ok().as_deref() == Some(bytes) => false,
+        Some(bytes) => {
+            let part = dir.join(format!("{DOCK_TILE}.part"));
+            std::fs::create_dir_all(dir)
+                .and_then(|()| std::fs::write(&part, bytes))
+                .and_then(|()| std::fs::rename(&part, &path))
+                .is_ok()
+        }
+        None => std::fs::remove_file(&path).is_ok(),
+    }
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -189,17 +211,33 @@ fn apply(app: &AppHandle, picked: Picked) {
     }
 }
 
-/// The Dock's icon while the app runs; `None` gives the bundle's back.
+/// The Dock's icon while the app runs; `None` gives the bundle's back. `tell` is the distributed notification that
+/// has the Dock tile plug-in read its picture again.
 #[cfg(target_os = "macos")]
-fn dock_image(app: &AppHandle, png: Option<Vec<u8>>) {
+fn dock_image(app: &AppHandle, png: Option<Vec<u8>>, tell: Option<String>) {
     use objc2::rc::{Allocated, Retained};
     use objc2::runtime::AnyObject;
     use objc2::{class, msg_send};
 
     let _ = app.run_on_main_thread(move || {
         // SAFETY: AppKit on the main thread; the data and the image are owned here (`Retained`) and the
-        // application keeps its own reference to the image it is given.
+        // application keeps its own reference to the image it is given; the name is an autoreleased string used
+        // right here, and the C string outlives it.
         unsafe {
+            if let Some(name) = tell.and_then(|name| std::ffi::CString::new(name).ok()) {
+                let name: *mut AnyObject = msg_send![class!(NSString), stringWithUTF8String: name.as_ptr()];
+                let center: *mut AnyObject = msg_send![class!(NSDistributedNotificationCenter), defaultCenter];
+                if !name.is_null() && !center.is_null() {
+                    let none: *const AnyObject = std::ptr::null();
+                    let _: () = msg_send![
+                        center,
+                        postNotificationName: name,
+                        object: none,
+                        userInfo: none,
+                        deliverImmediately: true
+                    ];
+                }
+            }
             let image: Option<Retained<AnyObject>> = match png {
                 Some(bytes) => {
                     let data: Option<Retained<AnyObject>> = msg_send![
@@ -270,6 +308,26 @@ mod tests {
         assert!(picture("not base64!").is_none());
         let huge = [png.as_slice(), &vec![0u8; MAX_PICTURE][..]].concat();
         assert!(picture(&b64(&huge)).is_none());
+    }
+
+    #[test]
+    fn keeps_the_dock_tile_picture_only_when_it_changes() {
+        let dir = std::env::temp_dir().join(format!("agentes-dock-tile-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let moon = find("moon").unwrap().dock;
+        assert!(keep_dock_tile(&dir, Some(moon)));
+        assert_eq!(std::fs::read(dir.join(DOCK_TILE)).unwrap(), moon);
+        assert!(!dir.join(format!("{DOCK_TILE}.part")).exists());
+        // The same picture again: nothing to tell the plug-in.
+        assert!(!keep_dock_tile(&dir, Some(moon)));
+        let sky = find("sky").unwrap().dock;
+        assert!(keep_dock_tile(&dir, Some(sky)));
+        assert_eq!(std::fs::read(dir.join(DOCK_TILE)).unwrap(), sky);
+        // The bundle's icon: the picture goes, so the plug-in shows the bundle's.
+        assert!(keep_dock_tile(&dir, None));
+        assert!(!dir.join(DOCK_TILE).exists());
+        assert!(!keep_dock_tile(&dir, None));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -441,10 +441,10 @@
       "warn": "heeft je aandacht nodig"
     },
     "fail": {
+      "computer": "Deze {{device}} kon geen verbinding maken met agentes.chat.",
       "start": "agentes.chat is niet gestart op deze {{device}}.",
       "database": "De database is niet voorbereid.",
-      "account": "Je account is niet aangemaakt.",
-      "computer": "Deze {{device}} kon geen verbinding maken met agentes.chat."
+      "account": "Je account is niet aangemaakt."
     },
     "reason": {
       "https": "HTTPS staat uit op je Tailscale-netwerk",
@@ -460,6 +460,9 @@
     "operatorRun": "Geef die toestemming één keer, in de terminal:",
     "turnOn": "Aanzetten",
     "copyDetails": "Details kopiëren",
+    "foreign": "{{folder}} bevat een database die een andere app heeft gemaakt. agentes.chat laat die zoals hij is.",
+    "newDatabase": "Beginnen met een nieuwe database",
+    "help": "Hulp nodig? <report>Stuur een rapport</report> of <issues>vraag het op GitHub</issues>.",
     "slow": "Het duurt iets langer dan verwacht",
     "notifyFailed": "agentes.chat instellen op deze {{device}} is niet afgerond",
     "notifyFailedBody": "Open agentes.chat om te zien wat er is gebeurd.",
@@ -624,6 +627,7 @@
     "linkBody": "Heb je hier niet om gevraagd, kies dan Niet nu.",
     "waiting": "Wachten tot {{by}} hem binnenlaat…",
     "done": "Verbonden met {{org}}",
+    "already": "Deze {{device}} is al verbonden met {{org}}",
     "doneLead": "De agents kunnen nu op deze {{device}} werken.",
     "share": "Laat de hele werkruimte hem gebruiken",
     "internet": "Agents gebruiken het internet van deze computer",
@@ -648,7 +652,9 @@
     "ready": {
       "title": "Deze {{device}} klaarmaken voor de agents van {{org}}?",
       "browser": "De eigen browser van de agents",
-      "browserDesc": "Zonder jouw aanmeldingen en wachtwoorden.",
+      "browserDesc": "Zonder jouw aanmeldingen en wachtwoorden. Koppel je eigen Chrome bij Apparaten zodat ze het gebruiken als je erom vraagt.",
+      "apps": "Je apps, als geen browser het kan",
+      "appsDesc": "Agenten gebruiken ze via de toegankelijkheid van het systeem, nooit met je muis of toetsenbord.",
       "code": "Opdrachten en codetools",
       "codeOne": "{{tool}} staat er al. Ze draaien als jouw gebruiker.",
       "codeTwo": "{{a}} en {{b}} staan er al. Ze draaien als jouw gebruiker.",
@@ -661,11 +667,12 @@
       "allow": "Klaarmaken"
     },
     "prepare": {
-      "title": "macOS vraagt drie dingen, één keer",
+      "title": "macOS vraagt vier dingen, één keer",
       "notifications": "Meldingen",
       "notificationsDesc": "Als een agent je nodig heeft.",
       "screenDesc": "Zodat agents kunnen zien wat ze op het scherm doen.",
       "diskDesc": "Om de mappen die je toestaat te openen zonder dat macOS opnieuw vraagt.",
+      "accessibilityDesc": "Zodat agenten je apps kunnen gebruiken zonder je muis of toetsenbord.",
       "waitList": "Zet in de Systeeminstellingen die opengingen agentes.chat aan in de lijst.",
       "waitNotifications": "Sta in de Systeeminstellingen die opengingen meldingen voor agentes.chat toe.",
       "later": "Later doen"
@@ -679,6 +686,7 @@
     "screenAgain": "macOS vraagt het ongeveer eens per maand opnieuw. Kies Toestaan.",
     "disk": "Volledige schijftoegang",
     "diskDesc": "Laat de agents je bestanden openen zonder dat macOS per map vraagt.",
+    "accessibility": "Toegankelijkheid",
     "notifications": "Meldingen",
     "notificationsDesc": "Laat je weten wanneer agents je nodig hebben, en wanneer iets op deze {{device}} niet meer werkt.",
     "diskHow": "Zet agentes.chat aan in de lijst in Instellingen, of voeg het toe met +.",
@@ -723,6 +731,20 @@
         "body": "Start agentes.chat hier opnieuw zodat hij wakker blijft voor je telefoon en team."
       }
     }
+  },
+  "programs": {
+    "title": "Wat wil je voor je agenten installeren?",
+    "lead": "Je kunt deze programma’s ook later installeren via Mappen en hulpmiddelen.",
+    "tools": "Ontwikkelhulpmiddelen",
+    "desktop": "Virtueel bureaublad voor agenten",
+    "install": "Installeren en doorgaan",
+    "installed": "{{name}} is geïnstalleerd.",
+    "permission": "Je systeem kan om toestemming vragen voor installatie via {{manager}}.",
+    "manual": "Installeer dit via je systeem.",
+    "checkFailed": "We konden de programma’s op deze {{device}} niet controleren.",
+    "failed": "Nog niet beschikbaar. Probeer het opnieuw of installeer het later.",
+    "wait": "Als je nu doorgaat, wordt alleen de huidige installatie afgerond.",
+    "leave": "Doorgaan zonder te wachten"
   },
   "tools": {
     "accessHelp": "Kies met de schakelaars wat agents mogen gebruiken. Installeren verandert de rechten niet.",
@@ -1275,20 +1297,10 @@
     "requests": "Toegangsverzoeken",
     "bringAllToFront": "Alles naar voorgrond",
     "help": "Help",
+    "contactUs": "Contact opnemen",
+    "helpCenter": "Helpcentrum",
+    "sendFeedback": "Feedback sturen",
+    "whatsNew": "Wat is er nieuw",
     "downloaded": "Download voltooid"
-  },
-  "programs": {
-    "title": "Wat wil je voor je agenten installeren?",
-    "lead": "Je kunt deze programma’s ook later installeren via Mappen en hulpmiddelen.",
-    "tools": "Ontwikkelhulpmiddelen",
-    "desktop": "Virtueel bureaublad voor agenten",
-    "install": "Installeren en doorgaan",
-    "permission": "Je systeem kan om toestemming vragen voor installatie via {{manager}}.",
-    "manual": "Installeer dit via je systeem.",
-    "checkFailed": "We konden de programma’s op deze {{device}} niet controleren.",
-    "failed": "Nog niet beschikbaar. Probeer het opnieuw of installeer het later.",
-    "wait": "Als je nu doorgaat, wordt alleen de huidige installatie afgerond.",
-    "leave": "Doorgaan zonder te wachten",
-    "installed": "{{name}} is geïnstalleerd."
   }
 }

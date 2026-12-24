@@ -1,4 +1,2 @@
-/** Replaced in picture builds by apps/mobile/pictures/host.tsx (metro.config.js, EXPO_PUBLIC_PICTURES); draws nothing. */
-export function PicturesHost() {
-  return null;
-}
+/** Replaced by apps/mobile/pictures/host.tsx in builds on the made-up workspace (metro.config.js, EXPO_PUBLIC_PICTURES). */
+export {};

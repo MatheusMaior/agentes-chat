@@ -1,9 +1,10 @@
 import type { LiveRun, Message } from "@agenteschat/client";
-import { ApiError, continuedRunIdOf, keys, useContinuedRun, workingSinceOf } from "@agenteschat/client";
+import { ApiError, cacheContinued, continuedRunIdOf, keys, useContinuedRun, workingSinceOf } from "@agenteschat/client";
 import { activityVerb, toolActivity } from "@agenteschat/client/lib/activity";
 import { ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
 import { managesAgent } from "@agenteschat/client/lib/audience";
 import { errorText } from "@agenteschat/client/lib/errors";
+import { workRequester } from "@agenteschat/client/lib/long-work";
 import { playSound } from "@agenteschat/client/lib/sounds";
 import { PixelStop, Spinner } from "@agenteschat/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -47,16 +48,24 @@ export function useStopRun() {
       live.unstopping(runId);
     },
   });
-  const startedByMe = (r: RunOwner) => {
+  const startedByMe = (r: RunOwner, report?: Message) => {
     const list = qc.getQueryData<Message[]>(keys.messages(org.id, r.channelId)) ?? [];
+    if (report?.meta?.workEnd) {
+      const replies = report.threadId
+        ? qc.getQueryData<Message[]>(keys.thread(org.id, r.channelId, report.threadId))
+        : null;
+      return workRequester(report, replies ? [...list, ...replies] : list) === me.user.id;
+    }
     const root = list.find((m) => m.id === (r.triggerMessageId ?? r.threadId));
     return root?.author.type === "person" && root.author.id === me.user.id;
   };
-  const canStop = (r: RunOwner) => {
+  const canStop = (r: RunOwner, report?: Message) => {
     const agent = dir.agentById.get(r.agentId);
     // Its owner, or whoever holds the role that answers for it (ADR 0085, addendum of 2026-11-21).
     return (
-      managesAgent(agent) || (!!agent && ownsAgentAs(agent, me.user.id, dir.rolesOf(me.user.id))) || startedByMe(r)
+      managesAgent(agent) ||
+      (!!agent && ownsAgentAs(agent, me.user.id, dir.rolesOf(me.user.id))) ||
+      startedByMe(r, report)
     );
   };
   return {
@@ -73,7 +82,8 @@ export function useStopRun() {
  * from where it stopped. The button goes away for everyone once it is
  * continued (`run.continued`, or `meta.canceled.continuedRunId` on reload).
  */
-export function useContinueRun() {
+export function useContinueRun(report?: Message) {
+  const qc = useQueryClient();
   const { t } = useTranslation();
   const { org } = useOrg();
   const api = useApi();
@@ -81,10 +91,21 @@ export function useContinueRun() {
   const toast = useToast();
   return useMutation({
     mutationFn: (runId: string) => api.agents.continueRun(org.id, runId),
-    onSuccess: (out, runId) => live.continued(runId, out.runId),
+    onSuccess: (out, runId) => {
+      live.continued(runId, out.runId);
+      if (report) cacheContinued(qc, org.id, report.channelId, report.id, out.runId);
+    },
     onError: (err, runId) => {
-      // 409: already continued (by someone else) or the agent is busy here: the button has no job left.
-      if (err instanceof ApiError && err.status === 409) live.continued(runId, null);
+      // Busy is a temporary conflict. Keep Continue available for when the agent finishes its other answer.
+      if (err instanceof ApiError && err.code === "run.not_continuable") {
+        live.continued(runId, null);
+        if (report) {
+          const key = report.threadId
+            ? keys.thread(org.id, report.channelId, report.threadId)
+            : keys.messages(org.id, report.channelId);
+          void qc.invalidateQueries({ queryKey: key });
+        }
+      }
       toast.show(errorText(t, err), "error");
     },
   });

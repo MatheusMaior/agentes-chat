@@ -158,7 +158,7 @@ export function desktopReasonState(reason: string | null): "offline" | "outdated
  */
 export function desktopStatusState(status: DesktopStatus, userId: string): DesktopViewState | null {
   if (!status.available) return desktopReasonState(status.reason);
-  if (status.controllerUserId && status.controllerUserId !== userId) return "hidden";
+  if (status.controllerUserId && status.controllerUserId !== userId && !status.controlShared) return "hidden";
   // A held agent's screen that runs may be watched; one that doesn't isn't started until the hold ends.
   if (status.held && !status.running) return "held";
   return null;
@@ -263,6 +263,16 @@ export function desktopModeFrame(text: string): DesktopMode | null {
     return null;
   }
 }
+
+/** How often the person in control from a call sends where their pointer is, at most (a click goes at once). */
+export const PERSON_POINTER_MS = 80;
+
+/**
+ * The text frame that tells the call's others where the person in control points: `x` and `y` are shares (0 to 1) of
+ * the desktop. Only on a control stream whose handoff came back with `callId`: another server closes the stream on it.
+ */
+export const personPointerFrame = (x: number, y: number, act: "move" | "click") =>
+  JSON.stringify({ type: "pointer", x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)), act });
 
 /**
  * The agent's screen as this person sees it; `poll`: ask again this often (nothing else says when it is handed back).

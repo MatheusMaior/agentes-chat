@@ -1,7 +1,9 @@
 import type { PubSub } from "@agenteschat/adapters";
-import { eq, schema } from "@agenteschat/db";
+import { and, eq, schema } from "@agenteschat/db";
+import { samePrincipal } from "./authority";
 import { withdrawHandoff } from "./browser/handoff";
-import { hasOpenRequest, openRequestsOf, WITHDRAW_REQUEST_TOOL, WITHDRAW_RULE } from "./open-requests";
+import { withdrawProposal } from "./context/proposals";
+import { hasOpenRequest, isAsk, openRequestsOf, WITHDRAW_REQUEST_TOOL, WITHDRAW_RULE } from "./open-requests";
 import { quietEnd, withdrawMoot } from "./parked-asks";
 import { withdrawQuestion } from "./questions";
 import { withdrawSecretRequest } from "./secrets";
@@ -18,7 +20,7 @@ const { agentRuns } = schema;
 export function createWithdrawRequestToolSource(deps: { pubsub?: PubSub } = {}): ToolSource {
   const tool: ToolDefinition = {
     name: WITHDRAW_REQUEST_TOOL,
-    description: `Withdraw one of your own open requests (help in your browser or desktop, a secret, a question) by its id from "# Your open requests". ${WITHDRAW_RULE}`,
+    description: `Withdraw one of your own open requests (help in your browser or desktop, a secret, a question, a change you proposed) by its id from "# Your open requests". ${WITHDRAW_RULE} A change you proposed that is wrong or no longer wanted: withdraw it too, never leave it waiting on a click.`,
     scope: "",
     inputSchema: {
       type: "object",
@@ -32,7 +34,8 @@ export function createWithdrawRequestToolSource(deps: { pubsub?: PubSub } = {}):
     describe: () => ({ title: "Withdraw a request" }),
     async execute(input, ctx) {
       const id = String(input.id ?? "").trim();
-      const open = (await openRequestsOf(ctx.db, ctx.orgId, ctx.agentId, ctx.channelId)).find((r) => r.id === id);
+      const open = (await openRequestsOf(ctx.db, ctx)).find((r) => r.id === id);
+      if (!open && ctx.confidential) return confidentialRefusal();
       if (!open)
         return {
           content:
@@ -48,31 +51,56 @@ export function createWithdrawRequestToolSource(deps: { pubsub?: PubSub } = {}):
       // Another of its runs still waits on it: nobody answered, so that run owes nobody for it and may stay quiet.
       const [waiting] =
         open.runId && open.runId !== ctx.runId
-          ? await ctx.db.select().from(agentRuns).where(eq(agentRuns.id, open.runId))
+          ? await ctx.db
+              .select()
+              .from(agentRuns)
+              .where(and(eq(agentRuns.orgId, ctx.orgId), eq(agentRuns.id, open.runId)))
           : [];
       // And only a request of that same thread is taken back: withdrawing one elsewhere moves a run the lock does
       // not hold, at a word from this one.
       if (ctx.confidential && open.runId !== ctx.runId && waiting?.threadRootId !== ctx.threadRootId) {
         return confidentialRefusal();
       }
+      // Only an explicit reply from the asker can change a work. Don't relay a confidential message to
+      // another run or let someone act with the asker's access by quoting their card.
+      if (
+        waiting?.workId &&
+        (ctx.confidential || !(await samePrincipal(ctx.db, ctx.orgId, ctx.triggerMessageId, waiting.id)))
+      ) {
+        return ctx.confidential
+          ? confidentialRefusal()
+          : { content: "Only the person who asked for this work can change it." };
+      }
       const moot =
         waiting &&
+        isAsk(open) &&
         (await withdrawMoot(
           d,
           waiting,
           open,
-          `You withdrew this ${open.kind === "question" ? "question" : "request"} yourself${reason ? ` (${reason})` : ""}, in your newer turn here, which answers the person: nobody will answer it, and nobody waits on it. Go on without it only with work left to do; otherwise ${quietEnd(waiting)}.`,
+          waiting.workId
+            ? "The person changed the plan and no longer needs this request. Read their message and finish the work. Your report is the answer."
+            : `You withdrew this ${open.kind === "question" ? "question" : "request"} yourself${reason ? ` (${reason})` : ""}, in your newer turn here, which answers the person: nobody will answer it, and nobody waits on it. Go on without it only with work left to do; otherwise ${quietEnd(waiting)}.`,
           reason,
-          // That newer turn has what the person said since: this one only answers them again if it does more.
-          true,
+          waiting.workId ? { messageId: ctx.triggerMessageId, workId: waiting.workId } : true,
         ));
+      if (waiting?.workId)
+        return moot
+          ? {
+              content:
+                "Withdrawn. The work received the person's message and will answer them. End without repeating it.",
+              data: { returnedToWork: waiting.workId },
+            }
+          : { content: "It just ended or a person took it over: nothing to withdraw." };
       const done =
         moot ||
-        (open.kind === "secret"
-          ? await withdrawSecretRequest(d, ctx.agentId, id)
-          : open.kind === "question"
-            ? await withdrawQuestion(d, ctx.agentId, id)
-            : await withdrawHandoff(d, id, ctx.runId, reason));
+        (open.kind === "change"
+          ? await withdrawProposal(d, ctx.agentId, id)
+          : open.kind === "secret"
+            ? await withdrawSecretRequest(d, ctx.agentId, id)
+            : open.kind === "question"
+              ? await withdrawQuestion(d, ctx.agentId, id)
+              : await withdrawHandoff(d, id, ctx.runId, reason));
       if (!done) return { content: "It just ended or a person took it over: nothing to withdraw." };
       return { content: "Withdrawn: its card says you no longer need it, and nobody waits on it." };
     },
@@ -82,7 +110,7 @@ export function createWithdrawRequestToolSource(deps: { pubsub?: PubSub } = {}):
     async tools(ctx) {
       // A routine's background run keeps to its task, as in its context.
       if (ctx.background) return [];
-      return (await hasOpenRequest(ctx.db, ctx.orgId, ctx.agentId, ctx.channelId)) ? [tool] : [];
+      return (await hasOpenRequest(ctx.db, ctx)) ? [tool] : [];
     },
   };
 }

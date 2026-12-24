@@ -16,7 +16,12 @@ export function TeamUsage() {
     <section className="team-usage" aria-label={t("team.view.usage")}>
       <p className="team-usage__lead muted">
         {t("team.usage.lead")}{" "}
-        <Link to="/org/$orgId/settings/$section" params={{ orgId: org.id, section: "usage" }} className="ac-link">
+        <Link
+          to="/org/$orgId/settings/$section"
+          params={{ orgId: org.id, section: "usage" }}
+          search={{ tab: "people" }}
+          className="ac-link"
+        >
           {t("team.usage.settings")}
           <Icon name="arrowRight" size={14} />
         </Link>

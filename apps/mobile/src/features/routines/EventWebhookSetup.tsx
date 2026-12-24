@@ -227,7 +227,7 @@ function GitHubSteps({ setup, onAdded }: { setup: WebhookSetup; onAdded: () => v
             : t("routines.setup.github.open")}
       </GroupedFooter>
       <GroupedHeader>{t("routines.setup.github.url")}</GroupedHeader>
-      {setup.url ? <CommandBlock command={setup.url} copiedTitle={t("routines.setup.copied")} /> : null}
+      {setup.url ? <CommandBlock command={setup.url} copiedTitle={t("routines.setup.copied")} sensitive /> : null}
       <GroupedFooter>{t("routines.setup.github.type")}</GroupedFooter>
       <GroupedHeader>{t("routines.setup.github.secret")}</GroupedHeader>
       {setup.secret ? <CommandBlock command={setup.secret} copiedTitle={t("routines.setup.copied")} sensitive /> : null}
@@ -265,7 +265,7 @@ function SentrySteps({ setup }: { setup: WebhookSetup }) {
       </GroupedList>
       <GroupedFooter>{t("routines.setup.sentry.open")}</GroupedFooter>
       <GroupedHeader>{t("routines.setup.sentry.url")}</GroupedHeader>
-      {setup.url ? <CommandBlock command={setup.url} copiedTitle={t("routines.setup.copied")} /> : null}
+      {setup.url ? <CommandBlock command={setup.url} copiedTitle={t("routines.setup.copied")} sensitive /> : null}
       <GroupedFooter>{t("routines.setup.sentry.events")}</GroupedFooter>
       <GroupedHeader>{t("routines.setup.sentry.secret")}</GroupedHeader>
       <GroupedList>

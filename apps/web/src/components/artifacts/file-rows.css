@@ -1,0 +1,159 @@
+/*
+ * A message's files as a list (`FileRow`). Each item is a slice of one card: the first and the last carry the card's air
+ * and corners, and the row itself is the item's `__body`.
+ */
+@layer base {
+  .artifact-cards > .artifact-item {
+    --row-face: var(--list-face, var(--wallpaper-lift, var(--msg-card-face)));
+    /* The card's air is what its corner has over the plate's, so the two curves share a center. */
+    --row-air: calc(var(--msg-card-r) - var(--radius-btn));
+    position: relative;
+    flex: none;
+    box-sizing: border-box;
+    width: 480px;
+    max-width: 100%;
+    padding-inline: var(--row-air);
+    background: var(--row-face);
+    box-shadow: var(--msg-card-edge);
+    /* The card's edge and shadow only at its sides: between two rows of one card there is no line. */
+    --row-out: calc(-1 * var(--space-6));
+    clip-path: inset(var(--row-top, 1px) var(--row-out) var(--row-foot, -2px) var(--row-out));
+  }
+  /* A lone file is as wide as what it says; on a phone's width it is a list of one. */
+  @media (min-width: 641px) {
+    .artifact-cards:not([data-documents]) > .artifact-item:only-child {
+      width: fit-content;
+      min-width: min(100%, 320px);
+      max-width: min(100%, 480px);
+    }
+  }
+  .artifact-item + .artifact-item {
+    margin-top: calc(-1 * var(--cards-gap));
+  }
+  /* The first and the last row of a run carry the card's corners and its air. */
+  .artifact-item:not(.artifact-item + .artifact-item) {
+    --row-top: var(--row-out);
+    --open-top: var(--row-air);
+    padding-top: var(--row-air);
+    border-start-start-radius: var(--list-start, var(--msg-card-cut));
+    border-start-end-radius: var(--list-end, var(--msg-card-r));
+  }
+  .artifact-item:not(:has(+ .artifact-item)) {
+    --row-foot: var(--row-out);
+    --open-foot: var(--row-air);
+    padding-bottom: var(--row-air);
+    border-end-start-radius: var(--msg-card-r);
+    border-end-end-radius: var(--msg-card-r);
+  }
+  /* Where two rows meet at half a pixel, the page or their edges would show as a line: the upper one's face runs on
+     under the lower one's first pixel, which gives way to it. */
+  .artifact-item:has(+ .artifact-item)::after {
+    content: "";
+    position: absolute;
+    inset: calc(100% - 1px) 0 -2px;
+    background: var(--row-face);
+  }
+  .ac-msg--own .artifact-cards {
+    --list-start: var(--msg-card-r);
+    --list-end: var(--msg-card-cut);
+  }
+  /* On a card already (a mission's delivery), the list stands on the card's well. */
+  .ac-msgcard .artifact-cards {
+    --list-face: var(--msg-card-well);
+  }
+  /* The whole row opens the file; its plate and its ring stand in the card's air. */
+  .artifact-item__open {
+    position: absolute;
+    inset: var(--open-top, 1px) var(--row-air) var(--open-foot, 0);
+    z-index: 1;
+    border-radius: var(--radius-btn);
+  }
+  .artifact-item:hover > .artifact-item__open {
+    background: var(--plate-soft);
+  }
+  html:not([data-pointer]) .artifact-item__open:focus-visible {
+    outline: none;
+    box-shadow: var(--focus-ring-inset);
+  }
+  .artifact-item > .artifact-item__body {
+    --row-line: 20px;
+    position: relative;
+    gap: var(--space-3);
+    /* One line stands in the middle of a control's height; a longer name grows the row from there. */
+    padding: calc((var(--control-h-md) - var(--row-line)) / 2) var(--space-2);
+    font-size: var(--text-md);
+    line-height: var(--row-line);
+    color: var(--muted);
+  }
+  .artifact-item__words {
+    display: flex;
+    flex: 1;
+    align-items: baseline;
+    gap: var(--space-3);
+    min-width: 0;
+  }
+  .artifact-item__name {
+    flex: 1;
+    min-width: 0;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+    color: var(--ink);
+  }
+  [data-quiet] > .artifact-item__words > .artifact-item__name {
+    font-weight: 400;
+    color: var(--muted);
+  }
+  /* As wide as the two buttons that take its place, so the name never reflows under the pointer. */
+  .artifact-item__end {
+    display: flex;
+    flex: none;
+    justify-content: flex-end;
+    gap: var(--space-2);
+    min-width: calc(2 * var(--control-h-sm) + var(--space-2));
+    font-size: var(--text-sm);
+  }
+  .artifact-item__acts {
+    position: absolute;
+    top: calc(var(--open-top, 0px) + var(--space-1));
+    right: calc(var(--row-air) + var(--space-1));
+    z-index: 2;
+    display: flex;
+    gap: var(--space-2);
+    opacity: 0;
+  }
+  .artifact-item:is(:hover, :has(:focus-visible), :has([data-state="open"])) .artifact-item__acts {
+    opacity: 1;
+  }
+  /* One button at the row's end, with room of its own: a finger has no hover, a narrow row no place for two. */
+  @media (hover: none), (max-width: 640px) {
+    .artifact-item:has(> .artifact-item__acts) > .artifact-item__body {
+      padding-inline-end: calc(var(--control-h-sm) + var(--space-3));
+    }
+    .artifact-item__acts > .artifact-item__save {
+      display: none;
+    }
+  }
+  @media (hover: none) {
+    .artifact-item__acts {
+      opacity: 1;
+    }
+  }
+  @media (hover: hover) and (min-width: 641px) {
+    .artifact-item:is(:hover, :has(:focus-visible), :has([data-state="open"])):has(> .artifact-item__acts)
+      .artifact-item__end {
+      opacity: 0;
+    }
+  }
+  /* On a phone's width the kind and size stand under the name. */
+  @media (max-width: 640px) {
+    .artifact-item__words {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 0;
+    }
+    .artifact-item__end {
+      justify-content: flex-start;
+      min-width: 0;
+    }
+  }
+}

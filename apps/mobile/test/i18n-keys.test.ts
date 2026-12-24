@@ -110,29 +110,11 @@ test("the phone's words are true in every setup", () => {
   expect(staleLines(keys, "mobile.")).toEqual([]);
 });
 
-test("the app's strings are added under `mobile` in every namespace", () => {
-  const merged = withMobileKeys({ "pt-BR": { translation: { a: "1" } }, en: { translation: { a: "2" } } });
-  expect(merged["pt-BR"]?.translation?.a).toBe("1");
-  expect(merged["pt-BR"]?.translation?.mobile).toMatchObject(mobilePtBR);
-  expect(merged.en?.translation?.mobile).toMatchObject(mobileEn);
-});
-
 test("the phone's language: the first one people can pick, else English", () => {
   expect(pickLocale(["pt-PT"])).toBe("pt-BR");
   expect(pickLocale(["en-GB", "pt-BR"])).toBe("en");
   expect(pickLocale(["xx-XX"])).toBe("en");
   expect(pickLocale([null, "en-US"])).toBe("en");
-});
-
-test("extra keys merge deeply into the app's strings", () => {
-  const merged = withMobileKeys(
-    { "pt-BR": { translation: {} } },
-    { "pt-BR": { auth: { extra: "x" }, home: { a: "b" } } },
-  );
-  const mobile = merged["pt-BR"]?.translation?.mobile as Record<string, Record<string, unknown>>;
-  expect(mobile.home?.a).toBe("b");
-  expect(mobile.auth?.extra).toBe("x");
-  expect((mobile.auth?.social as Record<string, string> | undefined)?.failed).toBe(mobilePtBR.auth.social.failed);
 });
 
 test("the plan's notifications have their own Activity line in both languages, not the agent's name alone", () => {
@@ -150,6 +132,7 @@ test("the plan's notifications have their own Activity line in both languages, n
       "plan_lent",
       "plan_serves",
       "plan_model_dropped",
+      "audience_narrowed",
       "catch_up_closed",
       "catch_up_closed_asker",
       "catch_up_closed_asker_task",

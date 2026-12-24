@@ -296,7 +296,7 @@ html:not([data-pointer]) :is(.db-role, .db-sug, .db-pick):focus-visible {
  * keys reach them. Under the stage, the dialog's footer: where it goes, Cancel and the one next step.
  */
 .nw.ac-dialog {
-  max-height: calc(100dvh - 32px);
+  max-height: calc(100dvh - 32px - var(--window-top));
 }
 .nw .nw-body {
   flex: 1 1 auto;

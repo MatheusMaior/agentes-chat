@@ -9,6 +9,9 @@
 - Builds on [0015](0015-tool-gateway-and-approvals.md) (the Tool Gateway), [0219](0219-agents-apply-their-improvements.md)
   (an improvement applied after a review, with Undo), [0250](0250-message-origin-and-whose-words-count.md) (a run
   nobody is behind teaches nothing by itself) and [0190](0190-confidential-results.md) (confidential results)
+- Superseded in part by [0325](0325-routine-script-validation.md) for failed reads in shadow and early widget repairs.
+- Superseded in part by [0330](0330-routine-scripts-judged-by-result.md) for the agent's own computer work, handovers,
+  a widget's note in other words and numbers that moved during the proof (§3, §4, §6).
 
 ## Context
 

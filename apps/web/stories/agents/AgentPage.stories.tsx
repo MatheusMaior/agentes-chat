@@ -1,7 +1,7 @@
 import type { AgentSignedOut } from "@agenteschat/client";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, within } from "storybook/test";
-import { type FakeState, LODI_ID, withRightHand } from "../../test/fake-api";
+import { type FakeState, LODI_ID, seedDm, withRightHand } from "../../test/fake-api";
 import { ADA_ID, ORG_ID, screen } from "../app";
 import { onPage } from "../plays";
 
@@ -22,6 +22,7 @@ const meta = {
         "pages/agent/UsageTab.tsx",
         "pages/agent/ActivityTab.tsx",
         "pages/agent/SettingsTab.tsx",
+        "pages/agent/CodingSettings.tsx",
         "pages/agent/AdvancedTab.tsx",
         "pages/agent/PublicCard.tsx",
         "pages/agent/brain/BrainDialog.tsx",
@@ -101,6 +102,50 @@ export const SettingsHeadset: StoryObj = screen(page("?tab=settings"), {
     const ada = state.agents.find((a) => a.id === ADA_ID);
     if (ada) ada.appearance = { color: "violet", eyes: "round", accessory: "headset" };
     return state;
+  },
+});
+
+export const CodingConnect: StoryObj = screen(page("?tab=settings&sec=computer"), {
+  state: (state) => {
+    seedDm(state, { type: "agent", id: ADA_ID }, { ago: 15, body: "Which change should I work on?" });
+    state.approvals = state.approvals.filter((a) => a.agentId !== ADA_ID);
+    return state;
+  },
+  prepare: async (api) => {
+    const settings = await api.code.agentCoding(ORG_ID, ADA_ID);
+    api.code.agentCoding = async (orgId) => ({
+      ...settings,
+      connections: (await api.customConnectors.list(orgId)).map(({ id, label }) => ({ id, label, providers: ["t3"] })),
+    });
+    api.code.projects = async () => [{ id: "shop", name: "Storefront" }];
+    api.code.setAgentCoding = async (orgId, agentId, input) => ({
+      ...(await api.code.agentCoding(orgId, agentId)),
+      ...input,
+    });
+  },
+});
+
+export const CodingApp: StoryObj = screen(page("?tab=settings&sec=computer"), {
+  prepare: (api) => {
+    api.code.agentCoding = async () => ({
+      provider: "t3",
+      connectionId: "team",
+      projectId: null,
+      connections: [{ id: "team", label: "Engineering" }],
+      computers: [{ id: "dev", label: "Dev workstation" }],
+      defaultComputerId: "dev",
+      hasComputer: true,
+    });
+    api.code.projects = async () => [{ id: "shop", name: "Storefront" }];
+    api.code.setAgentCoding = async (orgId, agentId, input) => ({
+      ...(await api.code.agentCoding(orgId, agentId)),
+      ...input,
+    });
+  },
+  play: async () => {
+    const settings = await onPage("#agp-sec-computer");
+    await userEvent.click(await within(settings).findByRole("button", { name: /T3 Code/ }, { timeout: 5000 }));
+    await body().findByRole("dialog", {}, { timeout: 5000 });
   },
 });
 

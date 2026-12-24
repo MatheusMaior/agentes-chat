@@ -7,12 +7,8 @@ describe("presetLevels", () => {
     { id: "mine", def: null },
   ];
 
-  test("a team's agent starts with the catalog's apps at write and a custom server at none", () => {
-    expect(presetLevels("custom", items)).toEqual({ cal: "write", mine: "none" });
-  });
-
-  test("a personal workspace's agent starts with every app at write, custom servers too (ADR 0159)", () => {
-    expect(presetLevels("custom", items, true)).toEqual({ cal: "write", mine: "write" });
+  test("every connected app starts at write, a custom server's account too", () => {
+    expect(presetLevels("custom", items)).toEqual({ cal: "write", mine: "write" });
   });
 });
 

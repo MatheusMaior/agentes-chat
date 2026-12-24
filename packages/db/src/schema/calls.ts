@@ -89,6 +89,12 @@ export const callParticipants = pgTable(
     micOn: boolean(),
     cameraOn: boolean(),
     screenOn: boolean(),
+    /**
+     * Agents only, why its screen shows: `ask` stays until someone stops it, `work` (its work in the call opened it)
+     * leaves a while after that work ends. `stopped`: someone asked it off, so its work never turns it on again, only a
+     * new ask does. Null: off, or the voice service turned it on, which stays too.
+     */
+    screenBy: text().$type<"ask" | "work" | "stopped" | "empty">(),
     invitedByUserId: text().references(() => users.id, { onDelete: "set null" }),
     joinedAt: timestamp({ withTimezone: true }),
     leftAt: timestamp({ withTimezone: true }),
@@ -130,6 +136,8 @@ export const callUtterances = pgTable(
     endMs: integer().notNull(),
     text: text().notNull(),
     lang: text(),
+    /** `cut` (an agent's line cut short: its text is what played), `hand` or `hand_down` (a hand going up or down). */
+    mark: text(),
   },
   (t) => [unique().on(t.callId, t.speaker, t.startMs), index().on(t.callId, t.startMs)],
 );

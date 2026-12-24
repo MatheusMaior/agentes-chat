@@ -1,5 +1,5 @@
 import type { PubSub, RateLimiter } from "@agenteschat/adapters";
-import { retryInSeconds } from "@agenteschat/adapters";
+import { limitHit } from "@agenteschat/adapters";
 import { and, asc, type Database, eq, gt, inArray, isNull, schema, sql } from "@agenteschat/db";
 import { ForbiddenError, NotFoundError, TooManyError, ValidationError } from "../errors";
 import { publishChannelEvent, publishMessageCreated } from "../events";
@@ -13,13 +13,14 @@ const { agents, channels, messages, users } = schema;
 
 /**
  * Limits of an integration app's own calls (ADR 0251), on top of its token: everything it calls, and what it posts.
- * Per app, so one busy relay never slows another.
+ * Per app, so one busy relay never slows another. The longer windows are 10 minutes, never a day: past one, an app
+ * waits minutes, not hours.
  */
 export const INTEGRATION_RATE = {
   callsMinute: { limit: 120, windowMs: 60_000 },
-  callsDay: { limit: 10_000, windowMs: 86_400_000 },
+  calls10Min: { limit: 1_000, windowMs: 600_000 },
   postsMinute: { limit: 30, windowMs: 60_000 },
-  postsDay: { limit: 2_000, windowMs: 86_400_000 },
+  posts10Min: { limit: 200, windowMs: 600_000 },
   /** Calls with a token that names no app, per address. */
   badTokenMinute: { limit: 30, windowMs: 60_000 },
 } as const;
@@ -41,18 +42,20 @@ export async function consumeIntegration(
   for (const [what, rule] of rules) {
     const r = await limiter.consume(`integration:${what}:${appId}`, rule);
     if (!r.allowed) {
-      throw new TooManyError("Too many requests from this app", "rate_limited", {
-        retryAfter: retryInSeconds(r.resetAt),
+      const hit = limitHit(rule, r.resetAt);
+      throw new TooManyError(`Too many requests from this app: at most ${hit.words}`, "rate_limited", {
+        retryAfter: hit.retryAfter,
+        words: hit.words,
       });
     }
   }
 }
 
-/** Counts one request of the app (the public API's and `/mcp`'s), per minute and per day. */
+/** Counts one request of the app (the public API's and `/mcp`'s), per minute and per 10 minutes. */
 export const consumeIntegrationCall = (limiter: RateLimiter, appId: string) =>
   consumeIntegration(limiter, appId, [
     ["m", INTEGRATION_RATE.callsMinute],
-    ["d", INTEGRATION_RATE.callsDay],
+    ["t", INTEGRATION_RATE.calls10Min],
   ]);
 
 /** Nothing is read or posted while the workspace is paused, suspended or being deleted. */
@@ -148,7 +151,7 @@ export async function postAsApp(deps: TrafficDeps, p: IntegrationPrincipal, inpu
   }
   await consumeIntegration(deps.rateLimiter, p.appId, [
     ["pm", INTEGRATION_RATE.postsMinute],
-    ["pd", INTEGRATION_RATE.postsDay],
+    ["pt", INTEGRATION_RATE.posts10Min],
   ]);
   const { message, runs, steered } = await insertMessageWithRuns(
     deps.db,

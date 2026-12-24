@@ -4,27 +4,33 @@ import {
   createS3BlobStore,
   type FakeVoiceService,
   type RealtimeEvent,
+  STREAM_CLOSE,
   userTopic,
 } from "@agenteschat/adapters";
 import { and, eq, schema, sql } from "@agenteschat/db";
 import {
   EVERYONE_DEFAULTS,
   forgetVoiceConfig,
+  publishRecorderEvent,
+  RIGHT_HAND,
   recordingLimitReached,
   recordingStartTimedOut,
 } from "@agenteschat/engine";
 import { createLogger } from "../src/logger";
 import { operatorFetch } from "../src/operator/app";
+import { RECORDER_PROTOCOL, recorderSocketToken } from "../src/realtime/streams";
 import { VOICE_PREFIX } from "../src/voice-bridge/app";
 import {
   type Browser,
   browser,
   createTestServer,
   joinByInvitation,
+  listen,
   ORIGIN,
   seedOrg,
   signUp,
   type TestServer,
+  upgradeStatus,
 } from "./harness";
 
 /** Recording a call: who may, what everyone hears, the hidden viewer's secret, the upload and the card. */
@@ -268,6 +274,48 @@ test("who may record: in the call, and a role that holds record_calls", async ()
   );
 });
 
+test("in the call on any device records: a second device joining keeps the seat; out of it, refused", async () => {
+  const s = await start();
+  const seat = async (userId: string) =>
+    (
+      await s.server.db
+        .select({ state: schema.callParticipants.state })
+        .from(schema.callParticipants)
+        .where(and(eq(schema.callParticipants.callId, s.callId), eq(schema.callParticipants.userId, userId)))
+    )[0]?.state;
+  // The owner's phone joins the call their laptop is in: still in, and nothing let go behind their back.
+  const phone = browser(s.server);
+  await phone("/api/auth/sign-in/email", { json: { email: "owner@example.com", password: "correct horse battery" } });
+  expect(
+    (await phone(`/api/app/organizations/${s.orgId}/channels/${s.channelId}/call`, { json: { clientId: "phone" } }))
+      .status,
+  ).toBe(200);
+  expect(await seat(s.ids.owner)).toBe("in");
+  expect(s.voice.removed).toEqual([]);
+  const started = await s.api(s.owner, "/recordings", { json: {} });
+  expect(started.status).toBe(202);
+  const { id } = (await started.json()) as { id: string };
+  await s.event(id, { state: "recording", at: new Date().toISOString() });
+  await s.api(s.ana, "/leave", { json: {} });
+  const refused = await s.api(s.ana, `/recordings/${id}`, { method: "DELETE" });
+  expect(refused.status).toBe(403);
+  expect(await code(refused)).toBe("call.not_in");
+  // An agent stops it for the person it just heard in the call, though their seat reads as gone meanwhile.
+  await s.api(s.owner, "/agents", { json: { agentId: s.agentId } });
+  await s.server.db
+    .update(schema.callParticipants)
+    .set({ state: "left" })
+    .where(and(eq(schema.callParticipants.callId, s.callId), eq(schema.callParticipants.userId, s.ids.owner)));
+  const control = await s.voiceApi("/control", {
+    callId: s.callId,
+    agentId: s.agentId,
+    speaker: `u:${s.ids.owner}`,
+    action: "stop_recording",
+  });
+  expect(control.status).toBe(200);
+  expect((await s.row(id))?.state).toBe("processing");
+});
+
 test("the call's end stops it and the recap links it; a start that never films fails for its starter only", async () => {
   const s = await start();
   const rec = (await (await s.api(s.owner, "/recordings", { json: {} })).json()) as View;
@@ -398,6 +446,16 @@ test("the length limit stops it; a busy voice service and storage without direct
   expect(await code(refused)).toBe("recording.storage_unsupported");
 });
 
+test("whoever knows a recording's id but not its secret can't use up its viewer's limit", async () => {
+  const s = await start();
+  expect((await s.api(s.owner, "/recordings", { json: {} })).ok).toBe(true);
+  const token = s.voice.recordings[0]?.token ?? "";
+  const guess = `${token.split(".")[0]}.guess`;
+  for (let i = 0; i < 30; i++) expect((await s.recorder("/session", guess)).status).toBe(401);
+  expect((await s.recorder("/session", guess)).status).toBe(429);
+  expect((await s.recorder("/session", token)).status).toBe(200);
+});
+
 test("the viewer's event stream carries this call's changes and closes at the stop", async () => {
   const s = await start();
   const rec = (await (await s.api(s.owner, "/recordings", { json: {} })).json()) as View;
@@ -417,6 +475,26 @@ test("the viewer's event stream carries this call's changes and closes at the st
   await until("event: ready");
   await s.event(rec.id, { state: "recording", at: new Date().toISOString() });
   await until("event: call");
+  // What the agents show live and the media list reach the film too: its captions, their "thinking", who shares.
+  await s.api(s.owner, "/agents", { json: { agentId: s.agentId } });
+  const from = `a:${s.agentId}`;
+  const caption = { id: "s1", speaker: from, text: "The build is green.", final: true, lang: "en" };
+  const live = [
+    { from, kind: "activity", activity: "thinking" },
+    { from, kind: "caption", caption },
+  ];
+  await s.voiceApi("/room", { callId: s.callId, events: live });
+  await until(`"kind":"caption"`);
+  expect(text).toContain(`"type":"call.room"`);
+  expect(text).toContain(`"activity":"thinking"`);
+  expect(text).toContain("The build is green.");
+  const list = { version: 2, members: [from], tracks: [] };
+  await s.voiceApi("/events", { events: [{ id: "list-2", type: "media", callId: s.callId, list }] });
+  await until(`"type":"call.media"`);
+  expect(text).toContain(`"version":2`);
+  // The pointer of a person in control of an agent's computer, which the film draws too.
+  publishRecorderEvent(s.server.adapters.pubsub, s.callId, { type: "call.desktop.pointer", x: 0.5 });
+  await until(`"type":"call.desktop.pointer"`);
   await s.api(s.owner, `/recordings/${rec.id}`, { method: "DELETE" });
   await until("event: recorder.stop");
   // Each event's data is what a person in the call gets, its type included, so the view applies it the same way.
@@ -516,4 +594,105 @@ test("an agent moves the call's controls when someone asks it aloud, as that per
     action: "record",
   });
   expect(byAgent.status).toBe(400);
+});
+
+test("the viewer watches the computer of an agent in the call, as the person who started the recording", async () => {
+  const s = await start();
+  await s.api(s.owner, "/recordings", { json: {} });
+  const token = s.voice.recordings[0]?.token ?? "";
+  const listening = listen(s.server);
+  try {
+    const url = (path: string, mode: string) =>
+      `ws://127.0.0.1:${listening.port}/api/${path}?orgId=${s.orgId}&agentId=${s.agentId}&mode=${mode}&preview=1`;
+    const as = (secret: string, origin = ORIGIN) => ({
+      origin,
+      "sec-websocket-protocol": `${RECORDER_PROTOCOL}, ${secret}`,
+    });
+    expect(recorderSocketToken(new Headers(as(token)))).toBe(token);
+    // Not in the call yet: neither its state nor its screen.
+    expect((await s.recorder(`/desktop/${s.agentId}`, token)).status).toBe(403);
+    expect(await upgradeStatus(url("desktop", "watch"), as(token))).toBe(403);
+    await s.server.db.insert(schema.callParticipants).values({
+      orgId: s.orgId,
+      callId: s.callId,
+      kind: "agent",
+      agentId: s.agentId,
+      state: "in",
+      joinedAt: new Date(),
+    });
+    const status = await s.recorder(`/desktop/${s.agentId}`, token);
+    expect(status.status).toBe(200);
+    expect(await status.json()).toHaveProperty("available");
+    expect((await s.recorder("/desktop/not-an-id", token)).status).toBe(403);
+    // Watch only, its desktop alone, from the app's own origin, while the recording lives.
+    expect(await upgradeStatus(url("desktop", "control"), as(token))).toBe(403);
+    expect(await upgradeStatus(url("terminal", "watch"), as(token))).toBe(403);
+    expect(await upgradeStatus(url("desktop", "watch"), as(token, "https://elsewhere.example.com"))).toBe(403);
+    const { streams } = s.server.engine;
+    const { open } = streams;
+    const opened: unknown[] = [];
+    streams.open = (viewer, input) => {
+      opened.push(input);
+      return open(viewer, input);
+    };
+    const socket = new WebSocket(url("desktop", "watch"), {
+      headers: { origin: ORIGIN },
+      protocols: [RECORDER_PROTOCOL, token],
+    } as unknown as string[]);
+    const openedAs = await new Promise<string>((resolve, reject) => {
+      socket.onopen = () => resolve(socket.protocol);
+      socket.onerror = () => reject(new Error("the socket didn't open"));
+    });
+    expect(openedAs).toBe(RECORDER_PROTOCOL);
+    expect(opened).toMatchObject([{ userId: s.ids.owner, recording: s.callId }]);
+    socket.close();
+    const rec = s.voice.recordings[0]?.recordingId ?? "";
+    await s.api(s.owner, `/recordings/${rec}`, { method: "DELETE" });
+    expect((await s.recorder(`/desktop/${s.agentId}`, token)).status).toBe(401);
+    expect(await upgradeStatus(url("desktop", "watch"), as(token))).toBe(403);
+  } finally {
+    listening.stop(true);
+  }
+});
+
+test("the right hand's computer in a channel's recording is its shared one, never the starter's own place", async () => {
+  const s = await start();
+  await s.api(s.ana, "/recordings", { json: {} });
+  const token = s.voice.recordings[0]?.token ?? "";
+  const { db } = s.server;
+  const [lodi] = await db
+    .select({ id: schema.agents.id })
+    .from(schema.agents)
+    .where(and(eq(schema.agents.orgId, s.orgId), eq(schema.agents.builtin, RIGHT_HAND)));
+  if (!lodi) throw new Error("no right hand");
+  await db.insert(schema.callParticipants).values({
+    orgId: s.orgId,
+    callId: s.callId,
+    kind: "agent",
+    agentId: lodi.id,
+    state: "in",
+    joinedAt: new Date(),
+  });
+  const listening = listen(s.server);
+  const closedAs = () =>
+    new Promise<number>((resolve) => {
+      const socket = new WebSocket(
+        `ws://127.0.0.1:${listening.port}/api/desktop?orgId=${s.orgId}&agentId=${lodi.id}&mode=watch&preview=1`,
+        { headers: { origin: ORIGIN }, protocols: [RECORDER_PROTOCOL, token] } as unknown as string[],
+      );
+      socket.onclose = (e) => resolve(e.code);
+    });
+  try {
+    // A member may open her own place and not the shared one: the film shows her neither.
+    expect((await s.recorder(`/desktop/${lodi.id}`, token)).status).toBe(403);
+    expect(await closedAs()).toBe(STREAM_CLOSE.forbidden);
+    // In her own DM with it, which she alone reads, the screen is her own place.
+    const dm = await s.ana(`/api/app/organizations/${s.orgId}/dms`, { json: { agentId: lodi.id } });
+    const { channelId } = (await dm.json()) as { channelId: string };
+    await db.update(schema.calls).set({ channelId }).where(eq(schema.calls.id, s.callId));
+    expect((await s.recorder(`/desktop/${lodi.id}`, token)).status).toBe(200);
+    expect(await closedAs()).toBe(STREAM_CLOSE.notFound);
+  } finally {
+    listening.stop(true);
+  }
 });

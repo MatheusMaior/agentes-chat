@@ -231,6 +231,12 @@ export const FAKE_ROUTINE_SCRIPT = `export default async function ({ tools, stat
 }`;
 export const FAKE_ROUTINE_SCRIPT_TOOLS = ["sentry_list_issues"];
 
+/** Seed the Sentry routine once so edits in a story survive the next list, including a rename or a switch off. */
+export const fakeRoutineHabit = new WeakMap<
+  ApiClient["routines"],
+  Pick<Routine, "prompt" | "scriptsAllowed" | "script"> & { runs?: RoutineRun[] }
+>();
+
 interface Store {
   issues: Issue[];
   columns: IssueColumn[];
@@ -249,10 +255,12 @@ interface Store {
   proposals: CalendarProposal[];
 }
 
+type Planning = Pick<ApiClient, "issues" | "routines" | "calendar">;
+
 export function createMockPlanning(
   ctx: MockContext,
   record: (method: string, ...args: unknown[]) => void = () => {},
-): Pick<ApiClient, "issues" | "routines" | "calendar"> {
+): Planning {
   const me = async (): Promise<Actor> => ({ type: "person", id: (await ctx.lookup.me())?.user.id ?? "me" });
   const store = perOrg<Store>(async (orgId) => {
     const s: Store = {
@@ -427,12 +435,14 @@ export function createMockPlanning(
       trigger: sched("toda segunda às 9h"),
       ownActions: ["SLACK_SEND_MESSAGE"],
     });
+    const { runs: habitRuns, ...habit } = fakeRoutineHabit.get(api.routines) ?? {};
     const errors = routine({
       name: "Erros do Sentry do dia",
       agentId: agent(1).id,
       trigger: sched("dias úteis às 18h"),
       // Every weekday: a habit fits it.
       scriptable: true,
+      ...habit,
     });
     const pr = routine({
       name: "Revisar PR aberto",
@@ -454,7 +464,7 @@ export function createMockPlanning(
       run(21 * 1440, "", "failed", "budget_exceeded"),
       run(28 * 1440, "Resumo postado no canal"),
     ]);
-    s.runs.set(errors.id, [run(1440, "Abriu 1 issue")]);
+    s.runs.set(errors.id, habitRuns ? clone(habitRuns) : [run(1440, "Abriu 1 issue")]);
     s.runs.set(pr.id, [run(180, "Revisou o PR #42")]);
     s.runs.set(monthly.id, [run(13 * 1440, "Relatório no Drive")]);
     for (const r of s.routines) {
@@ -555,7 +565,7 @@ export function createMockPlanning(
     return r;
   };
 
-  return {
+  const api: Planning = {
     issues: {
       list: async (orgId, filters = {}) => {
         const q = filters.q?.trim().toLowerCase();
@@ -1304,6 +1314,7 @@ export function createMockPlanning(
       },
     },
   };
+  return api;
 }
 
 /** A schedule trigger from a phrase (looked up in the table) or a rule. */

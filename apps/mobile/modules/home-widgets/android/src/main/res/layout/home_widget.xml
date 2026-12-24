@@ -1,12 +1,95 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
   android:id="@android:id/background"
   android:layout_width="match_parent"
   android:layout_height="match_parent"
   android:background="@drawable/home_widget_surface"
-  android:clipToOutline="true"
-  android:orientation="vertical">
+  android:clipToOutline="true">
+  <!-- A widget's look (ADR 0324 §7): its ground, then its texture's cells faded out from the top corner. -->
+  <ImageView
+    android:id="@+id/home_widget_ground"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:importantForAccessibility="no"
+    android:scaleType="fitXY"
+    android:src="@drawable/home_widget_fill"
+    android:visibility="gone" />
+  <ImageView
+    android:id="@+id/home_widget_dots"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:importantForAccessibility="no"
+    android:scaleType="fitXY"
+    android:src="@drawable/home_widget_dots"
+    android:visibility="gone" />
+  <ImageView
+    android:id="@+id/home_widget_fade"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:importantForAccessibility="no"
+    android:scaleType="fitXY"
+    android:src="@drawable/home_widget_fade"
+    android:visibility="gone" />
+  <!-- The note and its author share a column. A clock keeps ticking next to them with the app asleep. -->
   <LinearLayout
+    android:id="@+id/home_widget_portrait_column"
+    android:layout_width="116dp"
+    android:layout_height="wrap_content"
+    android:layout_gravity="bottom|end"
+    android:layout_marginEnd="12dp"
+    android:layout_marginBottom="-24dp"
+    android:gravity="center_horizontal"
+    android:orientation="vertical"
+    android:visibility="gone">
+    <RelativeLayout
+      android:id="@+id/home_widget_quote"
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:layout_marginBottom="12dp">
+      <ImageView
+        android:id="@+id/home_widget_quote_tail"
+        android:layout_width="12dp"
+        android:layout_height="8dp"
+        android:layout_centerHorizontal="true"
+        android:layout_below="@+id/home_widget_quote_text"
+        android:importantForAccessibility="no"
+        android:src="@drawable/home_widget_quote_tail" />
+      <ImageView
+        android:id="@+id/home_widget_quote_plate"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_alignStart="@+id/home_widget_quote_text"
+        android:layout_alignEnd="@+id/home_widget_quote_text"
+        android:layout_alignTop="@+id/home_widget_quote_text"
+        android:layout_alignBottom="@+id/home_widget_quote_text"
+        android:importantForAccessibility="no"
+        android:scaleType="fitXY"
+        android:src="@drawable/home_widget_quote" />
+      <TextView
+        android:id="@+id/home_widget_quote_text"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:paddingHorizontal="10dp"
+        android:paddingVertical="8dp"
+        android:textSize="13sp"
+        android:includeFontPadding="false"
+        android:maxLines="3"
+        android:ellipsize="end" />
+    </RelativeLayout>
+    <ImageView
+      android:id="@+id/home_widget_portrait"
+      android:layout_width="112dp"
+      android:layout_height="112dp"
+      android:rotation="-11"
+      android:scaleType="fitCenter" />
+  </LinearLayout>
+  <LinearLayout
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical">
+  <LinearLayout
+    android:id="@+id/home_widget_heading"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_marginStart="16dp"
@@ -49,24 +132,75 @@
     android:maxLines="1"
     android:ellipsize="end"
     android:visibility="gone" />
-  <TextView
-    android:id="@+id/home_widget_value"
+  <LinearLayout
+    android:id="@+id/home_widget_scores"
     android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginTop="10dp"
+    android:gravity="center_horizontal"
+    android:orientation="horizontal"
+    android:visibility="gone" />
+  <RelativeLayout
+    android:id="@+id/home_widget_reading"
+    android:layout_width="wrap_content"
     android:layout_height="wrap_content"
     android:layout_marginStart="16dp"
     android:layout_marginEnd="16dp"
-    android:layout_marginTop="8dp"
-    android:textColor="@color/home_widget_ink"
-    android:includeFontPadding="false"
-    android:textStyle="bold"
-    android:textSize="30sp"
-    android:autoSizeTextType="uniform"
-    android:autoSizeMinTextSize="14sp"
-    android:autoSizeMaxTextSize="30sp"
-    android:autoSizeStepGranularity="1sp"
-    android:maxLines="1"
-    android:ellipsize="end"
-    android:visibility="gone" />
+    android:layout_marginTop="8dp">
+    <ImageView
+      android:id="@+id/home_widget_score"
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:layout_alignStart="@+id/home_widget_digits"
+      android:layout_alignEnd="@+id/home_widget_digits"
+      android:layout_alignTop="@+id/home_widget_digits"
+      android:layout_alignBottom="@+id/home_widget_digits"
+      android:scaleType="fitXY"
+      android:src="@drawable/home_widget_button"
+      android:importantForAccessibility="no"
+      android:visibility="gone" />
+    <FrameLayout
+      android:id="@+id/home_widget_digits"
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content">
+      <TextView
+        android:id="@+id/home_widget_value"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:textColor="@color/home_widget_ink"
+        android:includeFontPadding="false"
+        android:textStyle="bold"
+        android:textSize="30sp"
+        android:autoSizeTextType="uniform"
+        android:autoSizeMinTextSize="14sp"
+        android:autoSizeMaxTextSize="30sp"
+        android:autoSizeStepGranularity="1sp"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:visibility="gone" />
+      <!-- The system clock, one in each voice the Home Screen has. -->
+      <Chronometer
+        android:id="@+id/home_widget_clock"
+        style="@style/HomeWidgetClock"
+        android:fontFamily="sans-serif" />
+      <Chronometer
+        android:id="@+id/home_widget_mono_clock"
+        style="@style/HomeWidgetClock"
+        android:fontFamily="monospace" />
+    </FrameLayout>
+    <ImageView
+      android:id="@+id/home_widget_fold"
+      android:layout_width="wrap_content"
+      android:layout_height="1dp"
+      android:layout_centerVertical="true"
+      android:layout_alignStart="@id/home_widget_digits"
+      android:layout_alignEnd="@id/home_widget_digits"
+      android:scaleType="fitXY"
+      android:src="@color/home_widget_surface"
+      android:alpha="0.4"
+      android:importantForAccessibility="no"
+      android:visibility="gone" />
+  </RelativeLayout>
   <TextView
     android:id="@+id/home_widget_increase"
     style="@style/HomeWidgetChange"
@@ -114,6 +248,61 @@
       android:includeFontPadding="false"
       android:maxLines="4"
       android:ellipsize="end" />
+  </LinearLayout>
+  <!-- Only an actual note gets a balloon. The title, stamp, reading and action have priority. -->
+  <LinearLayout
+    android:id="@+id/home_widget_speech"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginStart="16dp"
+    android:layout_marginEnd="16dp"
+    android:layout_marginTop="8dp"
+    android:gravity="center_vertical"
+    android:visibility="gone">
+    <ImageView
+      android:id="@+id/home_widget_speaker"
+      android:layout_width="22dp"
+      android:layout_height="22dp"
+      android:layout_marginEnd="6dp"
+      android:importantForAccessibility="no" />
+    <RelativeLayout
+      android:layout_width="0dp"
+      android:layout_weight="1"
+      android:layout_height="wrap_content">
+      <ImageView
+        android:id="@+id/home_widget_bubble"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_alignStart="@+id/home_widget_note"
+        android:layout_alignEnd="@+id/home_widget_note"
+        android:layout_alignTop="@+id/home_widget_note"
+        android:layout_alignBottom="@+id/home_widget_note"
+        android:importantForAccessibility="no"
+        android:scaleType="fitXY"
+        android:src="@drawable/home_widget_bubble" />
+      <TextView
+        android:id="@+id/home_widget_note"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:paddingStart="10dp"
+        android:paddingEnd="10dp"
+        android:paddingTop="6dp"
+        android:paddingBottom="6dp"
+        android:textSize="13sp"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:ellipsize="end" />
+    </RelativeLayout>
+    <TextView
+      android:id="@+id/home_widget_note_change"
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:layout_marginStart="8dp"
+      android:fontFamily="sans-serif-medium"
+      android:textSize="14sp"
+      android:includeFontPadding="false"
+      android:maxLines="1"
+      android:visibility="gone" />
   </LinearLayout>
   <FrameLayout
     android:id="@+id/home_widget_chart"
@@ -165,4 +354,52 @@
       android:maxLines="1"
       android:ellipsize="end" />
   </LinearLayout>
-</LinearLayout>
+  <!-- A custom widget's main button, at the card's foot. The room above it is an empty FrameLayout: a Home Screen
+       widget inflates only the classes RemoteViews allows, and a plain View fails the whole card. -->
+  <FrameLayout
+    android:id="@+id/home_widget_push"
+    android:layout_width="match_parent"
+    android:layout_height="0dp"
+    android:layout_weight="1"
+    android:visibility="gone" />
+  <!-- Its plate takes its label's four edges: a FrameLayout sized by the label would leave the plate at the size it asks
+       for, a shape's 1 px. -->
+  <RelativeLayout
+    android:id="@+id/home_widget_button"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:layout_marginStart="16dp"
+    android:layout_marginEnd="16dp"
+    android:layout_marginTop="8dp"
+    android:layout_marginBottom="16dp"
+    android:visibility="gone">
+    <ImageView
+      android:id="@+id/home_widget_button_plate"
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:layout_alignStart="@+id/home_widget_button_label"
+      android:layout_alignEnd="@+id/home_widget_button_label"
+      android:layout_alignTop="@+id/home_widget_button_label"
+      android:layout_alignBottom="@+id/home_widget_button_label"
+      android:importantForAccessibility="no"
+      android:scaleType="fitXY"
+      android:src="@drawable/home_widget_button" />
+    <TextView
+      android:id="@+id/home_widget_button_label"
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:minHeight="36dp"
+      android:gravity="center"
+      android:paddingStart="16dp"
+      android:paddingEnd="16dp"
+      android:paddingTop="8dp"
+      android:paddingBottom="8dp"
+      android:textSize="14sp"
+      android:fontFamily="sans-serif-medium"
+      android:textColor="@color/home_widget_surface"
+      android:includeFontPadding="false"
+      android:maxLines="1"
+      android:ellipsize="end" />
+  </RelativeLayout>
+  </LinearLayout>
+</FrameLayout>

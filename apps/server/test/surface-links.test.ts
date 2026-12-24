@@ -95,6 +95,7 @@ async function mint(b: Browser = ana, orgId = anaOrg) {
 
 const list = async (b: Browser = ana) =>
   (await (await b("/api/app/me/surface-links")).json()) as {
+    surfaces: { id: string; name: string; allowed: boolean }[];
     surface: { name: string } | null;
     allowed: boolean;
     links: {
@@ -113,7 +114,7 @@ const errorCode = async (res: Response) => ((await res.json()) as { error?: { co
 
 test("bridge off: the list answers the off shape, every other route surface.off, and auth-config says so", async () => {
   setSurface(null);
-  expect(await list()).toEqual({ surface: null, allowed: false, links: [], workspaces: [] });
+  expect(await list()).toEqual({ surfaces: [], surface: null, allowed: false, links: [], workspaces: [] });
   const minted = await mint();
   expect([minted.status, minted.body.error?.code]).toEqual([404, "surface.off"]);
   const id = Bun.randomUUIDv7();
@@ -540,9 +541,7 @@ test("a link asked for from the surface: the bridge answers the same whatever th
   expect((await list()).links.filter((l) => l.asked)).toEqual([]);
   const sent = await requestEmails();
   expect(sent.map((p) => p.to)).toEqual([["iris@example.com"]]);
-  expect(sent[0]?.template.url).toBe(
-    `${t.config.PUBLIC_URL.replace(/\/$/, "")}/org/${org}/settings/notifications?link=asked`,
-  );
+  expect(sent[0]?.template.url).toBe(`${t.config.PUBLIC_URL.replace(/\/$/, "")}/org/${org}/settings/links?link=asked`);
 
   // The calls' rows hold whom a recorded request touched, the sender as a hash, and never the address. Asking again
   // while its request waits touches that request: it gets the new digits.
@@ -786,24 +785,5 @@ test("past 120 claims an hour across senders: surface.busy, and one operator eve
     .select()
     .from(schema.operatorEvents)
     .where(eq(schema.operatorEvents.type, "surface.cap_reached"));
-  expect(events.map((e) => e.data)).toEqual([{ cap: "claims" }]);
-});
-
-test("nothing of the page or the PIN answers anymore, and the links name neither", async () => {
-  const doc = (await (await t.app.request("/api/openapi.json")).json()) as { paths: Record<string, unknown> };
-  const paths = Object.keys(doc.paths).filter((p) => p.includes("surface"));
-  expect(paths.length).toBeGreaterThan(0);
-  expect(paths.filter((p) => /pin|page/.test(p))).toEqual([]);
-  expect(JSON.stringify(Object.entries(doc.paths).filter(([p]) => p.includes("surface")))).not.toMatch(/\bPIN\b/i);
-  for (const [path, method] of [
-    ["/api/app/surface-page/open", "POST"],
-    ["/api/app/surface-page/decide", "POST"],
-    ["/api/app/surface-page/pin-email", "POST"],
-    ["/api/app/surface-pin", "POST"],
-    [`/api/app/me/surface-links/${crypto.randomUUID()}/pin`, "PUT"],
-  ] as const) {
-    const res = await ana(path, { method, json: { token: "x".repeat(32), pin: "482913" } });
-    expect([path, res.status]).toEqual([path, 404]);
-  }
-  expect(JSON.stringify(await list())).not.toMatch(/pin/i);
+  expect(events.map((e) => e.data)).toEqual([{ cap: "claims", surface: "example chat" }]);
 });

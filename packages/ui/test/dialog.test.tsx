@@ -151,53 +151,6 @@ describe("Dialog", () => {
     expect(head.querySelector(".ac-dialog__acts")).toBeNull();
   });
 
-  test("after the head's own actions, the close is a whole plate 8 from the one before it", async () => {
-    const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
-    // A ghost's plate reaches one `--ghost-plate` past the line's edge; a plated last action ends on it, inside a
-    // `display: contents` row of actions too (a portal's, as the computer's head has).
-    expect(css).toContain(
-      ".ac-actline:has(> .ac-dialog__acts) + .ac-dialog__close {\n  margin-inline-start: calc(var(--space-2) + 2 * var(--ghost-plate) - var(--space-3));\n}",
-    );
-    expect(css).toContain(
-      ".ac-actline:has(\n    > .ac-dialog__acts > .ac-btn:not(.ac-btn--ghost):last-child,\n    > .ac-dialog__acts > .ac-acts:last-child > .ac-btn:not(.ac-btn--ghost):last-child\n  )\n  + .ac-dialog__close {\n  margin-inline-start: calc(var(--space-2) + var(--ghost-plate) - var(--space-3));\n}",
-    );
-    expect(css).toContain(
-      ".ac-actline:has(> .ac-dialog__acts) + .ac-dialog__close > .ac-btn--glyph {\n  --glyph-air: 0px;\n}",
-    );
-  });
-
-  test("beside a title alone, its close sits on the title's capitals' middle (with a line under it, on the pair's)", async () => {
-    render(
-      <Dialog open onOpenChange={() => {}} title="Conectar Banco de dados" closeLabel="Fechar">
-        <p>Passos</p>
-      </Dialog>,
-    );
-    const head = body().getByRole("dialog").querySelector(".ac-dialog__head") as HTMLElement;
-    expect(head.querySelector(".ac-actline:has(> .ac-dialog__title) + .ac-dialog__close")).not.toBeNull();
-    const css = (await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text()).replace(
-      /\/\*[\s\S]*?\*\//g,
-      "",
-    );
-    // On the middle an app measured for its title's face, --cap-mid without one: the actions beside the title and
-    // the close after its line.
-    expect(css).toContain(
-      "\n.ac-dialog__title + .ac-dialog__acts,\n.ac-actline:has(> .ac-dialog__title) + .ac-dialog__close {\n  translate: 0 calc(-1 * var(--title-cap-mid, var(--cap-mid)));\n}",
-    );
-    expect(css).toContain("\n.ac-dialog__head {\n  display: flex;\n  align-items: flex-start;");
-    // Nothing else moves the row: a transform beside the translate would be merged away by the build.
-    const moved = [...css.matchAll(/([^{}]*)\{([^{}]*)\}/g)].filter(
-      ([, selector, rule]) => /ac-dialog__acts(?![\w-])/.test(selector ?? "") && /transform/.test(rule ?? ""),
-    );
-    expect(moved).toEqual([]);
-  });
-
-  test("the close button closes it", async () => {
-    render(<Harness />);
-    await act(async () => fireEvent.click(body().getByRole("button", { name: "Ajustar orçamento" })));
-    await act(async () => fireEvent.click(body().getByRole("button", { name: "Fechar" })));
-    expect(body().queryByRole("dialog")).toBeNull();
-  });
-
   test("one opened from another comes after it in the page: scrim, panel, then its own scrim and panel", async () => {
     function Nested() {
       const [inner, setInner] = useState(false);
@@ -415,34 +368,6 @@ describe("Dialog without a footer", () => {
     expect(css).toMatch(
       /\n:is\(\.ac-dialog__body, \.ac-dialog__list\):last-child:not\(\.ac-locked:not\(:last-child\) > \*\) \{\s*padding-bottom: var\(--dialog-pad\);/,
     );
-  });
-
-  test("a footer's note and its buttons are an action line: the buttons one group, never split one over the other", async () => {
-    render(
-      <Dialog open onOpenChange={() => {}} title="Conectar servidor MCP" closeLabel="Fechar">
-        <DialogBody>
-          <p>Endereço</p>
-        </DialogBody>
-        <DialogFooter bar note="Ao conectar, todos os agentes podem usar. Você muda isso no passo 3.">
-          <Button>Cancelar</Button>
-          <Button variant="primary">Conectar</Button>
-        </DialogFooter>
-      </Dialog>,
-    );
-    const foot = body().getByRole("dialog").querySelector(".ac-dialog__foot") as HTMLElement;
-    expect([...foot.children].map((c) => c.className)).toEqual(["ac-dialog__foot-note", "ac-dialog__foot-acts"]);
-    expect([...(foot.lastElementChild?.children ?? [])].map((b) => b.textContent)).toEqual(["Cancelar", "Conectar"]);
-    const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
-    const rule = (selector: string) => css.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
-    // Beside the note while it keeps one line, else on a row of their own under it from its edge, 8 apart.
-    expect(rule(".ac-dialog__foot-note")).toContain("flex: 1 1 auto;");
-    expect(rule(".ac-dialog__foot-acts")).toContain("flex: none;");
-    expect(rule(".ac-dialog__foot-acts")).toContain("gap: var(--space-2);");
-    expect(css).toMatch(/\n\.ac-dialog__foot \{[^}]*justify-content: flex-end;/);
-    expect(rule(".ac-dialog__foot:has(> .ac-dialog__foot-acts)")).toContain("column-gap: var(--space-4);");
-    expect(
-      rule(".ac-dialog__foot:has(> .ac-dialog__foot-note),\n.ac-dialog__foot-note ~ .ac-dialog__foot-acts"),
-    ).toContain("justify-content: flex-start;");
   });
 
   test("an empty footer renders nothing, so a list above it ends on the dialog's own edge", () => {

@@ -199,6 +199,8 @@ export const ROUTINE_EVENTS = [
   /** A pull request merged or closed. */
   "github.pr_closed",
   "issue.created",
+  /** A task changed (its description, status, assignees…), by a person or another routine: `changes` says what. */
+  "issue.updated",
   "deploy.succeeded",
   /** New mail in a watched mailbox folder (only through an `email` trigger: it needs a watch). */
   "email.received",
@@ -2726,7 +2728,14 @@ export async function fireRoutineEvent(
   orgId: string,
   event: RoutineEvent,
   payload: { summary: string; [key: string]: unknown },
-  options: { dedupeKey?: string | null; visibleTo?: (userId: string) => Promise<boolean> } = {},
+  options: {
+    dedupeKey?: string | null;
+    visibleTo?: (userId: string) => Promise<boolean>;
+    /** The routine whose own work made the event: it never starts itself. */
+    exceptRoutineId?: string | null;
+    /** At most this many runs a day of each routine from it (`queueEventRun`'s `dailyCap`). */
+    dailyCap?: number;
+  } = {},
 ) {
   const rows = await deps.db
     .select()
@@ -2742,12 +2751,14 @@ export async function fireRoutineEvent(
     );
   let fired = 0;
   for (const r of rows) {
+    if (r.id === options.exceptRoutineId) continue;
     if (options.visibleTo && !(r.createdByUserId && (await options.visibleTo(r.createdByUserId)))) continue;
     const { outcome } = await queueEventRun(deps, r, {
       event: { ...payload, type: event },
       dedupeKey: options.dedupeKey ?? null,
+      dailyCap: options.dailyCap,
     });
-    if (outcome !== "duplicate") fired++;
+    if (outcome !== "duplicate" && outcome !== "capped") fired++;
   }
   return fired;
 }

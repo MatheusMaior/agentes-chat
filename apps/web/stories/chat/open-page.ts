@@ -1,7 +1,7 @@
 import type { Message } from "@agenteschat/client";
 import { type FakeState, LODI_ID, NOW, seedDm, withRightHand } from "../../test/fake-api";
 
-/** Made-up reasons for Lodi's offers to open a screen, in the web's stories and the phone's pictures. */
+/** Made-up reasons for Lodi's offers to open a screen. */
 export const OPEN_PAGE_WHY = {
   vault: "Share the GitHub token with Ada in the Vault, so she can open pull requests while you're away.",
   roles: "Let the Reviewers role merge pull requests, so Ada's changes can ship.",
@@ -36,12 +36,11 @@ export const lineOf = (
  * What `offer_open_page` posts a minute before now: Lodi's card (`params`), with the words every offer carries for
  * pushes unless `meta`.
  */
-export const openPageOffer = (
+const openPageOffer = (
   id: string,
   channelId: string,
   params: Record<string, string>,
   meta: Record<string, unknown> = { bodyCode: "action_open_page" },
-  extra: Partial<Message> = {},
 ) =>
   lineOf(
     id,
@@ -51,7 +50,6 @@ export const openPageOffer = (
     1,
     {
       meta: { ...meta, actionCard: { kind: "open_page", forUserId: "u-walter", params: { why: "", ...params } } },
-      ...extra,
     },
   );
 

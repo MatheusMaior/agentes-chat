@@ -1,9 +1,7 @@
 import type { SocketFactory } from "@agenteschat/client";
 import { answer, current, FakeSocket } from "../world";
 
-let opened = 0;
-
-/** A fixed id in the address's query (a live file's `fileId`) as the fake's own (`World.made`). */
+/** A fixed id in the address's query (a live file's `fileId`) as the fake's own (`firstFile`). */
 const fakeIdsIn = (url: string) => {
   const fixed = current().ids.in;
   return url.replace(/([?&][^=&#]+=)([^&#]*)/g, (all, key: string, value: string) => {
@@ -16,7 +14,7 @@ const fakeIdsIn = (url: string) => {
 export function createSocketFactory(_cookie?: () => string, _ctor?: unknown): SocketFactory {
   return (url) => {
     const socket = current().sockets.factory(fakeIdsIn(url));
-    if (socket instanceof FakeSocket) answer(socket, opened++ === 0);
+    if (socket instanceof FakeSocket) answer(socket);
     return socket;
   };
 }

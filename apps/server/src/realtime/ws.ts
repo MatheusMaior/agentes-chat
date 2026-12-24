@@ -48,7 +48,7 @@ import {
 import type { Auth, SessionUser } from "../auth";
 import { busyResponse, MAX_SOCKETS_PER_PERSON, retryAfterSeconds } from "../load-shed";
 import type { Logger } from "../logger";
-import { allowedOrigins, requestOriginAllowed } from "../routes/app/context";
+import { allowedOrigins, requestOriginAllowed, sessionJoinsCalls } from "../routes/app/context";
 import {
   BROWSER_FRAMES_PATH,
   BROWSER_INPUT_PER_SECOND,
@@ -409,9 +409,12 @@ export function createRealtime(deps: RealtimeDeps) {
     void activityAudience(deps.db, channelId, thread, mentioned)
       .then(({ orgId, dm, userIds }) => {
         const event = { type: "channel.activity", channelId, threadId: thread, dm };
+        // A DM's row names its agent whoever wrote the line: agents talking to each other count, never show.
+        const talk = dm && (message as { agentsTalk?: unknown } | null)?.agentsTalk === true;
+        const shown = talk ? { ...message, last: undefined } : message;
         // Two frames at most, each stringified once: with the line, a socket's person is mentioned in it or not.
-        const plain = message ? { ...event, message, mentioned: false } : event;
-        const ofMentioned = message ? { ...event, message, mentioned: true } : event;
+        const plain = shown ? { ...event, message: shown, mentioned: false } : event;
+        const ofMentioned = shown ? { ...event, message: shown, mentioned: true } : event;
         for (const ws of browsers)
           if (
             ws.readyState === 1 &&
@@ -998,6 +1001,8 @@ export function createRealtime(deps: RealtimeDeps) {
             }
           }),
           deps.pubsub.subscribe(userTopic(orgId, user.id), (event) => {
+            // A phone app too old to join calls would open a ring it can't answer: the person's other devices ring.
+            if (event.type === "call.ringing" && !sessionJoinsCalls(ws.data.sessionToken)) return;
             if (ws.readyState === 1) sendEvent(ws, event, { scope: "user" });
           }),
           // The person's own, whichever workspace this socket is for (a connector sign-in's relay, ADR 0299).

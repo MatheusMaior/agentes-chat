@@ -107,7 +107,8 @@ describe("push payload", () => {
   test("the system's push token is the token string, nothing else", () => {
     const fromAndroid = { type: "android", data: "fcm:APA91b-token" };
     expect(systemToken(fromAndroid)).toBe("fcm:APA91b-token");
-    expect(systemToken({ type: "ios", data: "0a1b".repeat(16) })).toBe("0a1b".repeat(16));
+    const fromIos = { type: "ios", data: "0a1b".repeat(16) };
+    expect(systemToken(fromIos)).toBe("0a1b".repeat(16));
     expect(systemToken({ data: "" })).toBeNull();
     expect(systemToken({ data: { endpoint: "https://push.example" } })).toBeNull();
     expect(systemToken({ data: "x".repeat(2049) })).toBeNull();

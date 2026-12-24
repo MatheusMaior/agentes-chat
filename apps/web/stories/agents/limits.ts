@@ -1,7 +1,7 @@
 import type { AiComputer, ApiClient, MachineAccount, PlanUsage } from "@agenteschat/client";
 import { fakeMachinesOf, NOW } from "../../test/fake-api";
 
-/** Made-up plan accounts at their limits, in the web's "Who thinks" stories and the phone's "Thinks with" pictures. */
+/** Made-up plan accounts at their limits, for the "Who thinks" stories. */
 
 /** A plan's reading: its five-hour window `usedPercent` full, two hours before it resets. */
 export const used = (usedPercent: number): PlanUsage => ({

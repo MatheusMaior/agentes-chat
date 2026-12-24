@@ -149,7 +149,7 @@ export interface ConnectorListingEntry {
   oauthConfigured: boolean;
   /** Can be connected on this server (an OAuth app, an API key, or Composio). */
   available: boolean;
-  /** A one-click server whose vendor hasn't approved agentes.chat yet, which Composio doesn't serve here ("Em breve"). */
+  /** A one-click server whose vendor hasn't approved agentes.chat yet, which Composio doesn't serve here, or a catalog connector whose app waits for its vendor's review ("Em breve"). */
   soon: boolean;
   /**
    * A connector of ours that signs in only through a developer app, on a self-hosted server that hasn't registered it:
@@ -210,6 +210,8 @@ export interface ServerCatalog {
   composio?: ComposioConnectors | null;
   /** The agentes.chat Cloud: a one-click server marked `cloudOAuthOnly` takes no key there. */
   cloud?: boolean;
+  /** Catalog connectors whose app on this server waits for its vendor's review: listed as soon, not connectable. */
+  inReview?: readonly string[];
 }
 
 /**
@@ -241,6 +243,15 @@ function presetWay(p: McpPreset, composio: ComposioConnectors | null | undefined
  * both (Linear, Sentry) is our connector when this server has its OAuth app, else the preset, which connects by the way
  * `presetWay` picks.
  */
+/** Catalog connectors this server lists as coming soon: on the Cloud, Meta Ads until Meta approves its app. */
+export function connectorsInReview(
+  oauthApps: Record<string, unknown> | undefined,
+  cloud: boolean,
+  metaAdsApproved = false,
+): string[] {
+  return cloud && !metaAdsApproved && oauthApps?.["meta-ads"] ? ["meta-ads"] : [];
+}
+
 export function connectorListing(server: ServerCatalog): ConnectorListingEntry[] {
   const { oauthApps } = server;
   const builtinWins = new Set<string>();
@@ -248,6 +259,7 @@ export function connectorListing(server: ServerCatalog): ConnectorListingEntry[]
   for (const d of Object.values(CONNECTOR_CATALOG)) {
     if (!offersCatalog(d.id, oauthApps)) continue;
     const oauthConfigured = Boolean(d.oauth && oauthApps[d.id]);
+    const inReview = Boolean(server.inReview?.includes(d.id));
     builtinWins.add(d.id);
     const sensitiveScopes = new Set(Object.values(d.tools).flatMap((t) => (t.sensitive ? [t.scope] : [])));
     builtins.push({
@@ -258,8 +270,8 @@ export function connectorListing(server: ServerCatalog): ConnectorListingEntry[]
       category: d.category,
       auth: d.auth,
       oauthConfigured,
-      available: oauthConfigured || d.auth.includes("api_key"),
-      soon: false,
+      available: !inReview && (oauthConfigured || d.auth.includes("api_key")),
+      soon: inReview,
       ...(d.native && !oauthConfigured && !d.auth.includes("api_key") && !server.cloud ? { needsApp: true } : {}),
       ...(d.address ? { address: d.address } : {}),
       serverUrl: d.serverUrl,

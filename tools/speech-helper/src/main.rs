@@ -10,6 +10,7 @@
 
 mod audio;
 mod models;
+mod mp4;
 mod webm;
 
 use models::{Models, PARAKEET};

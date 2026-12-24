@@ -6,6 +6,7 @@ setupDom();
 
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { brainDialog } from "./ai-picker";
+import { accountRows, rowMain, rowTitle } from "./ai-rows";
 import {
   ADA_ID,
   createFakeApi,
@@ -18,7 +19,6 @@ import {
   withRightHand,
 } from "./fake-api";
 import { hintOf, shownText } from "./hint";
-import { openOrder } from "./plan-rows";
 import { renderApp, screen, settle } from "./render";
 
 /*
@@ -129,8 +129,8 @@ describe("Quem pensa: the one picker", () => {
     // The one in use: its plate and a check at its end.
     expect(rows[0]?.getAttribute("aria-selected")).toBe("true");
     expect(rows.map((o) => o.querySelector(".ac-tz__check")?.childElementCount ?? 0)).toEqual([1, 0, 0, 0, 0]);
-    // Under the list, whatever is typed: Adicionar conta and Gerenciar contas.
-    expect(screen().getByRole("button", { name: /^Adicionar conta/ })).toBeTruthy();
+    // Under the list, whatever is typed: Adicionar IA and Gerenciar contas.
+    expect(screen().getByRole("button", { name: /^Adicionar IA/ })).toBeTruthy();
     expect(screen().getByRole("button", { name: "Gerenciar contas" })).toBeTruthy();
   });
 
@@ -259,7 +259,10 @@ describe("Quem pensa: the one picker", () => {
     await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}`, { api });
     await settle(8);
     const d = await brainDialog();
-    expect(within(d).getByRole("combobox", { name: "Conta" }).textContent).toContain("Custom Endpoint");
+    const conta = within(d).getByRole("combobox", { name: "Conta" });
+    // By its host, as everywhere else: never its whole address.
+    expect(conta.textContent).toContain("Custom Endpointexample.com");
+    expect(conta.textContent).not.toContain("https://");
     expect(within(d).getByRole("combobox", { name: "Modelo" }).textContent).toContain("Fast Model");
     const effort = within(d).getByRole("combobox", { name: "Esforço" });
     expect(effort.textContent).toContain("Médio");
@@ -428,10 +431,7 @@ describe("Contas de IA: an account's permissions and the order's switch", () => 
     return { state, api };
   }
   const open = async (title: string) => {
-    const row = [...document.querySelectorAll(".aa-list .plan-row")].find(
-      (r) => r.querySelector(".plan-row__title")?.textContent === title,
-    );
-    await click(row?.querySelector(".plan-row__head") as Element);
+    await click(rowMain(accountRows().find((r) => rowTitle(r) === title)));
     return screen().getByRole("dialog", { name: title });
   };
 
@@ -483,10 +483,10 @@ describe("Contas de IA: an account's permissions and the order's switch", () => 
     expect((saved?.[2] as { use: { userIds: string[] } } | undefined)?.use.userIds).toHaveLength(1);
   });
 
-  test("Ordem de uso: the API-key switch is off by default and saves at once", async () => {
+  test("Quando uma conta chega no limite: the API-key switch is off by default and saves at once", async () => {
     const { state } = await hub([WORK, account("acct_two", "Reserva", { useOrder: 1 })]);
-    const order = await openOrder();
-    const fallback = within(order).getByRole("switch", {
+    const limit = screen().getByRole("region", { name: "Quando uma conta chega no limite" });
+    const fallback = within(limit).getByRole("switch", {
       name: "Continuar com a chave de API quando todos os planos estiverem no limite",
     });
     expect(fallback.getAttribute("aria-checked")).toBe("false");

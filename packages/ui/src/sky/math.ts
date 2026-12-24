@@ -5,6 +5,10 @@
  * and tests it against these functions (ADR 0035).
  */
 import { type AgentColorName, EYE_COLOR, gradientOf, spriteBody, spriteGrid } from "../agent/engine.js";
+import { BAYER, bayerAt } from "./bayer";
+
+// The dither lives on its own (`./bayer.ts`) so code shared with the client can take it without the agents' engine.
+export { BAYER, bayerAt };
 
 /* ---------- tones ---------- */
 
@@ -126,12 +130,6 @@ export const spriteTone = (color: AgentColorName = "sky") => spriteBody(color);
 
 /** A soft blob added to the field: [x, y, spread, strength] in 0..1 units of the panel. */
 export type SkyBlob = [x: number, y: number, spread: number, strength: number];
-
-/** Bayer 4×4 thresholds (row-major), each in 0..1. */
-export const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
-
-/** The dither threshold at sky pixel (x, y). */
-export const bayerAt = (x: number, y: number) => BAYER[((y & 3) << 2) | (x & 3)] ?? 0.5;
 
 /** `f` plus the blobs at sky pixel (x, y) of a `w`×`h` field (distances in units of the height). */
 export function blobsAt(blobs: readonly SkyBlob[], x: number, y: number, w: number, h: number, f = 0): number {

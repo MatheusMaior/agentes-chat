@@ -24,8 +24,10 @@ import { AGENTS_CGROUP, agentCgroup, agentSlice, type RunCommand, runSync, syste
 
 /** Our table; the Cloud guard has its own (`inet agentes_guard`). */
 export const RUNNER_NFT_TABLE = "agentes_runner";
-/** How often the guard checks what the table is made of (a stat per slice, `nft list tables`). */
+/** How often the guard checks what the table is made of (a stat per slice). */
 export const GUARD_RESCAN_MS = 2000;
+/** One of these checks in this many also asks nft whether the table is still loaded (`nft list tables`, a process). */
+const LOADED_EVERY = 5;
 
 /**
  * Who opened a connection, in its conntrack mark: a fixed tag in the top byte, so a mark another tool writes never
@@ -264,7 +266,7 @@ export class LoopbackGuard {
   private readonly run: RunCommand;
   private readonly rulesetFile: string;
   private reject: boolean;
-  /** What the table loaded now was made of. */
+  /** What the table loaded now was made of; empty after a load that failed, so the next check tries again. */
   private applied = "";
   private timer: ReturnType<typeof setInterval> | null = null;
   /** One warning per failure streak, cleared on the next success. */
@@ -307,9 +309,10 @@ export class LoopbackGuard {
         `System mode needs Linux 5.13 or later with nft_socket, and nftables 1.0 or later, so each agent reaches only its own local ports: ${this.lastError.slice(0, 500)}`,
       );
     }
+    let checks = 0;
     this.timer = setInterval(() => {
       try {
-        this.reconcile();
+        this.reconcile(++checks % LOADED_EVERY === 0);
       } catch (err) {
         this.warnOnce(`the loopback guard keeps its last rules: ${err instanceof Error ? err.message : String(err)}`);
       }
@@ -334,9 +337,10 @@ export class LoopbackGuard {
 
   /**
    * Loads the table again when what it is made of changed (an agent, a slice made anew, the services, the uplinks, a
-   * loopback interface that appeared) or it is gone. A load that fails keeps the table loaded before: never flushed.
+   * loopback interface that appeared) or, with `ask`, it is gone. A load that fails keeps the table loaded before:
+   * never flushed.
    */
-  reconcile(): boolean {
+  reconcile(ask = true): boolean {
     const uids = this.opts.agentUids();
     if (!this.validExistingUids(uids)) {
       this.warnOnce("agent UIDs overlap or fall outside the configured browser port range");
@@ -353,11 +357,12 @@ export class LoopbackGuard {
       this.warnOnce("the loopback guard can't find agents.slice; it keeps its last rules");
       return false;
     }
-    if (inputs.key === this.applied && this.loaded()) return true;
+    if (inputs.key === this.applied && (!ask || this.loaded())) return true;
     if (this.load(inputs)) return true;
     // A slice that went between the stat and the load fails it: looked at again, once.
     const again = this.inputs(uids);
     if (again && again.key !== inputs.key && this.load(again)) return true;
+    this.applied = "";
     this.warnOnce(`couldn't apply the loopback guard (${this.lastError.slice(0, 300)}); it keeps its last rules`);
     return false;
   }

@@ -317,13 +317,13 @@ describe("a message's attachments", () => {
     await settle(10);
     return [...document.querySelectorAll<HTMLElement>(".artifact-cards > *")];
   };
-  /** What decides a tile's box: its classes and kind, and whether it has a cover, a name under it, a player. */
+  /** What decides an attachment's box: its classes and kind, and whether it has a cover, a row's name, a player. */
   const shape = (tile: HTMLElement) => ({
-    tile: tile.classList.contains("artifact-tile"),
+    row: tile.classList.contains("artifact-item"),
     media: tile.dataset.media ?? null,
     kind: tile.dataset.kind === "video" ? "video" : null,
     cover: [...tile.children].some((c) => c.classList.contains("artifact-tile__cover")),
-    name: tile.querySelector(".artifact-tile__foot .artifact-tile__title")?.textContent ?? null,
+    name: tile.querySelector(".artifact-item__name")?.textContent ?? null,
     player: tile.querySelector(".ac-video--tile .ac-video__media") !== null,
   });
   const FILES: [string, string][] = [
@@ -333,19 +333,19 @@ describe("a message's attachments", () => {
     ["notas.pdf", "application/pdf"],
   ];
 
-  test("an album reserves the two media cells and two compact document rows before their details load", async () => {
+  const fileRow = (name: string) => ({ row: true, media: null, kind: null, cover: false, name, player: false });
+
+  test("an album reserves the two media cells and two file rows before their details load", async () => {
     const [picture, video, zip, pdf] = (await withFiles(FILES, true)).map(shape);
-    expect(picture).toEqual({ tile: true, media: "true", kind: null, cover: true, name: null, player: false });
+    expect(picture).toEqual({ row: false, media: "true", kind: null, cover: true, name: null, player: false });
     expect(video).toEqual(picture);
-    expect(zip).toEqual({ tile: true, media: null, kind: null, cover: false, name: "motor.zip", player: false });
-    expect(pdf).toEqual({ tile: true, media: null, kind: null, cover: false, name: "notas.pdf", player: false });
-    for (const tile of document.querySelectorAll(".artifact-cards > *")) {
-      expect(tile.classList.contains("artifact-tile--loading")).toBe(true);
+    expect(zip).toEqual(fileRow("motor.zip"));
+    expect(pdf).toEqual(fileRow("notas.pdf"));
+    for (const tile of document.querySelectorAll(".artifact-cards > *"))
       expect(tile.getAttribute("aria-busy")).toBe("true");
-    }
   });
 
-  test("outside an album each document keeps its cover and a lone video reserves the player's space", async () => {
+  test("a lone video reserves its player's space first, and the files after it are one unbroken list", async () => {
     const files: [string, string][] = [
       ["motor.zip", "application/zip"],
       ["clipe.mp4", "video/mp4"],
@@ -353,14 +353,14 @@ describe("a message's attachments", () => {
     ];
     const before = (await withFiles(files, true)).map(shape);
     expect(before).toEqual([
-      { tile: true, media: null, kind: null, cover: true, name: "motor.zip", player: false },
-      { tile: true, media: null, kind: "video", cover: false, name: null, player: true },
-      { tile: true, media: null, kind: null, cover: true, name: "notas.pdf", player: false },
+      { row: false, media: null, kind: "video", cover: false, name: null, player: true },
+      fileRow("motor.zip"),
+      fileRow("notas.pdf"),
     ]);
     cleanup();
     const loaded = await withFiles(files);
     expect(loaded.map(shape)).toEqual(before);
-    expect(loaded[1]?.querySelector(".ac-video")?.hasAttribute("data-ready")).toBe(false);
+    expect(loaded[0]?.querySelector(".ac-video")?.hasAttribute("data-ready")).toBe(false);
   });
 
   test("a tall screenshot reserves its box immediately and opens the same file from its preview", async () => {
@@ -487,7 +487,7 @@ describe("a message's attachments", () => {
     expect(document.querySelector(".ac-video")).toBeNull();
   });
 
-  test("a file whose name doesn't say what it is keeps a file's box, its name wrapping as it will", async () => {
+  test("a file whose name doesn't say what it is is a file's row, its name whole", async () => {
     const [tile] = await withFiles([["Relatório do trimestre (versão final para a diretoria)", "image/png"]], true);
     expect(shape(tile as HTMLElement).name).toBe("Relatório do trimestre (versão final para a diretoria)");
     expect(shape(tile as HTMLElement).media).toBeNull();

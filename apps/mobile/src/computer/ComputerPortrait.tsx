@@ -1,5 +1,5 @@
 import { useMachines } from "@agenteschat/client";
-import { computerKind } from "@agenteschat/client/lib/machines";
+import { computerShape } from "@agenteschat/client/lib/machines";
 import { COMPUTER_GRID } from "@agenteschat/ui/computer/portrait";
 import {
   Canvas,
@@ -18,7 +18,7 @@ import { Icon } from "@/ui/Icon";
 import { useTheme } from "@/ui/theme";
 import {
   type CellRun,
-  type ComputerKind,
+  type ComputerShape,
   type ComputerState,
   cellsToSvg,
   type PortraitKind,
@@ -111,7 +111,7 @@ function ComputerPortraitView({ kind, state, size = 48, live = true, label }: Co
       accessible={Boolean(label)}
       accessibilityRole={label ? "image" : undefined}
       accessibilityLabel={label}
-      importantForAccessibility={label ? "yes" : "no-hide-descendants"}
+      aria-hidden={!label}
       style={{ width: size, height: size }}
     >
       <Canvas style={{ width: size, height: size }}>
@@ -123,8 +123,8 @@ function ComputerPortraitView({ kind, state, size = 48, live = true, label }: Co
 
 /**
  * A computer's portrait, drawn by the shared engine
- * (`@agenteschat/ui/computer/portrait`) on a Skia canvas, the way agents are: a Mac laptop, a Windows
- * monitor or a Linux tower, its screen lit, dimmed (paused) or dark (offline). It
+ * (`@agenteschat/ui/computer/portrait`) on a Skia canvas, the way agents are: a MacBook, a Mac desktop, a
+ * Windows monitor, a PC laptop or a Linux tower, its screen lit, dimmed (paused) or dark (offline). It
  * sits directly on the surface, no tile. Living portraits share the app's clock; with reduced motion,
  * `live={false}` or an off-screen screen they hold a still frame. Below 48 points use `ComputerIcon`.
  */
@@ -132,12 +132,17 @@ export const ComputerPortrait = memo(ComputerPortraitView);
 
 const ICONS = {
   mac: "computerMac",
+  macMini: "computerMacMini",
+  macStudio: "computerMacStudio",
+  imac: "computerImac",
   windows: "computerWindows",
+  windowsLaptop: "computerLaptop",
   linux: "computerLinux",
-} as const;
+  linuxLaptop: "computerLaptop",
+} as const satisfies Record<ComputerShape, string>;
 
 /** A computer's line icon next to text (chips, small rows): pixels don't read that small. */
-export function ComputerIcon({ kind, size = 16, color }: { kind: ComputerKind; size?: number; color?: string }) {
+export function ComputerIcon({ kind, size = 16, color }: { kind: ComputerShape; size?: number; color?: string }) {
   return <Icon name={ICONS[kind]} size={size} color={color} />;
 }
 
@@ -145,8 +150,7 @@ export function ComputerIcon({ kind, size = 16, color }: { kind: ComputerKind; s
  * Which portrait a machine gets, from the org's computers (the lists that name a machine carry only its
  * id, name and whether it's online). Linux, the server, until the list arrives.
  */
-export function useComputerKind(orgId: string, machineId: string | null | undefined): ComputerKind {
+export function useComputerKind(orgId: string, machineId: string | null | undefined): ComputerShape {
   const machines = useMachines(orgId, Boolean(machineId));
-  const os = machineId ? machines.data?.find((m) => m.id === machineId)?.os : undefined;
-  return computerKind(os);
+  return computerShape(machineId ? machines.data?.find((m) => m.id === machineId) : undefined);
 }

@@ -146,3 +146,15 @@ could not set one at all (nobody reads the agents' DM), so the nudge made it wai
   deploy) to set one and answer with where things stand.
 - **A row goes to its run's reply only where the return is** (`orgReturns`): a helper's answer in the agents' DM is in no
   conversation people read, so its row in "Retornos" leads nowhere rather than there.
+
+## Addendum 2026-12-20: two returns to the same item are one
+
+Two runs of one agent, in two conversations, each set a return to the same pull request a few minutes apart, and both
+came: two turns of the agent then did the same check side by side and posted the same result twice.
+
+- **`follow_up` merges into a return already waiting** (`twinFollowUp`) when that one is the agent's, for the same
+  person (or nobody), comes due less than `FOLLOW_UP_LIMITS.mergeMinutes` (10) from the new time and names one of the
+  same alert or pull request numbers ("#4120", "PR 77", "alerta 4120", `numberRefs`). Waiting in the same place, it takes
+  the new note too and wakes the agent once with both. Waiting elsewhere, nothing is set here and the result says where
+  it waits; no words go on to another conversation. For a person it is only one in a conversation they read.
+- A routine's resume, a helper's return (`own` unset) and a confidential thread's (ADR 0190) are never merged.

@@ -17,6 +17,7 @@ import {
   pluginRecipe,
   pluginTokenUrl,
   whatsappEvents,
+  whatsappSignInError,
   xCallbackUrl,
   xSignInPage,
 } from "../src";
@@ -745,6 +746,18 @@ describe("what the server reads back", () => {
     expect(linked.qr).toBeUndefined();
     // A sync before the link says nothing.
     expect(whatsappEvents('{"event":"history_sync","data":{}}')).toEqual({});
+  });
+
+  test("a WhatsApp sign-in that never reached WhatsApp Web says whether a proxy stood in the way", () => {
+    const dial = "failed to dial whatsapp web websocket: handshake";
+    expect(whatsappSignInError(`${dial}: Gateway Timeout`)).toBe("whatsapp_proxy");
+    expect(
+      whatsappSignInError(`${dial}: proxyconnect tcp: dial tcp 127.0.0.1:41000: connect: connection refused`),
+    ).toBe("whatsapp_proxy");
+    expect(whatsappSignInError(`${dial}: dial tcp: lookup web.whatsapp.com: no such host`)).toBe(
+      "whatsapp_unreachable",
+    );
+    expect(whatsappSignInError("pairing was cancelled")).toBe("signin_failed");
   });
 
   test("X's sign-in page and its state; nothing when the program printed none", () => {

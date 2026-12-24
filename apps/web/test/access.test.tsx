@@ -3,19 +3,18 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import type { AccessInput } from "@agenteschat/client";
+import { type AccessInput, type ApiClient, ApiError } from "@agenteschat/client";
 import {
   asksAt,
   inputWithLevels,
   levelIn,
   levelOf,
   levelsOf,
-  nextLevel,
   resourcesOf,
   toolsAt,
 } from "@agenteschat/client/lib/access-levels";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
-import { ADA_ID, ATLAS_ID, createFakeApi, ORG_ID, seedState } from "./fake-api";
+import { ADA_ID, ATLAS_ID, createFakeApi, type FakeState, ORG_ID, seedState } from "./fake-api";
 import { fakeAccessTree } from "./fakes/access";
 import { proceed, startAs } from "./new-agent-flow";
 import { renderApp, screen, settle } from "./render";
@@ -95,17 +94,6 @@ describe("one level per connector and built-in area", () => {
     expect(levelIn(undefined, "connector:conn-gh")).toBe("none");
   });
 
-  test("a matrix click cycles through the levels a resource has", () => {
-    const resources = resourcesOf(fakeAccessTree(input(), conns));
-    const by = (id: string) => resources.find((r) => r.id === id) ?? { levels: [] };
-    expect(nextLevel(by("connector:conn-gh"), "none")).toBe("read");
-    expect(nextLevel(by("connector:conn-gh"), "read")).toBe("write");
-    expect(nextLevel(by("connector:conn-gh"), "write")).toBe("none");
-    expect(nextLevel(by("connector:conn-gh"), "custom")).toBe("read");
-    expect(nextLevel(by("area:drive"), "none")).toBe("write");
-    expect(nextLevel(by("area:skills"), "read")).toBe("none");
-  });
-
   test("setting a level replaces that resource's grants and keeps the rest", () => {
     const access = fakeAccessTree(
       input({
@@ -161,115 +149,262 @@ describe("one level per connector and built-in area", () => {
   });
 });
 
-describe("Configurações → Agentes e acesso: the matrix", () => {
-  const goAccess = async (state = seedState()) => {
-    await renderApp(`/org/${ORG_ID}/settings/access`, { api: createFakeApi(state) });
+describe("Configurações → Agentes e acesso: the agents, each with the apps it uses", () => {
+  const path = `/org/${ORG_ID}/settings/access`;
+  const goAccess = async (state = seedState(), { api = createFakeApi(state), search = "" } = {}) => {
+    const app = await renderApp(`${path}${search}`, { api });
     await settle(8);
-    return within(screen().getByRole("region", { name: "Acesso dos agentes" }));
+    return app;
   };
-
-  test("agents × connectors; a click cycles Sem acesso → Ler → Ler e escrever and saves right away", async () => {
-    const state = seedState();
-    const section = await goAccess(state);
-    expect(section.getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Agente", "GitHub"]);
-    const rows = section.getAllByRole("rowheader").map((h) => h.textContent ?? "");
-    expect(rows).toHaveLength(2);
-    expect(rows[0]).toContain("Ada · Dev");
-    expect(rows[1]).toContain("Atlas · Ops");
-    await click(section.getByRole("button", { name: "Ada em GitHub: Sem acesso" }));
-    await settle(6);
-    const puts = () => state.calls.filter((c) => c.method === "access.set");
-    expect(puts().map((c) => c.args[1])).toEqual([ADA_ID]);
-    const read = puts().at(-1)?.args[2] as AccessInput;
-    expect(read.scopes).toContainEqual({ connectionId: "conn-gh", scope: "github:repo.read" });
-    expect(read.connectors["conn-gh"]).toBeUndefined();
-    // Ler e escrever: the whole connection; the lock says merge still asks.
-    await click(section.getByRole("button", { name: "Ada em GitHub: Ler" }));
-    await settle(6);
-    const whole = puts().at(-1)?.args[2] as AccessInput;
-    expect(whole.connectors["conn-gh"]).toBe(true);
-    const write = section.getByRole("button", {
-      name: "Ada em GitHub: Ler e escrever, ações sensíveis pedem aprovação",
-    });
-    expect(write.getAttribute("data-level")).toBe("write");
-    await click(write);
-    await settle(6);
-    const none = puts().at(-1)?.args[2] as AccessInput;
-    expect(none.connectors).toEqual({});
-    expect(none.scopes.some((s) => s.connectionId === "conn-gh")).toBe(false);
-    // Atlas was never touched.
-    expect(section.getByRole("button", { name: "Atlas em GitHub: Sem acesso" })).toBeTruthy();
-  });
-
-  test("an agent's long name and role wrap beside its face, so its levels stay in the table", async () => {
-    const state = seedState();
-    const atlas = state.agents.find((a) => a.name === "Atlas");
-    if (atlas) {
-      atlas.name = "Atlas Monteiro de Albuquerque Figueiredo";
-      atlas.role = "Operações de infraestrutura, implantações e plantão de fim de semana";
+  /** The workspace's own servers beside its GitHub, given to no agent yet. */
+  const connect = async (api: ApiClient, labels: string[]) => {
+    const ids: string[] = [];
+    for (const [i, label] of labels.entries()) {
+      const made = await api.customConnectors.connect(ORG_ID, {
+        serverUrl: `https://app-${i}.example.com/mcp`,
+        label,
+        apiKey: "key",
+        returnTo: path,
+        initialAgentIds: [],
+      });
+      if (made.status === "connected") ids.push(made.server.id);
     }
-    const section = await goAccess(state);
-    const head = section.getAllByRole("rowheader")[1]?.querySelector(".level-matrix__agent") as HTMLElement;
-    expect(head.classList.contains("ac-iconline")).toBe(true);
-    expect(head.textContent).toContain("Atlas Monteiro de Albuquerque Figueiredo · Operações de infraestrutura");
-    expect(section.getByRole("button", { name: /^Atlas Monteiro de Albuquerque Figueiredo em GitHub/ })).toBeTruthy();
-  });
-
-  test("built-in areas in the same matrix: their own levels", async () => {
-    const state = seedState();
-    const section = await goAccess(state);
-    await click(section.getByRole("radio", { name: "Nativos" }));
-    expect(section.getAllByRole("columnheader").map((h) => h.textContent)).toEqual([
-      "Agente",
-      "Contexto e memória",
-      "Drive",
-      "Tarefas",
-      "Agenda",
-      "Skills",
-    ]);
-    expect(section.getByRole("button", { name: "Atlas em Skills: Ler" })).toBeTruthy();
-    await click(section.getByRole("button", { name: "Atlas em Drive: Sem acesso" }));
+    return ids;
+  };
+  /** Each row, behind an open dialog too: the agent's name, what it does and the apps it uses. */
+  const rows = () =>
+    within(screen().getByRole("list", { name: "Agentes e acesso", hidden: true }))
+      .getAllByRole("button", { hidden: true })
+      .map((open) => [
+        open.querySelector("b")?.textContent,
+        open.querySelector("b + span")?.textContent,
+        open.lastElementChild?.textContent,
+      ]);
+  const openAgent = async (name: RegExp) => {
+    await click(within(screen().getByRole("list", { name: "Agentes e acesso" })).getByRole("button", { name }));
     await settle(6);
-    const put = state.calls.filter((c) => c.method === "access.set").at(-1);
-    expect(put?.args[1]).toBe(ATLAS_ID);
-    const drive = put?.args[2] as AccessInput;
-    expect(drive.scopes).toContainEqual(builtin("drive:write"));
-    expect(section.getByRole("button", { name: "Atlas em Drive: Ler e escrever" })).toBeTruthy();
-  });
-
-  test("how to use it and the approval rule are the title's ⓘ, no legend under the table", async () => {
-    const section = await goAccess();
-    expect(document.querySelector(".level-legend")).toBeNull();
-    const about = section.getByRole("button", { name: "Sobre Acesso dos agentes" });
-    const hint = document.getElementById(about.getAttribute("aria-describedby") ?? "");
-    expect(hint?.textContent).toBe(
-      "Clique numa célula para trocar o nível. Por padrão, ações sensíveis (merge, deploy, compartilhar, pagar) pedem aprovação. Para ajustar ferramenta por ferramenta, abra o app em Aplicativos. Abrir Aplicativos",
+    return within(screen().getByRole("dialog", { name }));
+  };
+  const dialog = () => within(screen().getByRole("dialog"));
+  const pick = async (app: string, level: string) => {
+    await click(
+      within(dialog().getByRole("radiogroup", { name: `Nível em ${app}` })).getByRole("radio", { name: level }),
     );
-    // The way there is a link in the ⓘ, not a path to follow.
-    expect(hint?.querySelector("a")?.getAttribute("href")).toBe(`/org/${ORG_ID}/settings/connectors`);
-    // The heading keeps its own name; nothing else is said above the table.
-    expect(section.getByRole("heading", { level: 2 }).textContent).toBe("Acesso dos agentes");
-    expect(document.querySelector("#sec-access")?.closest(".ac-card")?.querySelector("p.small")).toBeNull();
+  };
+  const levelNow = (app: string) =>
+    within(dialog().getByRole("radiogroup", { name: `Nível em ${app}` }))
+      .getAllByRole("radio")
+      .find((r) => r.getAttribute("aria-checked") === "true")?.textContent;
+  /** Who each save was for, and what the last one gave. */
+  const saves = (state: FakeState) => state.calls.filter((c) => c.method === "access.set");
+  const lastSaved = (state: FakeState) => saves(state).at(-1)?.args[2] as AccessInput;
+
+  test("one line an agent: its name, what it does and the apps it uses, the ones past the third counted", async () => {
+    const state = seedState();
+    const api = createFakeApi(state);
+    const [linear, notion, drive, desk] = await connect(api, ["Linear", "Notion", "Google Drive", "Support desk"]);
+    const all = [linear, notion, drive, desk].map((id) => [id as string, true] as const);
+    await api.access.set(ORG_ID, ATLAS_ID, input({ connectors: { "conn-gh": true, ...Object.fromEntries(all) } }));
+    await goAccess(state, { api });
+    expect(rows()).toEqual([
+      ["Ada", "Dev", "Nenhum app ainda"],
+      ["Atlas", "Ops", "Todos os 5 apps"],
+    ]);
+    // A level saved in the agent's dialog is the row's words too.
+    await openAgent(/^Atlas/);
+    await pick("Support desk", "Sem acesso");
+    await settle(6);
+    expect(rows()[1]).toEqual(["Atlas", "Ops", "GitHub, Linear, Notion, Google\u00a0Drive"]);
   });
 
-  test("with no cells to click, no table: only the line that says why", async () => {
+  test("a click opens the agent at its address, closing goes back to the list and Back leaves the page", async () => {
+    const app = await goAccess();
+    const before = app.router.history.length;
+    const ada = await openAgent(/^Ada/);
+    expect(app.router.state.location.search).toEqual({ agent: ADA_ID });
+    expect(ada.getByText("Dev")).toBeTruthy();
+    expect(within(ada.getByRole("list", { name: "Aplicativos" })).getAllByRole("listitem")).toHaveLength(1);
+    await click(ada.getByRole("button", { name: "Fechar" }));
+    await settle(4);
+    expect(screen().queryByRole("dialog")).toBeNull();
+    expect(app.router.state.location.search).toEqual({});
+    expect(rows()).toHaveLength(2);
+    // Its place in the history is the list's now: Back never opens the agent again.
+    expect(app.router.history.length).toBe(before + 1);
+    await act(async () => app.router.history.back());
+    await settle(4);
+    expect(screen().queryByRole("dialog")).toBeNull();
+  });
+
+  test("an address with an agent opens it; one that isn't there, or isn't the person's to manage, is the list alone", async () => {
+    await goAccess(seedState(), { search: `?agent=${ATLAS_ID}` });
+    expect(dialog().getByRole("heading", { name: "Atlas" })).toBeTruthy();
+    cleanup();
+    const state = seedState();
+    const atlas = state.agents.find((a) => a.id === ATLAS_ID);
+    if (atlas) atlas.canManage = false;
+    await goAccess(state, { search: `?agent=${ATLAS_ID}` });
+    expect(screen().queryByRole("dialog")).toBeNull();
+    expect(rows()).toEqual([["Ada", "Dev", "Nenhum app ainda"]]);
+  });
+
+  test("a level saves at once, and Desfazer on its toast takes back that one alone, the agent still open", async () => {
+    const state = seedState();
+    const api = createFakeApi(state);
+    await connect(api, ["Linear"]);
+    await goAccess(state, { api });
+    await openAgent(/^Ada/);
+    await pick("GitHub", "Ler");
+    await settle(6);
+    expect(saves(state).map((c) => c.args[1])).toEqual([ADA_ID]);
+    expect(lastSaved(state).scopes).toContainEqual({ connectionId: "conn-gh", scope: "github:repo.read" });
+    expect(lastSaved(state).connectors["conn-gh"]).toBeUndefined();
+    // The whole connection: what still asks a person is under it.
+    await pick("GitHub", "Ler e escrever");
+    await settle(6);
+    expect(lastSaved(state).connectors["conn-gh"]).toBe(true);
+    expect(dialog().getByText("Pede aprovação: Fazer merge de um PR")).toBeTruthy();
+    await pick("Linear", "Ler e escrever");
+    await settle(6);
+    const toast = screen().getByText("Ada agora lê e escreve em GitHub.").closest(".ac-toast") as HTMLElement;
+    await click(within(toast).getByRole("button", { name: "Desfazer" }));
+    await settle(6);
+    expect([levelNow("GitHub"), levelNow("Linear")]).toEqual(["Ler", "Ler e escrever"]);
+    // Atlas was never touched.
+    expect(saves(state).every((c) => c.args[1] === ADA_ID)).toBe(true);
+    expect(rows()[1]).toEqual(["Atlas", "Ops", "Nenhum app ainda"]);
+  });
+
+  test("levels picked one right after another are all saved", async () => {
+    const state = seedState();
+    const api = createFakeApi(state);
+    await connect(api, ["Linear", "Notion"]);
+    await goAccess(state, { api });
+    await openAgent(/^Ada/);
+    await pick("GitHub", "Ler e escrever");
+    await pick("Linear", "Ler e escrever");
+    await pick("Notion", "Ler e escrever");
+    // Each shows as picked before the server answers.
+    expect(["GitHub", "Linear", "Notion"].map(levelNow)).toEqual(Array(3).fill("Ler e escrever"));
+    await settle(12);
+    expect(["GitHub", "Linear", "Notion"].map(levelNow)).toEqual(Array(3).fill("Ler e escrever"));
+    expect(rows()[0]).toEqual(["Ada", "Dev", "GitHub, Linear, Notion"]);
+  });
+
+  test("a level that couldn't be saved says so and is back where it was", async () => {
+    const state = seedState();
+    const api = createFakeApi(state);
+    await goAccess(state, { api });
+    await openAgent(/^Ada/);
+    api.access.set = async () => {
+      throw new ApiError(500, "internal", "boom");
+    };
+    await pick("GitHub", "Ler e escrever");
+    await settle(6);
+    expect(levelNow("GitHub")).toBe("Sem acesso");
+    expect(document.querySelectorAll(".ac-toast")).toHaveLength(1);
+    expect(screen().queryByRole("button", { name: "Desfazer" })).toBeNull();
+  });
+
+  test("the built-in tools fold at the end with how many are on, each at the levels it has", async () => {
+    const state = seedState();
+    await goAccess(state);
+    const atlas = await openAgent(/^Atlas/);
+    const fold = atlas.getByText("Nativos do agentes").closest("details") as HTMLDetailsElement;
+    const head = () => fold.querySelector("summary")?.textContent;
+    expect([fold.open, head()]).toEqual([false, "Nativos do agentes 2 de 5 ligados"]);
+    await click(atlas.getByText("Nativos do agentes"));
+    await settle(2);
+    expect(fold.open).toBe(true);
+    const areas = within(atlas.getByRole("list", { name: "Nativos" })).getAllByRole("radiogroup");
+    expect(areas.map((g) => g.getAttribute("aria-label"))).toEqual(
+      ["Contexto e memória", "Drive", "Tarefas", "Agenda", "Skills"].map((area) => `Nível em ${area}`),
+    );
+    expect(levelNow("Skills")).toBe("Ler");
+    await pick("Drive", "Ler e escrever");
+    await settle(6);
+    expect(saves(state).at(-1)?.args[1]).toBe(ATLAS_ID);
+    expect(lastSaved(state).scopes).toContainEqual(builtin("drive:write"));
+    expect(screen().getByText("Atlas em Drive: Ler e escrever")).toBeTruthy();
+    expect(head()).toBe("Nativos do agentes 3 de 5 ligados");
+  });
+
+  test("running code says what its level leaves an agent that thinks with a coding program, and nothing on a model's", async () => {
+    const state = seedState();
+    const ada = state.agents.find((a) => a.id === ADA_ID);
+    if (ada) ada.brain = { kind: "claude_code", model: "Sonnet" };
+    const api = createFakeApi(state);
+    const get = api.access.get;
+    api.access.get = async (...args) => {
+      const tree = await get(...args);
+      const run = { name: "run_code", label: "Rodar código", description: "", connectionId: null };
+      const tools = [{ ...run, scope: "sandbox:run", state: "off" as const }];
+      const area = { scope: "sandbox:run", label: "Rodar código", state: "off" as const, tools };
+      return { ...tree, builtins: [...tree.builtins, area] } as typeof tree;
+    };
+    await goAccess(state, { api });
+    const row = () =>
+      dialog().getByRole("radiogroup", { name: "Nível em Rodar código", hidden: true }).closest("li")?.textContent;
+    await openAgent(/^Ada/);
+    expect(row()).toContain("age só pelas ferramentas do agentes.chat");
+    await click(dialog().getByRole("button", { name: "Fechar" }));
+    await settle(4);
+    await openAgent(/^Atlas/);
+    expect(row()).not.toContain("ferramentas do agentes.chat");
+  });
+
+  test("no app in the workspace yet: the agent opens on the way to one, its built-in tools at hand", async () => {
     const state = seedState();
     state.connections = [];
-    const section = await goAccess(state);
-    expect(section.getByText("Escolha o que cada agente pode usar")).toBeTruthy();
-    expect(document.querySelector(".level-matrix")).toBeNull();
-    // The built-in areas are always there: their table comes back.
-    await click(section.getByRole("radio", { name: "Nativos" }));
-    expect(section.getAllByRole("columnheader").length).toBeGreaterThan(1);
-    expect(document.querySelector(".level-matrix")).not.toBeNull();
+    await goAccess(state);
+    expect(rows().map(([, , apps]) => apps)).toEqual(["Nenhum app ainda", "Nenhum app ainda"]);
+    const ada = await openAgent(/^Ada/);
+    expect(ada.getByText("Escolha o que cada agente pode usar")).toBeTruthy();
+    expect(ada.getByRole("link", { name: "Adicionar app" })).toBeTruthy();
+    expect(ada.getByRole("list", { name: "Nativos" })).toBeTruthy();
+  });
+
+  test("names, roles and servers as long as people write them stay whole, in the list and in the dialog", async () => {
+    const state = seedState();
+    const name = "Atlas Monteiro de Albuquerque Figueiredo";
+    const role = "Operações de infraestrutura, implantações e plantão de fim de semana";
+    const atlas = state.agents.find((a) => a.id === ATLAS_ID);
+    if (atlas) Object.assign(atlas, { name, role });
+    const api = createFakeApi(state);
+    const servers = [
+      "Base de conhecimento do atendimento a clientes corporativos",
+      "Manuais de operação e do plantão da infraestrutura",
+      "Google Drive",
+      "Armazém de dados",
+    ];
+    const ids = await connect(api, servers);
+    await api.access.set(
+      ORG_ID,
+      ATLAS_ID,
+      input({ connectors: Object.fromEntries(["conn-gh", ...ids].slice(0, 4).map((id) => [id, true as const])) }),
+    );
+    await goAccess(state, { api });
+    expect(rows()[1]).toEqual([name, role, `GitHub, ${servers[0]}, ${servers[1]}, Google\u00a0Drive`]);
+    const open = await openAgent(/^Atlas/);
+    expect(open.getByText(role)).toBeTruthy();
+    for (const server of servers) expect(open.getByRole("radiogroup", { name: `Nível em ${server}` })).toBeTruthy();
+  });
+
+  test("no agent yet: the way to the first", async () => {
+    const state = seedState();
+    state.agents = [];
+    await goAccess(state);
+    expect(screen().getByText("Dê a cada agente o acesso certo")).toBeTruthy();
+    expect(screen().getByRole("button", { name: "Criar agente" })).toBeTruthy();
+    expect(screen().queryByRole("list", { name: "Agentes e acesso" })).toBeNull();
   });
 
   test("members don't see it", async () => {
     const state = seedState();
     if (state.me?.organizations[0]) state.me.organizations[0].role = "member";
-    await renderApp(`/org/${ORG_ID}/settings/access`, { api: createFakeApi(state) });
-    await settle(6);
-    expect(screen().queryByRole("region", { name: "Acesso dos agentes" })).toBeNull();
+    await goAccess(state, { search: `?agent=${ADA_ID}` });
+    expect(screen().queryByRole("list", { name: "Agentes e acesso" })).toBeNull();
+    expect(screen().queryByRole("dialog")).toBeNull();
   });
 });
 
@@ -315,12 +450,17 @@ describe("Criar agente → connector levels", () => {
 
   test("a connector left at Sem acesso isn't granted", async () => {
     const state = seedState();
-    await toTools(state);
+    const api = await toTools(state);
     await click(within(githubLevels()).getByRole("radio", { name: "Sem acesso" }));
     await proceed(3);
     await click(screen().getByRole("button", { name: "Criar Iris" }));
     await settle(8);
     expect(state.calls.some((c) => c.method === "agents.create")).toBe(true);
-    expect(state.calls.some((c) => c.method === "access.set")).toBe(false);
+    // The server gives a new agent every connected app, so "none" is written over it.
+    const puts = state.calls.filter((c) => c.method === "access.set");
+    expect(puts).toHaveLength(1);
+    const agentId = puts[0]?.args[1] as string;
+    const saved = await api.access.get(ORG_ID, agentId);
+    expect(levelIn(saved, "connector:conn-gh")).toBe("none");
   });
 });

@@ -741,6 +741,65 @@ test("a widget's page: its board, whether the person edits it, and its latest up
   expect(await codeOf(hidden)).toBe("widget.not_found");
 });
 
+test("a look is its board's editors' to set; a custom widget's buttons are everyone's who sees it (ADR 0324)", async () => {
+  const s = await start();
+  const team = await s.newBoard(s.owner, { title: "Team" });
+  const widget = await s.newWidget(s.owner, team.id, { format: "custom" });
+  // Its first build is queued: until it has data there's nothing to press.
+  const early = await s.api(s.bia, `/widgets/${widget.id}/press`, { json: { button: 0 } });
+  expect(early.status).toBe(409);
+  expect(await codeOf(early)).toBe("widget.press_not_ready");
+  const spec = {
+    kind: "custom",
+    parts: [
+      { type: "number", key: "days", unit: "days" },
+      { type: "checklist", key: "todo" },
+    ],
+    buttons: [
+      { label: "Reset", action: { set: { days: 0 } } },
+      { label: "Open", action: { go: "tasks" } },
+    ],
+    data: { days: 12, todo: [{ text: "Tests", done: false }] },
+  };
+  await t.db
+    .update(schema.dashboardWidgets)
+    .set({ spec, kind: "custom", status: "ok" })
+    .where(eq(schema.dashboardWidgets.id, widget.id));
+
+  // The look: its editors only, the palette's words only, and it reads back with its defaults.
+  const look = { ground: "plum", texture: "dots" };
+  expect((await s.api(s.bia, `/widgets/${widget.id}`, { method: "PATCH", json: { look } })).status).toBe(403);
+  const off = await s.api(s.owner, `/widgets/${widget.id}`, { method: "PATCH", json: { look: { ground: "pink" } } });
+  expect(off.status).toBe(400);
+  const styled = await read<Widget & { look: unknown }>(
+    await s.api(s.owner, `/widgets/${widget.id}`, { method: "PATCH", json: { look } }),
+  );
+  expect(styled.look).toEqual({ ground: "plum", voice: "sans", texture: "dots" });
+
+  // Bia only sees the board: her press counts, kept with her name.
+  const pressed = await read<Widget>(await s.api(s.bia, `/widgets/${widget.id}/press`, { json: { button: 0 } }));
+  expect(pressed.spec).toMatchObject({ data: { days: 0 } });
+  const ticked = await read<Widget>(
+    await s.api(s.bia, `/widgets/${widget.id}/press`, { json: { check: { key: "todo", index: 0 } } }),
+  );
+  expect(ticked.spec).toMatchObject({ data: { todo: [{ text: "Tests", done: true }] } });
+  const detail = await read<Detail & { history: { press: unknown }[] }>(await s.api(s.owner, `/widgets/${widget.id}`));
+  expect(detail.history[0]?.press).toMatchObject({ check: "Tests", done: true, by: { name: expect.any(String) } });
+  expect(detail.history[1]?.press).toMatchObject({ button: "Reset" });
+
+  // Going somewhere is the app's: never a press. Nor a button it doesn't have, or a press of another shape.
+  for (const press of [{ button: 1 }, { check: { key: "todo", index: 3 } }]) {
+    const refused = await s.api(s.bia, `/widgets/${widget.id}/press`, { json: press });
+    expect(refused.status).toBe(400);
+    expect(await codeOf(refused)).toBe("widget.press_invalid");
+  }
+  expect((await s.api(s.bia, `/widgets/${widget.id}/press`, { json: { button: 7 } })).status).toBe(400);
+  // A private board's widget is no one else's to press.
+  const plan = await s.newBoard(s.ana, { title: "Plan", audience: "private" });
+  const hers = await s.newWidget(s.ana, plan.id);
+  expect((await s.api(s.owner, `/widgets/${hers.id}/press`, { json: { button: 0 } })).status).toBe(404);
+});
+
 test("an agent with no AI builds nothing: the widget waits for one, and Update now says why", async () => {
   const s = await start();
   const sales = await s.newBoard(s.owner, { title: "Sales" });
@@ -985,6 +1044,7 @@ test("the OpenAPI document lists the dashboards routes", async () => {
     [`${org}/widgets/{widgetId}`, ["get", "patch", "delete"]],
     [`${org}/widgets/{widgetId}/refresh`, ["post"]],
     [`${org}/widgets/{widgetId}/change`, ["post"]],
+    [`${org}/widgets/{widgetId}/press`, ["post"]],
     [`${org}/widget-cost`, ["get"]],
     [`${org}/widget-suggestions/{agentId}`, ["get"]],
     [`${org}/widget-pinnable`, ["get"]],

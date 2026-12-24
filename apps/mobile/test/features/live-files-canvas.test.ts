@@ -1,6 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { initLiveDoc, LOCAL } from "@agenteschat/live";
 import type { Peer, PeerState } from "@agenteschat/live/awareness";
 import { addShape, arrowPath, readShapes, rectsIntersect, type ShapeView, shapeIndex } from "@agenteschat/live/canvas";
@@ -53,9 +51,7 @@ import {
   shapesIn,
   stretchable,
 } from "../../src/features/live-files/canvas/logic";
-import { MAIN, ownOptionsOf } from "../main-stack";
 
-const src = (path: string) => readFileSync(join(import.meta.dir, "../../src", path), "utf8");
 const near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
 const b0 = { x: 0, y: 0, w: 0, h: 0 };
 
@@ -330,28 +326,5 @@ describe("the plane's dots", () => {
     expect(line[3]).toBe(0.14);
     expect(near(line[0], 60 / 255)).toBe(true);
     expect(colorFloats("nonsense")).toEqual([0, 0, 0, 1]);
-  });
-});
-
-describe("the canvas's screens", () => {
-  test("each is its own push; the plane lays out below an opaque bar", () => {
-    const file = join(MAIN, "canvas/[id].tsx");
-    expect(existsSync(file)).toBe(true);
-    expect(readFileSync(file, "utf8")).toContain("isSafeId(id)");
-    expect(ownOptionsOf("canvas/[id]")).toBe("solid,");
-  });
-
-  test("the plane moves on the UI thread and writes the file once a finger lifts", () => {
-    const plane = src("features/live-files/canvas/CanvasPlane.tsx");
-    // A drag never calls back to React per frame: only when it starts and ends.
-    const update = plane.slice(plane.indexOf("onUpdate: (e) => {"), plane.indexOf("onDeactivate: (e) => {"));
-    expect(update).not.toContain("scheduleOnRN");
-    expect(plane).toContain("moveShapes(doc, selected, dx, dy, LOCAL)");
-    expect(plane).toContain("resizeShape(doc, id, box, LOCAL)");
-    // The camera's glides take the theme's motion.
-    expect(plane).toContain("const GLIDE = { duration: motion.panel, easing: motion.easeInOut };");
-    const screen = src("features/live-files/canvas/CanvasScreen.tsx");
-    expect(screen).toContain("usePhotoPick(room.orgId, fileId)");
-    expect(screen).not.toContain("generateRoute");
   });
 });

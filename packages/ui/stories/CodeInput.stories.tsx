@@ -20,6 +20,7 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Empty: Story = {};
+export const Medium: Story = { args: { size: "md", value: "482" } };
 export const Partial: Story = { args: { value: "482" } };
 export const Complete: Story = { args: { value: "482913" } };
 export const Invalid: Story = { args: { value: "482913", invalid: true } };

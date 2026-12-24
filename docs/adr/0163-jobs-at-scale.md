@@ -148,3 +148,14 @@ slow jobs then held them, and the database connections behind them, while other 
 
 Tests: engine `outbox.test.ts` (a burst of 500 against another workspace's jobs, the pump's default cap),
 `calm-wakes.test.ts` (a busy room gate, a busy parked wake), `key-line.test.ts` (a busy line).
+
+## Addendum (2026-12-21): a workspace's own burst is no slow worker
+
+`GET /vitals`' `runClaims` says how long runs wait for a worker, and an operator's alarm reads it. It counted the runs
+a workspace's cap held back, so one workspace's burst read as every worker being slow. Those runs are now apart, in
+`runClaims.held` (`runClaimWaits`): the workspace had a run at work, and another workspace's later run was claimed
+within 10 s of its creation, in the last 5 minutes of the wait. What the workers did is read, not the cap: each process
+has its own, and it moves with the slots. When the workers stall nothing is claimed at once: runs created since count
+right away, and the held ones after those 5 minutes.
+
+Tests: engine `process-vitals.test.ts`.

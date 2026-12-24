@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { eq, schema } from "@agenteschat/db";
 import { en, ptBR } from "@agenteschat/i18n";
 import {
+  accessInputOf,
   accessMatrix,
   BUILTIN_TOOL_INFO,
   BUILTIN_TOOLS,
@@ -14,6 +15,7 @@ import {
   getAgentAccess,
   grantKey,
   postPersonMessage,
+  replaceableGrants,
   resolveApps,
   setAgentAccess,
   setAgentScopes,
@@ -209,6 +211,25 @@ describe("agent access", () => {
     const cells = matrix.cells[f.agent.id] ?? {};
     expect(cells["builtin|list_issues"]).toBe("off");
     expect(cells["builtin|read_artifact"]).toBe("denied");
+  });
+
+  test("a built-in grant the catalog no longer has stays when what the agent holds is saved back; a new one is refused", async () => {
+    f = await setup();
+    const retired = "retired:scope";
+    await f.db.insert(schema.agentScopes).values({ orgId: f.org.id, agentId: f.agent.id, scope: retired });
+    const held = await replaceableGrants(f.db, f.org.id, f.agent.id);
+    await setAgentAccess(f.db, f.owner.id, f.org.id, f.agent.id, {
+      ...accessInputOf(held),
+      scopes: [...accessInputOf(held).scopes, { connectionId: null, scope: "drive:read" }],
+    });
+    await setAgentScopes(f.db, f.owner.id, f.org.id, f.agent.id, await replaceableGrants(f.db, f.org.id, f.agent.id));
+    const after = await replaceableGrants(f.db, f.org.id, f.agent.id);
+    expect(after.map((g) => g.scope)).toEqual(expect.arrayContaining([retired, "drive:read"]));
+    const fresh = { ...none, scopes: [{ connectionId: null, scope: "other:retired" }] };
+    await expect(setAgentAccess(f.db, f.owner.id, f.org.id, f.agent.id, fresh)).rejects.toBeInstanceOf(ValidationError);
+    await expect(setAgentScopes(f.db, f.owner.id, f.org.id, f.agent.id, fresh.scopes)).rejects.toBeInstanceOf(
+      ValidationError,
+    );
   });
 });
 

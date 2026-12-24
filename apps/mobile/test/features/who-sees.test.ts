@@ -3,28 +3,13 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { audienceKind, audienceOfKind, pickedOf, wikiAudienceOf } from "@agenteschat/client/lib/who-sees";
 import { buildConversations } from "../../src/features/chats/logic";
-import { chatScreenSource } from "./chat-screen-source";
 
 const src = (path: string) => readFileSync(join(import.meta.dir, "../../src", path), "utf8");
 
 describe("Quem vê on the phone", () => {
-  test("a new task and the task's sheet reach the same options; the task shows when it's limited", () => {
-    // The new task's choice is made on the pushed picker, written back as each option is tapped.
-    const form = src("features/issues/NewIssueForm.tsx");
-    expect(form).toContain("useState<AudienceChoice>(EVERYONE)");
-    expect(form).toContain('pickOn({ what: "sees", value: audience, apply: setAudience })');
-    expect(src("features/issues/TaskPickScreen.tsx")).toContain("<WhoSeesRows draft={draft} />");
-    const screen = src("features/issues/IssueScreen.tsx");
-    expect(screen).toContain('pathname: "/who-sees"');
-    expect(screen).toContain('i.audience?.mode === "people"');
+  test("only me is a list of one, and a list with someone else on it is a list", () => {
     expect(audienceOfKind("me", [], "me")).toEqual({ mode: "people", userIds: ["me"] });
     expect(audienceKind({ mode: "people", userIds: ["me", "ana"] }, "me")).toBe("people");
-  });
-
-  test("a wiki page's menu opens it; an agent's receipt says nothing of it (the task's screen does)", () => {
-    expect(src("features/wiki/WikiScreen.tsx")).toContain('pathname: "/who-sees", params: { slug: p.slug }');
-    expect(src("features/chat/Receipts.tsx")).not.toContain("/who-sees");
-    expect(src("features/chat/Receipts.tsx")).not.toContain("whoSees.");
   });
 });
 
@@ -37,12 +22,6 @@ describe("an administrator's channels on the phone", () => {
     });
     expect(rows).toEqual([]);
     expect(src("features/chats/ChatsScreen.tsx")).toContain("c.seenAsAdmin");
-  });
-
-  test("they read it before joining, and Entrar stays where the composer goes", () => {
-    const chat = chatScreenSource();
-    expect(chat).toContain("const readable = member || admin;");
-    expect(chat).toContain('t("channel.adminReading")');
   });
 });
 

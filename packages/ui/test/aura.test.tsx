@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { applyStyles, kitCss, styleOf } from "../testing";
 import { setupDom } from "../testing/dom";
 
 setupDom();
@@ -75,14 +76,23 @@ test("a fine line right outside the face at every size, the web's widths the sha
     // From the centre, its farthest point is a corner's, past the face's own.
     expect(workAuraReach(side)).toBeGreaterThan(side / 2 + width);
   }
-  // The stylesheet's width per avatar size is `workAuraWidth`'s: 36 by default, 24 and 18, 56, 112; no blur.
-  const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
-  expect(css).toContain(
-    `--aura-width: ${workAuraWidth(36)}px;\n  position: absolute;\n  inset: calc(-1 * var(--aura-width));`,
-  );
-  expect(workAuraWidth(18)).toBe(workAuraWidth(24));
-  expect(css).toContain(`:is(.ac-avatar--xs, .ac-avatar--sm) > .ac-aura {\n  --aura-width: ${workAuraWidth(24)}px;\n}`);
-  expect(css).toContain(`.ac-avatar--lg > .ac-aura {\n  --aura-width: ${workAuraWidth(56)}px;\n}`);
-  expect(css).toContain(`.ac-avatar--xl > .ac-aura {\n  --aura-width: ${workAuraWidth(112)}px;\n}`);
-  expect(css).not.toContain("--aura-blur");
+  // What the web draws at each of its sizes is what the phone computes for that side.
+  const sizes = { xs: 18, sm: 24, md: 36, lg: 56, xl: 112 } as const;
+  const undo = applyStyles(await kitCss());
+  try {
+    for (const [size, side] of Object.entries(sizes) as [keyof typeof sizes, number][]) {
+      const { container } = render(<Avatar kind="agent" name="Ada" size={size} running />);
+      const aura = container.querySelector(".ac-aura") as HTMLElement;
+      expect([size, styleOf(aura, "--aura-width")]).toEqual([size, `${workAuraWidth(side)}px`]);
+    }
+  } finally {
+    undo();
+  }
+});
+
+test("the aura moves in steps, never on every frame of the screen", async () => {
+  const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url)).text();
+  const moves = [...css.matchAll(/animation: ac-aura-[\w-]+ [^;]+;/g)].map(([rule]) => rule);
+  expect(moves).toHaveLength(2);
+  for (const rule of moves) expect(rule).toMatch(/ steps\(\d+\) infinite;$/);
 });

@@ -246,7 +246,7 @@ describe("conversations load fast", () => {
     // As layout.css: Chromium anchors only on rows it drew since they came on screen (`markDrawn`). The test DOM's
     // CSS.supports says yes to all: scroll anchoring on.
     const undrawn = document.createElement("style");
-    undrawn.textContent = ".channel__messages [data-message-id]:not([data-sized]) { overflow-anchor: none; }";
+    undrawn.textContent = ".channel__messages .ac-msg[data-message-id]:not([data-sized]) { overflow-anchor: none; }";
     document.head.append(undrawn);
     const ownLayout = layOutList(300);
     const held: (() => void)[] = [];

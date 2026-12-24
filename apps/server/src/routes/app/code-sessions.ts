@@ -418,6 +418,7 @@ export function codeSessionRoutes(deps: AppDeps) {
     createRoute({
       method: "get",
       path: "/organizations/{orgId}/code-sessions/start",
+      deprecated: true,
       tags,
       security,
       summary: "Where a session can start: the agents that think on a computer, with the repositories each may use",
@@ -447,6 +448,7 @@ export function codeSessionRoutes(deps: AppDeps) {
     createRoute({
       method: "post",
       path: "/organizations/{orgId}/code-sessions",
+      deprecated: true,
       tags,
       security,
       summary: "Opens a code session: its conversation now, its worktree on the agent's computer right after",
@@ -483,6 +485,7 @@ export function codeSessionRoutes(deps: AppDeps) {
     createRoute({
       method: "post",
       path: "/organizations/{orgId}/code-sessions/suggestions/{messageId}/open",
+      deprecated: true,
       tags,
       security,
       summary: "Opens the session an agent suggested in the chat (ADR 0215 §11): only the person who asked",

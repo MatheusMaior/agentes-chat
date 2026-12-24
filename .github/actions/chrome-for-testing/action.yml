@@ -1,7 +1,7 @@
 name: Chrome for Testing
 description: >-
   A fixed Chrome for Testing, cached, and CHROME_BIN pointing at it (scripts/geometry/check.ts `findChrome`): a runner
-  image update must not change every picture, nor what the picture scripts' tests see.
+  image update must not change what the picture scripts' tests see.
 inputs:
   version:
     description: "The Chrome for Testing build"
@@ -11,7 +11,8 @@ runs:
   using: composite
   steps:
     - name: Cache Chrome for Testing
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      id: cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/chrome-for-testing
         key: chrome-for-testing-${{ inputs.version }}-${{ runner.os }}-${{ runner.arch }}
@@ -28,3 +29,10 @@ runs:
         fi
         "$dir/chrome-linux64/chrome" --version
         echo "CHROME_BIN=$dir/chrome-linux64/chrome" >> "$GITHUB_ENV"
+    # Only main's caches are restored by other runs.
+    - name: Keep Chrome for the next runs
+      if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/chrome-for-testing
+        key: ${{ steps.cache.outputs.cache-primary-key }}

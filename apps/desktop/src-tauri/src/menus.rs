@@ -28,7 +28,15 @@ const SITE_ACTIONS: &[(&str, Option<&str>)] = &[
     ("goWiki", Some("CmdOrCtrl+4")),
     ("goDrive", Some("CmdOrCtrl+5")),
     ("orgSettings", Some("CmdOrCtrl+Shift+,")),
+    ("contactUs", None),
+    ("helpCenter", None),
+    ("sendFeedback", None),
+    ("whatsNew", None),
 ];
+
+/// The Help menu, in order (`None`: a separator); every item is the site's.
+const HELP_ITEMS: &[Option<&str>] =
+    &[Some("contactUs"), Some("helpCenter"), None, Some("sendFeedback"), Some("whatsNew")];
 
 /// Zoom steps of the main window (⌘+ / ⌘− / ⌘0).
 const ZOOM_STEPS: &[f64] = &[0.67, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75];
@@ -301,8 +309,15 @@ fn build_app_menu(
         window = window.item(&own("thisMac", None)?).item(&own("requests", None)?).item(&sep()?);
     }
     let window = window.bring_all_to_front_with_text(l("bringAllToFront")).build()?;
-    // Empty on purpose: the Mac puts its search of every menu item there.
-    let help = SubmenuBuilder::new(app, l("help")).build()?;
+    // The Mac puts its search of every menu item above these.
+    let mut help = SubmenuBuilder::new(app, l("help"));
+    for item in HELP_ITEMS {
+        help = match item {
+            Some(key) => help.item(&site(key)?),
+            None => help.item(&sep()?),
+        };
+    }
+    let help = help.build()?;
     #[cfg(target_os = "macos")]
     {
         let _ = window.set_as_windows_menu_for_nsapp();
@@ -347,7 +362,7 @@ pub fn here_state(phase: crate::local_server::Phase) -> (&'static str, bool) {
     match phase {
         Phase::Running => ("serverRunning", true),
         Phase::Starting | Phase::Updating | Phase::Restarting => ("serverStarting", true),
-        Phase::Failing => ("serverFailing", false),
+        Phase::Failing | Phase::Foreign => ("serverFailing", false),
         Phase::Stopped | Phase::Off => ("serverStopped", false),
     }
 }
@@ -592,6 +607,15 @@ mod tests {
             site_call("__agentesContextMenu", &["7", "copy\");alert(1)//"]),
             r#"window.__agentesContextMenu?.("7","copy\");alert(1)//")"#
         );
+    }
+
+    #[test]
+    fn the_help_menu_goes_to_the_site() {
+        // Its choices reach `__agentesMenu` only as site actions (`on_event`).
+        for key in HELP_ITEMS.iter().flatten() {
+            assert!(SITE_ACTIONS.iter().any(|(a, _)| a == key), "{key}");
+        }
+        assert_eq!(HELP_ITEMS.iter().flatten().count(), 4);
     }
 
     #[test]

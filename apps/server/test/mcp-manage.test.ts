@@ -488,7 +488,9 @@ describe("rate limit", () => {
       key.startsWith("mcp:manage:") ? { allowed: false, remaining: 0, resetAt: new Date() } : real(key, rule);
     const res = await callTool(t, app.access, "create_agent", { name: "Overflow" });
     expect(res.isError).toBe(true);
-    expect((res.content as { text: string }[])[0]?.text).toContain("Too many items created from apps.");
+    expect((res.content as { text: string }[])[0]?.text).toContain(
+      "Too many items created from apps: at most 30 in 1 min.",
+    );
     expect(await t.db.select().from(schema.agents).where(eq(schema.agents.name, "Overflow"))).toHaveLength(0);
   });
 });

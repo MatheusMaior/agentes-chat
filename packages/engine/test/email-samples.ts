@@ -423,14 +423,14 @@ export const EMAIL_SAMPLES: Record<string, EmailTemplate> = {
     locale: "en",
     surface: "Example Chat",
     display: "12025550123",
-    url: `${APP}/org/${ORG}/settings/notifications?link=asked`,
+    url: `${APP}/org/${ORG}/settings/links?link=asked`,
   },
   "surface_request.pt-BR": {
     kind: "surface_request",
     locale: "pt-BR",
     surface: "Example Chat",
     display: "5511900000001",
-    url: `${APP}/org/${ORG}/settings/notifications?link=asked`,
+    url: `${APP}/org/${ORG}/settings/links?link=asked`,
   },
   /** The account's sender was linked to another account too: "Unlink mine" ends this account's own link. */
   "surface_shared.en": {

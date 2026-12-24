@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import {
   clampMini,
+  MINI_CHROME,
+  MINI_GAP,
   MINI_MARGIN,
   MINI_MIN,
+  miniFit,
   miniGrip,
   miniStart,
   miniTileCount,
@@ -14,11 +17,9 @@ import {
   HAND_SPEECH_MS,
   handComesDown,
   isAtWork,
-  MY_CAPTION_WAIT_MS,
   MY_SPEECH_IDLE,
-  myCaptionPending,
   mySpeechAfter,
-  mySpeechCaptioned,
+  seatHeld,
   speakerOrder,
   stageAgentPeer,
   stampSpeakers,
@@ -60,6 +61,21 @@ describe("the call's small window", () => {
     const tiny = resizeMini(docked, 900, 900, view);
     expect([tiny.w, tiny.h]).toEqual([MINI_MIN.w, MINI_MIN.h]);
     expect(clampMini({ x: 0, y: 0, w: 10_000, h: 10_000 }, view).w).toBeLessThan(view.width);
+  });
+
+  test("its height follows its faces: whole 16:9 faces, as many rows as asked, no band left empty under them", () => {
+    // Five in the call at 720 wide, dragged tall: four side by side, the fifth on a second row, the bar under them.
+    const tile = ((720 - MINI_CHROME.w - 3 * MINI_GAP) / 4) * (9 / 16);
+    expect(miniFit(720, 370, 5, 700)).toEqual({ h: Math.round(MINI_CHROME.h + 2 * tile + MINI_GAP), shown: 5 });
+    // Dragged short: one row, its four faces.
+    expect(miniFit(720, 180, 5, 700)).toMatchObject({ h: Math.round(MINI_CHROME.h + tile), shown: 4 });
+    // At its default size, one face filling the width at 16:9.
+    expect(miniFit(300, 220, 3, 700)).toEqual({
+      h: Math.round(MINI_CHROME.h + (300 - MINI_CHROME.w) * (9 / 16)),
+      shown: 1,
+    });
+    // Never past the page.
+    expect(miniFit(300, 900, 3, 300)).toMatchObject({ shown: 1 });
   });
 
   test("a bigger window shows more faces", () => {
@@ -105,18 +121,12 @@ describe("an agent's activity", () => {
   });
 });
 
-describe("my caption on its way", () => {
-  test("shows while I speak and a while after, until a caption of mine comes", () => {
-    let s = mySpeechAfter(MY_SPEECH_IDLE, true, 1000);
-    expect(myCaptionPending(s, 1000)).toBe(true);
-    s = mySpeechAfter(s, false, 3000);
-    expect(myCaptionPending(s, 3000 + MY_CAPTION_WAIT_MS - 1)).toBe(true);
-    expect(myCaptionPending(s, 3000 + MY_CAPTION_WAIT_MS)).toBe(false);
-    expect(myCaptionPending(mySpeechCaptioned(s, 3500), 3600)).toBe(false);
-    // Speaking again after that caption: waiting again.
-    const again = mySpeechAfter(mySpeechCaptioned(s, 3500), true, 4000);
-    expect(myCaptionPending(again, 4000)).toBe(true);
-    expect(myCaptionPending(MY_SPEECH_IDLE, 0)).toBe(false);
+describe("my speech", () => {
+  test("starts when I speak and keeps its start while I go on", () => {
+    const s = mySpeechAfter(MY_SPEECH_IDLE, true, 1000);
+    expect(s).toEqual({ speaking: true, since: 1000 });
+    expect(mySpeechAfter(s, true, 2000)).toBe(s);
+    expect(mySpeechAfter(s, false, 3000)).toEqual({ speaking: false, since: 1000 });
   });
 
   test("the store follows my speech and who spoke from the room's members", () => {
@@ -149,6 +159,17 @@ test("let go by the media server: taken out when my seat is left, my other devic
   expect(takenOut(seat("joining"), "u:me")).toBe(false);
   // An agent with the same id is not me.
   expect(takenOut({ participants: [agent] }, "u:me")).toBe(true);
+});
+
+test("my seat held when this device joins: only an arrived seat, never one on its way or an agent's", () => {
+  const agent = { kind: "agent" as const, id: "me", state: "in" as const, voice: "on" as const };
+  const seat = (state: "in" | "joining" | "left") => ({
+    participants: [agent, { kind: "person" as const, id: "me", state, voice: null }],
+  });
+  expect(seatHeld(seat("in"), "u:me")).toBe(true);
+  expect(seatHeld(seat("joining"), "u:me")).toBe(false);
+  expect(seatHeld(seat("left"), "u:me")).toBe(false);
+  expect(seatHeld({ participants: [agent] }, "u:me")).toBe(false);
 });
 
 test("the stage follows the agent's own presence in its file: editing first, never someone else", () => {

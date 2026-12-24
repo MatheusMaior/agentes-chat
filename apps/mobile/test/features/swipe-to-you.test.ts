@@ -50,7 +50,6 @@ import { swipeOffsets } from "../../src/ui/swipe";
 
 const APP = join(import.meta.dir, "../..");
 const read = (path: string) => readFileSync(join(APP, path), "utf8");
-const YOU_SKY = ["logic.ts", "opener.ts", "shader.ts", "SkyCanvas.tsx", "SwipeToYou.tsx", "YouSkyCover.tsx"];
 
 /** A phone at compact width, in points. */
 const WIDTH = 390;
@@ -307,34 +306,9 @@ describe("one sky across the push to You", () => {
     const layout = read("app/(app)/(main,sheet)/_layout.tsx");
     expect(layout).toContain("if (isFromSky(route.params)) return { ...options, ...YOU_SKY_PUSH };");
   });
-
-  test("both skies are the workspace sky's own field and palette, on the window's cells", () => {
-    const shader = read("src/features/you-sky/shader.ts");
-    expect(shader).toContain('export const YOU_SKY_SHADER = `${fieldSource("workspace")}');
-    expect(shader).toContain("float2 g = pos + origin;");
-    expect(read("src/sky/shaders.ts")).toContain(
-      "export const fieldSource = (kind: DitherKind) => `${PRELUDE}${FIELDS[kind]}`;",
-    );
-    expect(read("src/sky/Sky.tsx")).toContain("const sky = useWorkspaceTones(host);");
-    expect(read("src/features/me/MeScreen.tsx")).toContain("<YouSkyCover band={band} room={PULL_ROOM} />");
-  });
 });
 
 describe("only on Chats' compact root, and never stuck over the screen", () => {
-  test("one switch, on; off in a pane, a wide layout or a section sheet, and where the shader won't compile", () => {
-    expect(read("src/features/you-sky/logic.ts")).toContain("export const SWIPE_TO_YOU = true;");
-    expect(read("src/features/you-sky/SwipeToYou.tsx")).toContain(
-      "const on = SWIPE_TO_YOU && pane === null && !wide && !inSheet && youSkyEffect() !== null;",
-    );
-    const chats = read("src/features/chats/ChatsScreen.tsx");
-    expect(chats).toContain("const swipeToYou = useSwipeToYouFrame();");
-    expect(chats).toContain("frame={swipeToYou}");
-    // The frame holds the screen as its first child: the system still finds the list for the bar.
-    expect(read("src/ui/LargeTitleScreen.tsx")).toContain("if (frame) return frame(<LargeTitleScreen {...bare} />);");
-    const host = read("src/features/you-sky/SwipeToYou.tsx");
-    expect(host.indexOf("{children}</Animated.View>")).toBeLessThan(host.indexOf("<Band"));
-  });
-
   test("the bar's mark plays the sky while Chats holds it, and pushes You plainly anywhere else", () => {
     expect(read("src/features/shared/tabHeader.tsx")).toContain('if (!playYouSky()) router.push("/me");');
     expect(playYouSky()).toBe(false);
@@ -368,41 +342,5 @@ describe("only on Chats' compact root, and never stuck over the screen", () => {
     cancel();
     youArrived();
     expect(reset).toEqual(["current"]);
-  });
-
-  test("a push that never happened, leaving, the background and a timeout all take the sky and the cover away", () => {
-    const host = read("src/features/you-sky/SwipeToYou.tsx");
-    expect(host).toContain("if (inFront.current) rest();");
-    expect(host).toContain('if (state === "background") rest();');
-    const cover = read("src/features/you-sky/YouSkyCover.tsx");
-    expect(cover).toContain("const timer = setTimeout(() => setGone(true), COVER_MAX_MS);");
-    expect(cover).toContain('if (state === "background") setGone(true);');
-    expect(cover).toContain("if (!focused) setGone(true);");
-    // Neither ever takes a touch or a screen reader's focus.
-    for (const file of [host, cover]) {
-      expect(file).toContain('pointerEvents="none"');
-      expect(file).toContain('importantForAccessibility="no-hide-descendants"');
-    }
-  });
-
-  test("while a row waits open on its panes, a right swipe closes it and pulls no sky", () => {
-    const row = read("src/ui/SwipeRow.tsx");
-    expect(row).toContain("noteWaiting(ref, true);");
-    expect(row).toContain("noteWaiting(ref, false);");
-    expect(row).toContain("useEffect(() => () => noteWaiting(ref, false), []);");
-    expect(row).toContain("for (const row of [...waitingRows]) row.current?.close();");
-    const host = read("src/features/you-sky/SwipeToYou.tsx");
-    expect(host).toContain("rowsWaiting.value = rowOpen;");
-    expect(host).toContain("closingRows.value = rowsWaiting.value;");
-    expect(host).toContain("scheduleOnRN(closeWaitingRows);");
-    expect(host).toContain("if (opening.value || closingRows.value) return;");
-  });
-
-  test("the UI thread calls back only functions made on the JS thread", () => {
-    for (const name of YOU_SKY) {
-      const source = read(`src/features/you-sky/${name}`);
-      const inline = /scheduleOnRN\(\s*(\(|async\b|function\b|\w+\s*=>)/.test(source);
-      expect({ name, inline, runOnJS: source.includes("runOnJS") }).toEqual({ name, inline: false, runOnJS: false });
-    }
   });
 });

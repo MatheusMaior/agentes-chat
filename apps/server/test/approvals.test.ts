@@ -35,7 +35,10 @@ beforeEach(async () => {
         toolUses: [
           {
             name: "github_merge_pr",
-            input: { pr: 42, why: "CI passed and the review is done: merging ships the fix today." },
+            input: {
+              pr: last.includes("43") ? 43 : 42,
+              why: "CI passed and the review is done: merging ships the fix today.",
+            },
           },
         ],
       };
@@ -277,7 +280,7 @@ test("approvals API: 'Rodar este agora' runs an approved action waiting behind a
     owner(`/api/app/organizations/${orgId}/channels/${channelId}/messages`, { json: { body } });
   await post("@dev merge 42");
   await t.drain();
-  await post("@dev merge 42 again");
+  await post("@dev merge 43");
   await t.drain();
   type View = { id: string; messageId: string; afterIds: string[]; canRunNow: boolean; status: string };
   const listed = async () =>

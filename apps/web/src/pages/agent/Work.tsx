@@ -22,6 +22,7 @@ import {
   allowsInApp,
   commandInReason,
   computerKind,
+  computerShape,
   computerState,
   machineReasonText,
   screensLack,
@@ -404,15 +405,17 @@ export function BrowserSteps({ computer, machineId }: { computer: string; machin
 export function WorkDialogs({
   open,
   brainAt,
+  onOpen,
   onClose,
 }: {
   open: WorkDialog | null;
   /** The screen "Quem pensa" opens on, from a link; its first one otherwise. */
   brainAt?: BrainLink;
+  onOpen: (dialog: WorkDialog) => void;
   onClose: () => void;
 }) {
   // Who thinks has its own dialog, under the sky like Connect's (ADR 0032 §5, addendum 2026-11-10).
-  if (open === "brain") return <BrainDialog onClose={onClose} at={brainAt} />;
+  if (open === "brain") return <BrainDialog onClose={onClose} onReopen={() => onOpen("brain")} at={brainAt} />;
   if (open === "computer") return <ComputerDialog onClose={onClose} />;
   if (open === "browser") return <BrowserDialog onClose={onClose} />;
   return null;
@@ -603,7 +606,7 @@ function ComputerForm({ onClose }: { onClose: () => void }) {
                 value: m.id,
                 leading: (
                   <span className="machine-row__pic">
-                    <ComputerPortrait kind={computerKind(m.os)} state={computerState(m)} />
+                    <ComputerPortrait kind={computerShape(m)} state={computerState(m)} />
                   </span>
                 ),
                 title: m.name,

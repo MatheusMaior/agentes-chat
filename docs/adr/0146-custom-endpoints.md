@@ -59,3 +59,11 @@ When a Chat Completions endpoint declares `reasoning_content`, the adapter keeps
 ### Plain-text summaries (2026-12-15)
 
 The workspace summary model takes priority when it has a usable credential. Otherwise the API agent's selected custom model can summarize its own run and thread, including a request through `get_summary` (ADR 0051). The executor supplies the credential-qualified model id. The tool caller cannot choose an endpoint. These are plain-text calls without tools through the Model Gateway. Structured reflection, routing and judging keep their existing requirements.
+
+### Pictures for models that read them (2026-12-21)
+
+Each chosen model has a "Reads images" switch (`images` on the stored model, JSON options, no migration). The model list prefills it where it says either way: OpenRouter-style `architecture.input_modalities`, Venice-style `model_spec.capabilities.supportsVision`, a flat `supports_vision` or a `capabilities` list with `vision`. The administrator's choice wins over the list. On a Chat Completions endpoint a tool result's pictures then go as `image_url` data parts of a user message right after the tool messages, since a tool message takes text only. PDFs still go as their text. On an Anthropic-compatible endpoint the switch replaces the `claude` name check. A model left off keeps today's note that names the AI and the way out. OpenRouter's catalog rows read the same `input_modalities`.
+
+### Tool caps (2026-12-21)
+
+A request lists at most what the model's API takes (`toolLimitOf`, 150 on Chat Completions for servers we don't know), the rest behind `find_tools`. A provider that refuses a request for its tool count sets a lower cap that the turn retries with once. That cap is kept in the process for six hours per credential and model (an endpoint's model names its credential), so the next runs list within it from their first turn. The run's details say "at most N per request, shown N of M" with a link to the agent's Access, and a refusal that survives the retry fails with its own line (`run.provider_too_many_tools`) and a Choose tools fix.

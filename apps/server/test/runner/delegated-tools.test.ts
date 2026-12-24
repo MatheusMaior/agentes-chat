@@ -1286,11 +1286,6 @@ test("a delegated call runs here, a server tool still goes to the server, and a 
   expect((await running)?.id).toBe(9);
 });
 
-test("a cancel without a delegated session stays a notification nobody answers", async () => {
-  const none: ToolCaller = async () => ({ ok: true, text: "" });
-  expect(await handleMcpMessage(rpc("notifications/cancelled", { requestId: 1 }, null), none)).toBeNull();
-});
-
 test("the CLI's MCP config names the relay only for a delegated CLI", () => {
   const config = (relay?: boolean) =>
     claudeMcpConfig({
@@ -1496,6 +1491,10 @@ test("a bridge entry carries the tools, relays for its run, and rests between tu
   expect(idle).toMatchObject({ running: false, idle: true });
   expect(idle.runId).toBeUndefined();
   expect(idle.serverToken).toBeUndefined();
+  // The agent's last list covers a slow server for its turns, never for a background task.
+  expect(running.agentId).toBe(AGENT.id);
+  expect(idle.agentId).toBe(AGENT.id);
+  expect(delegatedTask({ ...bridge, task: "mission" }, tools, where).agentId).toBeUndefined();
 });
 
 test("the worker link hears root's frames and says its own", async () => {

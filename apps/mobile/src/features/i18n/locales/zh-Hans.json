@@ -174,15 +174,6 @@
     "onlyOwnerRole": "只有拥有 {{role}} 角色的人或管理员可以决定。",
     "onlyAdmins": "只有管理员可以决定。",
     "notFound": "此请求已不存在，或你无权查看。",
-    "trait": {
-      "production": "对所有人生效，在生产环境",
-      "irreversible": "无法撤销",
-      "reversible": "可以撤销",
-      "external": "会发到公司外部",
-      "externalPersonal": "会发到你的工作区外部",
-      "unsent": "不会发送任何内容",
-      "deletable": "可以删除"
-    },
     "status": {
       "approved": "已批准。",
       "refused": "已拒绝。",
@@ -388,8 +379,6 @@
     "stopped": {
       "by": "{{name}} 在这里停止了",
       "plain": "在这里停止",
-      "limit": "已达步骤上限",
-      "stuck": "卡住了，已停止",
       "continue": "继续",
       "failed": "无法继续，请重试。"
     },
@@ -925,6 +914,7 @@
       "plan_lent_female_other": "{{names}} 把你的 {{plan}} 套餐连接到了 {{agent}}",
       "plan_serves_other": "你的 {{plan}} 现在服务整个 workspace",
       "plan_model_dropped_other": "{{model}} 已从 {{plan}} 下架。{{names}} 暂时使用 {{runs}}",
+      "audience_narrowed_other": "现在只有你能和 {{names}} 对话：其他人的套餐已移除",
       "computer_disk_full_other": "一台电脑的磁盘快满了",
       "computer_no_chrome_other": "电脑需要 Google Chrome。请在 google.com/chrome 下载",
       "computer_down_other": "一台电脑没有响应",
@@ -1022,9 +1012,11 @@
       "apps": "AI 应用, MCP",
       "computers": "设备, 机器, 电脑, 手机",
       "storage": "文件, S3, 存储",
+      "captcha": "captcha, 验证, 浏览器, HTTPS, 额度",
       "import": "导出, 导入, 迁移",
       "audit": "日志, 历史",
-      "captcha": "captcha, 验证, 浏览器, HTTPS, 额度"
+      "contact": "帮助, 支持, 联系, 问题, 聊天",
+      "feedback": "错误, 问题, 想法, 建议, 反馈"
     }
   },
   "homeLayout": {
@@ -1092,6 +1084,9 @@
     "edit": "编辑",
     "status": "状态",
     "workspace": "工作区",
+    "help": "帮助",
+    "helpCenter": "帮助中心",
+    "whatsNew": "新功能",
     "workspaceMore_other": "还有 {{count}} 个",
     "workspaceMoreElsewhere_other": "还有 {{count}} 个，在另一台服务器上",
     "workspaceMoreServers_other": "还有 {{count}} 个，在其他服务器上",
@@ -2196,7 +2191,6 @@
     "dontRunTitle": "不运行此请求？",
     "dontRunText": "它会被取消，额度恢复后也不会运行。",
     "change": "更改",
-    "how": "如何连接",
     "whose": "谁的密钥",
     "meanwhile": "在此期间，智能体可以使用 API 密钥思考。",
     "failed": "无法保存此密钥。请确认它是否正确，然后重试。",
@@ -2210,13 +2204,7 @@
     "audience": "他回复谁",
     "audience_female": "她回复谁",
     "another": "其他 AI",
-    "question": "{{name}} 用什么来思考？",
-    "questionAny": "智能体用什么来思考？",
-    "planRow": "我的 AI 套餐",
-    "planRowSub": "在智能体的电脑上登录，无需密钥",
-    "keyRow": "密钥",
-    "keyRowSub": "按用量付费，直接付给提供方",
-    "stepOf": "{{step}}/{{total}}",
+    "whoUses": "谁使用这个 AI？",
     "useOn": "用于 {{name}}",
     "useOn_female": "用于 {{name}}"
   },
@@ -2262,7 +2250,7 @@
       "toolsHowOwner": "点按工具即可打开或关闭。",
       "agents": "智能体",
       "seeScreen": "查看屏幕",
-      "specs": "{{cpus}} 个 CPU · {{memoryGb}} GB · {{diskGb}} GB 磁盘",
+      "specs": "{{cpus}} 个 CPU · {{memoryGb}} GB · {{storage}} 存储空间",
       "folders": "文件夹",
       "toolsOn_other": "已开启 {{count}} 个",
       "toolsNone": "均未开启",
@@ -2287,7 +2275,7 @@
       "browserOnly": "仅 {{sites}}",
       "browserHelping": "有人正在控制",
       "version": "版本",
-      "disk": "磁盘"
+      "disk": "存储空间"
     },
     "import": {
       "preparing": "正在准备文件…",
@@ -2703,7 +2691,10 @@
       "share1": "团队",
       "share2": "个人",
       "share3": "企业",
-      "share4": "免费"
+      "share4": "免费",
+      "customUnit": "天",
+      "customCaption": "纪录：{record} 天",
+      "customButton": "重置"
     },
     "formatAuto": "{{name}} 会选最合适的",
     "newWidget": {
@@ -3090,8 +3081,6 @@
     }
   },
   "aiHub": {
-    "accounts": "账号",
-    "accountsHint": "这个工作区的所有套餐和 API 密钥,不论是谁连接的。点按一个账号,查看它的限额和谁能使用。",
     "order": "使用顺序",
     "orderSub": "达到限额时,智能体会换用下一个账号继续。",
     "skipped": "已跳过",
@@ -3148,7 +3137,9 @@
     "on": "已开启",
     "codeText": "发送在那里打开的消息,然后回到这里。",
     "openFailed": "无法在这台手机上打开 {{surface}}。请改为把下面的代码发过去。",
-    "orType": "或在那里发送此代码"
+    "orType": "或在那里发送此代码",
+    "appCodeText": "在打开的页面上用{{surface}}登录，然后回到这里。",
+    "appOpenFailed": "无法在这部手机上打开该页面。请重试，或在电脑上关联。"
   },
   "arrival": {
     "ai": {
@@ -3208,6 +3199,9 @@
     "returnToCall": "返回通话",
     "returnToCallIn": "返回{{place}}的通话",
     "liveHere_other": "这里正在进行通话，共 {{count}} 人",
+    "liveIn_other": "正在进行通话，共 {{count}} 人",
+    "inElsewhere": "你正在另一台设备上参加此通话",
+    "inElsewhereHome": "你正在另一台设备上通话",
     "minimize": "最小化通话",
     "openChat": "打开聊天",
     "mute": "静音",
@@ -3234,6 +3228,7 @@
     "connecting": "正在连接",
     "reconnecting": "正在重新连接",
     "micBlocked": "你的麦克风被阻止了，所以没人能听到你。请在设置中允许。",
+    "micTroubleBody": "请检查麦克风没有被遮住，耳机上也没有静音，然后重试。",
     "openSettings": "打开设置",
     "cameraBlocked": "你的摄像头被阻止了。请在设置中允许后再打开。",
     "stillHereTitle": "还在吗？",
@@ -3263,6 +3258,7 @@
     "channelDescription": "有人给你打电话",
     "recap": {
       "title": "通话纪要",
+      "outside": "外部会议",
       "meta_other": "{{count}} 分钟 · 通话中 {{people}} 人",
       "minutes_other": "{{count}} 分钟",
       "seconds_other": "{{count}} 秒",
@@ -3314,6 +3310,46 @@
         "upload": "无法将视频保存到 Drive。",
         "disk": "录制服务器空间不足，因此这个通话没有视频。",
         "storage": "工作区的文件存储拒绝了这个视频。管理员可以在 设置 › 存储 中检查。"
+      }
+    },
+    "meeting": {
+      "starting": "Lodi 正在路上",
+      "waiting": "Lodi 正在请求加入，需要主持人同意。",
+      "admit": {
+        "meet": "在 Meet 中打开参与者列表，在可能有风险的部分点按 Lodi AI 旁边的 ⋮，然后允许加入。",
+        "teams": "在 Teams 中打开参与者列表并允许 Lodi AI 加入，也请查看可能有威胁的部分。"
+      },
+      "in": "Lodi 在会议中",
+      "sees": {
+        "file": "会议中正在显示“{{title}}”",
+        "someFile": "会议中正在显示一个文件",
+        "screen": "会议中正在显示{{name}}的屏幕",
+        "someScreen": "会议中正在显示一个智能体的屏幕"
+      },
+      "stopShowing": "停止显示",
+      "again": "再次请求",
+      "otherLink": "发送其他链接",
+      "sameLink": "重新发送链接",
+      "copySetting": "复制设置名称",
+      "otherWorks": "{{place}} 链接可以用。",
+      "ended": {
+        "not_admitted": "没有人让 Lodi 加入",
+        "refused_by_host": "主持人拒绝了",
+        "refused_by_platform": "主持人还没看到请求，{{place}} 就拒绝了 Lodi",
+        "sign_in_needed": "这个会议只允许已登录的人加入，所以 Lodi 无法参加",
+        "check_needed": "这个会议要求进行只有真人才能完成的验证，所以 Lodi 离开了",
+        "bots_blocked": "这家公司不允许 AI 访客加入，对方的 Teams 管理员可以更改。",
+        "removed": "Lodi 被移出了会议",
+        "meeting_ended": "会议已结束",
+        "asked_to_leave": "Lodi 被要求离开",
+        "alone": "所有人都离开了，所以 Lodi 也离开了",
+        "quiet": "15 分钟没有人说话，所以 Lodi 离开了",
+        "time_limit": "3 小时后 Lodi 离开了",
+        "lost": "Lodi 断开了连接",
+        "page_changed": "Lodi 没能进入 {{place}}，我们正在处理。",
+        "left": "Lodi 离开了会议",
+        "canceled": "Lodi 已停止请求加入",
+        "other": "Lodi 已不在会议中"
       }
     },
     "voice": {

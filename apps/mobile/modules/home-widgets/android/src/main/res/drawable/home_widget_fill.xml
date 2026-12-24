@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A look's ground before Android 12, tinted with its colour from the code (ADR 0324 §7). -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+  <solid android:color="#FFFFFFFF" />
+  <corners android:radius="@dimen/home_widget_radius" />
+</shape>

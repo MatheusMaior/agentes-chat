@@ -134,6 +134,18 @@ export const Camera: Story = {
     video: <div style={{ background: "linear-gradient(160deg, #c9d1db, #7d8899)" }} />,
   },
 };
+/** A shared screen: its name and what it is in a band under the picture, whose own foot stays whole. */
+export const SharedScreen: Story = {
+  args: {
+    name: "Maya Demo",
+    foot: "under",
+    chip: "Sharing their screen",
+    face: <Avatar name="Maya Demo" size="fill" />,
+    video: <div style={{ background: "linear-gradient(160deg, #c9d1db, #7d8899)" }} />,
+  },
+};
+/** Someone who just joined, before the workspace's lists have them: a bar where the name goes. */
+export const Naming: Story = { args: { name: "Agent", naming: true, state: "listening" } };
 /** An agent's camera: its room, its face in it, listening. */
 export const AgentCameraOn: Story = {
   name: "Agent camera",

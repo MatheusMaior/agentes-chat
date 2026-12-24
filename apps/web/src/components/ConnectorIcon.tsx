@@ -1,10 +1,16 @@
-import type { ConnectorDef } from "@agenteschat/client";
+import type { ConnectorDef, CustomServer } from "@agenteschat/client";
+import { codingStoreBrand, isT3Server } from "@agenteschat/client/lib/coding-store";
 import { CONNECTOR_MARK, OWN_MARK, SERVER_ICON } from "@agenteschat/client/lib/connected";
 import { Icon } from "@agenteschat/ui";
 import { type CSSProperties, useState } from "react";
 
 // A module of its own: the cards that show a service's mark (the Home's first steps, a run's tools) don't bring the
 // catalog of services and its connect flows with them.
+
+/** One mark for a connection's tile and the cover behind it. */
+export function connectionMark(def: Pick<ConnectorDef, "iconUrl" | "brandColor"> | null, server?: CustomServer | null) {
+  return server && isT3Server(server) ? codingStoreBrand("t3") : def;
+}
 
 /**
  * The service's one-color brand icon drawn as a mask in its brand color (the
@@ -15,17 +21,20 @@ import { type CSSProperties, useState } from "react";
  * `sm`: a tile as tall as a menu's line (20), in a row of a list (a search's suggestions).
  */
 export function ConnectorIcon({
-  def,
+  def: catalog,
   size = "md",
   image,
+  server,
 }: {
   def: Pick<ConnectorDef, "iconUrl" | "brandColor"> | null;
   /** The service's name, said beside the mark by the caller (the mark itself is hidden from screen readers). */
   label: string;
   size?: "sm" | "md" | "lg" | "line";
   image?: string | null;
+  server?: CustomServer | null | undefined;
 }) {
   const [failed, setFailed] = useState<string | null>(null);
+  const def = connectionMark(catalog, server);
   const cls = `connector-icon${size === "md" ? "" : ` connector-icon--${size}`}`;
   // Only a file of ours goes into the CSS `url()`.
   if (def?.iconUrl && CONNECTOR_MARK.test(def.iconUrl)) {

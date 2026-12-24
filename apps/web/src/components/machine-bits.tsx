@@ -1,8 +1,7 @@
 import type { ComputerMaintenance, MachineOs } from "@agenteschat/client";
 import { useMachines } from "@agenteschat/client";
-import { maintenanceDetails, maintenanceLine, maintenanceShort } from "@agenteschat/client/lib/computer-maintenance";
-import { computerKind } from "@agenteschat/client/lib/machines";
-import { endSentence } from "@agenteschat/client/lib/text";
+import { maintenanceDetails, maintenanceShort } from "@agenteschat/client/lib/computer-maintenance";
+import { computerShape } from "@agenteschat/client/lib/machines";
 import { Button, Chip, ComputerIcon, Disclosure, Icon, type IconName, InfoHint } from "@agenteschat/ui";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -22,7 +21,7 @@ export function MachineIcon({ machineId, size = 14 }: { machineId: string | null
   const { org } = useOrg();
   const machines = useMachines(org.id, Boolean(machineId));
   const m = machineId ? machines.data?.find((x) => x.id === machineId) : undefined;
-  return m ? <ComputerIcon kind={computerKind(m.os)} size={size} /> : <Icon name="computer" size={size} />;
+  return m ? <ComputerIcon kind={computerShape(m)} size={size} /> : <Icon name="computer" size={size} />;
 }
 
 const MAINTENANCE_ICON: Record<string, IconName> = {
@@ -66,22 +65,22 @@ export function MachineChip({
   );
 }
 
-/** The ⓘ of what we do to the computer: its line, why, since when, about when it is back, what still works. */
+/** The ⓘ of what we do to the computer: what is happening and that the agents wait, a blank line, then its ETA. */
 export function MaintenanceHint({ maintenance }: { maintenance: ComputerMaintenance }) {
-  const { t, i18n } = useTranslation();
-  const now = new Date();
+  const { t } = useTranslation();
   return (
     <InfoHint name={t("machines.maintenance.about")}>
-      {[
-        endSentence(maintenanceLine(t, maintenance, now)),
-        ...maintenanceDetails(t, i18n.language, maintenance, now),
-      ].join(" ")}
+      {maintenanceDetails(t, maintenance).map((words) => (
+        <span key={words} className="ac-hint__para">
+          {words}
+        </span>
+      ))}
     </InfoHint>
   );
 }
 
 /** Copies text and says so in a toast (`done`; null: nothing to say), or that it couldn't. */
-function useCopy() {
+export function useCopy() {
   const { t } = useTranslation();
   const toast = useToast();
   return async (text: string, done: string | null) => {

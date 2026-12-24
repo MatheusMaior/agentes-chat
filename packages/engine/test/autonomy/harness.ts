@@ -62,7 +62,7 @@ export interface Route {
 }
 
 /** How the follow-through (or continuation) judgment reads a turn's end, in the controller's words. */
-export type Verdict = "done" | "continue" | "ask" | "untried" | "secret";
+export type Verdict = "done" | "continue" | "ask" | "untried" | "secret" | "unbacked" | "unposted";
 
 export interface JudgeTable {
   /**
@@ -79,6 +79,8 @@ export interface JudgeTable {
   stuck?: number;
   /** `return_pause`: probability the returns a turn ended with only pause work it could do now (default 0: a wait). */
   returnPause?: (state: Record<string, unknown>) => number;
+  /** `return_pause`'s `meanwhile`: probability part of the request is left that needs nothing from the wait (default 0). */
+  meanwhile?: (state: Record<string, unknown>) => number;
   /** `note_reply`: whether a note's reply matters to its sender (default 0.9). */
   noteReply?: number;
   /**
@@ -87,11 +89,13 @@ export interface JudgeTable {
    */
   handedBack?: number;
   /** `ask_check`: what an `ask_user` question asks for (default: something only a person can give); "fail" errors. */
-  ask?: (state: Record<string, unknown>) => "findable" | "secret" | "person" | "none" | "fail";
+  ask?: (state: Record<string, unknown>) => "findable" | "secret" | "person" | "none" | "unposted" | "fail";
   /** `alert_triage` (ADR 0131 §5): whether an unrequested item is work now or noise for the digest (default work). */
   triage?: (state: Record<string, unknown>) => "work" | "noise";
   /** `held_reply`: what goes out after a reply held back as untried (default: the new words alone). */
   heldReply?: (state: Record<string, unknown>) => "reply" | "both" | "held";
+  /** `no_news`: whether a reply back on its own follow-up is news next to its chain's last reply (default news). */
+  noNews?: (state: Record<string, unknown>) => "news" | "same_wait";
   /**
    * `hand_off_next` (ADR 0095): whether an agent whose hand-offs all posted their results to the people still has a
    * step of its own (default 0: a plain delegation wakes nobody).
@@ -179,7 +183,7 @@ export async function world(options: WorldOptions) {
 
   const judge = (
     kind: string,
-    _id: string,
+    id: string,
     state: Record<string, unknown>,
     q: JudgeQuestion,
     request: object,
@@ -206,7 +210,7 @@ export async function world(options: WorldOptions) {
       case "stuck_run":
         return table.stuck ?? 0;
       case "return_pause":
-        return table.returnPause?.(state) ?? 0;
+        return id === "meanwhile" ? (table.meanwhile?.(state) ?? 0) : (table.returnPause?.(state) ?? 0);
       case "ask_check": {
         const v = table.ask?.(state) ?? "person";
         if (v === "fail") throw new Error("judge unavailable");
@@ -216,6 +220,8 @@ export async function world(options: WorldOptions) {
         return table.triage?.(state) ?? "work";
       case "held_reply":
         return table.heldReply?.(state) ?? "reply";
+      case "no_news":
+        return table.noNews?.(state) ?? "news";
       case "note_reply":
       case "note_reply_matters":
         return table.noteReply ?? 0.9;

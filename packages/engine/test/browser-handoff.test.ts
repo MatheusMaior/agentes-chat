@@ -71,6 +71,9 @@ const lastText = (req: ModelRequest) => JSON.stringify(req.messages.at(-1)?.cont
 /** "sign in" asks a person; "probe" acts in the browser (waits while a person is in control). */
 const reply = (req: ModelRequest) => {
   const last = lastText(req);
+  // The person couldn't, and the agent asks again for the same step.
+  if (last.includes("tool_result") && last.includes("the check came back"))
+    return { chunks: [], toolUses: [{ name: "browser_ask_person", input: { instructions: "Sign in to Stripe" } }] };
   if (last.includes("tool_result")) return { chunks: ["Ok."] };
   if (last.includes("start over")) {
     const instructions = "Entre no agentes.chat com a conta administradora; deixe o painel aberto para eu continuar.";
@@ -238,6 +241,19 @@ describe("browser_ask_person", () => {
     await drainOutbox(f.db, f.handlers);
     expect((await handoffs())[0]).toMatchObject({ status: "failed", note: "it asked for Ana's code" });
     expect(lastText(f.provider.calls.at(-1)?.request as ModelRequest)).toContain("it asked for Ana's code");
+  });
+
+  test("after Couldn't, the same run asks nobody again: the agent is pointed to the person's own browser", async () => {
+    await start();
+    await post("@dev sign in please");
+    await drainOutbox(f.db, f.handlers);
+    const [h] = await handoffs();
+    await finishHandoff(deps(), f.owner.id, f.org.id, h?.id ?? "", { result: "failed", note: "the check came back" });
+    await drainOutbox(f.db, f.handlers);
+    expect(await handoffs()).toHaveLength(1);
+    const said = lastText(f.provider.calls.at(-1)?.request as ModelRequest);
+    expect(said).toContain("Nothing was asked: a person already couldn't do it in your browser.");
+    expect(said).toContain("/settings/devices)");
   });
 
   test("Couldn't from someone who never took control releases the browser: the agent acts at once, told who answered", async () => {
@@ -523,7 +539,16 @@ describe("browser_ask_person", () => {
       runId: "00000000-0000-7000-8000-000000000000",
     });
     expect(other).toMatchObject({ isError: true });
-    expect(other?.content).toContain("has been asked to take it");
+    expect(other?.content).toContain("Nobody is using your browser");
+    expect(other?.content).toContain("withdraw_request");
+    const [h] = await handoffs();
+    await claimHandoff(deps(), f.owner.id, f.org.id, h?.id ?? "");
+    const taken = await waitIfPersonInControl(f.db, {
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      runId: crypto.randomUUID(),
+    });
+    expect(taken?.content).toBe("A person has control of your browser. Try again later, or say so in your reply.");
   });
 
   test("a person's message woke the asking run and it ended: the next run's browser call waits on the open help", async () => {

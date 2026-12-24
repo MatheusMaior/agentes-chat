@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { coverage, desktopStates, newlyUncovered, unknownCovers } from "./coverage";
+import { coverage, desktopStates, unknownCovers } from "./coverage";
 
 const roots: string[] = [];
 function tree(files: Record<string, string>) {
@@ -88,11 +88,6 @@ describe("coverage", () => {
     expect(c.kit.covered).toEqual(["Dialog", "DialogBody", "DialogFooter"]);
     expect(c.routes).toEqual({ covered: ["/settings"], uncovered: ["/", "/$org/c/$channel"] });
     expect(c.overlays.uncovered).toEqual(["apps/web/src/components/Row.tsx"]);
-
-    const before = coverage(tree(base));
-    expect(newlyUncovered(c, before)).toEqual([]);
-    const grown = { ...c, routes: { ...c.routes, uncovered: [...c.routes.uncovered, "/new"] } };
-    expect(newlyUncovered(grown, c)).toEqual(["routes: /new"]);
   });
 });
 
@@ -105,6 +100,10 @@ test("a story's covers naming a route or a file that does not exist", () => {
   });
   expect(unknownCovers(root)).toEqual(["route: /settings/", "file: apps/web/src/components/Gone.tsx"]);
   expect(unknownCovers(tree(base))).toEqual([]);
+});
+
+test("no story covers what does not exist", () => {
+  expect(unknownCovers(join(import.meta.dir, "../.."))).toEqual([]);
 });
 
 const DESKTOP = {
@@ -168,11 +167,6 @@ export const AllSet = desktopWindow("window=popover", { covers: ["popover/allSet
     "window/report",
   ]);
   expect(unknownCovers(root)).toEqual(["desktop window: popover/gone"]);
-  // A base from before the desktop was counted: nothing to compare with.
-  const { desktop: _, ...older } = c;
-  expect(newlyUncovered(c, older as typeof c)).toEqual([]);
-  const grown = { ...c, desktop: { ...c.desktop, uncovered: [...c.desktop.uncovered, "x"] } };
-  expect(newlyUncovered(grown, c)).toEqual(["desktop windows and states: x"]);
 });
 
 test("the desktop's states as its code lists them today: every group finds its names", () => {
@@ -218,9 +212,4 @@ test("the web app's looks in the desktop app: covered by name, a name that does 
     uncovered: ["css/html[data-desktop=mac] .bar"],
   });
   expect(unknownCovers(root)).toEqual(["desktop: components/Gone.tsx#Gone"]);
-  const before = { ...coverage(root), webInDesktop: undefined } as unknown as Parameters<typeof newlyUncovered>[1];
-  expect(newlyUncovered(coverage(root), before)).toEqual([]);
-  const c = coverage(root);
-  const grown = { ...c, webInDesktop: { ...c.webInDesktop, uncovered: [...c.webInDesktop.uncovered, "x"] } };
-  expect(newlyUncovered(grown, c)).toEqual(["web app looks in the desktop app: x"]);
 });

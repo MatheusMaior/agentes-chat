@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { BlockList, isIP } from "node:net";
+import { BlockList, isIP, type Socket } from "node:net";
 import { type NetworkInterfaceInfo, networkInterfaces } from "node:os";
 import { embeddedIpv4, ipv6Groups, opaqueTranslation } from "@agenteschat/adapters/ip-address";
 import type { MachineEgress } from "@agenteschat/adapters/machine-protocol";
@@ -54,6 +54,60 @@ export function onOwnNetwork(
   return own.check(ip, family === 6 ? "ipv6" : "ipv4");
 }
 
+/** How long an address may stay silent before the next one is tried beside it (RFC 8305). */
+const NEXT_ADDRESS_MS = 250;
+
+/**
+ * A connection to the first of a name's `addresses` that answers, as browsers do: a computer with no IPv6 route still
+ * resolves IPv6 addresses, often first. The other family's first address goes second, and `timeoutMs` covers them all.
+ * The caller has checked every address.
+ */
+export function dialAny(
+  addresses: string[],
+  port: number,
+  connect: (host: string, port: number) => Socket,
+  timeoutMs: number,
+): Promise<Socket> {
+  const [first = "", ...rest] = addresses;
+  const other = rest.find((ip) => isIP(ip) !== isIP(first));
+  const queue = other ? [first, other, ...rest.filter((ip) => ip !== other)] : [...addresses];
+  return new Promise((resolve, reject) => {
+    const trying = new Set<Socket>();
+    let next: ReturnType<typeof setTimeout> | undefined;
+    const stop = () => {
+      clearTimeout(next);
+      clearTimeout(deadline);
+      for (const tcp of trying) tcp.destroy();
+      trying.clear();
+    };
+    const deadline = setTimeout(() => {
+      stop();
+      reject(new Error("The site didn't answer in time"));
+    }, timeoutMs);
+    const tryNext = () => {
+      clearTimeout(next);
+      const address = queue.shift();
+      if (!address) {
+        if (trying.size > 0) return;
+        stop();
+        return reject(new Error("The site refused the connection"));
+      }
+      const tcp = connect(address, port);
+      trying.add(tcp);
+      tcp.once("connect", () => {
+        if (!trying.delete(tcp)) return;
+        stop();
+        resolve(tcp);
+      });
+      tcp.once("error", () => {
+        if (trying.delete(tcp)) tryNext();
+      });
+      if (queue.length > 0) next = setTimeout(tryNext, NEXT_ADDRESS_MS);
+    };
+    tryNext();
+  });
+}
+
 export function parseEgress(value: unknown): MachineEgress | null {
   if (!value || typeof value !== "object") return null;
   const v = value as Record<string, unknown>;
@@ -66,23 +120,36 @@ export function parseEgress(value: unknown): MachineEgress | null {
 /** The observation survives an occasional failed lookup, but never an extended outage. */
 export class EgressObservation {
   private failed = 0;
+  /** Lookups in a row that answered what was already known. */
+  private same = 0;
   private value: MachineEgress | null = null;
   get current() {
     return this.value;
+  }
+  /** Known, and two lookups in a row since then (or since `doubt`) said the same. */
+  get steady() {
+    return this.same >= 2;
+  }
+  /** The route may have changed: the address stays until the next lookups say. */
+  doubt() {
+    this.same = 0;
   }
   record(answer: unknown) {
     const parsed = parseEgress(answer);
     this.failed = parsed ? 0 : this.failed + 1;
     const next = parsed ?? (this.failed >= 3 ? { ip: null } : this.value);
-    if (JSON.stringify(next) !== JSON.stringify(this.value)) this.value = next;
+    const changed = JSON.stringify(next) !== JSON.stringify(this.value);
+    this.same = parsed && !changed ? this.same + 1 : 0;
+    if (changed) this.value = next;
     return this.value;
   }
   reset() {
-    this.failed = 0;
+    this.failed = this.same = 0;
     this.value = null;
   }
   clear() {
     this.failed = 3;
+    this.same = 0;
     this.value = { ip: null };
   }
 }

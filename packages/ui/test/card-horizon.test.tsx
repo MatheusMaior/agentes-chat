@@ -4,7 +4,7 @@ import { setupDom } from "../testing/dom";
 setupDom();
 
 import { cleanup, fireEvent, render } from "@testing-library/react";
-import { CardMore, horizonCrest, horizonHeight, horizonTones, WidgetCard } from "../src";
+import { CardMore, horizonHeight, horizonTones, WidgetCard } from "../src";
 import type { WidgetSpec } from "../src/widgets/spec";
 
 afterEach(() => cleanup());
@@ -50,13 +50,6 @@ describe("a card's horizon", () => {
     // Each step a little further from the ground than the one before.
     const lum = (hex: string) => Number.parseInt(hex.slice(1, 3), 16) + Number.parseInt(hex.slice(5, 7), 16);
     for (let i = 1; i < dark.length; i++) expect(lum(dark[i] ?? "")).toBeGreaterThan(lum(dark[i - 1] ?? ""));
-  });
-
-  test("the crest stays in the horizon's upper half", () => {
-    for (let u = 0; u < 4; u += 0.05) {
-      expect(horizonCrest(u)).toBeGreaterThan(0.15);
-      expect(horizonCrest(u)).toBeLessThan(0.5);
-    }
   });
 });
 

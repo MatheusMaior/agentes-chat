@@ -12,6 +12,7 @@ import {
   messageView,
   pruneConfidential,
   stopError,
+  workView,
 } from "../src";
 import { closeWorlds } from "./autonomy/harness";
 import { CANARY, type VaultWorld, vaultWorld } from "./confidential-fixtures";
@@ -314,14 +315,24 @@ test("what a run of the thread reported outside it goes with the thread: its lon
   const [work] = await w.db.select().from(schema.agentWorks);
   const reportOf = async () =>
     (await w.stored()).find((m) => m.id === work?.resultMessageId) ?? { threadId: null, meta: {} };
-  // The work was going when it read the record, so its own thread is the confidential one, and its report is sealed.
+  // A work reading a confidential record seals the original request, never the progress card.
+  const [run] = await w.runs("kai");
   expect((await w.db.select().from(schema.confidentialThreads)).map((t) => t.rootMessageId)).toEqual([
-    work?.anchorMessageId ?? "",
+    run?.triggerMessageId ?? "",
   ]);
   expect((await reportOf()).meta).toMatchObject({ confidential: true, sealedBody: typed("The report:") });
   // The statement that wrote it put it under the work's thread. A report that is outside it, as one posted where
   // the work was asked is, is found by the work's own pointer.
-  expect((await reportOf()).threadId).toBe(work?.anchorMessageId ?? "");
+  expect((await reportOf()).threadId).toBe(run?.triggerMessageId ?? "");
+  expect((await reportOf()).meta).not.toHaveProperty("replyTo");
+  if (!work) throw new Error("missing background work");
+  const view = await workView(w.db, work.orgId, work.id);
+  expect(view).toMatchObject({
+    homeThreadId: run?.triggerMessageId,
+    resultMessageId: work?.resultMessageId,
+    result: null,
+  });
+  expect(JSON.stringify(view)).not.toContain(CANARY);
   await w.db
     .update(schema.messages)
     .set({ threadId: null })

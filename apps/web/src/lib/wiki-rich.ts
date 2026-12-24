@@ -1,4 +1,11 @@
-import { INLINE, type MdRangedBlock, parseMarkdown, parseWikiToken, SAFE_URL } from "@agenteschat/client/lib/markdown";
+import {
+  INLINE,
+  type MdRangedBlock,
+  parseMarkdown,
+  parseWikiToken,
+  SAFE_URL,
+  TASK_ITEM as TASK,
+} from "@agenteschat/client/lib/markdown";
 
 /**
  * The wiki's visual editor works on the page as it reads (the same `.md` elements) and saves Markdown, the format
@@ -25,7 +32,6 @@ export interface RichDoc {
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-const TASK = /^\[( |x|X)\]\s+(.*)$/;
 const CALLOUT = /^\[!([\w-]+)\][+-]?\s*(.*)$/i;
 /** Obsidian's callout kinds in the reader's three looks (the same rule as `Markdown`). */
 const calloutLook = (kind: string) =>
@@ -77,7 +83,30 @@ function rawHtml(source: string, label: string, tag: "span" | "p") {
   return `<${tag} class="wiki-rich__raw" contenteditable="false" data-md="${esc(source)}">${esc(label)}</${tag}>`;
 }
 
-function blockHtml(b: MdRangedBlock, at: number): string {
+/** A list item as editor HTML: a task carries its box (one piece the caret steps over); `kids`, its nested list. */
+function itemHtml(item: string, kids: string): string {
+  const task = item.match(TASK);
+  if (!task) return `<li>${inlineHtml(item)}${kids}</li>`;
+  const done = task[1] !== " ";
+  return `<li class="md__task"${done ? " data-done" : ""}><span class="md__task-box" contenteditable="false"></span>${inlineHtml(task[2] ?? "")}${kids}</li>`;
+}
+
+/** A list's items from `from` to `to` at `depth`, each with the deeper ones after it nested inside it. */
+function itemsHtml(b: Extract<MdRangedBlock, { type: "list" }>, from: number, to: number, depth: number): string {
+  const level = (j: number) => b.nest?.[j]?.level ?? 0;
+  let out = "";
+  for (let j = from; j < to; ) {
+    let end = j + 1;
+    while (end < to && level(end) > depth) end++;
+    const list = b.nest?.[j + 1]?.ordered ? "ol" : "ul";
+    const kids = end > j + 1 ? `<${list}>${itemsHtml(b, j + 1, end, depth + 1)}</${list}>` : "";
+    out += itemHtml(b.items[j] ?? "", kids);
+    j = end;
+  }
+  return out;
+}
+
+function blockHtml(b: MdRangedBlock, at: number, breaks: boolean): string {
   const tag = (name: string, inner: string, extra = "") => `<${name} data-b="${at}"${extra}>${inner}</${name}>`;
   switch (b.type) {
     case "heading": {
@@ -85,20 +114,11 @@ function blockHtml(b: MdRangedBlock, at: number): string {
       return tag(`h${level}`, inlineHtml(b.text));
     }
     case "paragraph":
-      return tag("p", inlineHtml(b.text));
+      return tag("p", breaks ? inlineHtml(b.text).replace(/\n/g, "<br>") : inlineHtml(b.text));
     case "code":
       return tag("pre", `<code>${esc(b.text)}</code>`, b.lang ? ` data-lang="${esc(b.lang)}"` : "");
-    case "list": {
-      const items = b.items
-        .map((item) => {
-          const task = item.match(TASK);
-          if (!task) return `<li>${inlineHtml(item)}</li>`;
-          const done = task[1] !== " ";
-          return `<li class="md__task"${done ? " data-done" : ""}><span class="md__task-box" contenteditable="false"></span>${inlineHtml(task[2] ?? "")}</li>`;
-        })
-        .join("");
-      return tag(b.ordered ? "ol" : "ul", items, b.start ? ` start="${b.start}"` : "");
-    }
+    case "list":
+      return tag(b.ordered ? "ol" : "ul", itemsHtml(b, 0, b.items.length, 0), b.start ? ` start="${b.start}"` : "");
     case "quote": {
       const callout = (b.lines[0] ?? "").match(CALLOUT);
       if (callout) {
@@ -134,9 +154,10 @@ function blockHtml(b: MdRangedBlock, at: number): string {
 }
 
 /** The page as the editor's HTML, block by block, with the text each block came from. */
-export function richFromMarkdown(source: string, options: { title?: string } = {}): RichDoc {
+export function richFromMarkdown(source: string, options: { title?: string; breaks?: boolean } = {}): RichDoc {
   const lines = source.replace(/\r\n?/g, "\n").split("\n");
-  let blocks = parseMarkdown(source, { ranges: true });
+  const breaks = Boolean(options.breaks);
+  let blocks = parseMarkdown(source, { ranges: true, breaks });
   const textOf = (b: MdRangedBlock) => lines.slice(b.range[0], b.range[1]).join("\n").replace(/\s+$/, "");
   const first = blocks[0];
   let lead = "";
@@ -146,7 +167,7 @@ export function richFromMarkdown(source: string, options: { title?: string } = {
     blocks = blocks.slice(1);
   }
   const sources = blocks.map(textOf);
-  const html = blocks.map((b, i) => blockHtml(b, i)).join("");
+  const html = blocks.map((b, i) => blockHtml(b, i, breaks)).join("");
   return { html: html || "<p><br></p>", sources, lead };
 }
 
@@ -202,14 +223,14 @@ function styleMarks(el: HTMLElement) {
   };
 }
 
-/** A node's inline content as one line of Markdown. */
-export function inlineMarkdown(node: Node): string {
+/** A node's inline content as one line of Markdown; `br`, what a line break inside it becomes. */
+export function inlineMarkdown(node: Node, br = " "): string {
   let out = "";
-  for (const child of Array.from(node.childNodes)) out += inlineOf(child);
+  for (const child of Array.from(node.childNodes)) out += inlineOf(child, br);
   return out;
 }
 
-function inlineOf(n: Node): string {
+function inlineOf(n: Node, br: string): string {
   if (n.nodeType === 3) return (n.textContent ?? "").replace(/ /g, " ").replace(/\n/g, " ");
   if (n.nodeType !== 1) return "";
   const el = n as HTMLElement;
@@ -217,7 +238,7 @@ function inlineOf(n: Node): string {
   if (el.classList.contains("md__task-box")) return "";
   switch (el.tagName) {
     case "BR":
-      return " ";
+      return br;
     case "IMG":
       return (el as HTMLImageElement).alt ?? "";
     case "CODE":
@@ -234,7 +255,7 @@ function inlineOf(n: Node): string {
       return !text.trim() || text.trim() === href ? href : `[${text.trim()}](${href})`;
     }
   }
-  let inner = inlineMarkdown(el);
+  let inner = inlineMarkdown(el, br);
   const marks = styleMarks(el);
   if (marks.strike) inner = wrap(inner, "~~");
   // "_" (not "*") so it nests inside bold: "**_both_**".
@@ -264,12 +285,19 @@ function tableMarkdown(table: HTMLTableElement): string {
   ].join("\n");
 }
 
-function listMarkdown(list: HTMLElement, depth = 0): string {
+/** A list as Markdown lines; a nested list goes under its item, indented past that item's marker. */
+function listMarkdown(list: HTMLElement, indent = ""): string {
   const ordered = list.tagName === "OL";
-  const indent = "  ".repeat(depth);
   const out: string[] = [];
   let n = Number.parseInt(list.getAttribute("start") ?? "", 10) || 1;
+  // Under the item before it: an engine's indent leaves a nested list beside that item rather than inside it.
+  let under = `${indent}  `;
   for (const li of Array.from(list.children)) {
+    if (li.tagName === "UL" || li.tagName === "OL") {
+      const inner = listMarkdown(li as HTMLElement, under);
+      if (inner) out.push(inner);
+      continue;
+    }
     if (li.tagName !== "LI") continue;
     const own = list.ownerDocument.createElement("div");
     const nested: HTMLElement[] = [];
@@ -283,8 +311,9 @@ function listMarkdown(list: HTMLElement, depth = 0): string {
     const mark = ordered ? `${n++}. ` : "- ";
     const box = task ? (li.hasAttribute("data-done") ? "[x] " : "[ ] ") : "";
     if (text || task) out.push(`${indent}${mark}${box}${text}`);
+    under = indent + " ".repeat(mark.length);
     for (const sub of nested) {
-      const inner = listMarkdown(sub, depth + 1);
+      const inner = listMarkdown(sub, under);
       if (inner) out.push(inner);
     }
   }
@@ -343,7 +372,10 @@ function blockMarkdown(el: HTMLElement): string {
       }
       // A div or paragraph: its own blocks when it wraps some (a paste, the browser's Enter), else one paragraph.
       if (Array.from(el.childNodes).some((c) => isBlock(c) || wrapsBlocks(c))) return childrenMarkdown(el);
-      return inlineMarkdown(el).trim();
+      // A line break typed in a paragraph (Shift-Enter) stays one: a text read with its breaks shows it.
+      return inlineMarkdown(el, "\n")
+        .replace(/[ \t]*\n[ \t]*/g, "\n")
+        .trim();
     }
   }
 }
@@ -424,3 +456,31 @@ export function pastedHtml(html: string): string {
 
 /** A pasted plain text: Markdown as the page draws it (paragraphs, lists, links), never raw HTML. */
 export const pastedText = (text: string) => richFromMarkdown(text).html.replace(/ data-b="\d+"/g, "");
+
+/** What a marker typed at the start of a line becomes as Space follows it (Notion's and Markdown's own). */
+export type TypedBlock = "task" | "ul" | "ol" | "h2" | "h3" | "h4" | "quote";
+const TYPED_BLOCKS: Record<string, TypedBlock> = {
+  "[]": "task",
+  "[ ]": "task",
+  "-": "ul",
+  "*": "ul",
+  "1.": "ol",
+  "#": "h2",
+  "##": "h3",
+  "###": "h4",
+  ">": "quote",
+};
+
+/** The block a line's text before the caret turns into when Space is typed, or null when it is no marker. */
+export const typedBlock = (before: string): TypedBlock | null => TYPED_BLOCKS[before] ?? null;
+
+/**
+ * A `**bold**` or `*italic*` just closed at the end of the words before the caret: where it starts, its words and the
+ * mark. A lone `*` inside a word or beside a space (`2 * 3`, `a*b`) closes nothing.
+ */
+export function typedMark(before: string): { at: number; text: string; mark: "bold" | "italic" } | null {
+  const bold = /\*\*([^*\s](?:[^*]*[^*\s])?)\*\*$/.exec(before);
+  if (bold) return { at: bold.index, text: bold[1] ?? "", mark: "bold" };
+  const italic = /(?<![*\w])\*([^*\s](?:[^*]*[^*\s])?)\*$/.exec(before);
+  return italic ? { at: italic.index, text: italic[1] ?? "", mark: "italic" } : null;
+}

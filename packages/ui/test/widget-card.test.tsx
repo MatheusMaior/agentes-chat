@@ -15,6 +15,7 @@ import {
   widgetTones,
 } from "../src";
 import { chartBlockToWidgetSpec, WIDGET_KINDS, type WidgetSpec } from "../src/widgets/spec";
+import { goalFill } from "../src/widgets/tiles";
 
 afterEach(() => cleanup());
 
@@ -212,7 +213,7 @@ describe("a widget's body, by kind", () => {
   test("a goal: its share, the track filled that far, its line; its note in the foot", () => {
     const { container } = card({ kind: "goal", pct: 62, line: "R$ 248 mil de R$ 400 mil", note: "Bate no dia 27." });
     expect(container.querySelector(".wk-num")?.textContent).toBe("62%");
-    expect((container.querySelector(".wk-goal__fill") as HTMLElement).style.width).toBe("62%");
+    expect((container.querySelector(".wk-goal__fill") as HTMLElement).style.getPropertyValue("--wk-pct")).toBe("62%");
     expect(container.querySelector(".wk-sub")?.textContent).toBe("R$ 248 mil de R$ 400 mil");
     expect(container.querySelector(".wg__line")?.textContent).toBe("Bate no dia 27.");
   });
@@ -735,5 +736,312 @@ describe("the agent's tones", () => {
       expect(svg?.children.length).toBeGreaterThan(0);
       cleanup();
     }
+  });
+});
+
+describe("a widget's look (ADR 0324 §1)", () => {
+  const SUN = { ground: "sun", voice: "display", texture: "plain" } as const;
+  const DAYS: WidgetSpec = {
+    kind: "custom",
+    parts: [
+      { type: "number", key: "days", unit: "dias" },
+      { type: "caption", text: "Recorde: 41 dias" },
+      { type: "tape" },
+    ],
+    buttons: [{ label: "Zerar", action: { set: { days: 0 } } }],
+    data: { days: 12 },
+    note: "Sem incidentes desde o deploy.",
+  };
+
+  test("its agent's face takes the head's corner: no time, no name at its foot, its name kept for screen readers", () => {
+    const { container } = card({ kind: "kpi", value: 1284 }, { look: SUN });
+    const article = container.querySelector("article");
+    expect(article?.getAttribute("data-look")).toBe("sun");
+    expect(container.querySelector(".wg__head > .wg__by .face")?.textContent).toBe("T");
+    expect(container.querySelector(".wg__head > .wg__by .ac-visually-hidden")?.textContent).toBe("Theo");
+    expect(container.querySelector(".wg__time")).toBeNull();
+    expect(container.querySelector(".wg__rest")).toBeNull();
+    // The standard card keeps its time and its foot.
+    cleanup();
+    const plain = card({ kind: "kpi", value: 1284 });
+    expect(plain.container.querySelector(".wg__by")).toBeNull();
+    expect(plain.container.querySelector(".wg__time")?.textContent).toBe("há 12 min");
+    expect(plain.container.querySelector(".wg__rest .wg__name")?.textContent).toBe("Theo");
+  });
+
+  test("focus, selection and hover keep the board quiet and the agent only appears once", () => {
+    const { container } = card(
+      { kind: "kpi", value: 24, note: "Best day this week." },
+      {
+        look: SUN,
+        boardMode: "clean",
+        on: true,
+        onOpen: () => {},
+      },
+    );
+    const tile = container.querySelector("article") as HTMLElement;
+    fireEvent.pointerEnter(tile, { pointerType: "mouse" });
+    fireEvent.focus(tile.querySelector("button") as HTMLElement);
+    expect(tile.hasAttribute("data-lit")).toBe(false);
+    expect(tile.hasAttribute("data-voice")).toBe(false);
+    expect(tile.hasAttribute("data-reading")).toBe(false);
+    expect(tile.querySelector(".wg__peek")).toBeNull();
+    expect(tile.querySelectorAll(".face")).toHaveLength(1);
+    expect(tile.querySelector(".wg__head .wg__face .face")).toBeTruthy();
+    expect(tile.querySelector(".wg__head + .wg__say .wg__sayface")).toBeNull();
+    expect(tile.querySelector(".wg__line")?.textContent).toBe("Best day this week.");
+  });
+
+  test("in its panel a simple reading pairs a single note and portrait with no duplicate title", () => {
+    const { container } = card(
+      { kind: "kpi", value: 24, note: "Best day this week." },
+      {
+        look: SUN,
+        inPanel: true,
+        agent: { name: "Theo", face: "tile", portrait: () => <span className="speaker">T</span> },
+      },
+    );
+    const tile = container.querySelector("article") as HTMLElement;
+    expect(tile.getAttribute("data-voice")).toBe("display");
+    expect(tile.getAttribute("aria-label")).toBe("Vendas hoje");
+    expect(tile.querySelector(".wg__head")).toBeNull();
+    expect(tile.getAttribute("data-reading")).toBe("agent");
+    expect(tile.querySelector(".wg__portrait .speaker")).toBeTruthy();
+    expect(tile.querySelectorAll(".wg__line")).toHaveLength(1);
+    expect(tile.querySelector(".wg__speaker .wg__line")?.textContent).toBe("Best day this week.");
+  });
+
+  test("a longer reply has its own row and leaves the full reading intact", () => {
+    const note = "Já conferi os pedidos de ontem. Faltam só os de hoje.";
+    const { container } = card(
+      { kind: "kpi", value: 128430, prefix: "R$", note },
+      { look: SUN, agent: { name: "Ada", face: null, portrait: () => <span /> }, inPanel: true },
+    );
+    expect(container.querySelector("[data-wide-note] .wg__line")?.textContent).toBe(note);
+    expect(container.querySelector(".wk-num")?.textContent).toBe("R$128.430");
+  });
+
+  test("a scoreboard leaves the agent's note in the compact balloon and the reading accessible", () => {
+    const { container } = card(
+      { kind: "kpi", value: 128, note: "Done" },
+      {
+        look: { ...SUN, layout: "score" },
+        inPanel: true,
+      },
+    );
+    const tile = container.querySelector("article") as HTMLElement;
+    expect(tile.getAttribute("data-reading")).toBe("score");
+    expect(tile.querySelector(".wg__portrait")).toBeNull();
+    expect(tile.querySelector(".wg__say .wg__line")?.textContent).toBe("Done");
+    expect(tile.querySelector(".wk-num")?.textContent).toBe("128");
+    expect(tile.querySelectorAll(".wk-wheel")).toHaveLength(3);
+    expect(tile.querySelector(".wk-wheels")?.getAttribute("aria-label")).toBe("128");
+  });
+
+  test("the scoreboard keeps a change next to a note and never splits a unit off its reading", () => {
+    const spec = {
+      kind: "kpi" as const,
+      value: 128,
+      note: "Desde ontem",
+      delta: { text: "+12%", up: true },
+      prefix: "R$",
+    };
+    const { container } = card(spec, { look: { ...SUN, layout: "score" }, inPanel: true });
+    expect(container.querySelector(".wk-wheels")).toBeNull();
+    expect(container.querySelector(".wk-num")?.textContent).toBe("R$128");
+    expect(container.querySelectorAll(".wk-up")).toHaveLength(1);
+    expect(container.querySelector(".wg__say .wk-up")?.textContent).toBe("+12%");
+  });
+
+  test("a paired scoreboard keeps its labels, units and values, and uses plain numbers when the widget is clean", () => {
+    const spec = {
+      kind: "stats" as const,
+      items: [
+        { label: "Resolved", value: 28 },
+        { label: "Open", value: 4, suffix: "left" },
+      ],
+    };
+    const look = { ...SUN, layout: "score" } as const;
+    const { container } = card(spec, { look, inPanel: true });
+    const tile = container.querySelector("article") as HTMLElement;
+    expect(tile.getAttribute("data-reading")).toBe("score");
+    expect([...tile.querySelectorAll(".wk-stat")].map((it) => it.textContent)).toEqual(["Resolved28", "Open4left"]);
+    expect(tile.querySelector(".wg__portrait")).toBeNull();
+    const board = card(spec, { look, boardMode: "clean" });
+    expect(board.container.querySelector("[data-reading]")).toBeNull();
+    expect(board.container.querySelector("[data-board-reading=pair]")).not.toBeNull();
+    expect(board.container.querySelector("[data-score]")).toBeNull();
+    const colored = card(spec, { look, boardMode: "colorful" });
+    expect(colored.container.querySelector("[data-board-reading=pair][data-lit]")).not.toBeNull();
+    expect(colored.container.querySelector("[data-score]")).toBeNull();
+    expect([...colored.container.querySelectorAll(".wk-stat")].map((it) => it.textContent)).toEqual([
+      "Resolved28",
+      "Open4left",
+    ]);
+    expect(tile.hasAttribute("data-board-reading")).toBe(false);
+    const pair = card(
+      {
+        kind: "stats",
+        items: [
+          { label: "Resolved", value: 1280 },
+          { label: "Open", value: 12 },
+        ],
+      },
+      { look, boardMode: "colorful" },
+    );
+    expect(pair.container.querySelector("[data-board-reading=pair][data-score][data-lit]")).not.toBeNull();
+  });
+
+  test("a colorful score keeps its change in the body and the speaker by the title", () => {
+    const spec = { kind: "kpi", value: 128, delta: { text: "+12%", up: true }, note: "Record" } as const;
+    const { container } = card(spec, { look: { ...SUN, layout: "score" }, boardMode: "colorful" });
+    expect(container.querySelector(".wg__head .wg__face")).not.toBeNull();
+    expect(container.querySelector(".wg__say .wg__line")?.textContent).toBe("Record");
+    expect(container.querySelectorAll(".wk-wheel")).toHaveLength(3);
+    expect(container.querySelector(".wg__body .wk-delta")?.textContent).toBe("+12%");
+    expect(container.querySelector(".wg__sayface, .wg__portrait")).toBeNull();
+  });
+
+  test("the board gives a standard widget the same space without changing its data or giving it a look", () => {
+    const spec = { kind: "kpi", value: 128, delta: { text: "+12%", up: true } } as const;
+    const { container } = card(spec, { look: null, boardMode: "clean" });
+    expect(container.querySelector("[data-board-reading=number] .wk-num")?.textContent).toBe("128");
+    expect(container.querySelector(".wk-delta")?.textContent).toBe("+12%");
+    expect(container.querySelector("[data-look], [data-reading]")).toBeNull();
+    const trend = card({ ...spec, spark: [89, 128] }, { boardMode: "clean" });
+    expect(trend.container.querySelector("[data-board-reading]")).toBeNull();
+    const loading = card(spec, { boardMode: "clean", status: "building" });
+    expect(loading.container.querySelector("[data-board-reading]")).toBeNull();
+  });
+
+  test("the reading opens the panel, local controls act without also opening it", () => {
+    let opens = 0;
+    let presses = 0;
+    const { container } = card(DAYS, {
+      boardMode: "clean",
+      look: SUN,
+      onOpen: () => {
+        opens++;
+      },
+      custom: {
+        press: () => {
+          presses++;
+        },
+      },
+    });
+    const click = (s: string) => fireEvent.click(container.querySelector(s) as HTMLElement);
+    click(".wk-num > span");
+    expect(opens).toBe(1);
+    click(".wg__title");
+    expect(opens).toBe(2);
+    click(".wc-btn");
+    expect(presses).toBe(1);
+    expect(opens).toBe(2);
+  });
+
+  test("a short custom reply expands from the title or the reading, with no control over its digits", () => {
+    const was = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollHeight");
+    Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.classList.contains("wg__body") ? 140 : 0;
+      },
+    });
+    try {
+      let opens = 0;
+      const { container } = card(DAYS, {
+        className: "wg--reply",
+        look: SUN,
+        board: { seeMore: "Ver mais", hidden: (n) => `mais ${n}` },
+        onOpen: () => {
+          opens++;
+        },
+      });
+      const title = container.querySelector(".wg__title") as HTMLButtonElement;
+      expect(title.getAttribute("aria-description")).toBe("Ver mais");
+      expect(title.querySelector(".ac-icon--inline")).not.toBeNull();
+      expect(container.querySelector(".ac-card-more")).toBeNull();
+      fireEvent.click(title);
+      fireEvent.click(container.querySelector(".wk-num") as HTMLElement);
+      expect(opens).toBe(2);
+    } finally {
+      if (was) Object.defineProperty(HTMLElement.prototype, "scrollHeight", was);
+      else delete (HTMLElement.prototype as { scrollHeight?: number }).scrollHeight;
+    }
+  });
+
+  test("a custom widget's buttons close it after what its agent says, its tape along the card's own foot", () => {
+    const { container } = card(DAYS, { look: SUN });
+    const article = container.querySelector("article") as HTMLElement;
+    const order = [...article.children].map((el) => el.className.split(" ")[0]);
+    expect(order.indexOf("wg__say")).toBeLessThan(order.indexOf("wc-acts"));
+    expect(order.indexOf("wg__body")).toBeLessThan(order.indexOf("wg__say"));
+    expect(article.querySelector(":scope > .wc-tape")).toBeTruthy();
+    expect(article.querySelector(".wg__body .wc-tape")).toBeNull();
+    expect(article.querySelector(".wg__body .wc-acts")).toBeNull();
+  });
+
+  test("a button that asks an agent wears its face in place of its icon", () => {
+    const spec: WidgetSpec = {
+      kind: "custom",
+      parts: [{ type: "word", text: "Release 2.4" }],
+      buttons: [
+        { label: "Pedir as notas", action: { ask: "@atlas", text: "Escreva as notas" } },
+        { label: "Abrir", action: { open: "https://example.com" } },
+      ],
+    };
+    const { container } = card(spec, {
+      look: SUN,
+      custom: { go: () => {}, face: (action) => ("ask" in action ? <span className="atlas">A</span> : null) },
+    });
+    const [ask, open] = [...container.querySelectorAll(".wc-btn")];
+    expect(ask?.querySelector(".wc-btn__face .atlas")).toBeTruthy();
+    expect(ask?.querySelector(".ac-icon")).toBeNull();
+    expect(open?.querySelector(".wc-btn__face")).toBeNull();
+    expect(open?.querySelector(".ac-icon")).toBeTruthy();
+  });
+
+  test("a countdown labels all three groups both above and below a day, including for screen readers", () => {
+    const words = {
+      ...WORDS,
+      custom: {
+        units: { d: "dias", h: "horas", m: "min", s: "seg" },
+        leftDone: "Agora",
+        stars: (v: string) => v,
+        checked: (done: number, total: number) => `${done}/${total}`,
+      },
+    };
+    const soon = new Date(Date.now() + 90 * 60_000 + 30_000).toISOString();
+    const { container } = card({ kind: "custom", parts: [{ type: "countdown", to: soon }] }, { look: SUN, words });
+    const count = container.querySelector(".wc-count") as HTMLElement;
+    expect(count.hasAttribute("data-clock")).toBe(true);
+    expect(count.querySelector(".ac-visually-hidden")?.textContent).toMatch(/^horas: 1, min: 30, seg: \d+$/);
+    expect([...count.querySelectorAll("small")].map((s) => s.textContent)).toEqual(["horas", "min", "seg"]);
+    expect(count.querySelector(".wc-group")?.firstChild?.textContent).toBe("01");
+    cleanup();
+    const later = new Date(Date.now() + 3 * 86_400_000 + 4 * 3_600_000 + 60_000).toISOString();
+    const far = card({ kind: "custom", parts: [{ type: "countdown", to: later }] }, { look: SUN, words });
+    const farCount = far.container.querySelector(".wc-count") as HTMLElement;
+    expect(farCount.hasAttribute("data-clock")).toBe(true);
+    expect(farCount.querySelector(".ac-visually-hidden")?.textContent).toMatch(/^dias: 3, horas: 4, min: [01]$/);
+    expect([...farCount.querySelectorAll("small")].map((s) => s.textContent)).toEqual(["dias", "horas", "min"]);
+  });
+
+  test("a goal's ten cells: how many it reaches, the last one in part", () => {
+    const fill = (pct: number) => {
+      const { style, part } = goalFill(pct);
+      const vars = style as Record<string, unknown>;
+      return [vars["--wk-pct"], vars["--wk-cells"], part];
+    };
+    expect(fill(33)).toEqual(["33%", 4, true]);
+    expect(fill(30)).toEqual(["30%", 3, false]);
+    expect(fill(0)).toEqual(["0%", 0, false]);
+  });
+
+  test("a large number's separators stand apart, so the dots voice can draw its own", () => {
+    const { container } = card({ kind: "kpi", value: 1284 }, { look: { ...SUN, voice: "dots" } });
+    const figure = container.querySelector(".wk-num > span") as HTMLElement;
+    expect(figure.textContent).toBe("1.284");
+    expect([...figure.querySelectorAll(".wk-sep")].map((s) => s.textContent)).toEqual(["."]);
   });
 });

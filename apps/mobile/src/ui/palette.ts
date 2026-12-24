@@ -265,6 +265,12 @@ export const withAlpha = (hex: string, alpha: number) =>
     .toString(16)
     .padStart(2, "0")}`;
 
+/**
+ * Words that keep their room and aren't drawn (a button's while it works). Never "transparent": all zeros, which a text
+ * on Android reads as no color of its own, so it drew them in black, or in the color of the words around them.
+ */
+export const UNDRAWN = "#ffffff00";
+
 export type ToastTone = "success" | "info" | "warning" | "danger" | "neutral";
 
 /**

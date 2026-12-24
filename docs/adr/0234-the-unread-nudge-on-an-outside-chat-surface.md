@@ -50,7 +50,7 @@ bridge exists to carry one person's conversation, not to read their inbox.
 On the surface link: `nudge_on` (default on), `nudge_after_hours` (1 to 24, default 4), `quiet_from` and `quiet_to`
 (whole hours 0 to 23, default 22 and 8; equal means no quiet hours), checked in the database. They go with the link.
 `PATCH /api/app/me/surface-links/{id}/nudge` changes them on the person's own active link, and the links' list shows
-them. The web (Settings › Notifications) and the phone (Notificações) show, under the linked chat app: a switch, a
+them. The web (Settings › Notifications, Linked accounts since ADR 0322 §8) and the phone (Notificações, now Linked accounts) show, under the linked chat app: a switch, a
 delay of 1, 2, 4, 8, 12 or 24 hours, and the quiet hours, each saved at once. The words are in all 14 languages.
 
 ### 3. Left to the service

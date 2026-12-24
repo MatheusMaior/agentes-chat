@@ -127,13 +127,6 @@ describe("a take is a row above the text", () => {
     // Nothing fixes the card's height: what is typed or attached during the take grows it as always.
     expect((document.querySelector(".ac-composer") as HTMLElement).style.maxHeight).toBe("");
   });
-
-  test("the css hides neither the field, nor the tools, nor the pills while there is a take", async () => {
-    const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
-    expect(css).not.toContain(".ac-composer[data-voice] textarea");
-    expect(css).not.toContain(".ac-composer[data-voice] .ac-composer__pills");
-    expect(css).not.toContain(".ac-composer[data-voice] .ac-composer__tools");
-  });
 });
 
 describe("nothing typed: the take's keys as they were", () => {
@@ -264,5 +257,57 @@ describe("text beside the take", () => {
     });
     expect(out.takes).toEqual([]);
     expect(take()).toBeTruthy();
+  });
+});
+
+describe("when the microphone doesn't open, the press says why", () => {
+  function press(open: () => Promise<unknown>) {
+    const got = setup();
+    restore();
+    restore = fakeMicrophone(open);
+    act(() => {
+      fireEvent.pointerDown(screen.getByRole("button", { name: "Gravar áudio" }), { button: 0 });
+      fireEvent.pointerUp(window);
+    });
+    return got;
+  }
+  const refused = (name: string) => () => Promise.reject(new DOMException("", name));
+
+  test.each([
+    ["NotAllowedError", "blocked"],
+    ["SecurityError", "blocked"],
+    ["NotFoundError", "noMic"],
+    ["NotReadableError", "failed"],
+  ])("the browser's %s is the notice %s, and nothing records", async (name, notice) => {
+    const { notices } = press(refused(name));
+    await wait(50);
+    expect(notices).toEqual([notice as VoiceNotice]);
+    expect(take()).toBeNull();
+    expect(screen.getByRole("button", { name: "Gravar áudio" }).hasAttribute("data-starting")).toBe(false);
+  });
+
+  test("while the browser still asks, the microphone shows the press was taken and then says the browser is asking", async () => {
+    let answer: (stream: unknown) => void = () => {};
+    const { notices } = press(() => new Promise((done) => (answer = done)));
+    await wait(50);
+    const mic = screen.getByRole("button", { name: "Gravar áudio" });
+    expect(mic.hasAttribute("data-starting")).toBe(true);
+    expect(mic.getAttribute("aria-busy")).toBe("true");
+    expect(notices).toEqual([]);
+    await wait(1300);
+    expect(notices).toEqual(["asking"]);
+    // Allowed at last: it records, with no second notice.
+    await act(async () => answer({ getTracks: () => [{ stop: () => {} }] }));
+    await wait(50);
+    expect(take()).toBeTruthy();
+    expect(notices).toEqual(["asking"]);
+  });
+
+  test("a browser that answers at once never says it is asking", async () => {
+    const { notices } = setup();
+    await record();
+    await wait(1300);
+    expect(take()).toBeTruthy();
+    expect(notices).toEqual([]);
   });
 });

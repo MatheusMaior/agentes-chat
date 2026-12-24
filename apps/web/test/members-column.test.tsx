@@ -69,6 +69,21 @@ const open = async (state: FakeState = seedState()) => {
 };
 
 describe("the members column", () => {
+  test("no extra coding list or polling on the main conversation", async () => {
+    widthIs(DESKTOP_QUERY);
+    const api = createFakeApi(seedState());
+    let reads = 0;
+    api.code.conversationTasks = async () => {
+      reads++;
+      return [];
+    };
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(12);
+    expect(column()).toBeTruthy();
+    expect(screen().queryByRole("button", { name: "Sessões de código" })).toBeNull();
+    expect(reads).toBe(0);
+  });
+
   test("open by default on a desktop; the toggle closes it and the choice outlives a remount", async () => {
     widthIs(DESKTOP_QUERY);
     await open();
@@ -596,7 +611,7 @@ describe("Adicionar pessoa ou agente at the bottom", () => {
     expect(screen().queryByRole("dialog", { name: /^#eng/ })).toBeNull();
   });
 
-  test("never offers the right hand: it is in no channel", async () => {
+  test("never offers the right hand to tick: its fixed row says a mention reaches it", async () => {
     widthIs(DESKTOP_QUERY);
     const state = withRightHand(seedState());
     state.agents.push({
@@ -611,8 +626,18 @@ describe("Adicionar pessoa ou agente at the bottom", () => {
     );
     await settle(4);
     const add = screen().getByRole("dialog", { name: "Adicionar a #eng" });
-    expect(within(add).queryByText("Lodi")).toBeNull();
+    const fixed = add.querySelector(".scope-row--fixed") as HTMLElement;
+    expect(fixed.textContent).toBe("LodiNão precisa adicionar: @lodi chama aqui, agindo por quem pediu.");
+    expect(fixed.querySelector("input, button, [role=checkbox]")).toBeNull();
     expect(within(add).getByText("Theo")).toBeTruthy();
+    // A search that doesn't name it leaves it out.
+    await act(async () =>
+      fireEvent.change(within(add).getByRole("searchbox", { name: "Buscar pessoa ou agente" }), {
+        target: { value: "theo" },
+      }),
+    );
+    await settle(2);
+    expect(add.querySelector(".scope-row--fixed")).toBeNull();
   });
 
   test("the phone's sheet has it too, and it closes the sheet", async () => {
@@ -830,6 +855,25 @@ describe("an agent out of office", () => {
 });
 
 describe("the column's Threads", () => {
+  test("the context menu closes a thread in place and its row can reopen it", async () => {
+    widthIs(DESKTOP_QUERY);
+    const api = createFakeApi(seedState());
+    await api.chat.post(ORG_ID, ENG_ID, { threadId: "m-1", body: "Obrigado!", openThread: true });
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(8);
+    const threads = within(column() as HTMLElement).getByRole("region", { name: "Threads" });
+    const row = threads.querySelector(".side-row") as HTMLElement;
+    await act(async () => fireEvent.contextMenu(row, { clientX: 40, clientY: 60 }));
+    await settle(3);
+    await act(async () => fireEvent.click(screen().getByRole("menuitem", { name: "Fechar" })));
+    await settle(8);
+    expect((await api.threads.get(ORG_ID, "m-1")).state).toBe("closed");
+    expect(screen().queryByRole("complementary", { name: "Thread" })).toBeNull();
+    await act(async () => fireEvent.click(within(threads).getByRole("button", { name: "Reabrir" })));
+    await settle(8);
+    expect((await api.threads.get(ORG_ID, "m-1")).state).toBe("open");
+  });
+
   test("a channel run leaves the starter's threads quiet, and a thread run lights only its own row", async () => {
     widthIs(DESKTOP_QUERY);
     const state = seedState();

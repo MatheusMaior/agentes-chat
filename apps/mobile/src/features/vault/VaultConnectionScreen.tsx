@@ -139,6 +139,13 @@ export function VaultConnectionScreen({ id }: { id: string }) {
           <GroupedRow icon="pen" label={t("mobile.vault.connection.reconnect")} chevron onPress={reconnect} />
         ) : null}
       </GroupedList>
+      {conn.leftOut ? (
+        <View style={styles.note}>
+          <Note icon="info">
+            {t(`vault.connections.leftOut.${conn.leftOut.reason}`, { count: conn.leftOut.count, name: conn.name })}
+          </Note>
+        </View>
+      ) : null}
 
       <GroupedHeader>{t("mobile.vault.access.defaultTitle")}</GroupedHeader>
       <GroupedList>

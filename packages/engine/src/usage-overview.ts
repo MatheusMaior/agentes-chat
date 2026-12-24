@@ -5,10 +5,12 @@ import {
   type PlanWindow,
   type PlanWindowKind,
 } from "@agenteschat/adapters";
-import { and, type Database, eq, gte, isNull, lt, ne, or, type SQL, schema, sql } from "@agenteschat/db";
+import { and, type Database, eq, gte, isNotNull, isNull, lt, ne, or, type SQL, schema, sql } from "@agenteschat/db";
 import { catalogModelOf, modelInfo, nanoUsdToUsd } from "@agenteschat/providers";
 import { planModelById, planModelMaker } from "@agenteschat/providers/plans";
+import { agentAiStates } from "./ai-status";
 import { agentIdsWithDetails } from "./audience";
+import type { ModelGateway } from "./gateway";
 import { requirePermission } from "./organizations";
 import {
   type AccountKeys,
@@ -435,7 +437,7 @@ function sourcesOf(ctx: UsageContext, viewer: string, keys: Iterable<string>, us
     const twin = seat ? bySeat.get(seat) : undefined;
     if (twin) {
       twin.keys.add(key);
-      twin.agents.push(...agents);
+      twin.agents.push(...agents.filter((a) => !twin.agents.includes(a)));
       // One plan's windows: the newest any of its logins read.
       const newer =
         found?.usage && (!twin.found?.usage || Date.parse(found.usage.at) > Date.parse(twin.found.usage.at));
@@ -518,11 +520,12 @@ function planOutlook(ctx: UsageContext, s: Source, hourly: UsageRow[], now: numb
   );
 }
 
-/** The API's month: the agents on it (or that spent on it this month) against the sum of their budgets. */
+/** The API's month: the agents on it (`onApi`, or that spent on it this month) against the sum of their budgets. */
 async function apiOutlook(
   db: Database,
   orgId: string,
   ctx: UsageContext,
+  onApi: readonly string[],
   money: boolean,
   monthRows: () => Promise<UsageRow[]>,
   now: Date,
@@ -530,7 +533,7 @@ async function apiOutlook(
   const budgets = await agentBudgetsThisMonth(db, orgId, now);
   const on = [...budgets].filter(([id, b]) => {
     const a = ctx.agents.get(id);
-    return a && !a.archived && (a.brain === "model" || b.spentNanoUsd > 0);
+    return a && !a.archived && (onApi.includes(id) || b.spentNanoUsd > 0);
   });
   const budget = on.reduce((s, [, b]) => s + b.budgetNanoUsd, 0);
   if (on.length === 0 || budget <= 0) return null;
@@ -583,6 +586,30 @@ function answerOf(plans: (UsageOutlook | null)[], api: UsageOutlook | null): Usa
   return known.sort((a, b) => b.ends - a.ends)[0] ?? api;
 }
 
+/** The accounts people's own AI for the team's right hand is on (`right_hand_brains`), each with the right hand. */
+async function ownAiOf(db: Database, orgId: string): Promise<{ key: string; agentId: string }[]> {
+  const { agents, machineAccounts, rightHandBrains } = schema;
+  const rows = await db
+    .select({
+      agentId: agents.id,
+      brain: rightHandBrains.brain,
+      // An account says its own computer; without one it is the computer's own sign-in.
+      machineId: sql<string>`coalesce(${machineAccounts.machineId}, ${rightHandBrains.machineId})`,
+      accountId: rightHandBrains.brainAccountId,
+    })
+    .from(rightHandBrains)
+    .innerJoin(
+      agents,
+      and(eq(agents.orgId, rightHandBrains.orgId), isNotNull(agents.builtin), isNull(agents.archivedAt)),
+    )
+    .leftJoin(
+      machineAccounts,
+      and(eq(machineAccounts.orgId, rightHandBrains.orgId), eq(machineAccounts.id, rightHandBrains.brainAccountId)),
+    )
+    .where(eq(rightHandBrains.orgId, orgId));
+  return rows.map((r) => ({ key: sourceKeyOf(r.machineId, r.brain, r.accountId), agentId: r.agentId }));
+}
+
 /**
  * Who makes a model, for its logo: the catalog's provider, else the maker a plan's list names (a plan row's provider
  * is the account's kind: MiniMax M3 on OpenCode Go through Claude Code says `claude`), else that kind.
@@ -597,6 +624,8 @@ export async function orgUsageOverview(
   now = new Date(),
   /** One source's key (`UsageOverviewSource.key`, or any login of its seat) to narrow the view to; null: every one. */
   account: string | null = null,
+  /** Says which agents on the API have a key to call it with; absent: they all do. */
+  gateway?: Pick<ModelGateway, "hasModelCredential">,
 ): Promise<UsageOverview> {
   await requirePermission(db, userId, orgId, "read");
   const { span, last, before } = overviewSpan(period, now);
@@ -611,7 +640,7 @@ export async function orgUsageOverview(
       sql`${usageRecords.provider} <> ${WEB_USAGE_PROVIDER}`,
       ...(only ? [only] : []),
     );
-  const [ctx, money, rows, answered] = await Promise.all([
+  const [ctx, money, rows, answered, ownAi] = await Promise.all([
     loadUsageContext(db, orgId),
     canViewCost(db, userId, orgId),
     readUsageRows(db, orgId, new Date(span.from), { until: new Date(span.until) }),
@@ -621,30 +650,44 @@ export async function orgUsageOverview(
       .from(usageRecords)
       .where(counted(span))
       .groupBy(ROW_KEY),
+    ownAiOf(db, orgId),
   ]);
 
-  // The accounts the agents think with now, and the agents on the API.
+  // The accounts the agents think with now, and the agents on the API. With no key to call it, an agent on the API is
+  // one that waits for an AI: it uses none yet.
   const inUse = new Map<string, string[]>();
-  const onApi: string[] = [];
+  let onApi: string[] = [];
   for (const [id, a] of ctx.agents) {
     if (a.archived) continue;
     const key = currentAccountKey(ctx, id);
     if (key) inUse.set(key, [...(inUse.get(key) ?? []), id]);
     else if (a.brain === "model") onApi.push(id);
   }
+  if (gateway && onApi.length > 0) {
+    const ai = await agentAiStates({ db, gateway }, orgId, onApi);
+    onApi = onApi.filter((id) => ai.get(id)?.state !== "no_ai");
+  }
+  // Who uses each account: the team's right hand too, on the plan of each person whose own AI thinks for it (ADR 0137
+  // §11), as the account's page counts it. That is one person's conversation, so it never makes the account the answer.
+  const using = new Map(inUse);
+  for (const { key, agentId } of ownAi) {
+    const there = using.get(key) ?? [];
+    if (!there.includes(agentId)) using.set(key, [...there, agentId]);
+  }
   // Every account the workspace has, as Uso's list by account has them: the ones no agent thinks with now too (their
   // limits still count for whoever moves an agent onto them), and those that thought in this period.
   const idle = new Set<string>();
   for (const { row } of ctx.accounts.values()) idle.add(sourceKeyOf(row.machineId, row.kind, row.id));
   for (const r of rows) if (r.machineId && r.plan) idle.add(r.key);
-  for (const key of inUse.keys()) idle.delete(key);
-  const usages = [...inUse.keys(), ...idle].map((k) => usageAccountOf(ctx, k, userId)?.usage ?? null);
+  for (const key of using.keys()) idle.delete(key);
+  const usages = [...using.keys(), ...idle].map((k) => usageAccountOf(ctx, k, userId)?.usage ?? null);
   const hourly = await hourlyPlanRows(db, orgId, usages, now);
   const month = overviewSpan("month", now).span;
   const spent = await apiOutlook(
     db,
     orgId,
     ctx,
+    onApi,
     money,
     async () =>
       period === "month"
@@ -654,8 +697,8 @@ export async function orgUsageOverview(
   );
 
   // Where the tokens go: every account and the API, one seat's logins as one.
-  const using = new Map([...inUse, ...(onApi.length > 0 ? [[API_USAGE_KEY, onApi] as const] : [])]);
-  const sourceKeys = new Set([...inUse.keys(), ...idle, ...rows.map((r) => r.key)]);
+  const sourceKeys = new Set([...using.keys(), ...idle, ...rows.map((r) => r.key)]);
+  if (onApi.length > 0) using.set(API_USAGE_KEY, onApi);
   if (onApi.length > 0 || spent) sourceKeys.add(API_USAGE_KEY);
   const sources = sourcesOf(ctx, userId, sourceKeys, using);
   const sourceOf = new Map(sources.flatMap((s) => [...s.keys].map((k) => [k, s] as const)));
@@ -743,7 +786,7 @@ export async function orgUsageOverview(
   // The answer: among the accounts agents think with now and the API; for one account, its own.
   const answer = answerOf(
     sources
-      .filter((s) => s.agents.length > 0 && s.key !== API_USAGE_KEY)
+      .filter((s) => [...s.keys].some((key) => inUse.has(key)))
       .map((s) => planOutlook(ctx, s, hourly, now.getTime())),
     api,
   );
@@ -766,10 +809,10 @@ export async function orgUsageOverview(
   const accounts =
     account !== null
       ? []
-      : [...inUse.keys(), ...idle]
+      : [...using.keys(), ...idle]
           .flatMap((key) => {
             const found = usageAccountOf(ctx, key, userId);
-            return found ? [{ account: found.info, usage: found.usage, agents: named(inUse.get(key) ?? []) }] : [];
+            return found ? [{ account: found.info, usage: found.usage, agents: named(using.get(key) ?? []) }] : [];
           })
           .filter((a) => !answered_?.keys.has(a.account.key))
           .sort(

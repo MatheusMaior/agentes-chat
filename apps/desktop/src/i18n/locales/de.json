@@ -441,10 +441,10 @@
       "warn": "braucht deine Aufmerksamkeit"
     },
     "fail": {
+      "computer": "Dieser {{device}} konnte keine Verbindung zu agentes.chat herstellen.",
       "start": "agentes.chat ist auf diesem {{device}} nicht gestartet.",
       "database": "Die Datenbank wurde nicht vorbereitet.",
-      "account": "Dein Konto wurde nicht erstellt.",
-      "computer": "Dieser {{device}} konnte keine Verbindung zu agentes.chat herstellen."
+      "account": "Dein Konto wurde nicht erstellt."
     },
     "reason": {
       "https": "HTTPS ist in deinem Tailscale-Netzwerk aus",
@@ -460,6 +460,9 @@
     "operatorRun": "Gib diese Erlaubnis einmalig im Terminal:",
     "turnOn": "Einschalten",
     "copyDetails": "Details kopieren",
+    "foreign": "{{folder}} enthält eine Datenbank, die eine andere App angelegt hat. agentes.chat lässt sie, wie sie ist.",
+    "newDatabase": "Mit einer neuen Datenbank beginnen",
+    "help": "Brauchst du Hilfe? <report>Sende einen Bericht</report> oder <issues>frag auf GitHub</issues>.",
     "slow": "Dauert etwas länger als erwartet",
     "notifyFailed": "Die Einrichtung von agentes.chat auf diesem {{device}} wurde nicht abgeschlossen",
     "notifyFailedBody": "Öffne agentes.chat, um zu sehen, was passiert ist.",
@@ -624,6 +627,7 @@
     "linkBody": "Wenn du das nicht angefragt hast, wähle Nicht jetzt.",
     "waiting": "Warte, bis {{by}} ihn hereinlässt…",
     "done": "Mit {{org}} verbunden",
+    "already": "Dieser {{device}} ist bereits mit {{org}} verbunden",
     "doneLead": "Die Agenten können jetzt auf diesem {{device}} arbeiten.",
     "share": "Den ganzen Workspace nutzen lassen",
     "internet": "Agenten nutzen die Internetverbindung dieses Computers",
@@ -648,7 +652,9 @@
     "ready": {
       "title": "Diesen {{device}} für die Agenten von {{org}} vorbereiten?",
       "browser": "Der eigene Browser der Agenten",
-      "browserDesc": "Ohne deine Anmeldungen und Passwörter.",
+      "browserDesc": "Ohne deine Anmeldungen und Passwörter. Verbinde dein eigenes Chrome unter Geräte, damit sie es nutzen, wenn du darum bittest.",
+      "apps": "Deine Apps, wenn kein Browser weiterkommt",
+      "appsDesc": "Agenten bedienen sie über die Bedienungshilfen des Systems, nie mit deiner Maus oder Tastatur.",
       "code": "Befehle und Programmiertools",
       "codeOne": "{{tool}} ist schon da. Sie laufen als dein Benutzer.",
       "codeTwo": "{{a}} und {{b}} sind schon da. Sie laufen als dein Benutzer.",
@@ -661,11 +667,12 @@
       "allow": "Vorbereiten"
     },
     "prepare": {
-      "title": "macOS fragt drei Dinge, nur einmal",
+      "title": "macOS fragt vier Dinge, nur einmal",
       "notifications": "Mitteilungen",
       "notificationsDesc": "Wenn ein Agent dich braucht.",
       "screenDesc": "Damit Agenten sehen, was sie auf dem Bildschirm tun.",
       "diskDesc": "Um die Ordner, die du erlaubst, zu öffnen, ohne dass macOS noch einmal fragt.",
+      "accessibilityDesc": "Damit Agenten deine Apps ohne deine Maus oder Tastatur bedienen können.",
       "waitList": "Schalte in den Systemeinstellungen, die sich geöffnet haben, agentes.chat in der Liste ein.",
       "waitNotifications": "Erlaube in den Systemeinstellungen, die sich geöffnet haben, Mitteilungen für agentes.chat.",
       "later": "Später erledigen"
@@ -679,6 +686,7 @@
     "screenAgain": "macOS fragt etwa einmal im Monat erneut. Wähle Erlauben.",
     "disk": "Festplattenvollzugriff",
     "diskDesc": "Lässt die Agenten deine Dateien öffnen, ohne dass macOS für jeden Ordner fragt.",
+    "accessibility": "Bedienungshilfen",
     "notifications": "Mitteilungen",
     "notificationsDesc": "Sagt dir, wann Agenten dich brauchen und wann etwas auf diesem {{device}} nicht mehr funktioniert.",
     "diskHow": "Schalte in den Einstellungen agentes.chat in der Liste ein oder füge es mit + hinzu.",
@@ -723,6 +731,20 @@
         "body": "Starte agentes.chat hier neu, damit er für dein Handy und dein Team wach bleibt."
       }
     }
+  },
+  "programs": {
+    "title": "Was möchtest du für deine Agenten installieren?",
+    "lead": "Du kannst die Programme auch später unter Ordner und Werkzeuge installieren.",
+    "tools": "Entwicklungswerkzeuge",
+    "desktop": "Virtueller Desktop für Agenten",
+    "install": "Installieren und weiter",
+    "installed": "{{name}} wurde installiert.",
+    "permission": "Das System fragt dich eventuell nach der Erlaubnis zur Installation mit {{manager}}.",
+    "manual": "Installiere das Programm über dein System.",
+    "checkFailed": "Die Programme auf diesem {{device}} konnten nicht überprüft werden.",
+    "failed": "Noch nicht verfügbar. Versuche es erneut oder installiere das Programm später.",
+    "wait": "Wenn du jetzt fortfährst, wird nur die laufende Installation abgeschlossen.",
+    "leave": "Ohne Warten fortfahren"
   },
   "tools": {
     "accessHelp": "Mit den Schaltern legst du fest, was Agenten nutzen dürfen. Eine Installation ändert keine Berechtigungen.",
@@ -1275,20 +1297,10 @@
     "requests": "Zugriffsanfragen",
     "bringAllToFront": "Alle nach vorne bringen",
     "help": "Hilfe",
+    "contactUs": "Kontakt aufnehmen",
+    "helpCenter": "Hilfe-Center",
+    "sendFeedback": "Feedback senden",
+    "whatsNew": "Neuigkeiten",
     "downloaded": "Download abgeschlossen"
-  },
-  "programs": {
-    "title": "Was möchtest du für deine Agenten installieren?",
-    "lead": "Du kannst die Programme auch später unter Ordner und Werkzeuge installieren.",
-    "tools": "Entwicklungswerkzeuge",
-    "desktop": "Virtueller Desktop für Agenten",
-    "install": "Installieren und weiter",
-    "permission": "Das System fragt dich eventuell nach der Erlaubnis zur Installation mit {{manager}}.",
-    "manual": "Installiere das Programm über dein System.",
-    "checkFailed": "Die Programme auf diesem {{device}} konnten nicht überprüft werden.",
-    "failed": "Noch nicht verfügbar. Versuche es erneut oder installiere das Programm später.",
-    "wait": "Wenn du jetzt fortfährst, wird nur die laufende Installation abgeschlossen.",
-    "leave": "Ohne Warten fortfahren",
-    "installed": "{{name}} wurde installiert."
   }
 }

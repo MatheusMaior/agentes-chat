@@ -890,6 +890,7 @@ async function chooseComputer(
         ui.note(
           "This setup will skip the agents' programs. To use this machine later, run the setup here with --computer yes.",
         );
+      if (next.plan.state !== "on" && !c.questions) ui.note(NO_COMPUTER_AI);
       return next.plan;
     }
     const mac = !("problem" in c.offer) && c.offer.mac;
@@ -914,10 +915,15 @@ async function chooseComputer(
               ? ["Agents need a computer to work on: a browser and a folder each. This Mac can be it."]
               : simple
                 ? [...SIMPLE_MODE_WHY, ...why]
-                : [
-                    "Agents need a computer to work on: their own screen, a browser and a folder each. This machine can be it. Each agent gets a user of its own here, with about 0.2 GB of memory for its screen (0.6 GB more while its browser is open).",
-                    ...why,
-                  ],
+                : !("problem" in c.offer) && c.offer.lite
+                  ? [
+                      "Agents need a computer to work on: a folder each, and the programs AI plans sign in with. This machine can be it, each agent a user of its own.",
+                      ...why,
+                    ]
+                  : [
+                      "Agents need a computer to work on: their own screen, a browser and a folder each. This machine can be it. Each agent gets a user of its own here, with about 0.2 GB of memory for its screen (0.6 GB more while its browser is open).",
+                      ...why,
+                    ],
           ),
       );
     } else {
@@ -931,6 +937,10 @@ async function chooseComputer(
 }
 
 type OnComputer = Extract<ComputerPlan, { state: "on" }>;
+
+/** Said when this machine isn't the agents' computer: what that leaves out, and what works without one. */
+const NO_COMPUTER_AI =
+  "AI plans (Claude, ChatGPT, OpenCode Go) sign in on the agents' computer. Until one is connected in Settings › Devices, agents think with an API key.";
 const programName = (check: RequirementCheck) => check.label.split(" (")[0];
 
 /** Look again after installation. A file root alone can run doesn't count for the agents' users. */
@@ -938,6 +948,7 @@ function requirementsHere(computer: OnComputer, needsBun = false) {
   return checkRequirements({
     mac: computer.mac,
     simple: computer.simple,
+    lite: computer.lite,
     commands: computer.commands,
     needsBun,
     arch: process.arch,

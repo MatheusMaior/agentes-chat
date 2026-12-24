@@ -447,7 +447,12 @@ function AgentsTable({ agents, groups }: { agents: TeamAgent[]; groups: AgentGro
       </Card>
       {dialog && <GroupNameDialog purpose={dialog} onClose={() => setDialog(null)} />}
       {rowOpen?.kind === "ai" && (
-        <AgentsAiDialog picked={[rowOpen.agent]} names={rowOpen.agent.name} onClose={() => setRowOpen(null)} />
+        <AgentsAiDialog
+          picked={[rowOpen.agent]}
+          names={rowOpen.agent.name}
+          onClose={() => setRowOpen(null)}
+          onReopen={() => setRowOpen(rowOpen)}
+        />
       )}
       {rowOpen?.kind === "owner" && (
         <OwnerDialog picked={[rowOpen.agent]} names={rowOpen.agent.name} onClose={() => setRowOpen(null)} />

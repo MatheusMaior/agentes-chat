@@ -2,6 +2,7 @@ export * from "./access";
 export * from "./cost";
 export * from "./events";
 export * from "./pin";
+export * from "./press";
 export * from "./proposals";
 export * from "./refresh";
 export * from "./service";

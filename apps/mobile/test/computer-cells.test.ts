@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { COMPUTER_KINDS, COMPUTER_STATES } from "@agenteschat/ui/computer/portrait";
+import { COMPUTER_SHAPES, COMPUTER_STATES } from "@agenteschat/ui/computer/portrait";
 import { CellRecorder, cellsToSvg, portraitFrame } from "../src/computer/cells";
 
 describe("computer portraits on the phone (cells for Skia)", () => {
   test("every kind and state comes out as cell runs inside the 48 grid", () => {
-    for (const kind of COMPUTER_KINDS)
+    for (const kind of COMPUTER_SHAPES)
       for (const state of COMPUTER_STATES) {
         const runs = portraitFrame(kind, state, false, 1.2);
         const cells = runs.reduce((n, r) => n + r.cells.length / 2, 0);

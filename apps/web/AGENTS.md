@@ -3,7 +3,7 @@
 Build screens from the kit (`packages/ui/AGENTS.md`). Each rule names its check. A counter is `test/ratchets/<name>.json`,
 a count per file (`test/ratchet.ts`): CI fails when a file's count rises above the committed one. `UPDATE_RATCHETS=1 bun
 test <its test>` writes today's counts, higher or lower, so a raised count shows only in the JSON's diff: lower a count
-after a fix, never raise one. A UI counter (`scripts/ui-counters.ts`, the step "UI counters" of CI's `check` job) has
+after a fix, never raise one. A UI counter (`scripts/ui-counters.ts`, the step "UI counters" of CI's `static` job) has
 no committed number: a pull request fails when it raises a counter's total over the commit it sits on, and the step names
 the new lines; moving code between files passes, and a commit line `ui-counters-accept: <counter id>` lets a
 deliberate rise (a revert) through. `bun scripts/ui-counters.ts --base "$(git merge-base HEAD origin/main)"` runs it here.
@@ -41,11 +41,9 @@ deliberate rise (a revert) through. `bun scripts/ui-counters.ts --base "$(git me
 - No semicolon, no em dash, no label ending in "…". [`packages/i18n/test/plain-marks.test.ts`, `no-ellipsis-labels.test.ts`]
 - A new screen, dialog, menu or state gets a story in `stories/<area>/<Screen>.stories.tsx` (title
   `Web/<Area>/<Screen>`): `screen()` in `stories/app.tsx` mounts the real router on the tests' fake server, and `covers`
-  names the route and the files whose dialogs and menus the story opens. Look at its picture before calling it done.
-  How: `tools/catalog/README.md`. A pull request is pictured only with the label `pictures`
-  (`gh pr edit <number> --add-label pictures`). [CI's check job fails on a story that no longer compiles or is missing
-  from the catalog; with the label, a Screenshots check fails on a story this pull request broke, and a changed picture
-  is listed in its summary and blocks nothing]
+  names the route and the files whose dialogs and menus the story opens. Look at it in the catalog before calling it done.
+  How: `tools/catalog/README.md`. [CI's `catalog` job fails on a story that no longer compiles or is missing from the
+  catalog; that a story still renders what its name says is checked by nothing]
 - Change the phone twin (`apps/mobile/src/features`) too, or say why with a `Phone:` line. [advisory]
 
 `bun scripts/ui-check.ts <files>` prints what a change adds against these rules. To run it after each edit, put this in

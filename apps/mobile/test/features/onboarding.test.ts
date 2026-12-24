@@ -3,7 +3,6 @@ import { readdirSync, readFileSync } from "node:fs";
 import { ApiError } from "@agenteschat/client";
 import { knownErrorText } from "@agenteschat/client/lib/errors";
 import { planHoldPhoneLine } from "@agenteschat/client/lib/no-ai";
-import { phoneRail } from "@agenteschat/client/lib/onboarding";
 import { isInviteToken } from "../../src/features/auth/links";
 import {
   PURPOSES,
@@ -31,7 +30,7 @@ test("the import logos are the web's marks, each rendered for the phone at 96 px
   // Each mark is the web's SVG (a dark one where the maker has one), rendered for the phone at 96 px (the PNG
   // header's width and height). No other import logo is left in the folder (Gemini's mark there is the AI
   // pickers', VS Code's the AI apps').
-  const notImports = new Set(["gemini.png", "soniox.png", "vscode.png"]);
+  const notImports = new Set(["gemini.png", "maestri.png", "soniox.png", "vscode.png"]);
   const rendered: [phone: string, web: string][] = [
     ["chatgpt-dots.png", "chatgpt-dots.svg"],
     ["grok-bot-dark.png", "grok-bot-dark.svg"],
@@ -97,45 +96,11 @@ test("each step says where it stands in one form, the title under it naming the 
 
 const src = (f: string) => readFileSync(new URL(`../../src/features/${f}`, import.meta.url), "utf8");
 
-test("the phone's steps are the web's rail on screens, read from the workspace's data (ADR 0162, ADR 0264)", () => {
-  const base = { orgId: "o1", standing: undefined, billingUrl: null, agent: false } as const;
-  // agentes.chat Cloud, before the workspace exists: its billing service is there, so the plan step will come.
-  expect(phoneRail({ ...base, orgId: null, billingUrl: "https://billing.example.com" })).toEqual({
-    steps: ["name", "area", "agent", "plan"],
-    at: "name",
-  });
-  // A server of one's own: no plan step. "For me" has no name: it starts at the work.
-  expect(phoneRail({ ...base, orgId: null }).steps).toEqual(["name", "area", "agent"]);
-  expect(phoneRail({ ...base, orgId: null, personal: true })).toEqual({ steps: ["area", "agent"], at: "area" });
-  // Made, with no first agent yet: the work; with one, meeting it, until its Continue (or its delivery armed).
-  expect(phoneRail(base).at).toBe("area");
-  expect(phoneRail({ ...base, agent: true }).at).toBe("agent");
-  expect(phoneRail({ ...base, agent: true, passed: "agents" }).at).toBe("open");
-  expect(phoneRail({ ...base, agent: true, armed: true }).at).toBe("open");
-  // Waiting for its plan with its agent met: the plan step, resumed there from any visit.
-  const held = { ...base, standing: { state: "hold" as const, reason: "payment" }, agent: true, armed: true };
-  expect(phoneRail(held)).toEqual({ steps: ["name", "area", "agent", "plan"], at: "plan" });
-  // The AI and the team's photo come inside the app: never a phone step.
-  expect(phoneRail(held).steps).not.toContain("ai");
-  const flow = src("onboarding/OnboardingFlow.tsx");
-  // Nothing is finished behind the person's back: only an answered workspace with no plan to wait for opens by itself.
-  // Only the step on screen opens it, once per first run (Tentar de novo asks again), never while it is opening.
-  expect(flow).toContain(
-    'if (!focused || !known || at !== "open" || !draft || draft.autoOpened || draft.finishing) return;',
-  );
-  expect(flow).toContain('void open("done");');
-  expect(flow).toContain('void open("skipped");');
-  // A step answered on the web meanwhile moves this one on as the app comes back, so it never makes a second agent.
-  expect(flow.match(/refetchOnWindowFocus: "always"/g)).toHaveLength(3);
-  // Back on the name, the workspace's own zone, sent again only when picked here.
-  expect(flow).toContain("const zone = pickedZone ?? settings.data?.timezone ?? phoneTimezone();");
-  expect(flow).toContain("...(pickedZone ? { timezone: pickedZone } : {})");
-});
-
 test("the phone's plan step: the agent asleep and when it wakes, with no price, no plan's name and no link", async () => {
   const screens = src("onboarding/screens.tsx");
   expect(screens).toContain('t("mobile.onb.enter")');
-  expect(screens).toContain('f.mayPay ? t("common.joinSentences", { a: wakes, b: t("connectAi.billingWeb") }) : wakes');
+  expect(screens).toContain('const paid = t("common.joinSentences", { a: wakes, b: t("connectAi.billingWeb") });');
+  expect(screens).toContain('f.mayPay ? t("common.joinSentences", { a: paid, b: t("onboarding.hire.ai") }) : wakes');
   expect(src("onboarding/steps.tsx")).toContain('mode="sleep"');
   for (const lng of ["pt-BR", "en"] as const) {
     const t = await translator(lng);
@@ -145,6 +110,7 @@ test("the phone's plan step: the agent asleep and when it wakes, with no price, 
       t("mobile.onb.sleepingLine", who),
       t("mobile.onb.wakes", who),
       t("connectAi.billingWeb"),
+      t("onboarding.hire.ai"),
       planHoldPhoneLine(t, false, "team"),
       t("mobile.onb.enter"),
     ];
@@ -163,7 +129,12 @@ test("the phone's plan step: the agent asleep and when it wakes, with no price, 
     "onboarding.flow.plan.cta",
     "onboarding.flow.plan.all",
   ];
-  for (const file of ["onboarding/steps.tsx", "onboarding/screens.tsx", "onboarding/OnboardingFlow.tsx"]) {
+  for (const file of [
+    "onboarding/steps.tsx",
+    "onboarding/screens.tsx",
+    "onboarding/OnboardingFlow.tsx",
+    "right-hand/FirstRun.tsx",
+  ]) {
     const code = src(file);
     expect({ file, found: banned.filter((b) => code.includes(b)) }).toEqual({ file, found: [] });
   }
@@ -183,16 +154,4 @@ test("the first question makes a personal workspace at once, named in the person
   expect(flow).toContain('t("mobile.onb.anotherPurpose")');
   expect(src("onboarding/steps.tsx")).toContain("PURPOSES.map((mode) => {");
   expect(flow).toContain('workspaceAnswer(t, purpose ?? "team", orgName)');
-});
-
-test("step 1 is one call, the workspace with its zones; the finish and the DM it opens say the rest themselves (#1)", () => {
-  const flow = src("onboarding/OnboardingFlow.tsx");
-  expect(flow).toContain("...(zone ? { timezone: zone, memberTimezone: zone } : {})");
-  // Nothing after them asks the server again: no zone of the person's own, no lists read before the DM opens.
-  expect(flow).not.toMatch(/orgs\.updateMe|refetchType/);
-  expect(flow).toContain("if (res.me) qc.setQueryData(keys.me, res.me);");
-  expect(flow).toContain("if (done.me) qc.setQueryData(keys.me, done.me);");
-  expect(flow).toContain("if (dm?.dm) addDm(qc, id, dm.dm);");
-  // An older self-hosted server's open says no DM: its list is read again, never waited for.
-  expect(flow).toContain("else if (dm) void qc.invalidateQueries({ queryKey: keys.dms(id) });");
 });

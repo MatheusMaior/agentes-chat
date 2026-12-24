@@ -371,9 +371,10 @@ html:not([data-pointer]) .pins-pop__item:has(> .thread-pop__row:focus-visible) {
   }
 }
 .thread-head__bar {
+  --thread-head-gap: var(--space-3);
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--thread-head-gap);
   min-width: 0;
   min-height: 28px;
 }
@@ -381,9 +382,9 @@ html:not([data-pointer]) .pins-pop__item:has(> .thread-pop__row:focus-visible) {
 .thread-head__bar > .thread-head__who {
   align-self: center;
 }
-/* Its ⋯, full screen and × stand 8 apart, as every header's glyphs: the bar's own gap is wider from the words. */
+/* Keep actions 8 apart even when the space around the title changes on a phone. */
 .thread-head__bar > .ac-btn + .ac-btn {
-  margin-inline-start: calc(var(--space-2) - var(--space-3));
+  margin-inline-start: calc(var(--space-2) - var(--thread-head-gap));
 }
 /* Where it lives takes the bar's room, pushing the glyphs to its end. */
 .thread-head__place {

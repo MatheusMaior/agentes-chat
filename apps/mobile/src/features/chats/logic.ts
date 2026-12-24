@@ -25,6 +25,8 @@ import { previewOf } from "../shared/logic";
 
 export interface LastLine {
   author: ThreadActor | null;
+  /** A DM's latest line can come from a thread. */
+  threadId?: string;
   /** The author's name as the server sent it (channels), else looked up from `author`. */
   name?: string | null;
   text: string;
@@ -192,6 +194,7 @@ export function buildConversations(input: {
         ? {
             author: d.lastMessage.authorType === "agent" ? { type: "agent", id: d.with.id } : null,
             text: previewOf(d.lastMessage.body),
+            ...(d.lastMessage.threadId && { threadId: d.lastMessage.threadId }),
             ...(d.lastMessage.meta ? { meta: d.lastMessage.meta } : {}),
             ...(d.lastMessage.mediaKind ? { mediaKind: d.lastMessage.mediaKind } : {}),
           }
@@ -266,10 +269,13 @@ export function rowPlace(
 export const rowName = (r: ConversationRow) =>
   r.kind === "channel" ? r.name : r.kind === "dm" ? r.with.name : r.title;
 
-/** A channel's or DM's number: mentions of me in a channel (red, as on the web, even while muted), else its unread. */
+/**
+ * A conversation's number, as the web's: red for what is for me (a DM's unread; in a channel, mentions of me and replies
+ * in threads I follow, even while muted). A channel's other unread has no number: the row's bold says it.
+ */
 export function rowBadge(r: ConversationRow): { count: number; mention: boolean } {
-  const mentions = r.kind === "channel" ? r.mentions : 0;
-  return mentions > 0 ? { count: mentions, mention: true } : { count: r.unread, mention: false };
+  if (r.kind === "channel") return { count: r.mentions, mention: r.mentions > 0 };
+  return { count: r.unread, mention: r.kind === "dm" && r.unread > 0 };
 }
 
 /** The "Não lidas" count: conversations with something unread. */
@@ -686,13 +692,14 @@ export function sectorSections(
   return parts.filter((s) => s.rows.length > 0);
 }
 
+/** The row shows an unread mark: something new, or a mention of me in a channel (muted too). */
+export const hasUnreadMark = (r: ConversationRow) => r.unread > 0 || (r.kind === "channel" && r.mentions > 0);
+
 /**
  * Closed, a section stays one line but keeps in sight what calls on the person (ADR 0260): its unread channels, an
  * agent at work or that wrote to them.
  */
-export const keptWhenClosed = (r: ConversationRow) =>
-  r.unread > 0 || (r.kind === "channel" && r.mentions > 0) || (r.kind === "dm" && r.working === true);
+export const keptWhenClosed = (r: ConversationRow) => hasUnreadMark(r) || (r.kind === "dm" && r.working === true);
 
-/** A closed section's one count: the unread across its conversations (a channel's mentions while muted). */
-export const closedUnread = (rows: readonly ConversationRow[]) =>
-  rows.reduce((n, r) => n + (r.unread > 0 ? r.unread : r.kind === "channel" ? r.mentions : 0), 0);
+/** A closed section's one count: its rows' numbers added up (`rowBadge`). */
+export const closedUnread = (rows: readonly ConversationRow[]) => rows.reduce((n, r) => n + rowBadge(r).count, 0);

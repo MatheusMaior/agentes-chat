@@ -1,10 +1,10 @@
-import { and, type Database, desc, eq, gte, lte, schema } from "@agenteschat/db";
+import { and, type Database, desc, eq, gte, lte, schema, sql } from "@agenteschat/db";
 import { ValidationError } from "../errors";
 import { percentile } from "../format";
 import { budgetPeriodOf } from "../usage";
 import { CAPTCHA_MONTHLY_ALLOWANCE_NANO_USD } from "./captcha-policy";
 
-const { captchaAttempts, captchaBudgetMonths } = schema;
+const { captchaAttempts, captchaBudgetMonths, captchaOutcomeDays } = schema;
 export const CAPTCHA_ANALYTICS_GROUPS_MAX = 100;
 export const CAPTCHA_ANALYTICS_MAX_DAYS = 366;
 
@@ -78,6 +78,7 @@ export async function captchaUsageAnalytics(db: Database, query: CaptchaUsageQue
       origin: captchaAttempts.origin,
       provider: captchaAttempts.provider,
       state: captchaAttempts.state,
+      errorClass: captchaAttempts.errorClass,
       actualNanoUsd: captchaAttempts.actualNanoUsd,
       createdAt: captchaAttempts.createdAt,
       completedAt: captchaAttempts.completedAt,
@@ -111,6 +112,36 @@ export async function captchaUsageAnalytics(db: Database, query: CaptchaUsageQue
       return { ...identity, ...totals(groupRows) };
     })
     .sort((a, b) => b.attempts - a.attempts || b.spendNanoUsd - a.spendNanoUsd);
+  // Why attempts ended (`state` and its `errorClass`), and why `browser_solve` ended before one existed. The latter has
+  // no site or provider: those filters leave it out.
+  const ends = new Map<string, { state: string; reason: string | null; count: number }>();
+  for (const row of rows) {
+    const key = `${row.state}:${row.errorClass ?? ""}`;
+    const end = ends.get(key) ?? { state: row.state, reason: row.errorClass, count: 0 };
+    end.count++;
+    ends.set(key, end);
+  }
+  const beforeAttempt =
+    query.site || query.provider
+      ? []
+      : await db
+          .select({
+            reason: captchaOutcomeDays.reason,
+            kind: captchaOutcomeDays.kind,
+            count: sql<number>`sum(${captchaOutcomeDays.count})::int`,
+          })
+          .from(captchaOutcomeDays)
+          .where(
+            and(
+              gte(captchaOutcomeDays.day, query.from),
+              lte(captchaOutcomeDays.day, query.to),
+              ...(query.orgId ? [eq(captchaOutcomeDays.orgId, query.orgId)] : []),
+              ...(query.agentId ? [eq(captchaOutcomeDays.agentId, query.agentId)] : []),
+            ),
+          )
+          .groupBy(captchaOutcomeDays.reason, captchaOutcomeDays.kind)
+          .orderBy(desc(sql`sum(${captchaOutcomeDays.count})`))
+          .limit(CAPTCHA_ANALYTICS_GROUPS_MAX);
   const [month] = await db
     .select({ spentNanoUsd: captchaBudgetMonths.spentNanoUsd })
     .from(captchaBudgetMonths)
@@ -127,5 +158,9 @@ export async function captchaUsageAnalytics(db: Database, query: CaptchaUsageQue
     days: [...days.entries()].map(([day, dayRows]) => ({ day, ...totals(dayRows) })),
     groups: groups.slice(0, CAPTCHA_ANALYTICS_GROUPS_MAX),
     groupsMore: groups.length > CAPTCHA_ANALYTICS_GROUPS_MAX,
+    outcomes: {
+      attempts: [...ends.values()].sort((a, b) => b.count - a.count).slice(0, CAPTCHA_ANALYTICS_GROUPS_MAX),
+      beforeAttempt: beforeAttempt.map((row) => ({ reason: row.reason, kind: row.kind || null, count: row.count })),
+    },
   };
 }

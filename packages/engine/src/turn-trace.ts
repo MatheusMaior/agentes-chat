@@ -71,8 +71,14 @@ export function turnRecorder(brain: string, claimStartedAt: number, now = () => 
         }
       } else if ((event.type === "done" || event.type === "error") && event.timings) runner = event.timings;
     },
-    finish(end: string, also: { model?: string; system?: Record<string, string> } = {}): TurnTrace {
+    /** `partAt`: the block of the turn's system text that holds a character of it (`agentSystemPartAt`). */
+    finish(
+      end: string,
+      also: { model?: string; system?: Record<string, string>; partAt?: (at: number) => string } = {},
+    ): TurnTrace {
       phase(null);
+      if (runner?.warmMismatchAt !== undefined && also.partAt)
+        runner = { ...runner, changed: [also.partAt(runner.warmMismatchAt)] };
       return {
         brain,
         ...(also.model ? { model: also.model } : {}),
@@ -118,11 +124,25 @@ export function slowMarks(
     const r = t.runner;
     if ((t.preTurnMs ?? 0) > b.preTurnMs)
       marks.push({ stage: "pre_turn", ms: t.preTurnMs ?? 0, budgetMs: b.preTurnMs, cause: "checkouts", turn });
-    // The runner's own waits before it handed the turn to its CLI (`sentMs`): ours, never the API's.
-    if (r?.sentMs !== undefined && r.sentMs > b.preTurnMs)
+    // Before the turn's own clock on its computer: room made for it, or its agent's worker coming up.
+    const before = r?.beforeMs ?? r?.roomMs ?? 0;
+    if (before > b.preTurnMs)
       marks.push({
         stage: "pre_turn",
-        ms: r.sentMs,
+        ms: before,
+        budgetMs: b.preTurnMs,
+        cause: (r?.roomMs ?? 0) * 2 > before ? "room" : "worker",
+        turn,
+      });
+    // The runner's own waits before it handed the turn to its CLI (`sentMs`): ours, never the API's. Codex gets it once
+    // its new process is ready, so that start is `init`'s, and only what came after it a wait.
+    const sent = r?.sentMs ?? 0;
+    const init = r?.initMs ?? 0;
+    const waited = sent >= init ? sent - init : sent;
+    if (r && waited > b.preTurnMs)
+      marks.push({
+        stage: "pre_turn",
+        ms: waited,
         budgetMs: b.preTurnMs,
         cause: r.warm ? "runner_wait" : "spawn",
         turn,

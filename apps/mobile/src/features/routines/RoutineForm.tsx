@@ -8,8 +8,6 @@ import {
   useMailFolders,
   useRoutineAction,
   useRoutines,
-  useRuleDescribe,
-  useRuleParse,
 } from "@agenteschat/client";
 import { createsRoutinesFor } from "@agenteschat/client/lib/audience";
 import { FIELD_LIMITS } from "@agenteschat/client/lib/field-limits";
@@ -18,6 +16,7 @@ import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { splitAddresses } from "@agenteschat/client/lib/mail";
 import { routineReachWarnings } from "@agenteschat/client/lib/reach";
 import { isGitHubPrEvent } from "@agenteschat/client/lib/routine-github";
+import { useRoutineSchedule } from "@agenteschat/client/lib/routine-schedule";
 import {
   blankLeft,
   ownWords,
@@ -28,13 +27,14 @@ import { busyOnComputer, eventWebhook, runsPerDay } from "@agenteschat/client/li
 import {
   connectionReader,
   mailboxReader,
+  routineTriggerOptions,
   routineZoneNote,
   timezoneName,
   triggerChoices,
   zoneDisplayName,
 } from "@agenteschat/client/lib/routines";
 import { WEEKDAYS } from "@agenteschat/ui/recurrence";
-import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, Pressable, StyleSheet, TextInput, View } from "react-native";
 import { useOrg } from "@/providers/org";
@@ -47,8 +47,9 @@ import {
   GroupedHeader,
   GroupedList,
   GroupedRow,
+  GroupedTextField,
   type IconName,
-  OPTION_ROW,
+  ROW_TILE,
   Text,
   useToast,
 } from "@/ui";
@@ -68,7 +69,7 @@ import { goBack, successHaptic } from "../shared/parts";
 import { overLimit, TextArea } from "../shared/TextArea";
 import { EventWebhookSetup } from "./EventWebhookSetup";
 import { GitHubFilterFields } from "./GitHubFilterFields";
-import { useFailed, useMyZone, useSay, useTargetLabel } from "./hooks";
+import { useFailed, useMyZone, useSay, useTargetLabel, useWhenText } from "./hooks";
 import {
   draftChanges,
   draftInput,
@@ -94,9 +95,9 @@ import {
   zoneOf,
 } from "./logic";
 import { AgentAccessNote } from "./parts";
+import { RoutineHabitPermission } from "./RoutineScript";
 import {
   COMMON_RULES,
-  fromApiRule,
   HALF_HOURS,
   nextDays,
   nextLabel,
@@ -131,13 +132,8 @@ const zoneLabel = (zone: string, locale: string) =>
   zoneDisplayName(zone, locale) ?? (zone.split("/").pop() ?? zone).replace(/_/g, " ");
 
 /**
- * "Nova rotina" and "Editar rotina" (`?edit=<id>`), a screen pushed over Rotinas with the native bar (back, the
- * title, "Criar" or "Salvar"), the web's form for the phone: a starting point (new only), the agent, where it
- * delivers (a channel, the DM, a Drive document; a routine made in the chat keeps its conversation), what to do, a name, and when: a phrase the server reads ("toda segunda às 9h")
- * shown back as a sentence with the next runs and its time zone (a screen of its own), an event, or an email.
- * Then when it posts and what it may do on its own. Editing saves only what changed. On the settings' form page: a
- * focused field scrolls clear of the keyboard on both systems and the bar over the keyboard walks the fields; leaving
- * after changing anything asks first.
+ * Name, instructions and their settings in one form. An existing routine shows its trigger in one line
+ * until the person asks to adjust it. The native bar saves only what changed and guards a back swipe.
  */
 export function RoutineForm({ editId }: { editId: string | null }) {
   const { t } = useTranslation();
@@ -173,6 +169,7 @@ function Form({ routine }: { routine: Routine | undefined }) {
     s.events?.includes("millionsend.email.received"),
   );
   const targetLabel = useTargetLabel();
+  const whenText = useWhenText();
   const action = useRoutineAction(orgId);
   // The agents this person may make a routine for (`createsRoutinesFor`: they set up its routines, who edits each one
   // and "Create routines" where it reaches, and it answers them, since a routine asks it on its creator's behalf; ADR
@@ -185,9 +182,24 @@ function Form({ routine }: { routine: Routine | undefined }) {
   const editing = Boolean(routine);
   const myZone = useMyZone("America/Sao_Paulo");
   const savedZone = zoneOf(routine);
-  // A routine still read in UTC (made before time zones) starts in my zone, with a hint to keep UTC.
-  const utc = wasUtc(routine);
-  const [d, setD] = useState<RoutineDraft>(() => draftOf(routine, utc ? myZone : savedZone || myZone));
+  // The old UTC conversion is offered only when adjusting the schedule. A rename keeps its time zone.
+  // Folding the fields keeps the draft and its validation, including a phrase the server is still reading.
+  const [timing, setTiming] = useState<"initial" | "open" | "folded">(editing ? "initial" : "open");
+  const adjusting = timing !== "initial";
+  const whenOpen = timing === "open";
+  const utc = adjusting && wasUtc(routine);
+  const [draft, setD] = useState<RoutineDraft>(() => draftOf(routine, savedZone || myZone));
+  const [phrase, setPhrase] = useState(phraseOf(routine));
+  const [phraseTyped, setPhraseTyped] = useState(false);
+  const [rulePicked, setRulePicked] = useState(false);
+  const [writing, setWriting] = useState(false);
+  const schedule = draft.kind === "schedule";
+  const written = phraseTyped ? phrase.trim() : "";
+  const cron =
+    routine?.trigger.type === "schedule" && !routine.trigger.rule && !written && !rulePicked ? routine.trigger : null;
+  const preview = useRoutineSchedule(t, orgId, draft.rule, written, adjusting && schedule && !cron);
+  const d = { ...draft, rule: preview.rule };
+  const once = d.rule.freq === "once";
   // Anything the person changed (the defaults filled in as lists load are not theirs): a back swipe asks first.
   const [touched, setTouched] = useState(false);
   const leave = useUnsavedGuard(touched);
@@ -245,55 +257,23 @@ function Form({ routine }: { routine: Routine | undefined }) {
     if (!d.target && first) setD((x) => ({ ...x, target: first.id }));
   }, [d.target, channels.data]);
 
-  // What the person typed, in any language: the server reads it (never the phone) and it becomes the rule.
-  const [phrase, setPhrase] = useState(phraseOf(routine));
-  const [phraseTyped, setPhraseTyped] = useState(false);
+  // The schedule picker and Save use exactly the rule the server read from the current phrase.
   const typePhrase = (text: string) => {
     setTouched(true);
     setPhrase(text);
     setPhraseTyped(true);
   };
-  const typed = useDeferredValue(phrase.trim());
-  // A pick from the rows (Repetição, Dia, Horário) replaces a kept cron and any phrase, as a phrase read would.
-  const [rulePicked, setRulePicked] = useState(false);
-  // The phrase field: for what the rows don't hold, opened from Repetição's last choice.
-  const [writing, setWriting] = useState(false);
-  const schedule = d.kind === "schedule";
-  const once = d.rule.freq === "once";
-  const parsed = useRuleParse(orgId, typed, schedule && phraseTyped && typed.length > 0, d.rule.timezone);
-  const parsedRule = parsed.data?.ok ? parsed.data.rule : null;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: apply each new parse once
-  useEffect(() => {
-    if (parsedRule && phraseTyped)
-      setD((x) => ({ ...x, rule: { ...fromApiRule(parsedRule, x.rule.start), timezone: x.rule.timezone } }));
-  }, [parsedRule]);
-  const described = useRuleDescribe(orgId, schedule && !once ? toApiRule(d.rule) : null);
-  const info = described.data?.ok ? described.data : null;
-  const upcoming = info?.nextRuns.length
-    ? info.nextRuns.slice(0, 3).map((iso) => runLabel(i18n.language, iso, d.rule.timezone))
-    : upcomingLabels(i18n.language, d.rule);
-  const phraseFailed = phraseTyped && typed.length > 0 && parsed.data?.ok === false;
-  // Still reading the phrase: saving now would keep the rule from before it.
-  const parsing = schedule && phraseTyped && phrase.trim().length > 0 && (phrase.trim() !== typed || parsed.isFetching);
-  // A routine kept as a cron (every N minutes) says so until a phrase replaces it.
-  // A phrase read into a rule replaces it; one typed and erased doesn't (the form's rule is still a placeholder).
-  const ruleTyped = phraseTyped && phrase.trim().length > 0;
-  const cron =
-    routine?.trigger.type === "schedule" && !routine.trigger.rule && !ruleTyped && !rulePicked ? routine.trigger : null;
+  const upcoming =
+    !adjusting || !schedule || !preview.valid || cron
+      ? []
+      : (preview.nextRuns?.slice(0, 3).map((iso) => runLabel(i18n.language, iso, d.rule.timezone)) ??
+        upcomingLabels(i18n.language, d.rule));
   const every = cron ? everyMinutes(cron.cron) : null;
   const sentence = cron
     ? every
       ? t("recurrence.s.minutely", { count: every })
       : cron.description
     : `${ruleSentence(t, i18n.language, d.rule, new Date(), false)}${routineZoneNote(d.rule.timezone, i18n.language)}`;
-  const phraseError = (() => {
-    if (!phraseFailed || !parsed.data || parsed.data.ok) return null;
-    const tt = t as unknown as (key: string, options?: Record<string, unknown>) => string;
-    const code = parsed.data.code;
-    return code
-      ? tt(`routines.form.parseError.${code.replace(/\./g, "_")}`, { defaultValue: parsed.data.error })
-      : parsed.data.error;
-  })();
 
   // "Quando" as rows, each value from the system's list: Repetição, then the day it falls on, then the time.
   const preset: RulePreset = cron ? "custom" : presetOf(d.rule);
@@ -312,6 +292,7 @@ function Form({ routine }: { routine: Routine | undefined }) {
   const pickRule = (next: typeof d.rule) => {
     edit((x) => ({ ...x, rule: next }));
     setRulePicked(true);
+    setWriting(false);
     setPhrase("");
     setPhraseTyped(false);
   };
@@ -443,25 +424,31 @@ function Form({ routine }: { routine: Routine | undefined }) {
   const msFromBad = d.kind === "connector" && msFrom.invalid.length > 0;
 
   // What starts it: the clock, an event, an email (a mailbox's, MillionSend's) or a webhook call.
-  const kinds: TriggerKind[] = [
-    "schedule",
-    "event",
-    ...(hasMail ? (["email"] as const) : []),
-    ...(hasMillionSend ? (["connector"] as const) : []),
-    "webhook",
-  ];
+  const kinds = routineTriggerOptions(t, hasMail, hasMillionSend);
+  const kindLabel = kinds.find((item) => item.value === d.kind)?.label ?? "";
+  const whenSummary = () => {
+    if (routine && !adjusting) return whenText(routine);
+    if (schedule) return preview.pending ? t("common.loading") : preview.error || sentence;
+    if (d.kind === "event") return t(`routines.event.${d.event}`);
+    if (d.kind === "email" && mailbox) return `${mailbox.address} · ${folderLabel}`;
+    if (d.kind === "connector" && d.connector.filter.to)
+      return t("mail.routine.when", { address: d.connector.filter.to });
+    return kindLabel;
+  };
   const pickKind = () =>
     void pickOne({
       title: t("routines.form.when"),
       value: d.kind,
-      options: kinds.map((k) => ({
-        key: k,
-        label: t(`routines.form.kind.${k}`),
-        leading: { kind: "icon" as const, name: kindIcon(k) },
+      options: kinds.map(({ value, label, description }) => ({
+        key: value,
+        label,
+        sub: description,
+        subLines: 0,
+        leading: { kind: "icon" as const, name: kindIcon(value) },
       })),
     }).then((key) => {
-      const kind = kinds.find((k) => k === key);
-      if (kind) set({ kind });
+      const kind = kinds.find((item) => item.value === key);
+      if (kind) set({ kind: kind.value });
     });
 
   // A routine on someone's computer that runs hourly or more often: how often it wakes that computer.
@@ -469,7 +456,7 @@ function Form({ routine }: { routine: Routine | undefined }) {
   const selfHost = useEdition() === "selfhost";
   const namesComputer = useNamesComputers();
   const busy =
-    schedule && !once && brain
+    adjusting && schedule && preview.valid && !cron && !once && brain
       ? busyOnComputer({ kind: brain.kind, machineName: brain.computer ?? null }, runsPerDay(toApiRule(d.rule)), {
           selfHost,
           namesComputer,
@@ -479,14 +466,18 @@ function Form({ routine }: { routine: Routine | undefined }) {
   const promptHidden = routine !== undefined && routine.prompt === null;
   // What's typed in a GitHub routine's filters is something it takes.
   const [githubOk, setGithubOk] = useState(true);
+  const githubEvent = d.kind === "event" && isGitHubPrEvent(d.event);
+  useEffect(() => {
+    if (!githubEvent) setGithubOk(true);
+  }, [githubEvent]);
   const scheduleOk =
-    (d.kind === "event" && (!isGitHubPrEvent(d.event) || githubOk)) ||
-    d.kind === "webhook" ||
-    (d.kind === "connector"
-      ? Boolean(d.connector.connectionId) && !msFromBad
-      : d.kind === "email"
-        ? Boolean(d.email.accountId) && !fromBad
-        : !phraseFailed);
+    d.kind === "event"
+      ? !githubEvent || githubOk
+      : d.kind === "connector"
+        ? Boolean(d.connector.connectionId) && !msFromBad
+        : d.kind === "email"
+          ? Boolean(d.email.accountId) && !fromBad
+          : d.kind === "webhook" || preview.valid;
   const [template, setTemplate] = useState<RoutineTemplateOption>();
   const unfilled = blankLeft(d.prompt, template);
   const ready =
@@ -495,13 +486,13 @@ function Form({ routine }: { routine: Routine | undefined }) {
     (promptHidden || d.prompt.trim().length > 0) &&
     !overLimit(d.prompt, PROMPT_LIMIT) &&
     !unfilled &&
-    scheduleOk &&
-    !parsing;
+    scheduleOk;
 
   /** A starting point fills the form; everything in it stays the person's to change. */
   const applyTemplate = (o: RoutineTemplateOption) => {
     const picked = o.template;
     setTemplate(o);
+    setWriting(false);
     setPhrase("");
     setPhraseTyped(false);
     edit((x) => ({
@@ -534,7 +525,7 @@ function Form({ routine }: { routine: Routine | undefined }) {
   const submit = () => {
     if (!ready) return;
     if (routine) {
-      const patch = draftChanges(routine, d, savedRule, ruleTyped || rulePicked);
+      const patch = draftChanges(routine, d, savedRule, Boolean(written) || rulePicked);
       if (Object.keys(patch).length === 0) {
         leave();
         close();
@@ -581,6 +572,7 @@ function Form({ routine }: { routine: Routine | undefined }) {
   };
 
   const agent = dir.agentById.get(d.agentId);
+  const agentName = agent?.name ?? dir.nameOf({ type: "agent", id: d.agentId });
   /** The agent: the app's agent picker, pushed (the agents whose routines this person sets up, talked to or not). */
   const pickAgent = () => {
     if (agents.length === 0) return;
@@ -614,6 +606,30 @@ function Form({ routine }: { routine: Routine | undefined }) {
   ];
   const target = targets.find((o) => o.key === d.target);
   const pickTarget = () => pickFrom(t("routines.form.target"), d.target, targets, (key) => set({ target: key }));
+  const pickReport = () =>
+    void pickOne({
+      title: t("routines.panel.report"),
+      note: t("routines.report.hint"),
+      value: d.report,
+      options: (["always", "when_new"] as const).map((value) => ({
+        key: value,
+        label: t(`routines.report.${value}`),
+        sub: t(`routines.panel.reportHint.${value}`),
+        subLines: 0,
+      })),
+    }).then((report) => {
+      if (report === "always" || report === "when_new") set({ report });
+    });
+  const pickEvent = () =>
+    void pickOne({
+      title: t("routines.form.event"),
+      note: t("routines.form.eventHelp", { org: org?.name ?? "" }),
+      value: d.event,
+      options: ROUTINE_EVENTS.map((event) => ({ key: event, label: t(`routines.event.${event}`) })),
+    }).then((key) => {
+      const event = ROUTINE_EVENTS.find((e) => e === key);
+      if (event) set({ event });
+    });
   const pickMailbox = () =>
     pickFrom(
       t("mail.routine.mailbox"),
@@ -634,26 +650,25 @@ function Form({ routine }: { routine: Routine | undefined }) {
       title={editing ? t("routines.editTitle") : t("routines.new")}
       action={{ label: editing ? t("common.save") : t("mobile.routines.create"), disabled: !ready, onPress: submit }}
       locked={action.isPending}
+      busy={action.isPending}
       toolbar
     >
       {agents.length === 0 && !dir.loading ? <GroupedFooter>{t("routines.form.noAgents")}</GroupedFooter> : null}
       {!editing ? <TemplatePicker value={template?.value} onPick={pickTemplate} /> : null}
 
-      <GroupedHeader>{t("routines.form.agent")}</GroupedHeader>
+      {!editing ? <View style={styles.gap} /> : null}
       <GroupedList>
-        <GroupedRow
-          label={agent?.name ?? ""}
-          leading={agent ? <AgentFace agentId={agent.id} size={OPTION_ROW.face} live={false} /> : undefined}
-          icon={agent ? undefined : "agent"}
-          value={agent?.role || undefined}
-          chevron={agents.length > 0}
-          {...(agents.length > 0 ? { onPress: pickAgent } : {})}
+        <GroupedTextField
+          stacked
+          label={editing ? t("routines.form.title") : t("routines.form.name")}
+          value={d.name}
+          onChangeText={(name) => set({ name })}
+          returnKeyType="done"
+          maxLength={120}
         />
-      </GroupedList>
-
-      <GroupedHeader>{t("routines.form.target")}</GroupedHeader>
-      <GroupedList>
-        <GroupedRow icon={target?.icon ?? "hash"} label={target?.label ?? "#"} chevron onPress={pickTarget} />
+        {routine && !isDoneOnce(routine) ? (
+          <GroupedRow label={t("routines.active")} toggle={d.active} onPress={() => set({ active: !d.active })} />
+        ) : null}
       </GroupedList>
       <GroupedHeader>{t("routines.form.what")}</GroupedHeader>
       {promptHidden ? (
@@ -664,340 +679,14 @@ function Form({ routine }: { routine: Routine | undefined }) {
           onChangeText={(prompt) => set({ prompt })}
           placeholder={t("routines.form.whatPlaceholder")}
           accessibilityLabel={t("routines.form.what")}
-          minHeight={110}
+          minHeight={96}
           limit={PROMPT_LIMIT}
         />
       )}
       {unfilled ? <GroupedFooter>{t("routines.presets.fillBlank")}</GroupedFooter> : null}
-      <GroupedHeader>{editing ? t("routines.form.title") : t("routines.form.name")}</GroupedHeader>
-      <TextArea
-        value={d.name}
-        onChangeText={(name) => set({ name })}
-        accessibilityLabel={editing ? t("routines.form.title") : t("routines.form.name")}
-        multiline={false}
-        minHeight={50}
-        returnKeyType="done"
-        maxLength={200}
-      />
-
-      <GroupedHeader>{t("routines.form.when")}</GroupedHeader>
-      {/* What starts it, picked in the app's picker (up to five kinds: a row of segments ran off a phone). */}
-      <GroupedList>
-        <GroupedRow icon={kindIcon(d.kind)} label={t(`routines.form.kind.${d.kind}`)} menu onPress={pickKind} />
-      </GroupedList>
-      {schedule ? (
-        <>
-          <View style={styles.gap} />
-          <GroupedList>
-            {/* A routine kept as a cron says so in its own words until a pick or a phrase replaces it. */}
-            {cron ? (
-              <View style={styles.sentence}>
-                <Text variant="body" accessibilityLiveRegion="polite">
-                  {sentence}
-                </Text>
-              </View>
-            ) : null}
-            <GroupedRow
-              key="repeat"
-              icon="replay"
-              label={t("recurrence.frequency")}
-              value={presetWord(preset)}
-              menu
-              onPress={pickPreset}
-            />
-            {dayValue !== null ? (
-              <GroupedRow
-                key="day"
-                icon="sun"
-                label={t("mobile.routines.when.day")}
-                value={dayValue}
-                menu
-                onPress={pickDay}
-              />
-            ) : null}
-            {preset !== "custom" ? (
-              <GroupedRow key="time" icon="clock" label={t("recurrence.times")} value={time} menu onPress={pickTime} />
-            ) : null}
-            {/* A cron keeps its own zone until a phrase replaces it: nothing here could change it. */}
-            {cron ? null : (
-              <GroupedField label={t("routines.form.timezone")} onPress={pickZone}>
-                <Text variant="callout" numberOfLines={1}>
-                  {zoneLabel(d.rule.timezone, i18n.language)}
-                </Text>
-              </GroupedField>
-            )}
-          </GroupedList>
-          {/* The rows read back as one sentence, with the next runs: what the person checks before saving. */}
-          {cron ? null : (
-            <GroupedFooter>
-              {[sentence, upcoming.length > 0 ? `${t("routines.form.next")}: ${upcoming.join(" · ")}` : null]
-                .filter(Boolean)
-                .join("\n")}
-            </GroupedFooter>
-          )}
-          {utc && !cron && !isUtc(d.rule.timezone) ? (
-            <View style={styles.utc}>
-              <Text variant="footnote" tone="faint">
-                {t("routines.form.utcHint", { zone: timezoneName(d.rule.timezone, i18n.language) })}
-              </Text>
-              <Pressable
-                onPress={() => setZone("UTC")}
-                accessibilityRole="button"
-                hitSlop={14}
-                style={({ pressed }) => (pressed ? styles.pressed : null)}
-              >
-                <Text variant="footnote" tone="ink2" style={styles.link}>
-                  {t("routines.form.keepUtc")}
-                </Text>
-              </Pressable>
-            </View>
-          ) : null}
-          {showPhrase ? (
-            <>
-              {/* Under Repetição, Dia and Horário: "Do seu jeito", what the rows don't hold. */}
-              <GroupedHeader>{t("mobile.routines.when.custom")}</GroupedHeader>
-              <TextArea
-                value={phrase}
-                onChangeText={typePhrase}
-                placeholder={t("recurrence.phrasePlaceholder")}
-                accessibilityLabel={t("routines.form.frequency")}
-                multiline={false}
-                minHeight={50}
-                autoCorrect={false}
-                autoFocus={writing && !phrase}
-                returnKeyType="done"
-                maxLength={300}
-              />
-            </>
-          ) : null}
-          {phraseError ? (
-            <Text variant="footnote" tone="danger" style={styles.error} accessibilityLiveRegion="polite">
-              {phraseError}
-            </Text>
-          ) : null}
-          {busy ? <GroupedFooter>{say(busy)}</GroupedFooter> : null}
-        </>
+      {routine && !promptHidden && !d.prompt.trim() ? (
+        <GroupedFooter>{t("routines.form.required")}</GroupedFooter>
       ) : null}
-      {d.kind === "event" ? (
-        <>
-          <GroupedHeader
-            hint={{
-              name: t("common.about", { label: t("routines.form.event") }),
-              text: t("routines.form.eventHelp", { org: org?.name ?? "" }),
-            }}
-          >
-            {t("routines.form.event")}
-          </GroupedHeader>
-          <GroupedList>
-            {ROUTINE_EVENTS.map((e) => (
-              <GroupedRow
-                key={e}
-                icon="bolt"
-                label={t(`routines.event.${e}`)}
-                checked={d.event === e}
-                onPress={() => set({ event: e })}
-              />
-            ))}
-          </GroupedList>
-          {/* A pull request's events also come without a webhook: its page shows the setup when none reaches. */}
-          {isGitHubPrEvent(d.event) ? (
-            <GitHubFilterFields
-              event={d.event}
-              value={d.github}
-              onChange={(next) => edit((x) => ({ ...x, github: next(x.github) }))}
-              onValid={setGithubOk}
-            />
-          ) : eventWebhook(d.event) ? (
-            <EventWebhookSetup provider={eventWebhook(d.event) ?? "github"} />
-          ) : null}
-        </>
-      ) : null}
-      {d.kind === "email" ? (
-        mailboxes.isSuccess && allMail.length === 0 ? (
-          <View style={styles.noMail}>
-            <Text variant="footnote" tone="faint">
-              {t("mail.routine.noMailbox")}
-            </Text>
-            <Button
-              variant="secondary"
-              size="sm"
-              icon="bolt"
-              label={t("mail.routine.openConnectors")}
-              onPress={() => router.push("/connectors/store")}
-            />
-          </View>
-        ) : (
-          <>
-            {mailPick.cantRead ? (
-              <AgentAccessNote
-                agentId={d.agentId}
-                words={mailList.length === 0 ? "mail.routine.readsNone" : "mail.routine.cantRead"}
-              />
-            ) : null}
-            <View style={styles.gap} />
-            <GroupedList>
-              <GroupedRow
-                icon="mail"
-                label={t("mail.routine.mailbox")}
-                value={
-                  mailbox?.address ??
-                  // Someone else's mailbox the routine already watches isn't listed to the viewer: it stays, unnamed.
-                  (d.email.accountId ? upperFirst(t("mail.routine.unknownMailbox"), i18n.language) : undefined)
-                }
-                chevron={mailList.length > 1}
-                {...(mailList.length > 1 ? { onPress: pickMailbox } : {})}
-              />
-              <GroupedRow
-                icon="archive"
-                label={t("mail.routine.folder")}
-                value={folderLabel}
-                chevron={folderOptions.length > 1}
-                {...(folderOptions.length > 1 ? { onPress: pickFolder } : {})}
-              />
-            </GroupedList>
-            <GroupedHeader>{t("mail.routine.filters")}</GroupedHeader>
-            <GroupedList>
-              <GroupedField stacked label={t("mail.routine.from")}>
-                <TextInput
-                  value={fromText}
-                  onChangeText={setFrom}
-                  placeholder={t("mail.list.placeholder")}
-                  placeholderTextColor={c.faint}
-                  keyboardType="email-address"
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  accessibilityLabel={t("mail.routine.from")}
-                  style={input}
-                />
-              </GroupedField>
-              <GroupedField stacked label={t("mail.routine.subject")}>
-                <TextInput
-                  value={d.email.filter.subject ?? ""}
-                  onChangeText={(subject) => setFilter({ subject })}
-                  accessibilityLabel={t("mail.routine.subject")}
-                  style={input}
-                />
-              </GroupedField>
-              <GroupedField stacked label={t("mail.routine.text")}>
-                <TextInput
-                  value={d.email.filter.text ?? ""}
-                  onChangeText={(text) => setFilter({ text })}
-                  accessibilityLabel={t("mail.routine.text")}
-                  style={input}
-                />
-              </GroupedField>
-            </GroupedList>
-            {fromBad ? (
-              <Text variant="footnote" tone="danger" style={styles.error} accessibilityLiveRegion="polite">
-                {t("mail.list.invalid")}
-              </Text>
-            ) : (
-              <GroupedFooter>{t("mail.routine.fromHelp")}</GroupedFooter>
-            )}
-          </>
-        )
-      ) : null}
-
-      {d.kind === "connector" ? (
-        <>
-          {connectionPick.cantRead ? (
-            <AgentAccessNote
-              agentId={d.agentId}
-              words={
-                connectionPick.options.length === 0
-                  ? "mail.routine.connectorReadsNone"
-                  : "mail.routine.connectorCantRead"
-              }
-              values={{
-                connector:
-                  eventConnections.find((s) => s.id === d.connector.connectionId)?.label ??
-                  eventConnections[0]?.label ??
-                  "",
-              }}
-            />
-          ) : null}
-          <View style={styles.gap} />
-          <GroupedList>
-            <GroupedField stacked label={t("mail.routine.inboxAddress")}>
-              <TextInput
-                value={d.connector.filter.to ?? ""}
-                onChangeText={(to) => setConnectorFilter({ to })}
-                keyboardType="email-address"
-                autoCapitalize="none"
-                autoCorrect={false}
-                accessibilityLabel={t("mail.routine.inboxAddress")}
-                style={input}
-              />
-            </GroupedField>
-          </GroupedList>
-          <GroupedFooter>{t("mail.routine.inboxAddressHelp")}</GroupedFooter>
-          <GroupedHeader>{t("mail.routine.filters")}</GroupedHeader>
-          <GroupedList>
-            <GroupedField stacked label={t("mail.routine.from")}>
-              <TextInput
-                value={msFromText}
-                onChangeText={(text) => {
-                  setMsFromText(text);
-                  setConnectorFilter({ from: splitAddresses(text).valid });
-                }}
-                placeholder={t("mail.list.placeholder")}
-                placeholderTextColor={c.faint}
-                keyboardType="email-address"
-                autoCapitalize="none"
-                autoCorrect={false}
-                accessibilityLabel={t("mail.routine.from")}
-                style={input}
-              />
-            </GroupedField>
-            <GroupedField stacked label={t("mail.routine.subject")}>
-              <TextInput
-                value={d.connector.filter.subject ?? ""}
-                onChangeText={(subject) => setConnectorFilter({ subject })}
-                accessibilityLabel={t("mail.routine.subject")}
-                style={input}
-              />
-            </GroupedField>
-          </GroupedList>
-          {msFromBad ? (
-            <Text variant="footnote" tone="danger" style={styles.error} accessibilityLiveRegion="polite">
-              {t("mail.list.invalid")}
-            </Text>
-          ) : (
-            <GroupedFooter>{t("mail.routine.fromHelp")}</GroupedFooter>
-          )}
-        </>
-      ) : null}
-
-      {d.kind === "webhook" ? (
-        routine?.trigger.type === "webhook" ? (
-          <WebhookCard routine={routine} runs={routine.recentRuns} />
-        ) : (
-          <GroupedFooter
-            hint={{
-              name: t("common.about", { label: t("routines.webhook.address") }),
-              text: t("routines.webhook.newNote"),
-            }}
-          >
-            {t("routines.webhook.newShort")}
-          </GroupedFooter>
-        )
-      ) : null}
-
-      <GroupedHeader
-        hint={{ name: t("common.about", { label: t("routines.form.report") }), text: t("routines.report.hint") }}
-      >
-        {t("routines.form.report")}
-      </GroupedHeader>
-      <GroupedList>
-        {(["always", "when_new"] as const).map((v) => (
-          <GroupedRow
-            key={v}
-            label={t(`routines.report.${v}`)}
-            checked={d.report === v}
-            onPress={() => set({ report: v })}
-          />
-        ))}
-      </GroupedList>
       {routineReachWarnings(d.prompt, dir.agents, {
         agentId: d.agentId || null,
         creatorUserId: creator === me ? null : creator,
@@ -1018,17 +707,365 @@ function Form({ routine }: { routine: Routine | undefined }) {
           {creator ? <AllowTalkAction agent={w.agent} userId={creator} /> : null}
         </View>
       ))}
-      {routine && !isDoneOnce(routine) ? (
-        <>
-          <View style={styles.gap} />
+      <View style={styles.gap} />
+      <GroupedList>
+        <GroupedRow
+          label={t("routines.panel.who")}
+          sub={agent?.name ?? ""}
+          subLines={0}
+          leading={agent ? <AgentFace agentId={agent.id} size={ROW_TILE} live={false} /> : undefined}
+          icon={agent ? undefined : "agent"}
+          chevron={agents.length > 0}
+          {...(agents.length > 0 ? { onPress: pickAgent } : {})}
+        />
+        <GroupedRow
+          icon={target?.icon ?? "hash"}
+          label={t("routines.panel.where")}
+          sub={target?.label ?? (routine ? targetLabel(routine.target) : "#")}
+          subLines={0}
+          chevron
+          onPress={pickTarget}
+        />
+        <GroupedRow
+          icon="send"
+          label={t("routines.panel.report")}
+          sub={t(`routines.report.${d.report}`)}
+          subLines={0}
+          menu
+          onPress={pickReport}
+        />
+        {routine ? (
+          <GroupedRow
+            icon={kindIcon(d.kind)}
+            label={t("routines.panel.when")}
+            sub={whenOpen ? undefined : whenSummary()}
+            subLines={0}
+            onPress={() => setTiming(whenOpen ? "folded" : "open")}
+          />
+        ) : null}
+      </GroupedList>
+      {adjusting ? (
+        <View style={whenOpen ? undefined : styles.folded}>
+          {editing ? <View style={styles.gap} /> : <GroupedHeader>{t("routines.form.when")}</GroupedHeader>}
+          {/* What starts it, picked in the app's picker (up to five kinds: a row of segments ran off a phone). */}
           <GroupedList>
             <GroupedRow
-              label={t("routines.form.active")}
-              toggle={d.active}
-              onPress={() => set({ active: !d.active })}
+              icon={editing ? undefined : kindIcon(d.kind)}
+              label={kindLabel}
+              labelLines={0}
+              menu
+              onPress={pickKind}
             />
           </GroupedList>
-        </>
+          {schedule ? (
+            <>
+              <View style={styles.gap} />
+              <GroupedList>
+                {/* A routine kept as a cron says so in its own words until a pick or a phrase replaces it. */}
+                {cron ? (
+                  <View style={styles.sentence}>
+                    <Text variant="body" accessibilityLiveRegion="polite">
+                      {sentence}
+                    </Text>
+                  </View>
+                ) : null}
+                <GroupedRow
+                  key="repeat"
+                  icon="replay"
+                  label={t("recurrence.frequency")}
+                  value={presetWord(preset)}
+                  menu
+                  onPress={pickPreset}
+                />
+                {dayValue !== null ? (
+                  <GroupedRow
+                    key="day"
+                    icon="sun"
+                    label={t("mobile.routines.when.day")}
+                    value={dayValue}
+                    menu
+                    onPress={pickDay}
+                  />
+                ) : null}
+                {preset !== "custom" ? (
+                  <GroupedRow
+                    key="time"
+                    icon="clock"
+                    label={t("recurrence.times")}
+                    value={time}
+                    menu
+                    onPress={pickTime}
+                  />
+                ) : null}
+                {/* A cron keeps its own zone until a phrase replaces it: nothing here could change it. */}
+                {cron ? null : (
+                  <GroupedField label={t("routines.form.timezone")} onPress={pickZone}>
+                    <Text variant="callout" numberOfLines={1}>
+                      {zoneLabel(d.rule.timezone, i18n.language)}
+                    </Text>
+                  </GroupedField>
+                )}
+              </GroupedList>
+              {/* The rows read back as one sentence, with the next runs: what the person checks before saving. */}
+              {cron || !preview.valid ? null : (
+                <GroupedFooter>
+                  {[sentence, upcoming.length > 0 ? `${t("routines.form.next")}: ${upcoming.join(" · ")}` : null]
+                    .filter(Boolean)
+                    .join("\n")}
+                </GroupedFooter>
+              )}
+              {utc && !cron && !isUtc(d.rule.timezone) ? (
+                <View style={styles.utc}>
+                  <Text variant="footnote" tone="faint">
+                    {t("routines.form.utcHint", { zone: timezoneName(d.rule.timezone, i18n.language) })}
+                  </Text>
+                  <Pressable
+                    onPress={() => setZone("UTC")}
+                    accessibilityRole="button"
+                    hitSlop={14}
+                    style={({ pressed }) => (pressed ? styles.pressed : null)}
+                  >
+                    <Text variant="footnote" tone="ink2" style={styles.link}>
+                      {t("routines.form.keepUtc")}
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : null}
+              {showPhrase ? (
+                <>
+                  {/* Under Repetição, Dia and Horário: "Do seu jeito", what the rows don't hold. */}
+                  <GroupedHeader>{t("mobile.routines.when.custom")}</GroupedHeader>
+                  <TextArea
+                    value={phrase}
+                    onChangeText={typePhrase}
+                    placeholder={t("recurrence.phrasePlaceholder")}
+                    accessibilityLabel={t("routines.form.frequency")}
+                    multiline={false}
+                    minHeight={50}
+                    autoCorrect={false}
+                    autoFocus={writing && !phrase}
+                    returnKeyType="done"
+                    maxLength={300}
+                  />
+                </>
+              ) : null}
+              {preview.pending ? <GroupedFooter>{t("common.loading")}</GroupedFooter> : null}
+              {preview.error ? (
+                <Text variant="footnote" tone="danger" style={styles.error} accessibilityLiveRegion="polite">
+                  {preview.error}
+                </Text>
+              ) : null}
+              {preview.retry ? (
+                <Button size="sm" variant="secondary" label={t("common.retry")} onPress={preview.retry} />
+              ) : null}
+              {busy ? <GroupedFooter>{say(busy)}</GroupedFooter> : null}
+            </>
+          ) : null}
+          {d.kind === "event" ? (
+            <>
+              <View style={styles.gap} />
+              <GroupedList>
+                <GroupedRow
+                  icon="bolt"
+                  label={t("routines.form.event")}
+                  sub={t(`routines.event.${d.event}`)}
+                  subLines={0}
+                  menu
+                  onPress={pickEvent}
+                />
+              </GroupedList>
+              {/* A pull request's events also come without a webhook: its page shows the setup when none reaches. */}
+              {githubEvent ? (
+                <GitHubFilterFields
+                  event={d.event}
+                  value={d.github}
+                  onChange={(next) => edit((x) => ({ ...x, github: next(x.github) }))}
+                  onValid={setGithubOk}
+                />
+              ) : eventWebhook(d.event) ? (
+                <EventWebhookSetup provider={eventWebhook(d.event) ?? "github"} />
+              ) : null}
+            </>
+          ) : null}
+          {d.kind === "email" ? (
+            mailboxes.isSuccess && allMail.length === 0 ? (
+              <View style={styles.noMail}>
+                <Text variant="footnote" tone="faint">
+                  {t("mail.routine.noMailbox")}
+                </Text>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon="bolt"
+                  label={t("mail.routine.openConnectors")}
+                  onPress={() => router.push("/connectors/store")}
+                />
+              </View>
+            ) : (
+              <>
+                {mailPick.cantRead ? (
+                  <AgentAccessNote
+                    agentId={d.agentId}
+                    words={mailList.length === 0 ? "mail.routine.readsNone" : "mail.routine.cantRead"}
+                  />
+                ) : null}
+                <View style={styles.gap} />
+                <GroupedList>
+                  <GroupedRow
+                    icon="mail"
+                    label={t("mail.routine.mailbox")}
+                    value={
+                      mailbox?.address ??
+                      // Someone else's mailbox the routine already watches isn't listed to the viewer: it stays, unnamed.
+                      (d.email.accountId ? upperFirst(t("mail.routine.unknownMailbox"), i18n.language) : undefined)
+                    }
+                    chevron={mailList.length > 1}
+                    {...(mailList.length > 1 ? { onPress: pickMailbox } : {})}
+                  />
+                  <GroupedRow
+                    icon="archive"
+                    label={t("mail.routine.folder")}
+                    value={folderLabel}
+                    chevron={folderOptions.length > 1}
+                    {...(folderOptions.length > 1 ? { onPress: pickFolder } : {})}
+                  />
+                </GroupedList>
+                <GroupedHeader>{t("mail.routine.filters")}</GroupedHeader>
+                <GroupedList>
+                  <GroupedField stacked label={t("mail.routine.from")}>
+                    <TextInput
+                      value={fromText}
+                      onChangeText={setFrom}
+                      placeholder={t("mail.list.placeholder")}
+                      placeholderTextColor={c.faint}
+                      keyboardType="email-address"
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      accessibilityLabel={t("mail.routine.from")}
+                      style={input}
+                    />
+                  </GroupedField>
+                  <GroupedField stacked label={t("mail.routine.subject")}>
+                    <TextInput
+                      value={d.email.filter.subject ?? ""}
+                      onChangeText={(subject) => setFilter({ subject })}
+                      accessibilityLabel={t("mail.routine.subject")}
+                      style={input}
+                    />
+                  </GroupedField>
+                  <GroupedField stacked label={t("mail.routine.text")}>
+                    <TextInput
+                      value={d.email.filter.text ?? ""}
+                      onChangeText={(text) => setFilter({ text })}
+                      accessibilityLabel={t("mail.routine.text")}
+                      style={input}
+                    />
+                  </GroupedField>
+                </GroupedList>
+                {fromBad ? (
+                  <Text variant="footnote" tone="danger" style={styles.error} accessibilityLiveRegion="polite">
+                    {t("mail.list.invalid")}
+                  </Text>
+                ) : (
+                  <GroupedFooter>{t("mail.routine.fromHelp")}</GroupedFooter>
+                )}
+              </>
+            )
+          ) : null}
+
+          {d.kind === "connector" ? (
+            <>
+              {connectionPick.cantRead ? (
+                <AgentAccessNote
+                  agentId={d.agentId}
+                  words={
+                    connectionPick.options.length === 0
+                      ? "mail.routine.connectorReadsNone"
+                      : "mail.routine.connectorCantRead"
+                  }
+                  values={{
+                    connector:
+                      eventConnections.find((s) => s.id === d.connector.connectionId)?.label ??
+                      eventConnections[0]?.label ??
+                      "",
+                  }}
+                />
+              ) : null}
+              <View style={styles.gap} />
+              <GroupedList>
+                <GroupedField stacked label={t("mail.routine.inboxAddress")}>
+                  <TextInput
+                    value={d.connector.filter.to ?? ""}
+                    onChangeText={(to) => setConnectorFilter({ to })}
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    accessibilityLabel={t("mail.routine.inboxAddress")}
+                    style={input}
+                  />
+                </GroupedField>
+              </GroupedList>
+              <GroupedFooter>{t("mail.routine.inboxAddressHelp")}</GroupedFooter>
+              <GroupedHeader>{t("mail.routine.filters")}</GroupedHeader>
+              <GroupedList>
+                <GroupedField stacked label={t("mail.routine.from")}>
+                  <TextInput
+                    value={msFromText}
+                    onChangeText={(text) => {
+                      setMsFromText(text);
+                      setConnectorFilter({ from: splitAddresses(text).valid });
+                    }}
+                    placeholder={t("mail.list.placeholder")}
+                    placeholderTextColor={c.faint}
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    accessibilityLabel={t("mail.routine.from")}
+                    style={input}
+                  />
+                </GroupedField>
+                <GroupedField stacked label={t("mail.routine.subject")}>
+                  <TextInput
+                    value={d.connector.filter.subject ?? ""}
+                    onChangeText={(subject) => setConnectorFilter({ subject })}
+                    accessibilityLabel={t("mail.routine.subject")}
+                    style={input}
+                  />
+                </GroupedField>
+              </GroupedList>
+              {msFromBad ? (
+                <Text variant="footnote" tone="danger" style={styles.error} accessibilityLiveRegion="polite">
+                  {t("mail.list.invalid")}
+                </Text>
+              ) : (
+                <GroupedFooter>{t("mail.routine.fromHelp")}</GroupedFooter>
+              )}
+            </>
+          ) : null}
+
+          {d.kind === "webhook" ? (
+            routine?.trigger.type === "webhook" ? (
+              <WebhookCard routine={routine} runs={routine.recentRuns} />
+            ) : (
+              <GroupedFooter
+                hint={{
+                  name: t("common.about", { label: t("routines.webhook.address") }),
+                  text: t("routines.webhook.newNote"),
+                }}
+              >
+                {t("routines.webhook.newShort")}
+              </GroupedFooter>
+            )
+          ) : null}
+        </View>
+      ) : null}
+      {routine && d.scriptsAllowed !== undefined ? (
+        <RoutineHabitPermission
+          routine={routine}
+          agent={agentName}
+          allowed={d.scriptsAllowed}
+          onChange={(scriptsAllowed) => set({ scriptsAllowed })}
+        />
       ) : null}
     </SettingsPage>
   );
@@ -1051,15 +1088,16 @@ export function RoutineZonePage() {
 }
 
 const styles = StyleSheet.create({
-  gap: { height: 10 },
+  folded: { display: "none" },
+  gap: { height: 16 },
   sentence: { paddingHorizontal: GROUPED_ROW.padX, paddingVertical: 12, gap: 4 },
   // Under its label in a stacked field, on the label's column: the field gives the room around it.
   input: { paddingVertical: 2, paddingHorizontal: 0 },
-  utc: { paddingTop: 7, paddingHorizontal: 16, gap: 4 },
+  utc: { paddingTop: 8, paddingHorizontal: 16, gap: 4 },
   link: { fontWeight: "600", textDecorationLine: "underline" },
   pressed: { opacity: 0.6 },
-  error: { paddingTop: 7, paddingHorizontal: 16 },
+  error: { paddingTop: 8, paddingHorizontal: 16 },
   bold: { fontWeight: "600" },
-  warning: { paddingTop: 7, paddingHorizontal: 16, gap: 8, alignItems: "flex-start" },
-  noMail: { paddingTop: 10, paddingHorizontal: 16, gap: 10, alignItems: "flex-start" },
+  warning: { paddingTop: 8, paddingHorizontal: 16, gap: 8, alignItems: "flex-start" },
+  noMail: { paddingTop: 12, paddingHorizontal: 16, gap: 12, alignItems: "flex-start" },
 });

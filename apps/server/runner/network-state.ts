@@ -264,6 +264,23 @@ export function readNetworkProcesses(procRoot = "/proc"): NetworkProcess[] | nul
   }
 }
 
+/**
+ * One pass's process list, read only when that pass first asks: reading it walks every process. `null` (no pass yet, or
+ * an incomplete read) counts as busy.
+ */
+export class PassProcesses {
+  private list: NetworkProcess[] | null | undefined = null;
+  constructor(private readonly read: () => NetworkProcess[] | null = readNetworkProcesses) {}
+  /** A pass starts: what an earlier one read is never used again. Without a `scan` there is nothing to hold. */
+  begin(scan: boolean) {
+    this.list = scan ? undefined : [];
+  }
+  get current(): NetworkProcess[] | null {
+    if (this.list === undefined) this.list = this.read();
+    return this.list;
+  }
+}
+
 /** Only the launch wrapper's first UID-owned child is the worker; all its children and unrelated services hold. */
 export function uidHasOtherProcesses(processes: NetworkProcess[] | null, uid: number, wrapperPid?: number): boolean {
   if (!processes) return true;

@@ -66,6 +66,20 @@ export const holdsText = (target: EventTarget | null) => {
 export const moveStep = (e: { altKey: boolean; shiftKey: boolean; key: string }): -1 | 1 | null =>
   e.altKey && e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown") ? (e.key === "ArrowUp" ? -1 : 1) : null;
 
+/** Alt+↑/↓ alone, the previous or next unread conversation: -1 up, 1 down, null for any other key. */
+export const unreadStep = (e: {
+  altKey: boolean;
+  shiftKey: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  key: string;
+}): -1 | 1 | null =>
+  e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey && (e.key === "ArrowUp" || e.key === "ArrowDown")
+    ? e.key === "ArrowUp"
+      ? -1
+      : 1
+    : null;
+
 /** One `onKeyDown` from several: each runs in turn until one takes the key (`defaultPrevented`). */
 export const keysInTurn =
   <E extends { defaultPrevented: boolean }>(...handlers: (((e: E) => void) | undefined)[]) =>

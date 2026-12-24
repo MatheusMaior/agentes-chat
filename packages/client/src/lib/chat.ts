@@ -1,3 +1,4 @@
+import { modelLabelOf } from "@agenteschat/providers/catalog";
 import type { TFunction } from "i18next";
 import { formatInt, shortModel } from "./format";
 
@@ -30,7 +31,7 @@ export function messageUsage(m: object): MessageUsage | null {
 /** "sonnet 5.5 · 1.240 tokens" (money only in the admins' usage report). */
 export function usageLine(t: TFunction, locale: string, usage: MessageUsage, options: { modelLabel?: string } = {}) {
   return [
-    shortModel(options.modelLabel ?? usage.model),
+    shortModel(options.modelLabel ?? modelLabelOf(usage.model)),
     t("chat.tokens", { value: formatInt(locale, usage.inputTokens + usage.outputTokens) }),
   ].join(" · ");
 }
@@ -60,10 +61,15 @@ export const runAround = (run: RunPosition, aboveHangs: boolean, hangs: boolean)
 
 /** Close enough to the bottom to keep following new messages. */
 export const NEAR_BOTTOM_PX = 120;
-export const nearBottom = (el: { scrollHeight: number; scrollTop: number; clientHeight: number }) =>
-  el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM_PX;
+/** `within`: for a box too short for the conversation's distance, which would count all of it as its bottom. */
+export const nearBottom = (
+  el: { scrollHeight: number; scrollTop: number; clientHeight: number },
+  within = NEAR_BOTTOM_PX,
+) => el.scrollHeight - el.scrollTop - el.clientHeight < within;
 /** More than one screen of conversation below what is shown: the round "to the latest" button appears. */
 export const screenAboveEnd = (distanceFromEnd: number, viewport: number) => distanceFromEnd > viewport;
+/** Far enough above the end that going there jumps to a screen above it and glides only that screen. */
+export const leapsToEnd = (distanceFromEnd: number, viewport: number) => distanceFromEnd > 2 * viewport;
 
 /** A key that scrolls a focused list up (Shift+Space is the browser's page up). */
 export const isScrollUpKey = (e: { key: string; shiftKey: boolean }) =>

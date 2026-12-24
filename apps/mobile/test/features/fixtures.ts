@@ -2,12 +2,15 @@ import type {
   Agent,
   AppNotification,
   Approval,
+  ManagedTask,
   Message,
   Mission,
   MissionDecision,
   ThreadInfo,
+  WorkView,
 } from "@agenteschat/client";
 import { resources } from "@agenteschat/i18n";
+import type { AppLocale } from "@agenteschat/i18n/locale";
 import i18next, { type TFunction } from "i18next";
 import { featureKeysEn } from "../../src/features/i18n/keys.en";
 import { featureKeysPtBR } from "../../src/features/i18n/keys.pt-BR";
@@ -16,7 +19,7 @@ import { withMobileKeys } from "../../src/i18n/merge";
 /** Small builders for the screens' pure logic (only the fields each test cares about change). */
 
 /** The app's `t` in one language: the shared strings with the phone's own, as the app merges them. */
-export async function translator(lng: "pt-BR" | "en"): Promise<TFunction> {
+export async function translator(lng: AppLocale): Promise<TFunction> {
   const i18n = i18next.createInstance();
   await i18n.init({
     lng,
@@ -179,3 +182,56 @@ export function agent(over: Partial<Agent> & { id: string; name: string }): Agen
     ...over,
   };
 }
+
+/** Long work an agent is at now, asked by the drawn screens' own person in one of their channels. */
+export const longWork = (over: Partial<WorkView> = {}): WorkView => ({
+  id: "w1",
+  agentId: "a1",
+  channelId: "c1",
+  title: "Move the reminders",
+  status: "live",
+  state: "working",
+  how: "agent",
+  anchorMessageId: "m1",
+  threadId: null,
+  homeThreadId: null,
+  runId: "r1",
+  requestedByUserId: "u-walter",
+  startedAt: new Date().toISOString(),
+  finishedAt: null,
+  nextUpdateAt: null,
+  lastUpdate: null,
+  plan: [],
+  issue: null,
+  resultMessageId: null,
+  queuePosition: null,
+  pausedUntil: null,
+  canceledByUserId: null,
+  errorCode: null,
+  ...over,
+});
+
+/** A task an agent is at now, in the task manager. */
+export const managedTask = (over: Partial<ManagedTask> = {}): ManagedTask => ({
+  runId: "r1",
+  agentId: "a1",
+  channelId: "c1",
+  channelKind: "channel",
+  channelName: "eng",
+  threadId: null,
+  status: "running",
+  startedAt: new Date().toISOString(),
+  createdAt: new Date().toISOString(),
+  label: "Check the invoices",
+  background: false,
+  routine: null,
+  plan: null,
+  requester: null,
+  brain: "model",
+  machine: null,
+  now: null,
+  steps: 0,
+  pendingMessageIds: [],
+  canStop: true,
+  ...over,
+});

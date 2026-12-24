@@ -901,7 +901,7 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
           {
             code: "docker compose stop agentes\ndocker compose exec -T postgres dropdb -U agentes --force agentes\ndocker compose exec -T postgres createdb -U agentes agentes\ndocker compose exec -T postgres pg_restore -U agentes -d agentes --exit-on-error < agentes.dump\ndocker compose start agentes",
           },
-          "Restore into the version that took the dump, or a newer one.",
+          "Restore into the version that took the dump, or a newer one. For continuous backups that restore to any moment (`BACKUP_MODE=pitr`, with WAL-G), see the full guide below.",
         ],
       },
       {
@@ -1139,6 +1139,52 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
               "Bring agents from another app, or take this workspace along: **Settings\u00a0›\u00a0Import and export**.",
             ],
           },
+        ],
+      },
+    ],
+  },
+  "right-hand": {
+    title: "Lodi, your right hand",
+    summary: "One assistant for the whole workspace. It works for whoever talks to it, with that person's access.",
+    sections: [
+      {
+        id: "what",
+        heading: "What Lodi is",
+        blocks: [
+          "Every workspace comes with Lodi, its right hand. It sets up agents with you, answers questions about the workspace and gets work done for you.",
+          "Everyone has their own private chat with Lodi.",
+        ],
+      },
+      {
+        id: "access",
+        heading: "Whose access it uses",
+        blocks: [
+          "Lodi acts with the access of the person talking to it, never more. If you can't open a channel, an app or a file, Lodi can't open it for you either.",
+          "It remembers only your own chat with it. What someone else tells Lodi stays with them.",
+          "Apps and databases an admin gave Lodi work for everyone who talks to it.",
+        ],
+      },
+      {
+        id: "channels",
+        heading: "In channels and calls",
+        blocks: [
+          "Lodi is never a member of a channel, and you don't need to add it. Mention it by its @ in any channel and it answers there, acting for whoever asked.",
+          "You can invite Lodi to a call like any agent.",
+        ],
+      },
+      {
+        id: "ai",
+        heading: "The AI it thinks with",
+        blocks: [
+          "In your chat, Lodi thinks with your own AI plan when you connected one. Otherwise it uses the workspace's AI.",
+        ],
+      },
+      {
+        id: "name",
+        heading: "Its name",
+        blocks: [
+          "Lodi keeps its name and @, so everyone reaches it the same way in the app and in linked chats such as WhatsApp. A workspace that renamed it before keeps that name.",
+          "Admins choose who can use Lodi on its page.",
         ],
       },
     ],

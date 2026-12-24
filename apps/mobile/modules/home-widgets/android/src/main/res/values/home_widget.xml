@@ -11,11 +11,23 @@
   <color name="home_widget_up">#1F7A45</color>
   <color name="home_widget_down">#B42A20</color>
   <dimen name="home_widget_radius">20dp</dimen>
+  <dimen name="home_widget_stat_text">15sp</dimen>
+  <dimen name="home_widget_stat_inset">4dp</dimen>
   <style name="HomeWidgetChooser" parent="@android:style/Theme.DeviceDefault.Light.Dialog.NoActionBar" />
   <style name="HomeWidgetLightChart">
     <item name="android:visibility">visible</item>
   </style>
   <style name="HomeWidgetDarkChart">
+    <item name="android:visibility">gone</item>
+  </style>
+  <style name="HomeWidgetClock">
+    <item name="android:layout_width">wrap_content</item>
+    <item name="android:layout_height">wrap_content</item>
+    <item name="android:textColor">@color/home_widget_ink</item>
+    <item name="android:includeFontPadding">false</item>
+    <item name="android:textStyle">bold</item>
+    <item name="android:textSize">30sp</item>
+    <item name="android:maxLines">1</item>
     <item name="android:visibility">gone</item>
   </style>
   <style name="HomeWidgetChange">

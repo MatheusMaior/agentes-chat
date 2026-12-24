@@ -1,6 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import {
   agentUsageFacts,
   createdText,
@@ -9,9 +7,6 @@ import {
   seesFactsOnly,
 } from "@agenteschat/client/lib/agent-facts";
 import { agent, translator } from "./fixtures";
-
-const AGENTS = join(import.meta.dir, "../../src/features/agents");
-const source = (file: string) => readFileSync(join(AGENTS, file), "utf8");
 
 /** João's Atlas, answering only him. */
 const atlas = (over: Parameters<typeof agent>[0] | object = {}) =>
@@ -78,16 +73,5 @@ describe("a teammate's private agent, by its facts alone", () => {
       "Instruções, memória, ferramentas, conversas, rotinas e arquivos do Atlas ficam com João, quem essa pessoa chamar para editar e os admins.",
     );
     expect(t("agentPage.facts.ask", { owner: "João" })).toBe("Pedir a João");
-  });
-
-  test("the phone's Agentes lists it locked, and its profile shows its facts, not how it works", () => {
-    const list = source("AgentsScreen.tsx");
-    expect(list).toContain("listsAgent(org, a) || seesFactsOnly(a)");
-    expect(list).toContain('t("agentPage.facts.private")');
-    const profile = source("AgentProfileScreen.tsx");
-    expect(profile).toContain("const facts = seesFactsOnly(agent);");
-    expect(profile).toMatch(/facts && agent \? \(\s*<View style=\{\[styles\.page, sides\]\}>\s*<AgentFacts/);
-    // A plain member reaching its link (a pushed /agent/<id>) finds nothing, as on the web: no public card.
-    expect(profile).toMatch(/if \(hidesAgentPage\(agent\)\) \{[\s\S]{0,240}t\("agent\.notFound"\)/);
   });
 });

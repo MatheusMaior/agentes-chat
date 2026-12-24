@@ -4,6 +4,7 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 setupDom();
 
 import { browserTimezone } from "@agenteschat/client/lib/routines";
+import { defaultScheduler, notifyManager } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { createFakeApi, ORG_ID, seedState } from "./fake-api";
 import { hintOf, shownText } from "./hint";
@@ -29,7 +30,7 @@ const open = async (prepare?: (api: ReturnType<typeof createFakeApi>) => Promise
   return { state, api };
 };
 const card = (name: string) => screen().getByRole("article", { name });
-/** The strip's "Quando": the creation form's schedule and triggers, in a dialog of their own. */
+/** The “Quando” field: the creation form's schedule and triggers, in a dialog of their own. */
 const quando = async (page: HTMLElement) => {
   await click(within(page).getByRole("button", { name: /^Quando: / }));
   await settle(4);
@@ -72,7 +73,7 @@ describe("Rotinas: editar, duplicar, apagar", () => {
     expect(within(dialog).queryByLabelText("O que fazer")).toBeNull();
     expect(within(dialog).queryByLabelText("Título")).toBeNull();
     expect((within(dialog).getByLabelText("Frequência") as HTMLInputElement).value).toBe("toda segunda às 9h");
-    expect(dialog.textContent).toContain("Toda semana, seg, às 09:00");
+    expect(dialog.textContent).toContain("Toda segunda às 09:00");
     await type(within(dialog).getByLabelText("Frequência"), "dias úteis às 8h30");
     await settle(4);
     await click(within(dialog).getByRole("button", { name: "Salvar" }));
@@ -92,8 +93,67 @@ describe("Rotinas: editar, duplicar, apagar", () => {
     });
     expect(screen().getByText(/Rotina salva\. Próxima: /)).toBeTruthy();
     expect(screen().queryByRole("dialog", { name: "Quando" })).toBeNull();
-    // The page under it says the new schedule, beside the agent and in the strip.
+    // The page under it shows the saved schedule.
     expect(page.textContent).toContain("De segunda a sexta, às 08:30");
+  });
+
+  test("When explains the choices while open and saves only the selected trigger", async () => {
+    const { state } = await open();
+    await menu("Resumo da semana", "Editar");
+    await quando(screen().getByRole("dialog", { name: "Resumo da semana" }));
+    const dialog = within(screen().getByRole("dialog", { name: "Quando" }));
+    const trigger = dialog.getByRole("combobox", { name: "Quando" });
+    expect(trigger.textContent).toBe("Em um horário definido");
+    expect(dialog.queryByText(/um PR no GitHub/)).toBeNull();
+    trigger.focus();
+    await key(trigger, "Enter");
+    const options = within(screen().getByRole("listbox"));
+    await click(options.getByRole("option", { name: "Quando um evento acontecer", description: /um PR no GitHub/ }));
+    await settle(3);
+    expect(trigger.textContent).toBe("Quando um evento acontecer");
+    expect(dialog.queryByLabelText("Frequência")).toBeNull();
+    expect(dialog.queryByLabelText("Fuso horário")).toBeNull();
+    expect(dialog.getByRole("combobox", { name: "Evento" })).toBeTruthy();
+    expect(state.calls.some((c) => c.method === "routines.update")).toBe(false);
+    await click(dialog.getByRole("button", { name: "Salvar" }));
+    await settle(5);
+    expect(state.calls.find((c) => c.method === "routines.update")?.args[1]).toEqual({
+      trigger: { type: "event", event: "sentry.issue_created" },
+    });
+  });
+
+  test("When has one cancel action in the header and keeps the saved schedule on cancel", async () => {
+    const { state } = await open();
+    await menu("Resumo da semana", "Editar");
+    const page = screen().getByRole("dialog", { name: "Resumo da semana" });
+    await quando(page);
+    const dialog = within(screen().getByRole("dialog", { name: "Quando" }));
+    await pick(dialog.getByRole("combobox", { name: "Quando" }), /^Quando o webhook for chamado/);
+    const cancel = dialog.getByRole("button", { name: "Cancelar" });
+    expect(cancel.textContent).toBe("");
+    await click(cancel);
+    await settle(3);
+    expect(screen().queryByRole("dialog", { name: "Quando" })).toBeNull();
+    expect(page.textContent).toContain("Toda segunda às 09:00");
+    expect(state.calls.some((call) => call.method === "routines.update")).toBe(false);
+  });
+
+  test("cancelling the new routine discards its instructions and trigger together", async () => {
+    const { state } = await open();
+    const create = async () => {
+      await click(screen().getByRole("button", { name: "Nova rotina" }));
+      await settle(3);
+      return within(screen().getByRole("dialog", { name: "Nova rotina" }));
+    };
+    const first = await create();
+    await type(first.getByLabelText("O que fazer"), "Resuma os pedidos.");
+    await pick(first.getByRole("combobox", { name: "Quando" }), /^Quando o webhook for chamado/);
+    await click(first.getByRole("button", { name: "Cancelar" }));
+    await settle(3);
+    const next = await create();
+    expect((next.getByLabelText("O que fazer") as HTMLTextAreaElement).value).toBe("");
+    expect(next.getByRole("combobox", { name: "Quando" }).textContent).toBe("Em um horário definido");
+    expect(state.calls.some((c) => c.method === "routines.create")).toBe(false);
   });
 
   test("what it does on its own in connected apps: on its page, and in the new-routine form", async () => {
@@ -114,6 +174,85 @@ describe("Rotinas: editar, duplicar, apagar", () => {
     expect(shownText(fresh)).toContain("Só pede aprovação antes de enviar, pagar ou apagar de vez.");
     expect(hintOf("Faz sozinha", fresh).text).toContain("Nos apps conectados, ela faz as mudanças comuns sem pedir");
   });
+
+  test("a new phrase must be understood before Save can use it, even with a previous preview", async () => {
+    const { state, api } = await open();
+    const parse = api.routines.parseRule;
+    const gate = Promise.withResolvers<void>();
+    api.routines.parseRule = async (...args) => {
+      if (args[1] === "dias úteis às 8h30") await gate.promise;
+      return parse(...args);
+    };
+    await menu("Resumo da semana", "Editar");
+    await quando(screen().getByRole("dialog", { name: "Resumo da semana" }));
+    const dialog = within(screen().getByRole("dialog", { name: "Quando" }));
+    const field = dialog.getByLabelText("Frequência");
+    const save = dialog.getByRole("button", { name: "Salvar" }) as HTMLButtonElement;
+    await type(field, "dias úteis às 18h");
+    await settle(4);
+    expect(save.disabled).toBe(false);
+    await type(field, "dias úteis às 8h30");
+    await settle(3);
+    expect(save.disabled).toBe(true);
+    await click(save);
+    expect(state.calls.some((c) => c.method === "routines.update")).toBe(false);
+    gate.resolve();
+    await settle(4);
+    expect(save.disabled).toBe(false);
+    await click(save);
+    await settle(4);
+    expect(state.calls.find((c) => c.method === "routines.update")?.args[1]).toMatchObject({
+      trigger: { type: "schedule", rule: { times: ["08:30"] } },
+    });
+  });
+
+  test("a phrase that failed to load has a retry and cannot save the old schedule", async () => {
+    const { api } = await open();
+    const parse = api.routines.parseRule;
+    api.routines.parseRule = async () => {
+      throw new Error("offline");
+    };
+    await menu("Resumo da semana", "Editar");
+    await quando(screen().getByRole("dialog", { name: "Resumo da semana" }));
+    const dialog = within(screen().getByRole("dialog", { name: "Quando" }));
+    const field = dialog.getByLabelText("Frequência");
+    const save = dialog.getByRole("button", { name: "Salvar" }) as HTMLButtonElement;
+    await type(field, "dia 1 às 8h");
+    await settle(4);
+    expect(save.disabled).toBe(true);
+    api.routines.parseRule = parse;
+    await click(dialog.getByRole("button", { name: "Tentar de novo" }));
+    await settle(4);
+    expect(save.disabled).toBe(false);
+    await type(field, "!!!");
+    await settle(4);
+    expect(save.disabled).toBe(true);
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+  });
+
+  for (const trigger of [
+    { type: "schedule", cron: "*/30 * * * *", description: "Every 30 minutes", timezone: "America/Sao_Paulo" },
+    { type: "once", at: "2030-02-01T14:05:37.000Z", description: "Once", timezone: "America/Sao_Paulo" },
+  ] as const) {
+    test(`opening and saving an untouched ${trigger.type} keeps the exact schedule`, async () => {
+      const { state } = await open(async (api) => {
+        const list = api.routines.list;
+        api.routines.list = async (org) =>
+          (await list(org)).map((r) => (r.name === "Resumo da semana" ? { ...r, trigger } : r));
+      });
+      await menu("Resumo da semana", "Editar");
+      await quando(screen().getByRole("dialog", { name: "Resumo da semana" }));
+      const dialog = screen().getByRole("dialog", { name: "Quando" });
+      if (trigger.type === "schedule") {
+        expect(dialog.textContent).toContain("A cada 30 minutos");
+        expect(dialog.textContent).not.toContain("Toda semana");
+      }
+      await click(within(dialog).getByRole("button", { name: "Salvar" }));
+      await settle(4);
+      expect(state.calls.some((c) => c.method === "routines.update")).toBe(false);
+      expect(screen().queryByRole("dialog", { name: "Quando" })).toBeNull();
+    });
+  }
 
   test("nothing changed: Salvar just closes", async () => {
     const { state } = await open();
@@ -208,12 +347,15 @@ describe("Rotinas: the routine's page, edited where it is", () => {
     await settle(4);
     return screen().getByRole("dialog", { name: "Resumo da semana" });
   };
-  /** Its fields as one strip under its head, no side column. */
-  const aside = (dialog: HTMLElement) => within(dialog).getByRole("group", { name: /^Detalhes: / });
+  const fields = (dialog: HTMLElement) => within(dialog).getByRole("group", { name: /^Detalhes: / });
+  const switchTab = async (dialog: HTMLElement, name: RegExp) => {
+    await act(async () => fireEvent.mouseDown(within(dialog).getByRole("tab", { name }), { button: 0 }));
+    await settle(2);
+  };
   const lastPatch = (state: ReturnType<typeof seedState>) =>
     state.calls.filter((c) => c.method === "routines.update").at(-1)?.args[1];
 
-  test("full height: Rodar agora on the bar, Detalhes and Execuções, the strip; no Editar or Pausar", async () => {
+  test("the bar holds run controls on both tabs, with labelled settings after the instructions in Details", async () => {
     await open();
     const dialog = await page();
     expect(dialog.className).toContain("ac-details--fill");
@@ -223,32 +365,36 @@ describe("Rotinas: the routine's page, edited where it is", () => {
     expect(within(dialog).queryByRole("button", { name: "Pausar" })).toBeNull();
     expect(within(dialog).getByRole("tab", { name: "Detalhes" }).getAttribute("aria-selected")).toBe("true");
     expect(within(dialog).getByRole("tab", { name: /^Execuções/ })).toBeTruthy();
-    expect(within(aside(dialog)).getByRole("combobox", { name: "Quem faz" })).toBeTruthy();
+    expect(within(fields(dialog)).getByRole("combobox", { name: "Quem faz" })).toBeTruthy();
     expect(within(dialog).queryByRole("complementary", { name: /^Detalhes: / })).toBeNull();
-    // Its controls in the order of the old side column, under the head and over the tabs.
-    const strip = aside(dialog);
-    expect(strip.classList.contains("ac-props")).toBe(true);
-    expect(strip.parentElement?.previousElementSibling?.classList.contains("issue-details__head")).toBe(true);
+    const group = fields(dialog);
+    const instructions = within(dialog).getByRole("textbox", { name: "O que fazer" });
+    expect(instructions.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect([...group.querySelectorAll("label")].map((el) => el.textContent)).toEqual([
+      "Quem faz",
+      "Quando",
+      "Onde entrega",
+      "Quando posta",
+    ]);
+    for (const label of group.querySelectorAll("label")) expect(label.control).toBeTruthy();
     // The head says when it runs next, once, on its state's line: no kind word over its name, and the schedule only as
     // the Quando field's own words.
     const head = dialog.querySelector(".issue-details__head") as HTMLElement;
     const line = head.querySelector(".routine-page__line")?.textContent ?? "";
     expect(line).toMatch(/Próxima/);
     const when =
-      within(strip)
+      within(group)
         .getByRole("button", { name: /^Quando: / })
         .getAttribute("aria-label")
         ?.slice(8) ?? "";
     expect(when).not.toBe("");
     expect(line).not.toContain(when);
     expect(dialog.querySelector(".ac-details__eyebrow")?.textContent).not.toContain("Rotina");
-    // Nothing used yet: no quiet line under the strip.
-    expect(strip.nextElementSibling?.classList.contains("routine-props__line") ?? false).toBe(false);
-    expect(
-      [...strip.querySelectorAll('[role="switch"], [role="combobox"], button[aria-haspopup="dialog"]')].map((c) =>
-        c.getAttribute("aria-label")?.replace(/:.*$/, ""),
-      ),
-    ).toEqual(["No ar", "Quem faz", "Quando", "Onde entrega", "Quando posta"]);
+    await switchTab(dialog, /^Execuções/);
+    expect(within(dialog).queryByRole("textbox", { name: "O que fazer" })).toBeNull();
+    expect(within(dialog).queryByRole("combobox", { name: "Quem faz" })).toBeNull();
+    expect(within(dialog).getByRole("button", { name: "Rodar agora" })).toBeTruthy();
+    expect(within(dialog).getByRole("switch", { name: "No ar" })).toBeTruthy();
   });
 
   test("renaming in place: Enter saves it and Salvo shows in the bar", async () => {
@@ -280,46 +426,154 @@ describe("Rotinas: the routine's page, edited where it is", () => {
   test("what it does, edited in place: leaving the box saves it", async () => {
     const { state } = await open();
     const dialog = await page();
-    expect(dialog.textContent).toContain("Resuma o que aconteceu na semana");
-    await click(within(dialog).getByRole("button", { name: "Editar o que ela faz" }));
     const box = within(dialog).getByRole("textbox", { name: "O que fazer" }) as HTMLTextAreaElement;
     expect(box.value).toContain("Resuma o que aconteceu na semana");
     await type(box, "Resuma a semana em cinco linhas.");
     await act(async () => fireEvent.blur(box));
     await settle(4);
     expect(lastPatch(state)).toEqual({ prompt: "Resuma a semana em cinco linhas." });
-    expect(within(dialog).queryByRole("textbox", { name: "O que fazer" })).toBeNull();
-    expect(dialog.textContent).toContain("Resuma a semana em cinco linhas.");
+    expect(box.value).toBe("Resuma a semana em cinco linhas.");
+    expect(within(dialog).getByText("Salvo")).toBeTruthy();
+    await type(box, "Ainda estou escrevendo.");
+    expect(within(dialog).queryByText("Salvo")).toBeNull();
   });
 
-  test("No ar is a switch in the strip: off pauses it and says what that means", async () => {
+  test("Saved never appears over the old instructions while the list waits for its next frame", async () => {
     const { state } = await open();
     const dialog = await page();
-    expect(aside(dialog).textContent).toContain("Roda sozinha quando chega a hora");
-    await click(within(aside(dialog)).getByRole("switch", { name: "No ar" }));
+    const box = within(dialog).getByRole("textbox", { name: "O que fazer" }) as HTMLTextAreaElement;
+    const next = "Destaque as decisões e os prazos.";
+    await type(box, next);
+    // The app delivers query notifications once per frame. A fast write can finish before that frame.
+    const queued: Array<() => void> = [];
+    notifyManager.setScheduler((send) => queued.push(send));
+    try {
+      await act(async () => fireEvent.blur(box));
+      await settle(3);
+      expect(lastPatch(state)).toEqual({ prompt: next });
+      expect(within(dialog).getByText("Salvo")).toBeTruthy();
+      expect(box.value).toBe(next);
+    } finally {
+      notifyManager.setScheduler(defaultScheduler);
+      await act(async () => {
+        for (const send of queued) send();
+      });
+    }
+    expect(box.value).toBe(next);
+  });
+
+  test("Run now waits for the instructions to save, including a blur already in flight", async () => {
+    const { api } = await open();
+    const dialog = await page();
+    const update = api.routines.update;
+    const run = api.routines.runNow;
+    const gate = Promise.withResolvers<void>();
+    const calls: string[] = [];
+    api.routines.update = async (...args) => {
+      calls.push("save");
+      await gate.promise;
+      return update(...args);
+    };
+    api.routines.runNow = async (...args) => {
+      calls.push("run");
+      return run(...args);
+    };
+    const box = within(dialog).getByRole("textbox", { name: "O que fazer" });
+    await type(box, "Liste as decisões.");
+    await act(async () => fireEvent.blur(box));
+    await click(within(dialog).getByRole("button", { name: "Rodar agora" }));
+    await settle(3);
+    expect(calls).toEqual(["save"]);
+    gate.resolve();
+    await settle(6);
+    expect(calls).toEqual(["save", "run"]);
+  });
+
+  test("closing while editing waits for the save and keeps the dialog open on failure", async () => {
+    const { api } = await open();
+    const dialog = await page();
+    const gate = Promise.withResolvers<void>();
+    api.routines.update = async () => {
+      await gate.promise;
+      throw new Error("offline");
+    };
+    const box = within(dialog).getByRole("textbox", { name: "O que fazer" }) as HTMLTextAreaElement;
+    await type(box, "Liste as decisões.");
+    await click(within(dialog).getByRole("button", { name: "Fechar detalhes" }));
+    await settle(3);
+    expect(dialog.isConnected).toBe(true);
+    gate.resolve();
+    await settle(5);
+    expect(dialog.isConnected).toBe(true);
+    expect(box.value).toBe("Liste as decisões.");
+    expect(within(dialog).getByRole("button", { name: "Tentar de novo" })).toBeTruthy();
+  });
+
+  test("an invalid draft stays available across tabs until corrected", async () => {
+    const { state } = await open();
+    const dialog = await page();
+    const box = () => within(dialog).getByRole("textbox", { name: "O que fazer" }) as HTMLTextAreaElement;
+    await type(box(), "   ");
+    await switchTab(dialog, /^Execuções/);
+    await switchTab(dialog, /^Detalhes/);
+    expect(box().value).toBe("   ");
+    expect(box().getAttribute("aria-invalid")).toBe("true");
+    expect(dialog.textContent).toContain("Diga o que o agente deve fazer.");
+    expect(lastPatch(state)).toBeUndefined();
+    await type(box(), "Liste os destaques.");
+    await switchTab(dialog, /^Execuções/);
+    await settle(4);
+    expect(lastPatch(state)).toEqual({ prompt: "Liste os destaques." });
+  });
+
+  test("a failed save keeps the instructions and offers a retry", async () => {
+    const { state, api } = await open();
+    const dialog = await page();
+    const update = api.routines.update;
+    api.routines.update = async () => {
+      throw new Error("offline");
+    };
+    const box = within(dialog).getByRole("textbox", { name: "O que fazer" }) as HTMLTextAreaElement;
+    await type(box, "Liste as decisões.");
+    await act(async () => fireEvent.blur(box));
+    await settle(5);
+    expect(box.value).toBe("Liste as decisões.");
+    expect(lastPatch(state)).toBeUndefined();
+    api.routines.update = update;
+    await click(within(dialog).getByRole("button", { name: "Tentar de novo" }));
+    await settle(5);
+    expect(lastPatch(state)).toEqual({ prompt: "Liste as decisões." });
+    expect(within(dialog).queryByRole("button", { name: "Tentar de novo" })).toBeNull();
+  });
+
+  test("No ar in the bar pauses the routine and says what that means", async () => {
+    const { state } = await open();
+    const dialog = await page();
+    expect(dialog.textContent).toContain("Roda sozinha quando chega a hora");
+    await click(within(dialog).getByRole("switch", { name: "No ar" }));
     await settle(5);
     expect(state.calls.some((c) => c.method === "routines.setActive" && c.args[1] === false)).toBe(true);
-    expect(within(aside(dialog)).getByRole("switch", { name: "No ar" }).getAttribute("aria-checked")).toBe("false");
-    expect(aside(dialog).textContent).toContain("Não roda até você ligar");
+    expect(within(dialog).getByRole("switch", { name: "No ar" }).getAttribute("aria-checked")).toBe("false");
+    expect(dialog.textContent).toContain("Não roda até você ligar");
     expect(screen().getByText(/Rotina pausada\./)).toBeTruthy();
   });
 
-  test("Onde entrega changes at once from the strip, with who sees it as its meaning", async () => {
+  test("Onde entrega changes at once in the form, with who sees it as its meaning", async () => {
     const { state } = await open();
     const dialog = await page();
-    expect(aside(dialog).textContent).toContain("Todo mundo do canal vê");
-    await pick(within(aside(dialog)).getByRole("combobox", { name: "Onde entrega" }), /^Minha DM com o agente/);
+    expect(fields(dialog).textContent).toContain("Todo mundo do canal vê");
+    await pick(within(fields(dialog)).getByRole("combobox", { name: "Onde entrega" }), /^Minha DM com o agente/);
     await settle(3);
     expect(lastPatch(state)).toEqual({ target: { type: "dm" } });
-    expect(aside(dialog).textContent).toContain("Só você vê");
-    expect(aside(dialog).textContent).not.toContain("Todo mundo do canal vê");
+    expect(fields(dialog).textContent).toContain("Só você vê");
+    expect(fields(dialog).textContent).not.toContain("Todo mundo do canal vê");
   });
 
   test("Quando posta changes at once, its meaning behind the ⓘ", async () => {
     const { state } = await open();
     const dialog = await page();
-    expect(within(aside(dialog)).getByRole("button", { name: "Sobre Quando posta" })).toBeTruthy();
-    await pick(within(aside(dialog)).getByRole("combobox", { name: "Quando posta" }), /^Toda vez/);
+    expect(within(fields(dialog)).getByRole("button", { name: "Sobre Quando posta" })).toBeTruthy();
+    await pick(within(fields(dialog)).getByRole("combobox", { name: "Quando posta" }), /^Toda vez/);
     expect(lastPatch(state)).toEqual({ report: "always" });
   });
 });
@@ -334,5 +588,8 @@ describe("routine titles", () => {
     expect(title.length).toBeLessThanOrEqual(61);
     expect(title.endsWith("…")).toBe(true);
     expect(prompt.startsWith(title.slice(0, -1))).toBe(true);
+    expect(routineTitle({ name: prompt, prompt }, "details")).toBe(title);
+    const name = "Resumo das decisões da equipe de atendimento e sucesso do cliente para a reunião da segunda-feira";
+    expect(routineTitle({ name, prompt }, "details")).toBe(name);
   });
 });

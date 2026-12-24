@@ -860,7 +860,8 @@ async function signInStep(
   if (status.exit !== null) {
     if (status.exit === 0 || detail.linked === true)
       return goOn(deps, recipe, row, step, { detail: stripLogin(detail) });
-    return { next: "stop", row: await fail(deps, row, "signin_failed", status.out.slice(-600)) };
+    const why = step === "scan" ? whatsappSignInError(status.out) : "signin_failed";
+    return { next: "stop", row: await fail(deps, row, why, status.out.slice(-600)) };
   }
   return { next: "go", row: await save(deps, row, { status: detail.linked ? "installing" : "waiting", detail }) };
 }
@@ -896,6 +897,18 @@ export function whatsappEvents(out: string): Record<string, unknown> {
     found.code = undefined;
   }
   return found;
+}
+
+/**
+ * Why wacli's sign-in ended, when its output says the computer never reached WhatsApp Web: through the proxy its agents
+ * go out by (a proxy's own answer to the dial, such as `Gateway Timeout` from the runner's loopback proxy when the
+ * computer lending its internet couldn't open the site), or on its own connection.
+ */
+export function whatsappSignInError(out: string): "whatsapp_proxy" | "whatsapp_unreachable" | "signin_failed" {
+  if (!/failed to dial whatsapp web/i.test(out)) return "signin_failed";
+  return /Gateway Timeout|Bad Gateway|Forbidden|Proxy Authentication Required|proxyconnect/i.test(out)
+    ? "whatsapp_proxy"
+    : "whatsapp_unreachable";
 }
 
 /** The page xurl prints to sign in with X, and the `state` our callback finds the install by. */

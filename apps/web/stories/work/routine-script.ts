@@ -1,13 +1,14 @@
 import type { ApiClient, RoutineRun, RoutineScript } from "@agenteschat/client";
-import { FAKE_ROUTINE_SCRIPT, FAKE_ROUTINE_SCRIPT_TOOLS, routineRun } from "../../test/fakes/planning";
+import { fakeRoutineHabit, routineRun } from "../../test/fakes/planning";
 
 /*
- * A routine its script took over (ADR 0317), for the web's stories and the phone's pictures alike: the fake's
- * "Today's Sentry errors", which fires every weekday, the kind of routine a script does.
+ * A routine its script took over (ADR 0317): the fake's "Today's Sentry errors", which fires every weekday, the kind of
+ * routine a script does.
  */
 
-/** The routine's name as the stories and pictures show it (`englishAnswers`). */
+/** The routine's name as the stories show it (`englishAnswers`). */
 export const SCRIPTED = "Today's Sentry errors";
+const prompt = "Check Sentry for new errors today and share a short summary in #eng.";
 
 /** Its runs since the script was written: tested beside the agent, then alone, silent or reporting, one handed over. */
 export const SCRIPT_RUNS: RoutineRun[] = [
@@ -55,20 +56,10 @@ export const scripted =
       retired: null,
       ...over,
     };
-    const { list, runs } = api.routines;
-    // A habit means its people turned habits on (off by default).
-    api.routines.list = async (orgId) =>
-      (await list(orgId)).map((r) => (r.name === SCRIPTED ? { ...r, scriptsAllowed: true, script } : r));
-    api.routines.runs = async (orgId, id) => {
-      const mine = (await list(orgId)).find((r) => r.name === SCRIPTED);
-      return ownRuns && id === mine?.id ? ownRuns : runs(orgId, id);
-    };
-    api.routines.script = async () => ({ ...script, code: FAKE_ROUTINE_SCRIPT, tools: FAKE_ROUTINE_SCRIPT_TOOLS });
+    fakeRoutineHabit.set(api.routines, { prompt, scriptsAllowed: true, script, runs: ownRuns });
   };
 
-/** "Today's Sentry errors" with habits turned on ("Pode virar hábito"), none written yet: a later run asks its agent. */
-export const habitsOn = (api: ApiClient) => {
-  const { list } = api.routines;
-  api.routines.list = async (orgId) =>
-    (await list(orgId)).map((r) => (r.name === SCRIPTED ? { ...r, scriptsAllowed: true, script: null } : r));
+/** "Today's Sentry errors" with no habit written yet, on either side of the permission switch. */
+export const allowHabits = (scriptsAllowed: boolean) => (api: ApiClient) => {
+  fakeRoutineHabit.set(api.routines, { prompt, scriptsAllowed, script: null });
 };

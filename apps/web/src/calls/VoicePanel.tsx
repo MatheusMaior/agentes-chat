@@ -1,10 +1,33 @@
-import { callQualityOf } from "@agenteschat/client/lib/call-audio";
-import { Button, VoiceConnection, type VoiceDevice, VoiceToggle } from "@agenteschat/ui";
+import {
+  callQualityOf,
+  type MicTrouble,
+  NOISE_SUPPRESSIONS,
+  type NoiseSuppression,
+} from "@agenteschat/client/lib/call-audio";
+import {
+  Button,
+  CloseButton,
+  Field,
+  MenuNote,
+  MenuRadioGroup,
+  MenuSeparator,
+  Popover,
+  Segmented,
+  Select,
+  VoiceConnection,
+  type VoiceDevice,
+  VoiceLevel,
+  VoiceToggle,
+} from "@agenteschat/ui";
+import { useRouterState } from "@tanstack/react-router";
+import type { TFunction } from "i18next";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useOrg } from "@/components/org-context";
 import { useCallState, useCalls } from "./CallProvider";
+import { CameraPanel } from "./CameraPanel";
 import { useConversationName, useOpenCall } from "./conversation";
-import { outputPickSupported, screenShareSupported } from "./media";
+import { cameraSupported, outputPickSupported, screenShareSupported, strongNoiseSupported } from "./media";
 
 /** How often the connection's round trip is read while connected (ms). */
 const RTT_EVERY_MS = 5_000;
@@ -28,14 +51,27 @@ function useDevices(kind: "audioinput" | "audiooutput") {
   return { list, refresh };
 }
 
-/**
- * The person's own call audio at the sidebar's foot, in a call or out of one: the microphone and what they hear, each
- * with its devices behind a chevron. Out of a call it is what the next call starts with.
- */
-export function VoiceToggles() {
-  return useCalls()?.available ? <Toggles /> : null;
+/** The noise suppression choices this browser has (strong needs an audio worklet). */
+const noiseChoices = (t: TFunction) =>
+  NOISE_SUPPRESSIONS.filter((n) => n !== "strong" || strongNoiseSupported()).map((n) => ({
+    value: n,
+    label: t(`call.voice.noise.${n}`),
+  }));
+
+/** My microphone's level while I'm in a call: what the call hears of me. */
+function MyLevel() {
+  const { t } = useTranslation();
+  const calls = useCalls();
+  const me = `u:${useOrg().me.user.id}`;
+  const inCall = useCallState((s) => s.status === "connected" || s.status === "reconnecting");
+  if (!calls || !inCall) return null;
+  return <VoiceLevel level={calls.level(me)} label={t("call.voice.level")} />;
 }
 
+/**
+ * The person's own call audio, on the call's card: the microphone and what they hear, each with its devices behind a
+ * chevron, the microphone's level and noise suppression with them. Kept for the next call as they were left.
+ */
 function Toggles() {
   const { t } = useTranslation();
   const calls = useCalls();
@@ -63,7 +99,18 @@ function Toggles() {
         device={audio.input}
         onDevice={(id) => calls.setDevice("audioinput", id)}
         onOpen={inputs.refresh}
-      />
+      >
+        <MenuNote>
+          <MyLevel />
+        </MenuNote>
+        <MenuSeparator />
+        <MenuRadioGroup
+          label={t("call.voice.noise.title")}
+          value={audio.noise}
+          onValueChange={(v) => calls.setNoise(v as NoiseSuppression)}
+          options={noiseChoices(t)}
+        />
+      </VoiceToggle>
       <VoiceToggle
         icon="headphones"
         offIcon="headphonesOff"
@@ -105,14 +152,23 @@ function useRtt(connected: boolean) {
 }
 
 /**
- * Over the voice panel while this tab is in a call or joining one: the connection's state as it moves (Connecting…,
- * Connected, Reconnecting…) and its strength (the round trip in its tip), where the call is (which opens it), Leave, then
- * the camera and sharing the screen.
+ * At the sidebar's foot while this tab is in a call or joining one, and only then: the connection's state as it moves
+ * (Connecting…, Connected, Reconnecting…) and its strength (the round trip in its tip), where the call is (which opens
+ * it), Leave, then the microphone and the sound, the camera and sharing the screen. Not while that call's own page
+ * shows: its bar has every one of these.
  */
 export function VoiceConnectionPanel() {
   const calls = useCalls();
   const channelId = useCallState((s) => (s.callId || s.status === "connecting" ? s.channelId : null));
-  if (!calls || !channelId) return null;
+  const onCallPage = useRouterState({
+    select: (r) =>
+      channelId !== null &&
+      r.matches.some(
+        (m) =>
+          m.routeId === "/org/$orgId/call/$channelId" && (m.params as { channelId?: string }).channelId === channelId,
+      ),
+  });
+  if (!calls || !channelId || onCallPage) return null;
   return <Connection channelId={channelId} />;
 }
 
@@ -151,17 +207,22 @@ function Connection({ channelId }: { channelId: string }) {
       leaveLabel={t("call.leave")}
       onLeave={() => calls.leave()}
     >
-      <Button
-        size="sm"
-        variant="ghost"
-        iconOnly
-        icon={cameraOn ? "camera" : "cameraOff"}
-        aria-pressed={cameraOn}
-        aria-label={t("call.voice.camera")}
-        title={t("call.voice.camera")}
-        disabled={!live}
-        onClick={calls.toggleCamera}
-      />
+      <Toggles />
+      {/* The call bar's split control: the camera, and its chevron's preview, device and backgrounds. */}
+      <div className="ac-voice-toggle ac-split" data-off={cameraOn ? undefined : ""}>
+        <Button
+          size="sm"
+          variant="ghost"
+          iconOnly
+          icon={cameraOn ? "camera" : "cameraOff"}
+          aria-pressed={cameraOn}
+          aria-label={t("call.voice.camera")}
+          title={t("call.voice.camera")}
+          disabled={!live}
+          onClick={calls.toggleCamera}
+        />
+        {live && cameraSupported() && <CameraPanel size="sm" />}
+      </div>
       {screenShareSupported() && (
         <Button
           size="sm"
@@ -176,5 +237,118 @@ function Connection({ channelId }: { channelId: string }) {
         />
       )}
     </VoiceConnection>
+  );
+}
+
+const SYSTEM = "system";
+
+/** Which device this one's calls use, the system's default first. */
+function DeviceSelect({
+  kind,
+  devices,
+  label,
+  size,
+}: {
+  kind: "audioinput" | "audiooutput";
+  devices: MediaDeviceInfo[];
+  /** Its name where no field gives it one. */
+  label?: string;
+  size?: "sm";
+}) {
+  const { t } = useTranslation();
+  const calls = useCalls();
+  const id = useCallState((s) => (kind === "audioinput" ? s.audio.input : s.audio.output));
+  const unnamed = kind === "audioinput" ? "call.voice.micN" : "call.voice.speakerN";
+  return (
+    <Select
+      size={size}
+      aria-label={label}
+      value={id && devices.some((d) => d.deviceId === id) ? id : SYSTEM}
+      onValueChange={(v) => calls?.setDevice(kind, v === SYSTEM ? null : v)}
+      options={[
+        { value: SYSTEM, label: t("call.voice.systemDefault") },
+        ...devices.map((d, i) => ({ value: d.deviceId, label: d.label || t(unnamed, { n: i + 1 }) })),
+      ]}
+    />
+  );
+}
+
+/** Nobody hears me well though my microphone is on: said over the call, with the microphones to pick another from. */
+export function MicTroubleNotice() {
+  const trouble = useCallState((s) => (s.status === "connected" ? s.micTrouble : null));
+  return trouble ? <MicTroubleCard trouble={trouble} /> : null;
+}
+
+function MicTroubleCard({ trouble }: { trouble: MicTrouble }) {
+  const { t } = useTranslation();
+  const calls = useCalls();
+  const inputs = useDevices("audioinput");
+  return (
+    <div className="call-notice" role="alert">
+      <p>
+        <b>{t(`call.micTrouble.${trouble}`)}</b> {t("call.micTrouble.body")}
+      </p>
+      <div className="call-notice__acts">
+        <div className="call-notice__pick">
+          <DeviceSelect kind="audioinput" devices={inputs.list} label={t("call.voice.input")} size="sm" />
+        </div>
+        <CloseButton onClick={calls?.dismissMicTrouble} />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The microphone's chevron on the call's bar, as a meeting app's audio settings: which microphone (with its level, so
+ * a quiet headset shows before anyone says so), which speaker, and how much noise it takes out.
+ */
+export function MicPanel() {
+  const { t } = useTranslation();
+  const calls = useCalls();
+  const audio = useCallState((s) => s.audio);
+  const [open, setOpen] = useState(false);
+  const inputs = useDevices("audioinput");
+  const outputs = useDevices("audiooutput");
+  if (!calls) return null;
+  return (
+    <Popover
+      label={t("call.voice.micSettings")}
+      className="call-mic"
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (next) {
+          inputs.refresh();
+          outputs.refresh();
+        }
+      }}
+      align="center"
+      trigger={
+        <Button
+          iconOnly
+          icon={open ? "chevronDown" : "chevronUp"}
+          aria-label={t("call.voice.micSettings")}
+          title={t("call.voice.micSettings")}
+        />
+      }
+    >
+      <Field label={t("call.voice.input")}>
+        <DeviceSelect kind="audioinput" devices={inputs.list} />
+      </Field>
+      <MyLevel />
+      {outputPickSupported() && (
+        <Field label={t("call.voice.output")}>
+          <DeviceSelect kind="audiooutput" devices={outputs.list} />
+        </Field>
+      )}
+      <Field label={t("call.voice.noise.title")} group>
+        <Segmented
+          label={t("call.voice.noise.title")}
+          value={audio.noise}
+          onValueChange={(v) => calls.setNoise(v)}
+          options={noiseChoices(t)}
+        />
+      </Field>
+    </Popover>
   );
 }

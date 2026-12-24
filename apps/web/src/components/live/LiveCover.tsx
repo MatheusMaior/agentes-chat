@@ -30,7 +30,7 @@ import "./covers.css";
  * draw these.
  */
 
-export type LiveCoverSize = "sm" | "md" | "lg" | "tile";
+export type LiveCoverSize = "sm" | "md" | "lg";
 
 /** The faces a cover shows before it stops (who else is in the file). */
 export const HERE_FACES = 3;

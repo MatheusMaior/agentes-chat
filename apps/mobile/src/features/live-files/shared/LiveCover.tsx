@@ -1,4 +1,4 @@
-import { type ArtifactContent, type ArtifactLiveContent, isLiveFileKind } from "@agenteschat/client";
+import type { ArtifactLiveContent } from "@agenteschat/client";
 import { type CanvasPreview, type NoteColor, strokePath } from "@agenteschat/live/canvas";
 import { blockText, type DocBlock, type DocumentPreview, markdownToBlocks } from "@agenteschat/live/document";
 import { richText } from "@agenteschat/live/rich";
@@ -42,10 +42,6 @@ const isNoteColor = (v: string | undefined): v is NoteColor => !!v && v in NOTE_
 
 /** A document's content as its card has it (ADR 0200): its preview, else its whole text in Markdown. */
 export type DocumentCoverContent = { kind: "document"; markdown: string; preview?: DocumentPreview };
-
-/** A file's content when it is a live file's (its card draws it), else null. */
-export const liveCoverContent = (content: ArtifactContent): ArtifactLiveContent | DocumentCoverContent | null =>
-  isLiveFileKind(content.kind) ? (content as ArtifactLiveContent | DocumentCoverContent) : null;
 
 /** Whatever a live file's card draws on top, by its kind. */
 export const LiveCover = memo(function LiveCover({
@@ -224,7 +220,7 @@ export const SlideSketch = memo(function SlideSketch({
     <View
       style={[styles.slide, { width, height, backgroundColor: ground, borderRadius: Math.max(2, 16 * k) }]}
       accessible={false}
-      importantForAccessibility="no-hide-descendants"
+      aria-hidden
     >
       {bgPicture ? (
         <Image

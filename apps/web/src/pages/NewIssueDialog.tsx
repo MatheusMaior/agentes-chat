@@ -1,8 +1,8 @@
 import type { Actor, Issue, IssueColumn, IssuePriority } from "@agenteschat/client";
-import { useIssueAction, useIssueProjects, useStartAgentOnTask } from "@agenteschat/client";
+import { useIssueAction, useIssueProjects, useMaxFileBytes, useStartAgentOnTask } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { FIELD_LIMITS } from "@agenteschat/client/lib/field-limits";
-import { MAX_UPLOAD_MB } from "@agenteschat/client/lib/files";
+import { formatBytes } from "@agenteschat/client/lib/files";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { NO_PROJECT, pickableProjects } from "@agenteschat/client/lib/issue-projects";
 import { type AudienceChoice, EVERYONE } from "@agenteschat/client/lib/who-sees";
@@ -75,6 +75,7 @@ export function NewIssueDialog({
 }) {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
+  const maxFileBytes = useMaxFileBytes();
   const toast = useToast();
   const columnTitle = useColumnTitle();
   const todoColumns = columnsOf(columns, "todo");
@@ -336,7 +337,7 @@ export function NewIssueDialog({
       <span className="issue-new__drop-in">
         <Icon name="upload" />
         <b>{t("issues.form.drop")}</b>
-        <span>{t("issues.form.dropText", { max: MAX_UPLOAD_MB })}</span>
+        <span>{t("issues.form.dropText", { max: formatBytes(i18n.language, maxFileBytes) })}</span>
       </span>
     </div>
   );

@@ -58,11 +58,12 @@ export function createNativeConnectorToolSource(
   const http = deps.http ?? fetch;
   return {
     name: "native-connectors",
-    async tools(ctx) {
+    async tools(ctx, listed) {
       const all = await activeConnections(ctx.db, ctx.orgId);
       const run = await usableConnections(
         ctx,
         all.filter((c) => CONNECTOR_CATALOG[c.connector]?.native && c.status !== "needs_reconnect"),
+        listed,
       );
       return run.connections.flatMap((connection) => {
         const def = CONNECTOR_CATALOG[connection.connector];

@@ -43,8 +43,6 @@ async function sessionPage(over: Partial<CodeSession> = {}) {
   api.code.close = async (...args) => {
     closed.push(args);
   };
-  // The page's beta note was read before: nothing over the page.
-  localStorage.setItem("code:betaSeen", "1");
   const page = await renderApp(`/org/${ORG_ID}/code/${session.id}`, { api });
   await settle(10);
   return { ...page, session, closed, t: page.services.i18n.t };

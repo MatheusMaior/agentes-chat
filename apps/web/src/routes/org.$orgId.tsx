@@ -66,6 +66,9 @@ import { RealtimeProvider } from "@/realtime/context";
 const LIVE_FILE_PATH = /\/drive\/[^/]+\/?$/;
 /** That page presenting (`?present`): the slide takes the window, the sidebar steps aside (ADR 0196 §9). */
 const PRESENTING = /[?&]present=(true|1)(&|$)/;
+/** A call's own page (`org.$orgId.call.$channelId`) in its focus view (`?focus`): the call alone in the window. */
+const CALL_PATH = /\/call\/[^/]+\/?$/;
+const CALL_FOCUS = /[?&]focus=(true|1)(&|$)/;
 
 /** The workspace shell of an organization: sidebar + page, and its WebSocket. */
 export const Route = createFileRoute("/org/$orgId")({
@@ -108,12 +111,14 @@ function OrgLayout() {
   const membership = membershipIn(me, orgId);
   const mayCreateAgents = can(membership, "create_agents");
   // "Criar agente" is a focused flow with its own rail: no sidebar while it's open (admins only; others see why not).
-  // A live file's page is a page of the app with the sidebar (ADR 0199), but presenting takes the whole window.
+  // A live file's page is a page of the app with the sidebar (ADR 0199), but presenting takes the whole window; so does a
+  // call's page in its focus view.
   // Selected as a boolean so switching between conversations never re-renders the entire OrgLayout tree.
   const focused = useRouterState({
     select: (s) =>
       (mayCreateAgents && /\/agents\/new\/?$/.test(s.location.pathname)) ||
-      (LIVE_FILE_PATH.test(s.location.pathname) && PRESENTING.test(s.location.href)),
+      (LIVE_FILE_PATH.test(s.location.pathname) && PRESENTING.test(s.location.href)) ||
+      (CALL_PATH.test(s.location.pathname) && CALL_FOCUS.test(s.location.href)),
   });
   const needsRestart = Boolean(membership && settingUp(membership));
   const restart = useRouterState({

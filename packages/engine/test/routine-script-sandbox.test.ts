@@ -1,4 +1,4 @@
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, beforeEach, expect, test } from "bun:test";
 import { WIDGET_SUMMARY_MAX } from "../src/dashboards/refresh";
 import { MAX_HAND_OFF } from "../src/hand-off";
 import {
@@ -9,10 +9,15 @@ import {
   ScriptError,
   type ScriptHost,
   sandboxHealth,
+  setScriptSliceMs,
 } from "../src/routine-scripts/sandbox";
 
 // Every runtime made here was freed: no handle was left open, whatever the script did.
 afterAll(() => expect(sandboxHealth.disposeFailures).toBe(0));
+
+// The slice is wall time a loaded runner's pause can trip: only its own test holds scripts to it.
+beforeEach(() => setScriptSliceMs(SCRIPT_LIMITS.wallMs));
+afterAll(() => setScriptSliceMs());
 
 test("a script's report is held to hand_off's own limit, and a widget's summary to update_widget's", () => {
   expect(SCRIPT_LIMITS.reportChars).toBe(MAX_HAND_OFF);
@@ -100,11 +105,22 @@ test("a tool's error, an answer that isn't JSON and an unknown tool all fail the
   const broken = hostOf({ list_issues: () => ({ text: "upstream timeout", isError: true }) });
   const tool = await failure(runScript(WATCH, { state: {}, times, host: broken.host }));
   expect(tool.code).toBe("script.tool");
+  expect(tool.readFailed).toBe(true);
   expect(tool.message).toContain("list_issues failed: upstream timeout");
+
+  const unavailable = hostOf({
+    list_issues: () => {
+      throw new Error("upstream timeout");
+    },
+  });
+  const rejected = await failure(runScript(WATCH, { state: {}, times, host: unavailable.host }));
+  expect(rejected.code).toBe("script.threw");
+  expect(rejected.readFailed).toBe(true);
 
   const prose = hostOf({ list_issues: () => ({ text: "There are 3 issues.", isError: false }) });
   const notJson = await failure(runScript(WATCH, { state: {}, times, host: prose.host }));
   expect(notJson.code).toBe("script.threw");
+  expect(notJson.readFailed).toBe(false);
   expect(notJson.message).toContain("is not JSON");
 
   const cutShort = hostOf({ list_issues: () => ({ text: '{"issues": [1, 2\n[truncated]', isError: false }) });
@@ -121,7 +137,20 @@ test("a tool's error, an answer that isn't JSON and an unknown tool all fail the
     }),
   );
   expect(unknown.code).toBe("script.threw");
+  expect(unknown.readFailed).toBe(false);
   expect(unknown.message).toContain("There is no tool send_email here");
+
+  const fake = await failure(
+    runScript(
+      `export default async ({ tools }) => {
+    await tools.list_issues({});
+    throw Object.assign(new Error("timeout"), { name: "ToolError" });
+  }`,
+      { state: {}, times, host: none.host },
+    ),
+  );
+  expect(fake.code).toBe("script.tool");
+  expect(fake.readFailed).toBe(false);
 });
 
 test("silence after a read that failed goes to the agent, its state as it came in", async () => {
@@ -430,14 +459,16 @@ test("a script never holds the server's thread long at a stretch, nor too long i
       };`,
       { state: {}, times, host },
     );
+  setScriptSliceMs();
   const started = performance.now();
-  const stretch = await failure(busy(SCRIPT_LIMITS.sliceMs * 3));
+  const stretch = await failure(busy(SCRIPT_LIMITS.sliceMs * 30));
   expect(stretch.code).toBe("script.limit");
   expect(stretch.message).toContain(`${SCRIPT_LIMITS.sliceMs} ms without a break`);
-  expect(performance.now() - started).toBeLessThan(SCRIPT_LIMITS.sliceMs * 3);
-  // Stretches under it, the firing's own time still runs out. A stretch is wall time, a pause of the server's own (its
-  // garbage collector on a busy machine) included, so these stay well under the limit, yet long enough that the
-  // firing's time runs out before its calls do.
+  // Stopped inside the stretch, not after it: far from its end, so a busy runner's own pauses don't count as it.
+  expect(performance.now() - started).toBeLessThan(SCRIPT_LIMITS.sliceMs * 30);
+  // Stretches under it, the firing's own time still runs out, before its calls do. The slice is relaxed again so a
+  // pause of the runner's own can't stretch one of these past it: only the total can end the firing.
+  setScriptSliceMs(SCRIPT_LIMITS.wallMs);
   const under = SCRIPT_LIMITS.sliceMs / 2;
   expect(SCRIPT_LIMITS.cpuMs / under).toBeLessThan(SCRIPT_LIMITS.calls);
   const total = await failure(busy(under));

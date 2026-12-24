@@ -21,13 +21,15 @@ import { join, resolve } from "node:path";
 import { format, parseArgs } from "node:util";
 import { loadConfig } from "@agenteschat/config";
 import {
+  assertMigrationsMatch,
   createDatabase,
   DatabaseInUseError,
   dumpPglite,
   folderLockFile,
   folderVersion,
   isEmptyFolder,
-  openPglite,
+  MigrationMismatchError,
+  migrationsFolder,
   PG_MAJOR,
   PGLITE_VERSION,
   PgMajorMismatchError,
@@ -51,11 +53,11 @@ import {
 } from "../runner/service";
 import { withLoopbackOrigin } from "./http/native-hosts";
 import { createLogger } from "./logger";
-import { prepareDatabase, startServer } from "./start";
+import { MIGRATION_MISMATCH_EXIT, prepareDatabase, startServer } from "./start";
 import { printTelemetry } from "./telemetry";
 import { version } from "./version";
 
-export const EXIT = { ok: 0, error: 1, locked: 3, upgrade: 4, port: 5 } as const;
+export const EXIT = { ok: 0, error: 1, locked: 3, upgrade: 4, port: 5, mismatch: MIGRATION_MISMATCH_EXIT } as const;
 /** The ports a new folder may take, first free one first; not 3000, which the Docker install and dev tools use. */
 export const NATIVE_PORTS = { first: 4310, last: 4329 } as const;
 const LOCK_FILE = "server.lock";
@@ -82,7 +84,7 @@ Usage:
       Puts a dump into a folder with no database yet, or with one this version can't open (an
       upgrade: that one moves to backups/).
   agentes-server db check [--data <folder>]
-      Opens the database and prints what wrote it.
+      Opens the database and prints what wrote it, and whether its migrations are this version's.
   agentes-server telemetry [--data <folder>]
       Prints the next anonymous usage report, exactly, and sends nothing. TELEMETRY=off in the
       folder's .env turns the report off.
@@ -94,7 +96,8 @@ Usage:
       Starts it with this computer: at login on macOS, and from boot on Linux.
 
 Exit codes: 0 stopped, 1 an error, 3 another agentes-server uses the folder, 4 the database needs
-an upgrade (db dump with the previous version, then db restore with this one), 5 the port is taken.`;
+an upgrade (db dump with the previous version, then db restore with this one), 5 the port is taken,
+6 the database's migrations aren't this version's (another app or build migrated it: nothing was changed).`;
 
 /** What a data folder holds. */
 export function nativeFiles(dir: string) {
@@ -354,12 +357,17 @@ async function check(dir: string): Promise<number> {
     console.log(JSON.stringify({ ok: false, pgMajor: found.pgMajor, pglite: found.pglite }));
     return EXIT.upgrade;
   }
-  const { pg, ready } = openPglite(db);
+  // Read only: a database another app or build migrated is told apart before anything writes to it (the desktop
+  // app asks before a setup, so that other app's folder stays as it was).
+  const database = createDatabase({ url: pgliteUrl(db), poolMax: 1 });
   try {
-    await ready;
-    await pg.query("select 1");
+    await assertMigrationsMatch(database.db, migrationsFolder);
+  } catch (error) {
+    if (!(error instanceof MigrationMismatchError)) throw error;
+    console.log(JSON.stringify({ ok: false, mismatch: error.message }));
+    return fail(EXIT.mismatch, error.message);
   } finally {
-    await pg.close();
+    await database.close();
   }
   console.log(JSON.stringify({ ok: true, pgMajor: PG_MAJOR, pglite: PGLITE_VERSION }));
   return EXIT.ok;

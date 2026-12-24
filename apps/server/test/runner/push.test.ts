@@ -216,3 +216,109 @@ test("content types by extension", () => {
   expect(contentTypeFor("Makefile")).toBe("application/octet-stream");
   expect(contentTypeFor("data.parquet")).toBe("application/octet-stream");
 });
+
+/** A server that takes an upload in parts of 4 bytes; `answer` may refuse a step. */
+function partsServer(size: number, answer: (step: string, tries: number) => Response | null = () => null) {
+  const steps: string[] = [];
+  const got: Uint8Array[] = [];
+  const fetch: FetchLike = async (url, init) => {
+    const headers = init.headers as Record<string, string>;
+    const step = headers["x-agentes-upload-step"] ?? "";
+    expect(url.startsWith("https://agentes.test/api/machines/uploads/u1/")).toBe(true);
+    expect(headers.authorization).toBe("Bearer agm_x");
+    steps.push(`${init.method} ${url.slice("https://agentes.test/api/machines/uploads/u1/".length)}`);
+    const refused = answer(step, steps.filter((s) => s === steps.at(-1)).length);
+    if (refused) return refused;
+    if (step === "start") return Response.json({ partSize: 4, parts: Math.ceil(size / 4) }, { status: 201 });
+    if (step === "finish") return Response.json({ ok: true });
+    const body = (init.body as Uint8Array).slice();
+    expect(headers["x-agentes-sha256"]).toBe(sha(body));
+    got.push(body);
+    return new Response(null, { status: 204 });
+  };
+  return { steps, got, fetch };
+}
+
+test("push a file past one part: started, each part read and tried again alone, finished with the whole hash", async () => {
+  const ws = tempDir();
+  dirs.push(ws);
+  const content = Buffer.from("0123456789");
+  writeFileSync(path.join(ws, "video.mp4"), content);
+  const waits: number[] = [];
+  const server = partsServer(content.length, (step, tries) => {
+    if (step === "2" && tries === 1) throw new Error("socket closed");
+    if (step === "2" && tries === 2) return new Response("<html>Bad gateway</html>", { status: 502 });
+    // The finish's answer was lost and the first one is still joining the parts.
+    if (step === "finish" && tries < 3) return Response.json({ error: { message: "being finished" } }, { status: 409 });
+    return null;
+  });
+  const opts = {
+    workspaceReal: ws,
+    token: "agm_x",
+    path: "video.mp4",
+    url: "https://agentes.test/api/machines/uploads/u1",
+    uploadId: "u1",
+    maxBytes: 1000,
+    partSize: 4,
+    fetch: server.fetch,
+    wait: async (ms: number) => waits.push(ms),
+  };
+  const sent = { name: "video.mp4", size: 10, sha256: sha(content), contentType: "video/mp4" };
+  expect(await pushPath(opts)).toEqual(sent);
+  expect(server.steps).toEqual([
+    "POST parts",
+    "PUT parts/1",
+    ...["PUT parts/2", "PUT parts/2", "PUT parts/2"],
+    "PUT parts/3",
+    ...["POST finish", "POST finish", "POST finish"],
+  ]);
+  expect(Buffer.concat(server.got).equals(content)).toBe(true);
+  expect(waits).toEqual([1000, 2000, 1000, 2000]);
+
+  // What fits in one part goes in one request, as ever.
+  const one = capture();
+  await pushPath({ ...opts, partSize: 10, fetch: one.fetch });
+  expect(one.calls.map((c) => c.method)).toEqual(["PUT"]);
+});
+
+test("push in parts: a zipped folder too; a refusal is said at once, and a part that never passes stops it", async () => {
+  const ws = tempDir();
+  dirs.push(ws);
+  mkdirSync(path.join(ws, "site"));
+  writeFileSync(path.join(ws, "site", "index.html"), "<h1>hi</h1>");
+  writeFileSync(path.join(ws, "big.bin"), Buffer.alloc(10, 1));
+  const opts = {
+    workspaceReal: ws,
+    token: "agm_x",
+    url: "https://agentes.test/api/machines/uploads/u1",
+    uploadId: "u1",
+    maxBytes: 1000,
+    partSize: 4,
+    wait: async () => {},
+  };
+  const zipped = { got: [] as Uint8Array[], size: 0 };
+  const fetch: FetchLike = async (url, init) => {
+    if (url.endsWith("/parts")) zipped.size = JSON.parse(new TextDecoder().decode(init.body as Uint8Array)).size;
+    if (init.method === "PUT") zipped.got.push((init.body as Uint8Array).slice());
+    if (!url.endsWith("/parts")) return new Response(null, { status: 204 });
+    return Response.json({ partSize: 100, parts: Math.ceil(zipped.size / 100) });
+  };
+  const receipt = await pushPath({ ...opts, path: "site", fetch });
+  expect(receipt).toMatchObject({ name: "site.zip", size: zipped.size, contentType: "application/zip" });
+  const files = readZip(Buffer.concat(zipped.got), { maxFiles: 5, maxBytes: 1000 });
+  expect(files.map((f) => f.path)).toEqual(["site/index.html"]);
+
+  const said = async (server: { fetch: FetchLike }) =>
+    pushPath({ ...opts, path: "big.bin", fetch: server.fetch }).then(
+      () => "",
+      (e: Error) => e.message,
+    );
+  const full = partsServer(10, (step) =>
+    step === "start" ? Response.json({ error: { message: "The storage is full" } }, { status: 409 }) : null,
+  );
+  expect(await said(full)).toBe("The storage is full");
+  expect(full.steps).toEqual(["POST parts"]);
+  const down = partsServer(10, (step) => (step === "1" ? new Response("<html>", { status: 502 }) : null));
+  expect(await said(down)).toBe("The server refused it (502). Try again.");
+  expect(down.steps).toEqual(["POST parts", ...Array(5).fill("PUT parts/1")]);
+});

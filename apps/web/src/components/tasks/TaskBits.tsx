@@ -188,7 +188,11 @@ function useFollowWait() {
     if (lead.to === "card") return openTask({ ...task, messageId: lead.messageId });
     if (lead.to === "task") return openTask(task);
     if (lead.to === "usage")
-      return void navigate({ to: "/org/$orgId/settings/$section", params: { orgId: org.id, section: "usage" } });
+      return void navigate({
+        to: "/org/$orgId/settings/$section",
+        params: { orgId: org.id, section: "usage" },
+        search: { tab: "usage" },
+      });
     if (lead.to === "queue" && openQueue) return openQueue(lead.machineId);
     if (lead.machineId)
       return void navigate({

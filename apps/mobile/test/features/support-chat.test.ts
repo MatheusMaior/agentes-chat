@@ -24,8 +24,9 @@ const pageWindow = () => {
 };
 
 describe("the support chat on the phone", () => {
-  test("Fale com a gente is a page of its own, pushed from Você", () => {
-    expect(existsSync(join(SRC, "app", "(app)", "(main,sheet)", "me", "support-chat.tsx"))).toBe(true);
+  test("Contact us is a sheet of the whole screen over the app, not a page pushed under Você", () => {
+    expect(existsSync(join(SRC, "app", "(app)", "support-chat.tsx"))).toBe(true);
+    expect(existsSync(join(SRC, "app", "(app)", "(main,sheet)", "me", "support-chat.tsx"))).toBe(false);
   });
 
   test("the page's own new token reaches the app; what the app tells the page does not come back", () => {

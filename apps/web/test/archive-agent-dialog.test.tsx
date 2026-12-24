@@ -3,8 +3,6 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { ArchiveImpact } from "@agenteschat/client";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { ADA_ID, ATLAS_ID, createFakeApi, ORG_ID, seedState } from "./fake-api";
@@ -128,13 +126,5 @@ describe("the archive dialog", () => {
     expect(dialog.textContent).toContain("A Ada sai da lista de agentes e dos canais");
     await confirm(dialog);
     expect(archived(state)).toEqual([ORG_ID, ADA_ID]);
-  });
-
-  test("the choice takes its own full-width line under the words when they don't fit beside it", () => {
-    const kit = readFileSync(join(import.meta.dir, "../../../packages/ui/src/styles/components.css"), "utf8");
-    expect(kit).toMatch(
-      /\.ac-setrow:has\(> \.ac-setrow__end > \.ac-select:only-child\) > \.ac-setrow__text \{\s*flex-grow: 9999;/,
-    );
-    expect(kit).toMatch(/\.ac-setrow--fit > \.ac-setrow__text \{\s*flex: 9999 1 content;/);
   });
 });

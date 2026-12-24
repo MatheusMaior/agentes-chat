@@ -48,7 +48,7 @@ describe("automatic verification settings", () => {
     expect(captchaDollars(2_000_000_000)).toBe(2);
   });
 
-  test("browser steps keep only the attempt id for cancellation, never a token or response", () => {
+  test("browser steps keep no token or provider response", () => {
     const call = {
       kind: "call",
       id: "attempt-1",
@@ -58,15 +58,13 @@ describe("automatic verification settings", () => {
       code: null,
       output: [],
       running: true,
-      captchaAttemptId: "attempt-1",
     } as Extract<LiveWork, { kind: "call" }>;
     const [step] = browserSteps([call]);
-    expect(step).toMatchObject({ captchaAttemptId: "attempt-1", running: true });
+    expect(step).toMatchObject({ tool: "browser_solve", running: true });
     expect(step).not.toHaveProperty("output");
     expect(step).not.toHaveProperty("code");
     expect(step).not.toHaveProperty("token");
     expect(step).not.toHaveProperty("providerResponse");
-    expect(browserSteps([{ ...call, captchaAttemptId: undefined }])[0]?.captchaAttemptId).toBeUndefined();
   });
 
   test("the client policy carries no credentials or provider response fields", () => {

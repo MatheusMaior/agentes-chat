@@ -1,7 +1,8 @@
 /**
  * The macOS permissions agents need on this computer (ADR 0165 "Prepare this Mac", ADR 0265 §7): notifications, so
  * the app can say when agents finish or need the person and when an essential falls, Screen Recording, for the
- * screenshots their commands take, and Full Disk Access, so no folder prompt stops them mid-task. The app asks for them
+ * screenshots their commands take, Full Disk Access, so no folder prompt stops them mid-task, and Accessibility, for
+ * the person's apps (ADR 0258), the way left when no browser can do a task. The app asks for them
  * and its runners inherit them. macOS says whether each is allowed without asking. Notifications and Screen Recording
  * have a prompt the first time; Full Disk Access has none: people turn the app on in System Settings. An ad-hoc signed
  * app loses every grant when it updates. Local Network (Android phones over Wi-Fi) is no longer one of them: it has no
@@ -11,7 +12,7 @@ import type { OsPermission, PermissionNeed } from "@agenteschat/adapters/machine
 import type { Host } from "../host/types";
 import type { Home } from "./store";
 
-export const MAC_PERMISSIONS = ["notifications", "screen", "disk"] as const;
+export const MAC_PERMISSIONS = ["notifications", "screen", "disk", "accessibility"] as const;
 export type MacPermission = (typeof MAC_PERMISSIONS)[number];
 
 /** What the app remembers asking for in a version: Prepare's permissions, and Local Network (asked just in time). */
@@ -45,19 +46,21 @@ export const hasLocalNetwork = (system?: string | null) => !system || Number.par
 /**
  * Each permission's state, without raising a prompt. Notifications say themselves whether they were ever asked
  * (macOS keeps that); Screen Recording is `ask` until asked in this version (`asked`), since an update may take it
- * back; Full Disk Access is `ask` until on (its button is always System Settings).
+ * back; Full Disk Access and Accessibility are `ask` until on (their button is always System Settings).
  */
 export async function readGrants(host: Host, asked: readonly AskedPermission[]): Promise<Grants> {
-  const [notifications, screen, disk] = await Promise.all([
+  const [notifications, screen, disk, accessibility] = await Promise.all([
     host.notificationPermission(),
     host.screenAccess(),
     host.diskAccess(),
+    host.accessibilityAccess(),
   ]);
   const state = (p: MacPermission, on: boolean): Grant => (on ? "on" : asked.includes(p) ? "off" : "ask");
   return {
     notifications: notifications === "granted" ? "on" : notifications === "denied" ? "off" : "ask",
     screen: state("screen", screen),
     disk: state("disk", disk),
+    accessibility: state("accessibility", accessibility),
   };
 }
 
@@ -65,10 +68,10 @@ export async function readGrants(host: Host, asked: readonly AskedPermission[]):
 export const allDone = (grants: Grants) => MAC_PERMISSIONS.every((p) => grants[p] === "on");
 
 /**
- * Its button opens System Settings: Full Disk Access always (no prompt asks for it), the others once asked (macOS
- * prompts only once).
+ * Its button opens System Settings: Full Disk Access and Accessibility always (the app raises no prompt for them), the
+ * others once asked (macOS prompts only once).
  */
-export const viaSettings = (p: MacPermission, grant: Grant) => p === "disk" || grant === "off";
+export const viaSettings = (p: MacPermission, grant: Grant) => p === "disk" || p === "accessibility" || grant === "off";
 
 /**
  * A setup macOS may quit the app in the middle of (the "Quit & Reopen" after Screen Recording or Full Disk Access),
@@ -133,11 +136,13 @@ export const permissionAsks = (homes: readonly Home[]): PermissionAsk[] =>
 export const askKey = (a: PermissionAsk) => `${a.homeId}:${a.need.permission}`;
 
 /**
- * Whether the permission is on, where macOS says so without asking (Screen Recording, Full Disk Access); null where
- * only the person knows (App Management, Accessibility, Automation and the rest have no read the app may make).
+ * Whether the permission is on, where macOS says so without asking (Screen Recording, Full Disk Access,
+ * Accessibility); null where only the person knows (App Management, Automation and the rest have no read the app may
+ * make).
  */
 export async function permissionOn(host: Host, p: OsPermission): Promise<boolean | null> {
   if (p === "screen") return host.screenAccess();
   if (p === "disk") return host.diskAccess();
+  if (p === "accessibility") return host.accessibilityAccess();
   return null;
 }

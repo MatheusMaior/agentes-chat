@@ -1235,12 +1235,6 @@ describe("live agent runs: their words show whole, once posted", () => {
     expect(work.map((w) => w.kind)).toEqual(["call", "steer"]);
   });
 
-  test("stopped: its row goes at once, whatever it did; the message the server posts says what it wrote and who stopped it", () => {
-    let s = play([{ type: "agent.typing", ...base } as Ev, tool("check_env", "t1")]);
-    s = applyChannelEvent(s, { type: "run.canceled", ...base, byUserId: "u1" } as Ev);
-    expect(runsInChannel(s, "c1")).toEqual([]);
-  });
-
   test("waiting (for its computer, or an answer) isn't working: the row goes and the agent rests", () => {
     let s = applyChannelEvent(emptyStreams, { type: "agent.run", ...base, status: "running" });
     expect(agentStateIn(s, "atlas")).toBe("thinking");

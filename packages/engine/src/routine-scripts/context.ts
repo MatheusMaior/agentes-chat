@@ -1,7 +1,8 @@
-import { and, count, type Executor, eq, gt, isNull, lt, or, schema, sql } from "@agenteschat/db";
+import { and, count, type Executor, eq, gt, isNull, schema, sql } from "@agenteschat/db";
 import type { RoutineBrief } from "../routine-brief";
 import { untrustedBlock } from "../untrusted";
 import { scriptWork } from "./guards";
+import { scriptRepair } from "./repair";
 import { handedOver, scriptableBrief, scriptableRoutine } from "./run";
 import {
   askable,
@@ -28,7 +29,7 @@ const { routines, agentRunSteps } = schema;
 const RETIRED_WHY: Record<RetireReason, string> = {
   failing: "it kept failing",
   disagreed:
-    "it disagreed with you on a firing (it stayed silent where you reported, or reported where you stayed silent)",
+    "it disagreed with you on a firing (it stayed silent where you reported or acted, or reported where you stayed silent)",
   edited: "the routine's instructions, report policy or destination changed",
   agent_changed: "the routine changed agent",
   replaced: "a newer one took its place",
@@ -74,7 +75,7 @@ export async function scriptContext(
             typeof trail.facts === "string" ? trail.facts : JSON.stringify(trail.facts, null, 2),
             8000,
           )}`;
-    return `# Your script handed you this ${firing}\nYour script for this ${routine} ran first and handed this ${firing} to you: ${untrustedBlock("script reason", trail.reason ?? "", 400)}${facts}\nDo the ${firing} yourself as usual: read again only what you need.\n${theirName(routine)}`;
+    return `# Your script handed you this ${firing}\nYour script for this ${routine} ran first and handed this ${firing} to you: ${untrustedBlock("script reason", trail.reason ?? "", 400)}${facts}\nDo the ${firing} yourself as usual. The script read its sources moments ago: start from what it passed on, and read again only what that lacks.\n${theirName(routine)}`;
   }
   if (trail?.outcome === "error") {
     const script = await latestScript(db, input.orgId, input.brief.routineId);
@@ -107,7 +108,7 @@ async function proposedIn(db: Executor, orgId: string, runId: string) {
  * The question a routine's run reads once its firing's work is done (ADR 0317 §1), or null. Asked in the firing's
  * prompt, an agent on a computer finished the work and ended without deciding (its turn is the work); asked after it,
  * the work is fresh and the question is the only thing left. Only on a routine a script could do that fires often, with
- * no live script, none retired lately for a cause that still holds, and not asked in `SCRIPT_ASK_AGAIN` (`askable`); a
+ * no live script, due for an ordinary invitation (`askable`) or reserved for one early repair (`scriptRepair`). A
  * widget's only once its agent updated it in this run, and only a widget a script may redo (`scriptableWidget`). The
  * ask is claimed on the routine (`script_asked_at`), so two firings never both ask.
  */
@@ -133,9 +134,12 @@ export async function scriptAsk(
     (!widget.eligible || !(await ownUpdate(db, input.orgId, widget.row.id, brief.routineRunId, input.runId)))
   )
     return null;
-  if (!(await askable(db, routine, now))) return null;
+  const ordinary = await askable(db, routine, now);
+  const repair = ordinary
+    ? null
+    : await scriptRepair(db, routine, widget?.fingerprint ?? null, input.runId, now, "ask");
+  if (!ordinary && !repair) return null;
   if (await requiresAgent(db, input.orgId, input.runId)) return null;
-  const askedBefore = new Date(now.getTime() - SCRIPT_ASK_AGAIN);
   const [claimed] = await db
     .update(routines)
     .set({ scriptAskedAt: now })
@@ -143,26 +147,34 @@ export async function scriptAsk(
       and(
         eq(routines.orgId, input.orgId),
         eq(routines.id, routine.id),
-        or(isNull(routines.scriptAskedAt), lt(routines.scriptAskedAt, askedBefore)),
+        eq(routines.agentId, input.agentId),
+        eq(routines.active, true),
+        eq(routines.scriptsAllowed, true),
+        isNull(routines.deletedAt),
+        routine.scriptAskedAt ? eq(routines.scriptAskedAt, routine.scriptAskedAt) : isNull(routines.scriptAskedAt),
       ),
     )
     .returning({ id: routines.id });
   if (!claimed) return null;
-  const last = await latestScript(db, input.orgId, routine.id);
+  const last = repair ? null : await latestScript(db, input.orgId, routine.id);
   const reason = last?.retiredReason as RetireReason | undefined;
   const why = widget ? WIDGET_RETIRED_WHY : RETIRED_WHY;
-  const lastWent = reason ? `\nYour last script for it was retired: ${why[reason] ?? reason}.` : "";
+  const lastWent = repair
+    ? `\nThe previous script was retired during validation because ${repair}. Use this fresh ${widget ? "update" : "firing"} to propose a corrected script only if it can reproduce the result from its reads. Never hard-code today's data.`
+    : reason
+      ? `\nYour last script for it was retired: ${why[reason] ?? reason}.`
+      : "";
   if (widget)
     return `# A script for this widget
 This update is done. This turn is about the widget itself: what you write now is no part of this update's record, and nobody reads it as one. It has your agentes.chat tools and nothing else: no terminal, no files.
 This widget updates often, and a script can do its scheduled updates instead of you, without a full agent turn: the same reads, and the widget's data worked out from them by a rule. Writing it is not managing the widget: ${PROPOSE_SCRIPT_TOOL} is meant for this run, the widget stays as it is, and its people see the script and can send it back to you.
-A script reads only through your read tools here (web_fetch for a public address, your apps' read tools), never your browser or your terminal. It gets the data the widget showed before (\`shown\`) and keeps a small state between its updates. Its trial runs at once and must give the very data you just gave update_widget, any note included (the same words; numbers within half a percent), or it isn't saved; on its next scheduled updates it runs beside you, and any difference from your update sends the widget back to you.
+A script reads only through your read tools here (web_fetch for a public address, your apps' read tools), never your browser or your terminal. It gets the data the widget showed before (\`shown\`) and keeps a small state between its updates. Its trial runs at once and must give the very data you just gave update_widget, any note included (the note may say the same in other words; numbers within half a percent), or it isn't saved; on its next scheduled updates it runs beside you, and a difference from your update sends the widget back to you.
 Decide now: when this update was mechanical (the same reads every time, and the data and any note a rule gives) and its reads are ones a script can make, call ${PROPOSE_SCRIPT_TOOL} with the script. When the update needs judgment each time (what to pick or leave out, a note worded for what it found), or reads with your browser or your computer, write no script and say why in one line.${lastWent}`;
   return `# A script for this routine
 This firing's work is done. This turn is about the routine itself: what you write now is no part of this firing's record or report, and nobody reads it as one. It has your agentes.chat tools and nothing else: no terminal, no files.
-This routine fires often, and a script can do its firings instead of you: the ones with nothing new and the ones with a plain report, without a full agent turn. Writing it is not managing the routine: ${PROPOSE_SCRIPT_TOOL} is meant for this run, the routine stays as it is, and its people see the script and can send it back to you.
+This routine fires often, and a script can do its firings instead of you: the ones with nothing new and the ones with a plain report, without a full agent turn. It need not do them all: one that only tells the quiet firings from the rest, silent when nothing changed and handing you the others (escalate) with what it read, is worth writing. Writing it is not managing the routine: ${PROPOSE_SCRIPT_TOOL} is meant for this run, the routine stays as it is, and its people see the script and can send it back to you.
 A script reads only through your tools here (web_fetch for a public address, your apps' read tools), never your terminal: a public page or API you read with curl or another command is one web_fetch reads. It keeps a small state between its firings (what it saw last: a version, a count, ids), kept as its trial leaves it, so comparing with the last firing is something it does.
-Decide now: when this firing's work was mechanical (the same reads every time and a clear rule for what is news) and its reads are ones a script can make, call ${PROPOSE_SCRIPT_TOOL} with the script. When the routine needs judgment on each firing, writes something new each time or needs your computer's own files or programs, write no script and say why in one line.${lastWent}`;
+Decide now: when this firing's work was mechanical (the same reads every time and a clear rule for what is news) and its reads are ones a script can make, call ${PROPOSE_SCRIPT_TOOL} with the script. When its news needs your judgment, your words or an action, but a rule on those reads tells when there is none, write the one that hands you the rest. When even that needs judgment on each firing, or your computer's own files or programs, write no script and say why in one line.${lastWent}`;
 }
 
 /** Why a routine's question got no answer (ADR 0317 §1), the run's `scriptUnanswered` step: a word of this list. */

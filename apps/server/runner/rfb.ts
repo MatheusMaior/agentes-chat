@@ -317,7 +317,8 @@ export function serveNone(
  * password of the stream's mode, then its data socket; resolves once both are
  * up, and the bytes go on flowing. The desktop counts the stream as a viewer
  * (it isn't idle) until it ends. A switch of its mode (protocol 30) logs in
- * again once `may` lets that mode go now (it throws when not).
+ * again once `may` lets that mode go now (it throws when not). `inCall`: it is
+ * a call's tile (`DesktopSessions.inCall`).
  */
 export async function openDesktopStream(
   desktops: Pick<DesktopSessions, "status" | "session" | "hold">,
@@ -325,6 +326,7 @@ export async function openDesktopStream(
   mode: DesktopMode,
   dial: () => Promise<DataSocket>,
   may: (mode: DesktopMode) => void = () => undefined,
+  inCall = false,
 ): Promise<void> {
   const status = desktops.status(agent);
   const session = status.running ? desktops.session(agent.id) : null;
@@ -332,13 +334,18 @@ export async function openDesktopStream(
   if (status.streams >= STREAM_LIMITS.viewersPerDesktop) {
     throw new RunnerError("too_many_streams", "The agent's desktop already has as many viewers as it takes");
   }
+  const hold = (as: DesktopMode) =>
+    desktops.hold(agent.id, as === "control" ? "control" : inCall ? "call" : undefined) ?? (() => undefined);
   const login = async (next: DesktopMode) => {
     may(next);
     const now = desktops.session(agent.id);
     if (!now) throw new RunnerError("desktop_off", "The agent's desktop isn't running");
+    const before = release;
+    release = hold(next);
+    before();
     return connectVnc(now.socket, next === "control" ? now.passwords.full : now.passwords.view);
   };
-  const release = desktops.hold(agent.id) ?? (() => undefined);
+  let release = hold(mode);
   try {
     const vnc = await connectVnc(session.socket, mode === "control" ? session.passwords.full : session.passwords.view);
     let data: DataSocket;
@@ -348,7 +355,7 @@ export async function openDesktopStream(
       vnc.socket.destroy();
       throw err;
     }
-    void serveNone(data, vnc, { login }).finally(release);
+    void serveNone(data, vnc, { login }).finally(() => release());
   } catch (err) {
     release();
     throw err;

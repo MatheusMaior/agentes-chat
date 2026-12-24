@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { capTiles, fitSquares, fitTiles, raisedHands } from "../src/lib/call-grid";
+import { capTiles, fitSquares, fitTiles, raisedHands, screenOrder } from "../src/lib/call-grid";
 
 const wide = { ratio: 16 / 9, gap: 12 };
 
@@ -63,4 +63,18 @@ test("raisedHands lists hands in the order they went up", () => {
     { id: "c", hand: 10 },
   ];
   expect(raisedHands(list).map((m) => m.id)).toEqual(["c", "a"]);
+});
+
+describe("screenOrder", () => {
+  const m = (identity: string, screenOn: boolean) => ({ identity, screenOn });
+  test("the newest screen last, earlier ones keep their place, mine as anyone's", () => {
+    let order = screenOrder([], [m("u:a", true), m("u:me", false)]);
+    expect(order).toEqual(["u:a"]);
+    order = screenOrder(order, [m("u:me", true), m("u:a", true)]);
+    expect(order).toEqual(["u:a", "u:me"]);
+    order = screenOrder(order, [m("u:me", true), m("a:b", true), m("u:a", true)]);
+    expect(order).toEqual(["u:a", "u:me", "a:b"]);
+    order = screenOrder(order, [m("a:b", false), m("u:a", true), m("u:me", false)]);
+    expect(order).toEqual(["u:a"]);
+  });
 });

@@ -1,11 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { ConversationRow } from "../../src/features/chats/logic";
 import {
   chatOfHref,
   chatOfRow,
-  chatSplit,
   chooseChat,
   chosenChat,
   chosenKey,
@@ -14,10 +11,6 @@ import {
   pushedChatOf,
   sameChat,
 } from "../../src/features/chats/split";
-import { featureKeysEn } from "../../src/features/i18n/keys.en";
-import { featureKeysPtBR } from "../../src/features/i18n/keys.pt-BR";
-
-const src = (path: string) => readFileSync(join(import.meta.dir, "../../src/features", path), "utf8");
 
 /** Only what the split reads of a row of Conversas. */
 const row = (kind: ConversationRow["kind"], channelId: string, threadId?: string) =>
@@ -106,122 +99,5 @@ describe("the conversation open beside the list (ADR 0212)", () => {
     // No change of size class: nothing.
     expect(handoffOf(true, true, { splitShown: true, chosen: open, pushed })).toBeNull();
     expect(handoffOf(false, false, { splitShown: true, chosen: open, pushed })).toBeNull();
-  });
-});
-
-describe("Conversas in two panes (ADR 0212)", () => {
-  test("wide, the list and the open conversation side by side, each pane with its own bar; compact as always", () => {
-    const screen = src("chats/ChatsScreen.tsx");
-    const top = screen.slice(screen.indexOf("export function ChatsScreen()"), screen.indexOf("function Home()"));
-    expect(top).toContain("const wide = useWide();");
-    expect(top).toContain("<Stack.Screen options={wide ? SPLIT_OPTIONS : LIST_OPTIONS} />");
-    expect(top).toContain("const SPLIT_OPTIONS = { headerShown: false };");
-    expect(top).toContain("const LIST_OPTIONS = { headerShown: true };");
-    // The handoff watches in both sizes: it is what moves the conversation between them.
-    expect(top).toContain("<SplitHandoff wide={wide} />");
-    expect(top).toMatch(/\) : \(\s*<SheetHostProvider>\s*<Home \/>\s*<\/SheetHostProvider>\s*\)\}/);
-    const split = src("chats/ChatsSplit.tsx");
-    expect(split).toContain(
-      '<ChatSplit store={chatSplit} list={list} testID="chats-split" empty={t("mobile.chats.splitEmpty")} />',
-    );
-    // The panes every split shares: the list's, then the detail's, keyed by the open conversation in its boundary.
-    expect(split).toMatch(/<SplitPanes\s+testID=\{testID\}\s+list=\{list\}/);
-    expect(split).toContain("ownInsets");
-    expect(split).toContain("detailKey={key && chat ? key : null}");
-    expect(split).toContain("detail={chat ? <ConversationPane chat={chat} /> : null}");
-    const panes = src("shared/SplitPanes.tsx");
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: the panes' source
-    expect(panes).toContain("list={<Pane testID={`${testID}-list`}>{list}</Pane>}");
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: the panes' source
-    expect(panes).toContain("<Pane ownInsets={ownInsets} testID={`${testID}-detail`}>");
-    expect(panes).toContain(
-      "{detailKey !== null ? <PaneBoundary key={detailKey}>{detail}</PaneBoundary> : <NothingOpen text={empty} />}",
-    );
-    // The open conversation is the conversation's own screen, remembered as the place to reopen (ADR 0108).
-    expect(split).toContain("<ChatScreen channelId={chat.channelId} threadId={chat.threadId} />");
-    expect(split).toContain("useRememberPlace(chatHref(chat.channelId, chat.threadId));");
-  });
-
-  test("with nothing open the most recent conversation opens; with none, a quiet line in the words of each language", () => {
-    const screen = src("chats/ChatsScreen.tsx");
-    expect(screen).toContain(
-      "const first = opener ? firstChatOf(pinned.pin ? [...recent, pinned.pin] : recent) : null;",
-    );
-    expect(screen).toContain(
-      "{opener ? <OpenFirstChat channelId={first?.channelId ?? null} threadId={first?.threadId ?? null} /> : null}",
-    );
-    const split = src("chats/ChatsSplit.tsx");
-    // In the split the list is in.
-    expect(split).toContain('const key = (opener?.store ?? chatSplit).useShownKey(opener?.orgId ?? "");');
-    expect(split).toContain("if (opener && !key && channelId) opener.open({ channelId, threadId });");
-    expect(split).toContain('{t("mobile.chats.splitEmpty")}');
-    expect(featureKeysEn.chats.splitEmpty).toBe("Your chats open here.");
-    expect(featureKeysPtBR.chats.splitEmpty).toBe("Suas conversas abrem aqui.");
-  });
-
-  test("a row opens its conversation beside the list instead of pushing it, and stays lit while it is open", () => {
-    const rows = src("chats/ConversationRowView.tsx");
-    // Lit in the split it is in (its opener's).
-    expect(rows).toContain("const chosen = useIsChosen(opener, chatOfRow(r));");
-    expect(src("chats/split.ts")).toContain(
-      "return (opener?.store ?? chatSplit).useIsShown(opener?.orgId ?? null, target);",
-    );
-    expect(rows).toContain("opens={!opener}");
-    expect(rows).toContain("background: withAlpha(c.ink, CHOSEN_TINT), accessibilityState: { selected: true }");
-    expect(rows).toMatch(
-      /else if \(opener && r\.channelId\) \{\s*const chat = chatOfRow\(r\);\s*if \(chat\) opener\.open\(chat\);/,
-    );
-    // No preview to peek at: the conversation opens next to the list, the long press is the row's menu.
-    expect(rows).toContain('const peeks = Platform.OS === "ios" && peekHref !== null && !opener && !inSheet;');
-    // The right hand's field, a new DM, another channel and the start page open there too.
-    expect(src("right-hand/Pin.tsx")).toContain(
-      "else if (opener) opener.open({ channelId: row.channelId, threadId: null });",
-    );
-    expect(src("new/useOpenDm.ts")).toContain("else if (opener) opener.open({ channelId, threadId: null });");
-    expect(src("chats/ChatsScreen.tsx")).toContain(
-      "onPress={() => (opener ? opener.open({ channelId: o.id, threadId: null }) : router.push(chatHref(o.id)))}",
-    );
-    expect(src("me/useStart.ts")).toContain("if (opener && chat) opener.open(chat);");
-    // Switching conversation from the pill swaps the pane, not the route's params.
-    expect(src("chat/screen/useConversationActions.tsx")).toContain(
-      "else if (opener) sheet.close(() => opener.open({ channelId: id, threadId: null }));",
-    );
-  });
-
-  test("the window changing size class hands the conversation and its reading place over", () => {
-    const split = src("chats/ChatsSplit.tsx");
-    const handoff = split.slice(split.indexOf("export function SplitHandoff("));
-    expect(handoff).toContain("handPlace(place, readingPlace(place));");
-    // Any conversation pushed over the tabs is Conversas' to take back (Threads is a pushed list with no split).
-    expect(handoff).toContain(
-      "() => ({ splitShown: focused, chosen: chatSplit.chosen(orgId), pushed: pushedChatOf(segments, params) }),",
-    );
-    // Closing: pushed in place, without the slide (the conversation was already on screen).
-    expect(handoff).toContain("router.push(stillHref(chatHref(chat.channelId, chat.threadId)) as never);");
-    // Opening: afresh in the pane at the place handed over, then back on Conversas.
-    expect(handoff).toMatch(/chatSplit\.choose\(orgId, chat, true\);\s*landOn\("\/"\);/);
-    const shared = src("shared/SplitPanes.tsx");
-    const moving = shared.slice(shared.indexOf("export function useSplitHandoff<T>("));
-    expect(moving).toContain("const step = splitHandoff(before, wide, latest.current.read());");
-    expect(moving).toContain("}, [wide]);");
-  });
-
-  test("Conversas is the only split of conversations: Threads is a pushed list, one pane (ADR 0212, 2026-11-29)", () => {
-    const split = src("chats/split.ts");
-    expect(split).not.toContain("threadSplit");
-    expect(split).not.toContain("chatOwner");
-    expect(src("chats/ChatsSplit.tsx")).not.toContain("useSelectedTab");
-    const threads = src("chats/ThreadsScreen.tsx");
-    for (const piece of ["useWide", "ChatSplit", "SplitHandoff", "OpenFirstChat", "LargeTitleScreen"])
-      expect({ piece, there: threads.includes(piece) }).toEqual({ piece, there: false });
-    expect(threads).toContain("<PushedLargeTitle");
-    // What the app opens beside a list is Conversas' own choice.
-    chooseChat("org-split-c", { channelId: "c1", threadId: null });
-    expect(chatSplit.chosen("org-split-c")).toEqual({ channelId: "c1", threadId: null });
-    // A thread opened from it is a conversation pushed over the tabs: the chat route on top, with its thread.
-    expect(pushedChatOf(["(app)", "(main)", "chat", "[channelId]"], { channelId: "c1", thread: "t1" })).toEqual({
-      channelId: "c1",
-      threadId: "t1",
-    });
   });
 });

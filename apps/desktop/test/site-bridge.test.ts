@@ -54,6 +54,8 @@ const EVER_ASKED = {
     "callFloat",
     // The language the site shows: the app's own windows follow it while none is picked in their settings.
     "locale",
+    // The support chat's frame: the app reads where it is from the server and lets it load.
+    "supportChat",
   ],
   prefsTabs: ["folders", "tools", "updates", "servers"],
   privacyPanes: ["microphone", "camera", "network"],

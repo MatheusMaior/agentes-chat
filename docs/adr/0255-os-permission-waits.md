@@ -46,3 +46,15 @@ On a person's Mac, macOS's privacy controls (TCC) refuse what an agent's work do
 - A permission macOS applies only after the app reopens (Screen Recording, Full Disk Access) may read on before it takes effect; the next refusal asks again.
 - Switching from ad-hoc to our own certificate changes the requirement once more: that one update needs one more allow, which the button's reset makes a single click. A Developer ID later is one more such change.
 - The stand-in covers `screencapture` found on the PATH by an agent's command; a script calling `/usr/sbin/screencapture` by its path, or a computer brain's own shell, still meets macOS's prompt first.
+
+## Addendum 2026-12-22: the wait is a card in the conversation
+
+- An apps tool refused for Accessibility (`PERM_DENIED`) parks its run on a device wait card (`reason: "permission"`,
+  `detail` the permission, `startPermissionWait`) in the conversation, besides the app's own sheet on the computer.
+  `permissions.changed` with `allowed` ends it (`endPermissionWaits`) and the run goes on with the allowed text; a run
+  with no card is still woken as before. The computer coming online ends no such wait.
+- The card is a waiting line, never a button: macOS lets only the person at the Mac allow it. They read where to allow
+  it; anyone else reads who can in its details.
+- The same rule for a device its owner must allow (`reason: "asked"`): the card carries the access request
+  (`requestId`) and its owner answers there, Allow (once, for this work) or Not now; anyone else sees who can in its
+  details.

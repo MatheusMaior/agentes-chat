@@ -19,3 +19,9 @@ export function feedbackOfferFor(
   const offer = feedbackOfferOf(meta);
   return offer && viewerId && offer.forUserId === viewerId && offer.state !== "dismissed" ? offer : null;
 }
+
+/** Whether `viewerId` sees the Contact us button an agent put under its reply (`meta.contactOffer`): theirs alone. */
+export function contactOfferFor(meta: Record<string, unknown> | undefined, viewerId: string | null | undefined) {
+  const o = meta?.contactOffer as { forUserId?: unknown } | undefined;
+  return Boolean(viewerId && o?.forUserId === viewerId);
+}

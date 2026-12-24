@@ -405,28 +405,75 @@ html:not([data-pointer]) .routine-row__title:focus-visible {
   opacity: 0.5;
 }
 
-/* ── Details: the routine's page in the details dialog, laid out as a task's (`issue-details`, `.ac-props`) ── */
-/* "Rotina" on the bar, with "✓ Salvo" (SavedNote) after a change. */
-.routine-details .ac-details__eyebrow {
+/* The switch stays beside the bar's actions on both tabs. */
+.routine-page__live,
+.routine-page__agent {
   display: inline-flex;
   align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--ink);
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
-/* Its agent, state and when, under the name. */
+.routine-page__live {
+  cursor: pointer;
+}
+/* Make the name's edit affordance visible without having to hover over the title. */
+.routine-details .issue-inplace {
+  align-self: flex-start;
+  max-width: 100%;
+}
+.routine-details .issue-inplace__pen {
+  opacity: 1;
+}
 .routine-page__line {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 6px 8px;
-  font-size: 14px;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  font-size: var(--text-sm);
+  color: var(--ink-muted);
+  overflow-wrap: anywhere;
 }
-.routine-page__dot {
-  color: var(--faint);
-}
-/* The state's ⓘ centres on the line's chips and words (a flex line), not on a text line's capitals, its whole target
-   inside the line's gaps. */
-.routine-page__line > .ac-hint {
+.routine-fields {
   margin: 0;
-  translate: none;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  align-items: start;
+  overflow-wrap: anywhere;
+}
+.routine-fields__computer {
+  grid-column: 1 / -1;
+}
+.routine-fields__computer,
+.routine-page__usage {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: var(--text-sm);
+}
+.routine-when__adjust {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--ink-muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+.routine-when {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+.routine-when:empty {
+  display: none;
+}
+.routine-when small {
+  align-self: center;
+  color: var(--ink-muted);
+  font-size: var(--text-sm);
 }
 /* This week: the sentence beside the last seven days in pixels (RunMark), today last. */
 .routine-week {
@@ -434,27 +481,27 @@ html:not([data-pointer]) .routine-row__title:focus-visible {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px 16px;
-  margin-top: 6px;
-  padding: 12px 14px;
-  border-radius: var(--radius-lg) var(--radius-lg) var(--radius-lg) var(--radius-cut);
+  gap: var(--space-3) var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
   background: var(--card-well, var(--sunken));
 }
 .routine-week__text {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-1);
   min-width: 0;
 }
 .routine-week__text b {
-  font-size: 15px;
+  font-size: var(--text-base);
   font-weight: 600;
 }
 /* The days stand on one line: each day's name at the bottom, its runs stacked up from it. */
 .routine-week__days {
   display: flex;
   align-items: flex-end;
-  gap: 10px;
+  gap: var(--space-2);
+  max-width: 100%;
 }
 .routine-week__day {
   display: flex;
@@ -463,7 +510,7 @@ html:not([data-pointer]) .routine-row__title:focus-visible {
   gap: 4px;
 }
 .routine-week__day small {
-  font-size: 11px;
+  font-size: var(--text-xs);
   color: var(--faint);
 }
 /* A day's runs stacked from the bottom; a day without any is a short dash on the line. */
@@ -485,35 +532,6 @@ html:not([data-pointer]) .routine-row__title:focus-visible {
   border-radius: 2px;
   background: color-mix(in srgb, var(--ink) 8%, transparent);
 }
-/* Its fields as one strip under the head (`.ac-props`): "Quando posta" with its ⓘ, then its next run and this week's
-   use on a quiet line, close under them. */
-.routine-strip {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  min-width: 0;
-}
-.routine-props__report {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-width: 0;
-  max-width: 100%;
-}
-.routine-props__line {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px var(--space-4);
-  margin: 0;
-  font-size: 12.5px;
-  line-height: 18px;
-  color: var(--ink-muted);
-}
-/* What it does, being edited: the box is as tall as the text, from a few lines. Doubled: over the task text's own
-   (`.issue-new__text`, issues.css), a sheet in another chunk. */
-.routine-prompt__text.routine-prompt__text {
-  min-height: 180px;
-}
 .routine-details__usage-pause {
   display: flex;
   flex-direction: column;
@@ -531,10 +549,11 @@ html:not([data-pointer]) .routine-row__title:focus-visible {
 .routine-details .ac-details__section p {
   margin: 0;
 }
-/* What it does, as a task's description reads (edited in place). */
+/* The instructions when the viewer can't change them. */
 .routine-details__prompt {
-  font-size: 15px;
-  line-height: 23px;
+  margin: 0;
+  font-size: var(--text-base);
+  line-height: 1.5;
   color: var(--ink);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -542,23 +561,15 @@ html:not([data-pointer]) .routine-row__title:focus-visible {
 .routine-details__nexts {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-}
-.routine-details__nexts span {
-  display: inline-flex;
-  align-items: center;
-  height: 26px;
-  padding: 0 10px;
-  border-radius: 8px;
-  background: var(--tray, var(--sunken));
-  font-size: 12.5px;
-  color: var(--ink2);
+  gap: var(--space-2);
   font-variant-numeric: tabular-nums;
 }
-.routine-details__nexts span:first-child {
-  background: var(--ink);
-  color: var(--bg);
-  font-weight: 600;
+.routine-details__nexts span {
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--tray, var(--sunken));
+  font-size: var(--text-sm);
+  color: var(--ink2);
 }
 .routine-own {
   display: flex;

@@ -1,0 +1,1 @@
+ALTER TABLE "organizations" ADD COLUMN "limit_mcp_calls_per10_min" integer;

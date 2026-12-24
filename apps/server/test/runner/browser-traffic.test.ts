@@ -1,6 +1,13 @@
 import { expect, test } from "bun:test";
 import type { StreamSocket } from "../../runner/browser";
-import { type CrashedPage, countChromeTraffic, emulationCommands } from "../../runner/browser-traffic";
+import {
+  type CrashedPage,
+  chromeBrands,
+  countChromeTraffic,
+  emulationCommands,
+  headlessIdentity,
+} from "../../runner/browser-traffic";
+import { waitFor } from "./helpers";
 
 /** Chrome's end of the counter's DevTools socket: what the counter sent, and events pushed to it. */
 class FakeCdp implements StreamSocket {
@@ -735,6 +742,109 @@ test("a page size holds on every tab, new ones too, on the counter's own session
   expect(on("page-3", laterAt)).toEqual([]);
 });
 
+test("full screen: each window with tabs once, those that open later too, never a sign-in window; off, each is as it was", async () => {
+  const { c, cdp } = counter();
+  cdp.onopen?.();
+  cdp.reply(1);
+  await c.attached;
+  /** Chrome's windows: which one a tab is in, and how each shows. */
+  const windowOf: Record<string, number> = { "t-a": 1, "t-b": 1 };
+  const state: Record<number, string> = { 1: "maximized" };
+  let read = cdp.sent.length;
+  const chrome = () => {
+    const set: string[] = [];
+    for (; read < cdp.sent.length; read++) {
+      const m = cdp.sent[read] as (typeof cdp.sent)[number];
+      if (m.method === "Browser.getWindowForTarget") {
+        const windowId = windowOf[String(m.params.targetId)] as number;
+        cdp.reply(m.id, { windowId, bounds: { windowState: state[windowId] } });
+      } else if (m.method === "Browser.setWindowBounds") {
+        const { windowId, bounds } = m.params as { windowId: number; bounds: { windowState: string } };
+        state[windowId] = bounds.windowState;
+        set.push(`${windowId} ${bounds.windowState}`);
+        cdp.reply(m.id);
+      }
+    }
+    return set;
+  };
+  cdp.attach("a");
+  cdp.attach("b");
+  expect(chrome()).toEqual([]);
+  c.fullScreen(true);
+  expect(chrome()).toEqual(["1 fullscreen"]);
+  c.fullScreen(true);
+  expect(chrome()).toEqual([]);
+
+  // A window opened later, and one a page opened to sign in (no tabs in it).
+  windowOf["t-c"] = 2;
+  state[2] = "normal";
+  cdp.attach("c");
+  windowOf["t-d"] = 3;
+  state[3] = "normal";
+  cdp.event("Target.attachedToTarget", {
+    sessionId: "d",
+    targetInfo: { targetId: "t-d", type: "page", url: "", openerId: "t-a", canAccessOpener: true },
+    waitingForDebugger: false,
+  });
+  expect(chrome()).toEqual(["2 fullscreen"]);
+  // One that opened at its own size after it was asked is asked once more.
+  state[2] = "normal";
+  await waitFor(() => chrome().includes("2 fullscreen"));
+
+  c.fullScreen(false);
+  expect(chrome()).toEqual(["1 normal", "2 normal", "1 maximized"]);
+  expect(state).toEqual({ 1: "maximized", 2: "normal", 3: "normal" });
+  await waitFor(() => cdp.sent.slice(read).filter((m) => m.method === "Browser.getWindowForTarget").length >= 4);
+  expect(chrome()).toEqual([]);
+  cdp.attach("e");
+  expect(chrome()).toEqual([]);
+});
+
+test("full screen that ended while Chrome was slow to change, or while the connection was down, still ends", async () => {
+  const cdps: FakeCdp[] = [];
+  const c = countChromeTraffic("ws://127.0.0.1:9222/devtools/browser/abc", () => {
+    const cdp = new FakeCdp("");
+    cdps.push(cdp);
+    return cdp;
+  });
+  const open = () => {
+    const cdp = cdps.at(-1) as FakeCdp;
+    cdp.onopen?.();
+    cdp.reply(1);
+    cdp.attach("a");
+    return cdp;
+  };
+  /** Answers what was asked of the window with `state`; the states it was given. */
+  const answer = (cdp: FakeCdp, state: string) => {
+    const set: unknown[] = [];
+    for (const m of cdp.sent.splice(0)) {
+      if (m.method === "Browser.getWindowForTarget") cdp.reply(m.id, { windowId: 1, bounds: { windowState: state } });
+      if (m.method === "Browser.setWindowBounds") set.push((m.params.bounds as { windowState: unknown }).windowState);
+    }
+    return set;
+  };
+  const first = open();
+  c.fullScreen(true);
+  answer(first, "maximized");
+  c.fullScreen(false);
+  // It still says how it was before the window manager changed it: looked at again.
+  answer(first, "maximized");
+  expect(answer(first, "maximized")).toEqual([]);
+  await waitFor(() => first.sent.some((m) => m.method === "Browser.getWindowForTarget"));
+  answer(first, "fullscreen");
+  expect(answer(first, "fullscreen")).toContain("normal");
+
+  c.fullScreen(true);
+  answer(first, "maximized");
+  first.onclose?.();
+  c.fullScreen(false);
+  await waitFor(() => cdps.length === 2);
+  const second = open();
+  answer(second, "fullscreen");
+  expect(answer(second, "fullscreen")).toEqual(["normal"]);
+  c.close();
+});
+
 test("a phone is mobile with touch and Chrome on Android of the same version; a desktop size changes the size alone", () => {
   const [metrics, touch, agent] = emulationCommands({ device: "phone", width: 390, height: 844 }, "156.0.8078.79");
   expect(metrics).toEqual({
@@ -763,6 +873,92 @@ test("a phone is mobile with touch and Chrome on Android of the same version; a 
   // Chrome's version unknown: the size and touch, never a made-up version.
   const unknown = emulationCommands({ device: "phone", width: 390, height: 844 }, null);
   expect(unknown[2]).toEqual({ method: "Emulation.setUserAgentOverride", params: { userAgent: "" } });
+});
+
+test("client hint brands as Google Chrome makes them: its GREASE brand and order for each major version", () => {
+  // As Chrome 120, 124 and 131 send them (Sec-CH-UA).
+  expect(chromeBrands("120.0.6099.71")).toEqual([
+    { brand: "Not_A Brand", version: "8" },
+    { brand: "Chromium", version: "120" },
+    { brand: "Google Chrome", version: "120" },
+  ]);
+  expect(chromeBrands("124.0.6367.60").map((b) => b.brand)).toEqual(["Chromium", "Google Chrome", "Not-A.Brand"]);
+  expect(chromeBrands("131.0.6778.85")).toEqual([
+    { brand: "Google Chrome", version: "131" },
+    { brand: "Chromium", version: "131" },
+    { brand: "Not_A Brand", version: "24" },
+  ]);
+  expect(chromeBrands("131.0.6778.85", true)[2]).toEqual({ brand: "Not_A Brand", version: "24.0.0.0" });
+  // A phone's emulation names the same brands, never "HeadlessChrome".
+  const phone = emulationCommands({ device: "phone", width: 390, height: 844 }, "131.0.6778.85");
+  expect(phone[2]?.params.userAgentMetadata).toMatchObject({ brands: chromeBrands("131.0.6778.85") });
+});
+
+test("a headless Chrome's client hints match the user agent it starts with, on every tab, frame and worker", () => {
+  const ua = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36";
+  const identity = headlessIdentity(ua, "159.0.8154.113", "linux", "x64", "6.12.48-1-amd64", "America/New_York");
+  expect(identity?.map((c) => c.method)).toEqual([
+    "Emulation.setUserAgentOverride",
+    "Emulation.setTimezoneOverride",
+    "Network.setUserAgentOverride",
+  ]);
+  expect(identity?.[0]?.params).toMatchObject({
+    userAgent: ua,
+    platform: "Linux x86_64",
+    userAgentMetadata: {
+      brands: chromeBrands("159.0.8154.113"),
+      fullVersion: "159.0.8154.113",
+      platform: "Linux",
+      platformVersion: "6.12.48",
+      architecture: "x86",
+      mobile: false,
+    },
+  });
+  expect(identity?.[1]?.params).toEqual({ timezoneId: "America/New_York" });
+  const mac = headlessIdentity(ua, "159.0.8154.113", "darwin", "arm64", "25.6.0", "UTC");
+  expect(mac?.[0]?.params).toMatchObject({
+    platform: "MacIntel",
+    userAgentMetadata: { platform: "macOS", platformVersion: "26.6.0", architecture: "arm" },
+  });
+  expect(headlessIdentity(ua, "159.0.8154.113", "darwin", "x64", "24.6.0", "UTC")?.[0]?.params).toMatchObject({
+    userAgentMetadata: { platformVersion: "15.6.0" },
+  });
+  expect(headlessIdentity(null, "159.0.8154.113")).toBeNull();
+  expect(headlessIdentity(ua, null)).toBeNull();
+
+  let cdp: FakeCdp | undefined;
+  const c = countChromeTraffic(
+    "ws://127.0.0.1:9222/devtools/browser/abc",
+    (url) => {
+      cdp = new FakeCdp(url);
+      return cdp;
+    },
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    identity,
+  );
+  if (!cdp) throw new Error("no socket");
+  const fake = cdp;
+  fake.onopen?.();
+  const on = (sessionId: string) =>
+    fake.sent.filter((m) => m.sessionId === sessionId && /UserAgent|Timezone/.test(m.method)).map((m) => m.method);
+  fake.attach("page-1");
+  // First on a tab, before anything else of ours.
+  expect(fake.sent.find((m) => m.sessionId === "page-1")?.method).toBe("Emulation.setUserAgentOverride");
+  expect(on("page-1")).toEqual(["Emulation.setUserAgentOverride", "Emulation.setTimezoneOverride"]);
+  fake.event("Target.attachedToTarget", { sessionId: "frame-1", targetInfo: { type: "iframe" } }, "page-1");
+  fake.attach("worker-1", "service_worker");
+  expect(on("frame-1")).toEqual(["Network.setUserAgentOverride"]);
+  expect(on("worker-1")).toEqual(["Network.setUserAgentOverride"]);
+  // A desktop size, or the end of a phone's, goes back to this identity, not to what headless Chrome says.
+  const at = fake.sent.length;
+  c.emulate(null);
+  const back = fake.sent.slice(at).find((m) => m.method === "Emulation.setUserAgentOverride");
+  expect(back?.params).toEqual(identity?.[0]?.params);
 });
 
 test("every tab refuses passkeys at once: a virtual authenticator that never consents, before anything else; frames and workers get none", () => {
@@ -846,4 +1042,116 @@ test("each frame of each tab runs an expression in an isolated world: a tab's fr
   // An error or no answer: null.
   const failed = c.inFrame({ sessionId: "frame-x", contextId: 9 }, "fill()", 20);
   expect(await failed).toBeNull();
+});
+
+const START = "writes the start page";
+
+/** A counter whose blank tabs get `START` (null: no start page), connected, Chrome's targets then told of. */
+function startPageCounter(before: () => void = () => {}, startPage: string | null = START) {
+  let cdp: FakeCdp | undefined;
+  countChromeTraffic(
+    "ws://127.0.0.1:9222/devtools/browser/abc",
+    (url) => {
+      cdp = new FakeCdp(url);
+      return cdp;
+    },
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    () => startPage,
+  );
+  if (!cdp) throw new Error("no socket");
+  const chrome = cdp;
+  chrome.onopen?.();
+  before.call(chrome);
+  chrome.reply(1);
+  const opened = (targetId: string, url: string) =>
+    chrome.event("Target.targetCreated", { targetInfo: { targetId, type: "page", url } });
+  const attached = (targetId: string, url: string) =>
+    chrome.event("Target.attachedToTarget", {
+      sessionId: `s-${targetId}`,
+      targetInfo: { targetId, type: "page", url },
+      waitingForDebugger: false,
+    });
+  const moved = (targetId: string, url: string) =>
+    chrome.event("Target.targetInfoChanged", { targetInfo: { targetId, type: "page", url } });
+  const page = (targetId: string) =>
+    chrome.sent.filter((m) => m.sessionId === `s-${targetId}` && /^(Page|Runtime)\./.test(m.method));
+  const history = (targetId: string, url: string) => {
+    const asked = page(targetId).find((m) => m.method === "Page.getNavigationHistory");
+    if (!asked) throw new Error("history not asked");
+    chrome.reply(asked.id, { currentIndex: 0, entries: [{ id: 1, url, title: "" }] });
+    const went = page(targetId).at(-1);
+    if (went?.method === "Page.navigate") chrome.reply(went.id, { frameId: "main" });
+  };
+  /** The last two things asked of it: a blank page, then the start page written there. */
+  const written = (targetId: string) =>
+    page(targetId)
+      .slice(-2)
+      .map((m) => m.params);
+  return { cdp: chrome, opened, attached, moved, page, history, written };
+}
+
+test("a new tab a person opens goes to the agent's start page, once, on its own session", () => {
+  const t = startPageCounter();
+  t.opened("plus", "chrome://newtab/");
+  // Asked only once attached.
+  expect(t.page("plus")).toEqual([]);
+  t.attached("plus", "chrome://newtab/");
+  expect(t.page("plus").map((m) => m.method)).toEqual(["Page.getNavigationHistory"]);
+  t.history("plus", "chrome://new-tab-page/");
+  expect(t.written("plus")).toEqual([{ url: "about:blank", transitionType: "auto_toplevel" }, { expression: START }]);
+  // Its address changing after isn't a new tab again.
+  t.moved("plus", "chrome://newtab/");
+  expect(t.page("plus")).toHaveLength(3);
+
+  // A tab Chrome names only once attached (blank first, then the new tab page).
+  t.opened("later", "");
+  t.attached("later", "about:blank");
+  t.moved("later", "chrome://new-tab-page/");
+  t.history("later", "about:blank");
+  expect(t.written("later").at(-1)).toEqual({ expression: START });
+});
+
+test("the blank tab Chrome starts on gets the start page once, and no other blank tab does", () => {
+  const t = startPageCounter();
+  t.attached("first", "about:blank");
+  expect(t.page("first").map((m) => [m.method, m.params])).toEqual([["Runtime.evaluate", { expression: START }]]);
+  t.opened("popup", "about:blank");
+  t.attached("popup", "about:blank");
+  expect(t.page("popup")).toEqual([]);
+  // Chrome started on a page to open again.
+  const site = startPageCounter();
+  site.attached("first", "https://shop.example/");
+  expect(site.page("first")).toEqual([]);
+});
+
+test("a tab is left alone when it is already on a site, opened on one, open before the connection, or without a start page", () => {
+  // Open before the counter connected: Chrome tells of it before it answers.
+  const t = startPageCounter(function (this: FakeCdp) {
+    this.event("Target.targetCreated", { targetInfo: { targetId: "old", type: "page", url: "chrome://newtab/" } });
+  });
+  t.attached("old", "chrome://newtab/");
+  expect(t.page("old")).toEqual([]);
+
+  // The person already moved on (typed an address) by the time Chrome answers.
+  t.opened("typed", "chrome://newtab/");
+  t.attached("typed", "chrome://newtab/");
+  t.history("typed", "https://shop.example/");
+  expect(t.page("typed").map((m) => m.method)).toEqual(["Page.getNavigationHistory"]);
+
+  // Its first address is a site (a link's tab, the agent's own): never touched, even on Chrome's new tab later.
+  t.opened("site", "about:blank");
+  t.attached("site", "about:blank");
+  t.moved("site", "https://shop.example/");
+  t.moved("site", "chrome://newtab/");
+  expect(t.page("site")).toEqual([]);
+
+  // A Chrome that started without a start page keeps Chrome's new tab.
+  const none = startPageCounter(undefined, null);
+  none.opened("plus", "chrome://newtab/");
+  none.attached("plus", "chrome://newtab/");
+  expect(none.page("plus")).toEqual([]);
 });

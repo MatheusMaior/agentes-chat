@@ -97,7 +97,7 @@ test("a connect link's info, with no session: the workspace and its maker; one 4
   const live = await info(link.code);
   expect(live.status).toBe(200);
   expect(await live.json()).toEqual({
-    org: { name: "Acme" },
+    org: { id: expect.any(String), name: "Acme" },
     by: { name: "sam" },
     kind: "computer",
     expiresAt: link.expiresAt,
@@ -260,6 +260,37 @@ test("opening Xcode on a Mac over HTTP: its owner only; an app too old opens not
   expect(await old.json()).toEqual({ opened: false });
   const list = (await (await owner("/devices")).json()) as { devices: { id: string; opensXcode: boolean }[] };
   expect(list.devices.find((d) => d.id === paired.machineId)?.opensXcode).toBe(false);
+});
+
+test("a computer that reads its model after its hello: the list has it at once, and its size stays", async () => {
+  const { owner } = await start();
+  const runner = { ...RUNNER, protocol: MACHINE_PROTOCOL_VERSION, exec: true };
+  const paired = await pairComputer(t, owner, runner, { name: "Office PC" });
+  const hub = t.engine.machineHub;
+  const conn = hub.open({ send() {}, close() {} });
+  const size = { cpus: 10, memoryGb: 16, diskGb: 500, maxTasks: 5 };
+  await hub.message(conn, JSON.stringify({ type: "hello", token: paired.token, ...runner, size }));
+  const stored = async () =>
+    (
+      await t.db
+        .select({ size: schema.machines.size })
+        .from(schema.machines)
+        .where(eq(schema.machines.id, paired.machineId))
+    )[0]?.size;
+  expect(await stored()).toEqual(size);
+
+  const state = (more: object) =>
+    hub.message(conn, JSON.stringify({ type: "runner.state", paused: { paused: false }, ...more }));
+  const device = { model: "Dell Inspiron 15 3520", formFactor: "laptop" as const };
+  await state({ device });
+  expect(await stored()).toEqual({ ...size, ...device });
+  const list = (await (await owner("/devices")).json()) as { devices: { id: string }[] };
+  expect(list.devices.find((d) => d.id === paired.machineId)).toMatchObject(device);
+
+  // With a new task limit in the same frame both are kept, and a state that says neither changes neither.
+  await state({ maxTasks: 2, device: { ...device, model: "Dell XPS 13" } });
+  await state({});
+  expect(await stored()).toEqual({ ...size, ...device, model: "Dell XPS 13", maxTasks: 2 });
 });
 
 test("tasks at once over HTTP: the computer says its limit, its owner changes it there, an old or offline one can't", async () => {

@@ -48,25 +48,6 @@ describe("the room UIKit centres a title in: the wider side mirrored, 2 points o
     expect(centredRoom(390, 1, 1, false)).toBe(234);
     expect(centredRoom(390, 1, 2, false)).toBe(146);
   });
-
-  test("the pill takes it as its slot when told the bar's sides, the bar's width less its side insets", () => {
-    const pill = readFileSync(join(import.meta.dir, "../src/features/chat/HeaderPill.tsx"), "utf8");
-    expect(pill).toContain("centredRoom(screen - inset.left - inset.right, sides.left, sides.right, LIQUID)");
-  });
-});
-
-test("Android's title in the native bar sizes itself in the room the bar gives a title: no pill room to work out there", () => {
-  const pill = readFileSync(join(import.meta.dir, "../src/features/chat/HeaderPill.tsx"), "utf8");
-  expect(pill).toContain('return Platform.OS === "android" ? <BarTitle {...props} /> : <GlassPill {...props} />;');
-  const bar = pill.slice(pill.indexOf("function BarTitle("), pill.indexOf("const styles = StyleSheet.create("));
-  expect(bar).not.toContain("pillRoom(");
-  // A drawn title on Android fills the bar's span from the back arrow to the buttons: no width kept for iOS's centring,
-  // only Material's 4 after the title (`titleEnd`).
-  const parts = readFileSync(join(import.meta.dir, "../src/features/shared/parts.tsx"), "utf8");
-  expect(parts).toContain(
-    "<View style={[styles.headerTitle, IOS ? { maxWidth: width - 2 * side } : styles.titleEnd]}>",
-  );
-  expect(parts).toContain("titleEnd: { marginRight: 4 },");
 });
 
 test("Android's title in a pane stands in the pane's middle, by Material's numbers, and clear of the buttons when short of room", () => {

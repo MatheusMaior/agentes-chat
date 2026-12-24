@@ -70,8 +70,8 @@ export async function enqueueRunJob(
       threadRootId,
       triggerMessageId: message.id,
       trigger: "mention",
-      // The notice is hop 0: inside an active mission its own wake-ups count toward no stretch's limit (the
-      // mission's stuck guard holds them).
+      // The notice is hop 0: inside an active mission its own wake-ups don't deepen the chain (the mission's stuck
+      // guard holds them).
       hop: message.hop + 1,
       stretchId: message.stretchId ?? message.id,
     })

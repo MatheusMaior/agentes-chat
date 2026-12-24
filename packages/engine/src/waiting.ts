@@ -88,6 +88,7 @@ export async function listWaiting(
 export interface WaitingOnPerson {
   agentName: string;
   channelId: string | null;
+  threadId?: string;
   question: string;
 }
 
@@ -103,6 +104,7 @@ export async function waitingOnPerson(
   userId: string,
   exceptAgentId: string,
   channelId: string,
+  threadId: string | null = null,
 ): Promise<WaitingOnPerson[]> {
   const asker = sql`${notifications.actors}->0->>'id'`;
   const rows = await db
@@ -123,7 +125,8 @@ export async function waitingOnPerson(
       ),
     )
     .orderBy(
-      sql`(${notifications.source}->>'channelId' is distinct from ${channelId})`,
+      sql`(${notifications.source}->>'channelId' is distinct from ${channelId}
+        or ${notifications.source}->>'threadId' is distinct from ${threadId}::text)`,
       asc(notifications.createdAt),
       asc(notifications.id),
     )
@@ -131,6 +134,7 @@ export async function waitingOnPerson(
   return rows.map((r) => ({
     agentName: r.agentName,
     channelId: typeof r.source.channelId === "string" ? r.source.channelId : null,
+    ...(typeof r.source.threadId === "string" && { threadId: r.source.threadId }),
     question: questionOf(r.kind, r.latest as NotificationLatest),
   }));
 }
@@ -140,9 +144,13 @@ export async function waitingOnPerson(
  * what was asked in this conversation is quoted: the rest is counted, since the people here may not read where it
  * was asked.
  */
-export function waitingOnPersonBlock(rows: WaitingOnPerson[], channelId: string): string | null {
+export function waitingOnPersonBlock(
+  rows: WaitingOnPerson[],
+  channelId: string,
+  threadId: string | null = null,
+): string | null {
   if (rows.length === 0) return null;
-  const asked = rows.filter((r) => r.channelId === channelId);
+  const asked = rows.filter((r) => r.channelId === channelId && (r.threadId ?? null) === threadId);
   const here = asked.slice(0, MAX_IN_PROMPT);
   const elsewhere = rows.length - asked.length;
   const more = rows.length > MAX_IN_PROMPT ? "or more " : "";

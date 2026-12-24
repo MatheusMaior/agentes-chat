@@ -19,11 +19,13 @@ import {
   cancelRun,
   createAgent,
   createMachineHub,
+  createRole,
   declineSecret,
   deleteMachine,
   deliverSecret,
   drainOutbox,
   enableCaches,
+  ensureRightHand,
   executeRun,
   expireSecretRequests,
   ForbiddenError,
@@ -35,6 +37,8 @@ import {
   listNotifications,
   MACHINE_CONTROL_TOPIC,
   MACHINE_DISCONNECTS_KEPT,
+  MAX_MESSAGE_LENGTH,
+  MAX_RESULT_CHARS,
   MachineDroppedError,
   type MachineHub,
   MachineOfflineError,
@@ -44,6 +48,7 @@ import {
   NotFoundError,
   offlineCause,
   postPersonMessage,
+  RIGHT_HAND,
   receiveMachineUpload,
   reconnectEnds,
   registerPushDevice,
@@ -55,9 +60,12 @@ import {
   SERVER_STOP_CLOSE,
   SERVER_STOP_TASK_GRACE_MS,
   type SecretRequestView,
+  SHARED_SEAT,
+  seatOf,
   secretSite,
   setAgentCoAuthor,
   setAgentComputerTarget,
+  setMemberRoles,
   setMyLocale,
   setOrgAccent,
   setServerStartedAt,
@@ -535,6 +543,24 @@ describe("a runner that dies mid-request (brain turns never stay working)", () =
     expect(runs).toBe(1);
   });
 
+  test("what people wrote after a full tool result reaches the turn whole, on the first answer and a copy", async () => {
+    f = await setup({ machines: true });
+    const hub = createMachineHub({ db: f.db, pubsub: f.pubsub, replicaId: "replica-w", rpcPollMs: 10 });
+    hubs.push(hub);
+    // The longest result the gateway passes on, then a message of the longest kind and a short one.
+    const text = `${"r".repeat(MAX_RESULT_CHARS)}\n\n${"m".repeat(MAX_MESSAGE_LENGTH)}\n\nplease stop`;
+    hub.setMissionHooks({ mcp: async () => ({ ok: true, text }) });
+    const paired = await pair();
+    const runner = fakeRunner(hub);
+    await runner.hello(paired.token);
+    const answers = () => runner.sent.filter((s) => s.type === "mcp.result") as { text?: string }[];
+    for (const n of [1, 2]) {
+      await runner.frame({ type: "mcp.call", callId: "call-w", taskId: "t", tool: "read_log", args: {} });
+      await until(() => answers().length === n, `answer ${n}`);
+      expect(answers().at(-1)?.text === text).toBe(true);
+    }
+  });
+
   test("a copy whose first run died with its server hears soon that it was cut off, and nothing runs again", async () => {
     f = await setup({ machines: true });
     const hub = createMachineHub({
@@ -657,14 +683,17 @@ describe("a runner that dies mid-request (brain turns never stay working)", () =
       sharedGb: 2.5,
       sizeGb: null,
       parts: null,
+      agents: null,
     });
 
     await runner.frame({ type: "pong", at: 2, load: { ...base, diskFreeGb: 9, diskUse: 0.91, sharedGb: 30 } });
     const parts = { projects: 20, apps: 15, agents: 40, caches: 12, system: 6 };
+    await setAgentComputerTarget(deps(), f.owner.id, f.org.id, f.agent.id, paired.machineId);
+    const diskAgents = { [f.agent.id]: 12.5 };
     await runner.frame({
       type: "pong",
       at: 3,
-      load: { ...base, diskFreeGb: 8, diskUse: 0.92, sharedGb: 31, diskGb: 100, diskParts: parts },
+      load: { ...base, diskFreeGb: 8, diskUse: 0.92, sharedGb: 31, diskGb: 100, diskParts: parts, diskAgents },
     });
     const [warned] = await warnings();
     expect(await warnings()).toHaveLength(1);
@@ -679,6 +708,7 @@ describe("a runner that dies mid-request (brain turns never stay working)", () =
       sharedGb: 31,
       sizeGb: 100,
       parts,
+      agents: diskAgents,
     });
     await runner.frame({ type: "pong", at: 5, load: { ...base, diskFreeGb: 8, diskUse: 0.92 } });
     // Hovering at the line: under 85% but not under 80% doesn't arm it again.
@@ -1031,6 +1061,41 @@ describe("machines and targets", () => {
     expect(await named(carl.id)).toEqual([]);
     expect(await named(bia.id)).toEqual(["dev"]);
     expect(await named(f.owner.id)).toEqual(["dev"]);
+  });
+
+  test("what each agent keeps on the disk names only the agents shown to the reader, and the right hand's seats as the right hand", async () => {
+    f = await setup();
+    await ensureRightHand(f.db, f.org.id);
+    const [lodi] = await f.db
+      .select({ id: schema.agents.id })
+      .from(schema.agents)
+      .where(and(eq(schema.agents.orgId, f.org.id), eq(schema.agents.builtin, RIGHT_HAND)));
+    const bia = await addMember(f.db, f.org.id, "member", "bia");
+    const ops = await createRole(f.db, f.owner.id, f.org.id, { name: "Ops", permissions: ["configure"] });
+    await setMemberRoles(f.db, f.owner.id, f.org.id, bia.id, [ops.id]);
+    const box = await pair();
+    await setAgentComputerTarget(deps(), f.owner.id, f.org.id, f.agent.id, box.machineId);
+    await f.db.update(schema.agents).set({ audienceMode: "owner" }).where(eq(schema.agents.id, f.agent.id));
+    const own = await seatOf(f.db, f.org.id, f.owner.id);
+    const shared = await seatOf(f.db, f.org.id, SHARED_SEAT);
+    const load = {
+      loadAvg: 0.1,
+      loadPeak: 0.5,
+      memoryAvg: 0.3,
+      memoryPeak: 0.4,
+      hours: 0.2,
+      diskFreeGb: 10,
+      at: new Date().toISOString(),
+    };
+    const diskAgents = { [f.agent.id]: 12.5, [own?.id as string]: 3.2, [shared?.id as string]: 1.1 };
+    await f.db
+      .update(schema.machines)
+      .set({ load: { ...load, diskAgents } })
+      .where(eq(schema.machines.id, box.machineId));
+    const disk = async (userId: string) => (await listMachines(f.db, userId, f.org.id))[0]?.disk?.agents;
+    // A role holding only `configure` sees the disk, but not the private agent it isn't listed.
+    expect(await disk(bia.id)).toEqual({ [lodi?.id as string]: 4.3 });
+    expect(await disk(f.owner.id)).toEqual({ [f.agent.id]: 12.5, [lodi?.id as string]: 4.3 });
   });
 
   test("list, rename and delete: every member sees them, only the pairer or an admin changes them", async () => {
@@ -1585,6 +1650,8 @@ describe("tools on a connected machine", () => {
         id: f.agent.id,
         handle: "dev",
         name: "Dev",
+        // Its person's language, which its browser speaks to sites.
+        lang: "pt-BR",
         ...(r.op === "exec" ? { coAuthors: ["Co-Authored-By: Dev <noreply@agentes.chat>"] } : {}),
       });
     }
@@ -1592,7 +1659,7 @@ describe("tools on a connected machine", () => {
     await setAgentCoAuthor(f.db, f.org.id, false);
     await call(ctx, "run_code", { language: "python", code: "print(1)" });
     const last = runner.sent.filter((s) => s.type === "request" && s.op === "exec").at(-1);
-    expect(last?.agent).toEqual({ id: f.agent.id, handle: "dev", name: "Dev" });
+    expect(last?.agent).toEqual({ id: f.agent.id, handle: "dev", name: "Dev", lang: "pt-BR" });
     await setAgentCoAuthor(f.db, f.org.id, true);
 
     const status = await call(ctx, "computer_status", {});

@@ -710,7 +710,7 @@ export function viewRoutes(deps: AppDeps) {
         200: json(
           z.object({
             baseURL: z.string(),
-            models: z.array(z.object({ id: z.string(), label: z.string().optional() })),
+            models: z.array(z.object({ id: z.string(), label: z.string().optional(), images: z.boolean().optional() })),
             error: z.string().optional(),
           }),
         ),

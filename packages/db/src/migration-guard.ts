@@ -48,7 +48,7 @@ export function checkMigrations(applied: AppliedMigration[], known: KnownMigrati
       a.createdAt !== k.when && `date: expected ${k.when}, found ${a.createdAt}`,
     ].filter(Boolean);
     if (diffs.length) {
-      return `Migration ${k.tag} does not match the database's applied migration at index ${i} (${diffs.join("; ")}). Either the file was changed after it was applied (committed migrations are frozen: restore the file and put the change in a new migration) or this database ran a build that was never released. Nothing was migrated. To get help, use Send a report in the desktop app, or open an issue at https://github.com/agentes-chat/agentes-chat/issues with this line.`;
+      return `Migration ${k.tag} does not match the database's applied migration at index ${i} (${diffs.join("; ")}). Either the file was changed after it was applied (committed migrations are frozen: restore the file and put the change in a new migration) or this database ran another build: one that was never released, or another app built on agentes.chat that uses the same data folder. Nothing was migrated. To get help, use Send a report in the desktop app, or open an issue at https://github.com/agentes-chat/agentes-chat/issues with this line.`;
     }
   }
   return null;

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A look's texture (ADR 0324 §7): the kit's checker of one-point cells, tinted with the ground's line. -->
+<bitmap xmlns:android="http://schemas.android.com/apk/res/android"
+  android:antialias="false"
+  android:dither="false"
+  android:filter="false"
+  android:src="@drawable/home_widget_checker"
+  android:tileMode="repeat" />

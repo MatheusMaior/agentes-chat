@@ -56,6 +56,8 @@ test("a merge keeps the disclosure in its card's summary and opens the pull requ
   const inside = within(card);
   const label = inside.getByText("drive-by fez o merge do PR #12 (acme/app) no GitHub");
   const show = inside.getByRole("button", { name: "Ver", expanded: false });
+  // A quiet word and its chevron, as every event's, never a plated button.
+  expect(show.classList.contains("ac-eventpill__more")).toBe(true);
   expect(show.closest(".cn-github__main")).toBe(label);
   expect(inside.queryByRole("link")).toBeNull();
   await act(async () => fireEvent.click(show));

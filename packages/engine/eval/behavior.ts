@@ -9,7 +9,7 @@
  * Manual, never in CI (it calls the real model and costs a little):
  *
  *   bun run eval:behavior [--only id,id] [--model claude-sonnet-5-5] [--judge jev|llm] [--judge-model claude-haiku-5-5]
- *                         [--no-judge] [--max-turns 12] [--concurrency 5] [--tools-on-demand] [--repeat 3] [--lang en]
+ *                         [--no-judge] [--concurrency 5] [--tools-on-demand] [--repeat 3] [--lang en]
  *
  * `--repeat N` runs every case N times; a case passes when most of its runs pass, and each check is reported
  * by its own majority (a model and a judge both vary from run to run: one run alone can't tell a regression
@@ -53,7 +53,6 @@ const gradeWithJev = judgeKind !== "llm" && Boolean(jevKey);
 const compareLlm = judgeKind === "both" && gradeWithJev;
 let llmNano = 0;
 const agreement = { same: 0, total: 0 };
-const maxToolTurns = Number(arg("max-turns") ?? 12);
 const concurrency = Math.max(1, Number(arg("concurrency") ?? process.env.EVAL_CONCURRENCY ?? 5));
 const repeat = Math.max(1, Math.floor(Number(arg("repeat") ?? 1)));
 /** The people's lines of cases that give them per language (default: each case's first). */
@@ -74,7 +73,7 @@ const local = await load("behavior-cases.local.json");
 const cases = [...(await load("behavior-cases.json")), ...local].filter((c) => !only || only.includes(c.id));
 const judgeLabel = !useJudge ? "off" : gradeWithJev ? "jev" : judgeModel;
 console.log(
-  `${cases.length} cases (${local.length} local)${repeat > 1 ? ` × ${repeat} runs` : ""}${lang ? ` · lines in ${lang}` : ""} · agent model ${agentModel ?? "per case"} · judge ${judgeLabel} · addressees ${jevKey ? "jev" : "llm"} · max ${maxToolTurns} turns · ${concurrency} at a time`,
+  `${cases.length} cases (${local.length} local)${repeat > 1 ? ` × ${repeat} runs` : ""}${lang ? ` · lines in ${lang}` : ""} · agent model ${agentModel ?? "per case"} · judge ${judgeLabel} · addressees ${jevKey ? "jev" : "llm"} · ${concurrency} at a time`,
 );
 if (!jevKey)
   console.log(
@@ -138,7 +137,6 @@ async function evalCase(c: BehaviorCase, attempt: number): Promise<CaseReport> {
     run = await runCase(c, {
       apiKey: apiKey as string,
       provider,
-      maxToolTurns,
       agentModel,
       jevKey,
       toolsOnDemand,
@@ -300,7 +298,6 @@ writeFileSync(
       addressees: jevKey ? "jev" : "llm",
       judgeCostUsd: judgeNano / 1e9,
       ...(compareLlm ? { llmJudgeCostUsd: llmNano / 1e9, judgesAgree: agreement } : {}),
-      maxToolTurns,
       concurrency,
       toolsOnDemand,
       repeat,

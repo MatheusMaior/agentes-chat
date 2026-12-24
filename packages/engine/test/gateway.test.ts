@@ -1,7 +1,18 @@
 import { afterEach, expect, test } from "bun:test";
 import { envPlatformCredentials, noPlatformCredentials } from "@agenteschat/adapters";
 import { eq, schema } from "@agenteschat/db";
-import { costNanoUsd, customModelId, maxCostNanoUsd, ProviderError, promptChars } from "@agenteschat/providers";
+import {
+  clearLearnedModels,
+  costNanoUsd,
+  customModelId,
+  enableModelFeeds,
+  MODELS_DEV_URL,
+  maxCostNanoUsd,
+  modelInfo,
+  ProviderError,
+  promptChars,
+  setLearnedModels,
+} from "@agenteschat/providers";
 import {
   agentBudgetState,
   agentSpendThisMonth,
@@ -18,9 +29,11 @@ import {
   MissingCredentialError,
   orgCallSessionId,
   postPersonMessage,
+  refreshLearnedModels,
   revokeCredential,
   rotateCredential,
   runErrorDetail,
+  smallModelFor,
   UNREADABLE_KEY,
   updateAgent,
   usageSummary,
@@ -29,7 +42,11 @@ import { turnEffort } from "../src/brains/model";
 import { addMember, type Fixture, setup } from "./fixtures";
 
 let f: Fixture;
-afterEach(() => f?.close());
+afterEach(() => {
+  enableModelFeeds(null);
+  clearLearnedModels();
+  return f?.close();
+});
 
 const call = (fx: Fixture, deltas: string[] = [], maxTokens = 100) =>
   fx.gateway.stream({
@@ -830,4 +847,170 @@ test("internal gateway.complete calls on custom endpoints get a stable prefix-sc
     undefined,
     "explicit-session-id",
   ]);
+});
+
+// A made-up model the catalog lacks, at made-up prices the public lists agreed on (`model-feeds.ts`).
+const OPUS_9 = { input: 3000, output: 15000, cacheRead: 300, cacheWrite: 3750 };
+const learnOpus9 = () =>
+  setLearnedModels({
+    "claude-opus-9": { provider: "anthropic", label: "Claude Opus 9", prices: OPUS_9, serverSideFallback: false },
+  });
+
+/** A workspace with no key of its own, on the platform's, its agent on `model`. */
+async function onPlatformKey(model: string, during = () => {}) {
+  f = await setup({
+    platform: { resolve: async () => ({ apiKey: "platform-key" }) },
+    reply: () => {
+      during();
+      return { chunks: ["ok"], usage: { inputTokens: 1000, outputTokens: 100, cacheReadTokens: 10 } };
+    },
+  });
+  await revokeCredential(f.db, f.owner.id, f.org.id, f.credential.id);
+  await f.db.update(schema.agents).set({ credentialId: null, model }).where(eq(schema.agents.id, f.agent.id));
+  return { orgId: f.org.id, model, credentialId: null };
+}
+
+test("a learned model runs on the platform key and records its exact cost with org and agent", async () => {
+  learnOpus9();
+  const agent = await onPlatformKey("claude-opus-9");
+  expect(await f.gateway.hasModelCredential(agent)).toBe(true);
+  const result = await call(f);
+  expect(f.provider.calls[0]).toMatchObject({ apiKey: "platform-key", request: { model: "claude-opus-9" } });
+  const expected = 1000 * OPUS_9.input + 100 * OPUS_9.output + 10 * OPUS_9.cacheRead;
+  expect(result.costNanoUsd).toBe(expected);
+  const [record] = await f.db.select().from(schema.usageRecords);
+  expect(record).toMatchObject({
+    orgId: f.org.id,
+    agentId: f.agent.id,
+    credentialId: null,
+    model: "claude-opus-9",
+    costNanoUsd: expected,
+    costEstimated: false,
+  });
+});
+
+test("a model the lists don't agree on is still refused on the platform key, and isn't retried", async () => {
+  const agent = await onPlatformKey("claude-opus-10");
+  expect(await f.gateway.hasModelCredential(agent)).toBe(false);
+  const error = await call(f).catch((e: unknown) => e);
+  expect(error).toBeInstanceOf(ProviderError);
+  expect((error as ProviderError).retryable).toBe(false);
+  expect(f.provider.calls).toHaveLength(0);
+  expect(await f.db.select().from(schema.usageRecords)).toHaveLength(0);
+});
+
+/** The public lists as a fake fetch: both giving OPUS_9's prices (LiteLLM's `lite` where given), or neither answering. */
+const lists = (up: boolean, lite = OPUS_9) =>
+  (async (url: string) => {
+    if (!up) throw new Error("unreachable");
+    const usd = (nano: number) => nano / 1e9;
+    return Response.json(
+      url === MODELS_DEV_URL
+        ? {
+            anthropic: {
+              models: {
+                "claude-opus-9": {
+                  name: "Claude Opus 9",
+                  cost: { input: 3, output: 15, cache_read: 0.3, cache_write: 3.75 },
+                },
+              },
+            },
+          }
+        : {
+            "claude-opus-9": {
+              litellm_provider: "anthropic",
+              mode: "chat",
+              input_cost_per_token: usd(lite.input),
+              output_cost_per_token: usd(lite.output),
+              cache_read_input_token_cost: usd(lite.cacheRead),
+              cache_creation_input_token_cost: usd(lite.cacheWrite),
+            },
+          },
+    );
+  }) as unknown as typeof fetch;
+
+test("what two lists agree on is kept for every process: another one, or a restart, runs it at once at that price", async () => {
+  const agent = await onPlatformKey("claude-opus-9");
+  enableModelFeeds(lists(true));
+  await refreshLearnedModels(f.db);
+  expect((await f.db.select().from(schema.learnedModels)).map((r) => r.model)).toEqual(["claude-opus-9"]);
+  // Another process: nothing in its memory, and no read of its own.
+  clearLearnedModels();
+  enableModelFeeds(lists(false));
+  expect(await f.gateway.hasModelCredential(agent)).toBe(true);
+  const result = await call(f);
+  expect(f.provider.calls[0]?.apiKey).toBe("platform-key");
+  expect(result.costNanoUsd).toBe(1000 * OPUS_9.input + 100 * OPUS_9.output + 10 * OPUS_9.cacheRead);
+  expect((await f.db.select().from(schema.usageRecords))[0]?.costEstimated).toBe(false);
+});
+
+test("lists unreachable (an air-gapped server): a model no two lists priced is refused on the platform key at once", async () => {
+  const agent = await onPlatformKey("claude-opus-9");
+  enableModelFeeds(lists(false));
+  await refreshLearnedModels(f.db);
+  expect(await f.gateway.hasModelCredential(agent)).toBe(false);
+  const error = await call(f).catch((e: unknown) => e);
+  expect(error).toBeInstanceOf(ProviderError);
+  expect((error as ProviderError).retryable).toBe(false);
+  expect(f.provider.calls).toHaveLength(0);
+});
+
+test("a learned price a list later disputes is withdrawn: no new call takes it, a running one is priced at it", async () => {
+  const expected = 1000 * OPUS_9.input + 100 * OPUS_9.output + 10 * OPUS_9.cacheRead;
+  const agent = await onPlatformKey("claude-opus-9", () => setLearnedModels({}));
+  enableModelFeeds(lists(true));
+  await refreshLearnedModels(f.db);
+  // Withdrawn while this call runs: its usage is still priced at the last agreed price, marked as no longer agreed.
+  const running = await call(f);
+  expect(running.costNanoUsd).toBe(expected);
+  expect((await f.db.select().from(schema.usageRecords))[0]).toMatchObject({
+    costNanoUsd: expected,
+    costEstimated: true,
+  });
+
+  await refreshLearnedModels(f.db);
+  expect(await f.gateway.hasModelCredential(agent)).toBe(true);
+  // One list corrects the price; the other still gives the old one, so no two agree.
+  const corrected = { ...OPUS_9, input: 5000 };
+  enableModelFeeds(lists(true, corrected));
+  await refreshLearnedModels(f.db);
+  expect(await f.db.select().from(schema.learnedModels)).toEqual([]);
+  expect(await f.gateway.hasModelCredential(agent)).toBe(false);
+  const error = await call(f).catch((e: unknown) => e);
+  expect(error).toBeInstanceOf(ProviderError);
+  expect(f.provider.calls).toHaveLength(1);
+
+  // A list that is down disputes nothing: the row agreed before stays.
+  enableModelFeeds(lists(true));
+  await refreshLearnedModels(f.db);
+  enableModelFeeds((async (url: string) =>
+    url === MODELS_DEV_URL ? new Response("down", { status: 503 }) : lists(true)(url)) as unknown as typeof fetch);
+  await refreshLearnedModels(f.db);
+  expect((await f.db.select().from(schema.learnedModels)).map((r) => r.model)).toEqual(["claude-opus-9"]);
+  expect(await f.gateway.hasModelCredential(agent)).toBe(true);
+});
+
+test("a price another process withdrew is refused here at once, though this one still holds it in memory", async () => {
+  const agent = await onPlatformKey("claude-opus-9");
+  enableModelFeeds(lists(true));
+  await refreshLearnedModels(f.db);
+  expect(await f.gateway.hasModelCredential(agent)).toBe(true);
+  // Another replica withdrew it: the row is gone (its cache entry cleared everywhere), this process never read since.
+  await f.db.delete(schema.learnedModels);
+  expect(modelInfo("claude-opus-9")?.learned).toBe(true);
+  expect(await f.gateway.hasModelCredential(agent)).toBe(false);
+  const error = await call(f).catch((e: unknown) => e);
+  expect(error).toBeInstanceOf(ProviderError);
+  expect(f.provider.calls).toHaveLength(0);
+  expect(await f.db.select().from(schema.usageRecords)).toHaveLength(0);
+});
+
+test("a workspace's router model that another process learned is its router here before this one loaded anything", async () => {
+  await onPlatformKey("claude-opus-9");
+  enableModelFeeds(lists(true));
+  await refreshLearnedModels(f.db);
+  clearLearnedModels();
+  enableModelFeeds(lists(false));
+  await f.db.insert(schema.organizationSettings).values({ orgId: f.org.id, routerModel: "claude-opus-9" });
+  expect(await smallModelFor(f, f.org.id)).toBe("claude-opus-9");
 });

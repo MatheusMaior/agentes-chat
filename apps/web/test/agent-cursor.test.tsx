@@ -50,9 +50,9 @@ function laidOut(width: number, height: number, run: () => void) {
 }
 const wait = (ms: number) => act(() => void jest.advanceTimersByTime(ms));
 const i18n = createI18n("pt-BR");
-const draw = (pointer: CountedPointer | null) => (
+const draw = (pointer: CountedPointer | null, solving: number | null = null) => (
   <I18nextProvider i18n={i18n}>
-    <AgentCursor agentId="a1" name="Atlas Example" color="sky" pointer={pointer} />
+    <AgentCursor agentId="a1" name="Atlas Example" color="sky" pointer={pointer} solving={solving} />
   </I18nextProvider>
 );
 
@@ -169,4 +169,39 @@ test("near the right edge the bubble and the mark open to the arrow's left, by t
     view.rerender(draw(at(860, 100, Date.now(), 2, "type")));
     expect(cursor()?.classList.contains("is-flip")).toBe(true);
   });
+});
+
+test("while a verification solves: a shield, its words at full strength, the widget outlined until the form goes", async () => {
+  jest.useFakeTimers();
+  const start = Date.now();
+  const solve = { ...at(450, 250, start, 1, "solve"), box: { x: 300, y: 220, width: 300, height: 60 } };
+  const view = render(draw(solve, start));
+  await wait(1000);
+  await wait(CURSOR_IDLE_MS);
+  expect(cursor()?.classList.contains("is-idle")).toBe(false);
+  expect(cursor()?.classList.contains("is-solving")).toBe(true);
+  expect(mark()?.classList.contains("is-shield")).toBe(true);
+  expect(said()).toBe("Verificando");
+  const outline = document.querySelector(".brw-cur-solve") as HTMLElement | null;
+  expect([outline?.style.left, outline?.style.top, outline?.style.width, outline?.style.height]).toEqual([
+    "30%",
+    "44%",
+    "30%",
+    "12%",
+  ]);
+  // The form went: a plain resting point with the agent's name, nothing outlined.
+  view.rerender(draw(solve, null));
+  expect(document.querySelector(".brw-cur-solve")).toBeNull();
+  expect(mark()).toBeNull();
+  expect(said()).toBe("Atlas Example");
+  expect(cursor()?.classList.contains("is-idle")).toBe(true);
+});
+
+test("an older computer points nowhere: the cursor solves where it rested, and a later gesture is work again", () => {
+  const start = Date.now();
+  const view = render(draw(at(100, 100, start - 10_000, 3, "click"), start));
+  expect(said()).toBe("Verificando");
+  expect(document.querySelector(".brw-cur-solve")).toBeNull();
+  view.rerender(draw(at(200, 100, start + 5, 4, "type"), start));
+  expect(said()).toBe("Digitando");
 });

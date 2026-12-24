@@ -1,5 +1,5 @@
 import type { AgentAction, Message } from "@agenteschat/client";
-import { ApiError, useApi, useCardProposalRows } from "@agenteschat/client";
+import { ApiError, useApi, useAskUndo, useCardProposalRows, useSetChatPrefs } from "@agenteschat/client";
 import {
   actionErrorKey,
   hookToCopy,
@@ -9,12 +9,13 @@ import {
   receiptRows,
   receiptTip,
   receiptUnder,
+  unaskedPeople,
 } from "@agenteschat/client/lib/actions";
 import { managesRoutinesOf } from "@agenteschat/client/lib/audience";
 import { relativeTime, toYmd } from "@agenteschat/client/lib/format";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { receiptProposalId } from "@agenteschat/client/lib/shown-receipts";
-import { cx, HOVERLESS, Icon, type IconName, Popover, useMatchMedia } from "@agenteschat/ui";
+import { Button, cx, HOVERLESS, Icon, type IconName, Popover, useMatchMedia } from "@agenteschat/ui";
 import { Link } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
 import { type KeyboardEvent, type ReactNode, useState } from "react";
@@ -54,6 +55,7 @@ export const RECEIPT_ICONS: Record<AgentAction["kind"], IconName> = {
   "skill.scope_changed": "book",
   "agent.settings_changed": "settings",
   "pr.merged": "repo",
+  "approval.unasked": "check",
   "workspace.changed": "settings",
 };
 
@@ -108,7 +110,16 @@ function ReceiptsCard({ message, list }: { message: Message; list: AgentAction[]
   const single = list.length === 1;
   const row = (r: ReceiptRow) => {
     const a = r.actions[0] as AgentAction;
-    return <Receipt key={a.id} row={r} single={single} undoneBy={a.undoneAt ? byName(a) : null} label={label} />;
+    return (
+      <Receipt
+        key={a.id}
+        row={r}
+        single={single}
+        undoneBy={a.undoneAt ? byName(a) : null}
+        label={label}
+        message={message}
+      />
+    );
   };
 
   const agentName = dir.agentById.get(message.author.id ?? "")?.name ?? dir.authorName(message.author);
@@ -138,12 +149,14 @@ function Receipt({
   single,
   undoneBy,
   label,
+  message,
 }: {
   row: ReceiptRow;
   single: boolean;
   undoneBy: string | null;
   /** The receipts' name ("Mudanças de Ada"), the list's on a touch screen. */
   label: string;
+  message: Message;
 }) {
   const { t, i18n } = useTranslation();
   const { me } = useOrg();
@@ -246,8 +259,53 @@ function Receipt({
           </span>
         ))}
         {!row.refs && <CopyHookButton action={a} />}
+        {!row.refs && <UnaskedActions action={a} message={message} />}
       </span>
     </div>
+  );
+}
+
+/**
+ * An approval the agent's own rules send to the people who set it to never ask, done at once (`approval.unasked`):
+ * for them, Undo (a reply asking the agent to put it back) and "Ask me next time" (such approvals come as a card).
+ */
+function UnaskedActions({ action: a, message }: { action: AgentAction; message: Message }) {
+  const { t } = useTranslation();
+  const { org, me } = useOrg();
+  const toast = useToast();
+  const undo = useAskUndo(org.id);
+  const prefs = useSetChatPrefs(org.id);
+  if (!unaskedPeople(a).includes(me.user.id)) return null;
+  const cards = org.chatPrefs?.approvalCards === true;
+  const failed = (error: unknown) => toast.show(errorMessage(t, error), "error");
+  const summary = typeof a.params.summary === "string" ? a.params.summary : (a.target.title ?? "");
+  // Inline under the sentence, as Desfazer always is (rule 18): words and links in one line that wraps whole.
+  return (
+    <span className="ag-rc__by">
+      {undo.isSuccess ? (
+        t("agentActions.approval.undoSent")
+      ) : (
+        <Button
+          variant="link"
+          className="ag-rc__act"
+          disabled={undo.isPending}
+          onClick={() =>
+            undo.mutate({ message, body: t("agentActions.approval.undoMessage", { summary }) }, { onError: failed })
+          }
+        >
+          {t("agentActions.approval.undo")}
+        </Button>
+      )}{" "}
+      <span aria-hidden="true">·</span> {cards && `${t("agentActions.approval.askNextOn")} `}
+      <Button
+        variant="link"
+        className="ag-rc__act"
+        disabled={prefs.isPending}
+        onClick={() => prefs.mutate({ approvalCards: !cards }, { onError: failed })}
+      >
+        {t(cards ? "agentActions.approval.dontAsk" : "agentActions.approval.askNext")}
+      </Button>
+    </span>
   );
 }
 

@@ -6,7 +6,7 @@ import type { Credential } from "../src/api/types";
 import { keyRemovalText } from "../src/lib/ai-accounts";
 import { keyRefusal } from "../src/lib/errors";
 import { keyThinks } from "../src/lib/providers";
-import { keyResult, rightHandFallback, rightHandOnKey, settleSavedKey, thinksWithLine } from "../src/lib/right-hand";
+import { keyResult, rightHandFallback, rightHandOnKey, settleSavedKey } from "../src/lib/right-hand";
 
 const i18n = i18next.createInstance();
 void i18n.init({ lng: "en", resources, initAsync: false });
@@ -41,16 +41,6 @@ test("removing a key says what happens to the agents on it, before it happens", 
   expect(keyRemovalText(t, key, [{ id: "k1" }], true)).toContain("moves to another key");
   const two = { id: "k1", usedBy: [...key.usedBy, { id: "b", name: "Rio" }] };
   expect(keyRemovalText(t, two, [{ id: "k1" }], false)).toContain("think with this key and have nothing else");
-});
-
-test("the right hand's words say which of its AIs moved", () => {
-  expect(thinksWithLine(t, "workspace", "Lodi", "OpenAI")).toBe(
-    "Lodi now thinks with OpenAI for everyone without a plan of their own.",
-  );
-  expect(thinksWithLine(t, "mine", "Lodi", "ChatGPT")).toBe(
-    "Your conversation with Lodi now thinks with ChatGPT. Only yours does.",
-  );
-  expect(thinksWithLine(t, undefined, "Rio", "OpenAI")).toBe("Rio now thinks with OpenAI.");
 });
 
 test("what a person without a plan reads names the key, or that there is none", () => {

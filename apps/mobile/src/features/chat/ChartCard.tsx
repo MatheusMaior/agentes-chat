@@ -6,7 +6,7 @@ import {
   chartTable,
   formatChartValue,
 } from "@agenteschat/client/lib/chart";
-import type { AgentColorName } from "@agenteschat/ui/agent/engine";
+import type { AgentColorName, SkyPair } from "@agenteschat/ui/agent/engine";
 import {
   areaCells,
   areaClip,
@@ -619,7 +619,8 @@ export function Line({
   onPick,
 }: {
   spec: ChartSpec;
-  accent: AgentColorName;
+  /** Its agent's color, or a widget's look's tone (ADR 0324). */
+  accent: AgentColorName | SkyPair;
   big: boolean;
   spark?: boolean;
   height?: number;

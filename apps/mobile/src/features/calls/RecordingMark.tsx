@@ -20,6 +20,7 @@ import { useRealtime } from "@/providers/realtime";
 import { Text, useReducedMotion, useTheme, useToast } from "@/ui";
 import { SPACE } from "@/ui/rhythm";
 import { confirmAction } from "../settings/parts";
+import { Face } from "../shared/Face";
 import { useDirectory, useMeId, useOrgId } from "../shared/hooks";
 import { callClock } from "./logic";
 import { callKeys, useCalls } from "./queries";
@@ -136,9 +137,12 @@ export function useCallRecordingSignals() {
       const notice = recordingNotice(e, meId);
       if (e.change === "started") announced.add(e.recording.id);
       const name = e.by ? dir.nameOf({ type: e.by.kind, id: e.by.id }) : "";
+      // Someone else named in it: their face leads it, as the web's toast has it.
+      const by = notice.named ? e.by : null;
       toast({
         title: t(`mobile.phoneCall.recording.toast.${notice.key}`, { name }),
         icon: notice.failed ? "x" : "record",
+        ...(by ? { face: <Face who={{ type: by.kind, id: by.id }} size={24} live={false} /> } : {}),
         ...(notice.failed ? {} : { tone: e.change === "started" ? ("danger" as const) : ("neutral" as const) }),
       });
       if (notice.sound) playSound(notice.sound);

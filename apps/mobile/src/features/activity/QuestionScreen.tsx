@@ -17,7 +17,9 @@ import {
   useToast,
 } from "@/ui";
 import { router } from "@/ui/navigation";
+import { FoldedBody } from "../chat/FoldedBody";
 import { notificationHref } from "../links/logic";
+import { useUnsavedGuard } from "../settings/parts";
 import { LoadFailed } from "../shared/FirstUse";
 import { useDirectory, useOrgId, useWhen } from "../shared/hooks";
 import { PushedLargeTitle } from "../shared/PushedLargeTitle";
@@ -44,6 +46,7 @@ export function QuestionScreen({ id }: { id: string }) {
   const reply = useNotificationReply(orgId);
   const [typing, setTyping] = useState(false);
   const [draft, setDraft] = useState("");
+  const leave = useUnsavedGuard(Boolean(n) && draft.trim() !== "");
   // Opened is read.
   const unread = n ? n.readAt === null : false;
   // biome-ignore lint/correctness/useExhaustiveDependencies: once per question, when it is first read
@@ -85,6 +88,7 @@ export function QuestionScreen({ id }: { id: string }) {
             title: choice ? t("island.answered", { choice: body }) : t("island.sent"),
             ...(who?.type === "agent" ? { agentId: who.id } : {}),
           });
+          leave();
           goBack();
         },
         onError: () => toast({ title: t("mobile.app.failed"), icon: "x" }),
@@ -116,6 +120,8 @@ export function QuestionScreen({ id }: { id: string }) {
               {context}
             </Text>
           ) : null}
+          {/* What the question refers to: the message its agent wrote just before asking. */}
+          {n.latest.context ? <FoldedBody body={n.latest.context} muted /> : null}
         </View>
         {readOnly ? (
           <Text variant="footnote" tone="muted">

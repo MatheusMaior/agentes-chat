@@ -14,7 +14,9 @@ import { lockedMentions, type TalkLine, talkLinesOf } from "@agenteschat/client/
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
-import { Button, LineIcon, ROW_CARD_INSET, RowAction, Text, useTheme, useToast } from "@/ui";
+import { Button, LineIcon, liquidHere, ROW_CARD_INSET, RowAction, Text, useTheme, useToast } from "@/ui";
+import { ComposerBackdrop } from "@/ui/Composer";
+import { composerGlass } from "@/ui/field-surface";
 import { useOrgId } from "../shared/hooks";
 import { tapHaptic } from "../shared/parts";
 import { useCardTop, useMessageCardFrame } from "./look";
@@ -200,9 +202,11 @@ export function lockedIn(text: string, agents: readonly Agent[], talks: boolean)
 
 /** Over the field while the draft names agents that don't answer me: said before sending, one line each. */
 export function TalkComposerHint({ agents }: { agents: readonly Agent[] }) {
+  const glass = composerGlass(liquidHere, useTheme());
   if (agents.length === 0) return null;
   return (
-    <View style={styles.hint} accessibilityLiveRegion="polite">
+    <View style={[styles.hint, glass && styles.glassHint]} accessibilityLiveRegion="polite">
+      {glass ? <ComposerBackdrop radius={16} /> : null}
       {agents.map((a) => (
         <HintLine key={a.id} agent={a} />
       ))}
@@ -258,6 +262,7 @@ const styles = StyleSheet.create({
   acts: { flexDirection: "row", flexWrap: "wrap", columnGap: 16 },
   buttons: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 },
   hint: { gap: 4, paddingBottom: 6 },
+  glassHint: { paddingHorizontal: 12, paddingVertical: 8, marginBottom: 4 },
   hintRow: { flexDirection: "row", alignItems: "flex-start", gap: 6 },
   grow: { flex: 1, minWidth: 0 },
 });

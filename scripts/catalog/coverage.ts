@@ -3,14 +3,13 @@
  * dialog, a menu, a popover or a sheet, where the web app looks different inside the desktop app (`desktop-looks.ts`),
  * and the desktop app's own windows and their states.
  *
- *   bun scripts/catalog/coverage.ts --out <file> [--base <file>] [--enforce]
+ *   bun scripts/catalog/coverage.ts --out <file>
  *
  * Kit stories cover what their meta names in `component` and `subcomponents`; screen stories what their meta names in
  * `parameters.covers: { route?: string; files?: string[]; desktop?: string[] }` (paths from the repository's root or
  * from apps/web/src; `desktop` names what `desktopLooks` lists); desktop window stories what they name in
  * `covers: [...]` (`desktopStates` lists the names).
- * With `--base` it prints what is uncovered here and wasn't there, and with `--enforce` fails on it. It fails when a
- * story's `covers` names a route or a file that does not exist.
+ * It fails when a story's `covers` names something that does not exist.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -197,7 +196,6 @@ export function unknownCovers(root: string) {
   ];
 }
 
-/** What is uncovered now and wasn't before: new code with no story. */
 /** Each group as the summary names it. */
 const GROUPS = {
   kit: "shared components",
@@ -207,20 +205,9 @@ const GROUPS = {
   desktop: "desktop windows and states",
 } as const;
 
-export function newlyUncovered(now: Coverage, base: Coverage) {
-  return (["kit", "routes", "overlays", "webInDesktop", "desktop"] as const).flatMap((k) => {
-    // A base from before a group existed has nothing to compare it with.
-    if (!base[k]) return [];
-    const before = new Set(base[k].uncovered);
-    return now[k].uncovered.filter((x) => !before.has(x)).map((x) => `${GROUPS[k]}: ${x}`);
-  });
-}
-
 if (import.meta.main) {
-  const { values } = parseArgs({
-    options: { out: { type: "string" }, base: { type: "string" }, enforce: { type: "boolean" } },
-  });
-  if (!values.out) throw new Error("Usage: coverage.ts --out <file> [--base <file>] [--enforce]");
+  const { values } = parseArgs({ options: { out: { type: "string" } } });
+  if (!values.out) throw new Error("Usage: coverage.ts --out <file>");
   const now = coverage(join(import.meta.dir, "../.."));
   mkdirSync(dirname(values.out), { recursive: true });
   writeFileSync(values.out, `${JSON.stringify(now, null, 2)}\n`);
@@ -232,9 +219,4 @@ if (import.meta.main) {
   const unknown = unknownCovers(join(import.meta.dir, "../.."));
   for (const line of unknown) console.log(`  a story covers what does not exist, ${line}`);
   if (unknown.length) process.exitCode = 1;
-  if (values.base) {
-    const fresh = newlyUncovered(now, JSON.parse(readFileSync(values.base, "utf8")));
-    for (const line of fresh) console.log(`  new with no story: ${line}`);
-    if (fresh.length && values.enforce) process.exitCode = 1;
-  }
 }

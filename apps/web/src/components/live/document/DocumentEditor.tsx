@@ -81,6 +81,16 @@ const QUOTE_CHARS = 200;
 const REVEAL_MS = 2400;
 
 const keep = (e: { preventDefault(): void }) => e.preventDefault();
+/** Room kept between the bubble over a selection and the page's right edge. */
+const BUBBLE_GAP = 8;
+
+/**
+ * Where the bubble over a selection starts: at the selection's first word, moved left when it would pass the
+ * page's right edge (a selection near the end of a line), never past its left one.
+ */
+export function bubbleLeft(x: number, width: number, room: number, gap = BUBBLE_GAP): number {
+  return Math.max(0, Math.min(x, room - width - gap));
+}
 const noop = () => {};
 
 /** The app's own text font: what a document draws its headings and text with until it has fonts of its own. */
@@ -210,6 +220,9 @@ export function DocumentEditor(props: LiveEditorProps) {
   const [driveOpen, setDriveOpen] = useState(false);
   const [uploading, setUploading] = useState(0);
   const [bubble, setBubble] = useState<{ x: number; y: number } | null>(null);
+  const ask = useRef<HTMLDivElement>(null);
+  /** The bubble's left once measured against the page: its buttons always fit. */
+  const [bubbleX, setBubbleX] = useState<number | null>(null);
   const [agents, setAgents] = useState<AgentCaret[]>([]);
   const agentHosts = useRef(new Map<number, HTMLElement>());
   const fileId = artifact.id;
@@ -300,6 +313,16 @@ export function DocumentEditor(props: LiveEditorProps) {
     const text = state.doc.textBetween(state.selection.from, state.selection.to, "\n\n", " ").trim();
     if (text) onQuote?.(text);
   };
+
+  // The bubble measured before it is painted: near a line's right edge it moves left so "Citar" is never cut.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: measured again when its words change width: the agent's name, the language
+  useLayoutEffect(() => {
+    if (!bubble || !canBubble || !ask.current || !page.current) {
+      setBubbleX(null);
+      return;
+    }
+    setBubbleX(bubbleLeft(bubble.x, ask.current.offsetWidth, page.current.clientWidth));
+  }, [bubble, canBubble, fileAgent, t]);
 
   const assetUrl = useCallback((asset: string) => api.live.assetUrl(orgId, fileId, asset), [api, orgId, fileId]);
 
@@ -688,7 +711,11 @@ export function DocumentEditor(props: LiveEditorProps) {
               <div ref={host} className="lf-doc__host" />
             </div>
             {bubble && canBubble && (
-              <div className="lf-doc__ask ac-glass" style={{ left: bubble.x, top: bubble.y } as CSSProperties}>
+              <div
+                ref={ask}
+                className="lf-doc__ask ac-glass"
+                style={{ left: bubbleX ?? bubble.x, top: bubble.y } as CSSProperties}
+              >
                 {onQuote && (
                   <Button size="sm" variant="ghost" icon="quote" onMouseDown={keep} onClick={quoteSelection}>
                     {t("contextMenu.quote")}

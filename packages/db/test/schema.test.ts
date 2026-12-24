@@ -28,19 +28,38 @@ describe("migrations", () => {
     // Live Activity's broadcast channels too) and telemetry, the installation's settings and secrets, and `hosts`, the
     // extra hostnames the server answers on (ADR 0194), which belong to its operator, `server_processes` and
     // `server_tasks`, its processes' own vitals and work, `rate_limits`, its endpoints' counts, and
-    // `site_icons`, public websites' icons. `managed_captcha_policy` is one installation-wide row, never a tenant's.
+    // `site_icons`, public websites' icons. `managed_captcha_policy` is one installation-wide row, never a tenant's,
+    // `cli_releases` the coding CLIs' vendor releases every computer may be sent, and `learned_models` the models' public
+    // prices.
     const rows = rowsOf<{ table_name: string }>(
       await db.execute(sql`
         select t.table_name from information_schema.tables t
         where t.table_schema = 'public' and t.table_type = 'BASE TABLE'
           and t.table_name not like 'messages\\_%'
-          and t.table_name not in ('users', 'sessions', 'accounts', 'verifications', 'organizations', 'waitlist_entries', 'partner_waitlist_entries', 'push_devices', 'live_activity_devices', 'live_activity_channels', 'instance_telemetry', 'instance_secrets', 'instance_push', 'push_relay_instances', 'signup_settings', 'claude_auth_settings', 'early_access_invitations', 'oauth_app_clients', 'hosts', 'server_processes', 'server_tasks', 'rate_limits', 'site_icons', 'managed_captcha_policy')
+          and t.table_name not in ('users', 'sessions', 'accounts', 'verifications', 'organizations', 'waitlist_entries', 'partner_waitlist_entries', 'push_devices', 'live_activity_devices', 'live_activity_channels', 'instance_telemetry', 'instance_secrets', 'instance_push', 'push_relay_instances', 'signup_settings', 'claude_auth_settings', 'early_access_invitations', 'oauth_app_clients', 'hosts', 'server_processes', 'server_tasks', 'rate_limits', 'site_icons', 'managed_captcha_policy', 'cli_releases', 'learned_models')
           and not exists (
             select 1 from information_schema.columns c
             where c.table_name = t.table_name and c.column_name = 'org_id'
           )`),
     );
     expect(rows.map((r) => r.table_name)).toEqual([]);
+  });
+
+  // Deleting a workspace deletes its runs by the ten thousand, and Postgres looks each one up in every table that
+  // points at it: without an index, one read of the whole table per run.
+  test("every foreign key to agent_runs has an index", async () => {
+    const rows = rowsOf<{ name: string }>(
+      await db.execute(sql`
+        select c.conrelid::regclass || '.' || a.attname as name
+        from pg_constraint c join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
+        where c.contype = 'f' and c.confrelid = 'agent_runs'::regclass and cardinality(c.conkey) = 1
+          and not exists (
+            select 1 from pg_index i
+            where i.indrelid = c.conrelid and i.indkey[0] = c.conkey[1]
+              and (i.indpred is null or pg_get_expr(i.indpred, i.indrelid) = '(' || a.attname || ' IS NOT NULL)')
+          )`),
+    );
+    expect(rows.map((r) => r.name)).toEqual([]);
   });
 });
 

@@ -361,7 +361,10 @@ export function useRoutineMenu(
   const hookUrl = routineHookUrl(r);
   // The copy's word is copyText's to say (Android 13 and later say it themselves); a refusal is said everywhere.
   const copyWebhook = async () => {
-    const ok = await copyText(hookUrl ?? "", { confirm: () => toast({ title: t("routines.webhookCopied") }) });
+    const ok = await copyText(hookUrl ?? "", {
+      sensitive: true,
+      confirm: () => toast({ title: t("routines.webhookCopied") }),
+    });
     if (!ok) toast({ title: t("mobile.app.failed"), icon: "x" });
   };
   const items: HeaderMenuItem[] = [...first];

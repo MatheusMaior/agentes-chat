@@ -95,6 +95,11 @@ export function scheduleWorkspacePreloads(conversations: readonly Load[], dialog
       timer = window.setTimeout(scheduleIdle, Math.ceil(remaining));
       return;
     }
+    // Offline every one of them would fail: they wait for the connection.
+    if (navigator.onLine === false) {
+      timer = window.setTimeout(scheduleIdle, PRELOAD_DELAY_MS);
+      return;
+    }
     const end = Math.min(at + PRELOAD_BATCH, queue.length);
     for (; at < end; at++) {
       if (at < pages.length && document.visibilityState === "hidden") continue;

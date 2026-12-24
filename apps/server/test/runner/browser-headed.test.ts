@@ -4,6 +4,7 @@ import path from "node:path";
 import {
   type AgentScope,
   CHROME_FAILURES,
+  CHROME_LINUX_COMMAND,
   type MachineRequest,
   type RunnerAccess,
 } from "@agenteschat/adapters/machine-protocol";
@@ -21,7 +22,7 @@ import { BROWSER_SOCKET, closeBrowser, serveBrowser } from "../../runner/desktop
 import { RunnerError } from "../../runner/errors";
 import { handleRequest, type RequestScope } from "../../runner/handlers";
 import { agentWorkspace } from "../../runner/paths";
-import { removeDirs, socketAnswer, tempDir, waitFor } from "./helpers";
+import { chromeWindow, removeDirs, socketAnswer, tempDir, waitFor } from "./helpers";
 
 const dirs: string[] = [];
 afterEach(() => removeDirs(dirs));
@@ -43,7 +44,7 @@ interface FakeChrome {
 
 /** The agent's desktop as the browser sees it: `log` keeps the order of its starts and Chrome's. */
 function fakeDesktops(log: string[]) {
-  const d = { viewers: 0, fails: null as string | null };
+  const d = { viewers: 0, inCall: false, fails: null as string | null };
   const desktops: NonNullable<BrowserManagerOptions["desktops"]> = {
     async ensure(agent) {
       log.push(`desktop ${agent.handle}`);
@@ -58,6 +59,7 @@ function fakeDesktops(log: string[]) {
       passwords: { full: "Fullpw23", view: "Viewpw34" },
     }),
     status: () => ({ running: true, streams: d.viewers }),
+    inCall: () => d.inCall,
   };
   return Object.assign(d, { desktops });
 }
@@ -75,9 +77,9 @@ function setup(over: Partial<BrowserManagerOptions> = {}) {
   const desk = fakeDesktops(log);
   /**
    * Headed starts still to fail, as a Chrome does when its display goes away under it; and whether every start
-   * fails as one missing a library does.
+   * fails as one missing a library does, or as one still starting when its time is up does.
    */
-  const fails = { headed: 0, libraries: false };
+  const fails = { headed: 0, libraries: false, slow: false };
   let clock = 1_000_000;
   const manager = new BrowserManager({
     home,
@@ -105,6 +107,10 @@ function setup(over: Partial<BrowserManagerOptions> = {}) {
           ["libnspr4.so"],
         );
       }
+      if (fails.slow) {
+        log.push("chrome slow");
+        throw new ChromeStartError("Chrome didn't open its debugging port in time", "", [], false, "Busy.", true);
+      }
       if (fails.headed > 0 && !args.includes("--headless=new")) {
         fails.headed--;
         log.push("chrome failed");
@@ -119,6 +125,7 @@ function setup(over: Partial<BrowserManagerOptions> = {}) {
       return {
         pid: 40_000 + chromes.length,
         port: 9300 + chromes.length,
+        ...(over.connectDevtools ? { wsPath: "/devtools/browser/w" } : {}),
         exited,
         kill: () => {
           c.killed = true;
@@ -198,7 +205,13 @@ test("headless as before: its own window size, none of the headed flags", () => 
 const NO_SAVED_LOGINS = {
   credentials_enable_service: false,
   credentials_enable_autosignin: false,
-  profile: { password_manager_enabled: false, password_manager_leak_detection: false },
+  // A clean last exit, so a Chrome the runner had to stop never asks to restore its pages.
+  profile: {
+    password_manager_enabled: false,
+    password_manager_leak_detection: false,
+    exit_type: "Normal",
+    exited_cleanly: true,
+  },
   autofill: { profile_enabled: false, credit_card_enabled: false },
 };
 
@@ -248,6 +261,7 @@ test("the profile: Chrome's own frame, whenever its window manager came up, no s
   expect(saved.profile).toEqual({
     name: "Person 1",
     exit_type: "Normal",
+    exited_cleanly: true,
     password_manager_enabled: false,
     password_manager_leak_detection: false,
   });
@@ -361,6 +375,48 @@ test.if(posix)("a Chrome in the other mode starts again in this one, on the same
   expect(last(t).env).toBeUndefined();
 });
 
+test.if(posix)(
+  "in a live call its window hides its tabs, a Chrome started meanwhile too, but not from a person in control",
+  async () => {
+    const windows: unknown[] = [];
+    const t = setup({ connectDevtools: () => chromeWindow(windows) });
+    t.desk.inCall = true;
+    // One with no window of its own has no tabs to hide.
+    await t.act("open", ["https://shop.example/"], false);
+    expect(windows).toEqual([]);
+    await t.act("click", ["@e1"], true);
+    await waitFor(() => windows.length === 1);
+    t.manager.setHandoff(dev.id, { status: "active", controller: "Ana" });
+    await waitFor(() => windows.length === 3);
+    t.manager.setHandoff(dev.id, null);
+    await waitFor(() => windows.length === 4);
+    expect(windows).toEqual(["fullscreen", "normal", "maximized", "fullscreen"]);
+  },
+);
+
+test.if(posix)(
+  "a live call that shows another app in front of the browser keeps it there: the tabs hide once the browser is in front",
+  async () => {
+    const windows: unknown[] = [];
+    let front = 7;
+    let looks = 0;
+    const t = setup({
+      connectDevtools: () => chromeWindow(windows),
+      frontWindowPid: async () => {
+        looks++;
+        return front;
+      },
+    });
+    t.desk.inCall = true;
+    await t.act("open", ["https://shop.example/"], true);
+    await waitFor(() => looks === 2);
+    expect(windows).toEqual([]);
+    front = 40_001;
+    await waitFor(() => windows.length === 1);
+    expect(windows).toEqual(["fullscreen"]);
+  },
+);
+
 test.if(posix)("never moved while someone watches it or a person's turn is open", async () => {
   const t = setup();
   await t.act("open", ["https://shop.example/"], true);
@@ -410,7 +466,8 @@ test.if(posix)(
   async () => {
     const t = setup();
     t.fails.headed = 1;
-    expect(await t.act("open", ["https://shop.example/"], true)).toMatchObject({ success: true });
+    // The server is told that whoever watches the desktop doesn't see it.
+    expect(await t.act("open", ["https://shop.example/"], true)).toMatchObject({ success: true, offDesktop: true });
     expect(t.log).toEqual(["desktop dev", "chrome failed", "chrome"]);
     expect(headed(last(t))).toBe(false);
     expect(t.pids()).toEqual([expect.objectContaining({ pid: 40_001 })]);
@@ -418,11 +475,26 @@ test.if(posix)(
     await t.act("click", ["@e1"], true);
     expect(t.chromes).toHaveLength(1);
     t.tick(5 * 60_000);
-    await t.act("click", ["@e1"], true);
+    expect(await t.act("click", ["@e1"], true)).not.toHaveProperty("offDesktop");
     expect(t.log).toEqual(["desktop dev", "chrome failed", "chrome", "desktop dev", "chrome"]);
     expect(headed(last(t))).toBe(true);
   },
 );
+
+test.if(posix)("a Chrome slow to start on the desktop is never replaced by one without a window", async () => {
+  const t = setup();
+  t.fails.slow = true;
+  const failed = await t.act("open", ["https://shop.example/"], true).then(
+    () => null,
+    (e: unknown) => e as RunnerError,
+  );
+  expect(failed?.message).toBe(`${CHROME_FAILURES.start} Busy.`);
+  expect(t.log.filter((l) => l.startsWith("chrome"))).toEqual(["chrome slow"]);
+  // The next command starts it on the desktop, with no wait for the desktop to be tried again.
+  t.fails.slow = false;
+  expect(await t.act("open", ["https://shop.example/"], true)).toMatchObject({ success: true });
+  expect(headed(last(t))).toBe(true);
+});
 
 test.if(posix)(
   "a Chrome missing libraries says so, isn't tried headless, and its desktop isn't blamed for it",
@@ -554,6 +626,7 @@ test.if(posix)(
     expect(installs).toBe(0);
     expect(devtools.urls).toEqual(["GET http://127.0.0.1:9301/json/list"]);
     devtools.urls = [];
+    expect(last(t).args.at(-1)).toBe("about:blank");
 
     // Already there: no other Chrome, its window to the front on its most recent page.
     await t.manager.show(dev, folder, installing);
@@ -562,14 +635,14 @@ test.if(posix)(
       "GET http://127.0.0.1:9301/json/list",
       "GET http://127.0.0.1:9301/json/activate/P7",
     ]);
-    // Its last tab closed and Chrome still up: the offline start page, in a window of its own.
+    // Its last tab closed and Chrome still up: the agent's start page, in a window of its own.
     devtools.targets = devtools.targets.filter((x) => x.type !== "page");
     devtools.urls = [];
     await t.manager.show(dev, folder, installing);
     expect(t.chromes).toHaveLength(1);
     expect(devtools.urls).toEqual([
       "GET http://127.0.0.1:9301/json/list",
-      "PUT http://127.0.0.1:9301/json/new?chrome://newtab/",
+      `PUT http://127.0.0.1:9301/json/new?${encodeURIComponent("chrome://newtab/")}`,
     ]);
 
     // Headless while a person's turn is open and its live view is watched: a click from the desktop moves it there,
@@ -645,7 +718,11 @@ test.if(posix)(
         () => null,
         (e: unknown) => e as RunnerError,
       );
-    expect([err?.code, err?.message]).toEqual(["browser_unavailable", CHROME_FAILURES.missing]);
+    const missing =
+      process.platform === "linux"
+        ? `${CHROME_FAILURES.missing} On Debian or Ubuntu: ${CHROME_LINUX_COMMAND}`
+        : CHROME_FAILURES.missing;
+    expect([err?.code, err?.message]).toEqual(["browser_unavailable", missing]);
     expect(installing).toBe(0);
     expect(t.chromes).toHaveLength(0);
   },

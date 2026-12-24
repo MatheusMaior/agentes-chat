@@ -2,6 +2,7 @@ import type { Agent, Message } from "@agenteschat/client";
 import { useAiAccounts, useAiStatus } from "@agenteschat/client";
 import { managesAgent } from "@agenteschat/client/lib/audience";
 import { mayPickModel } from "@agenteschat/client/lib/brain-picker";
+import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { aiStateOf } from "@agenteschat/client/lib/no-ai";
 
 import { modelStandInKey } from "@agenteschat/client/lib/plan-usage";
@@ -14,6 +15,7 @@ import { type ReactElement, type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useOpenAgentPanel } from "@/components/agent-panel-context";
 import { usePlanHold } from "@/components/ai/plan-hold";
+import { useConnectAi } from "@/components/connect-ai-context";
 
 import { useOrg } from "@/components/org-context";
 import { useAgentThinks } from "@/hooks/useAgentThinks";
@@ -161,6 +163,7 @@ function ModelPickerPopover({
 }) {
   const { t } = useTranslation();
   const openPanel = useOpenAgentPanel();
+  const connect = useConnectAi();
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -170,10 +173,11 @@ function ModelPickerPopover({
         onClose={() => setOpen(false)}
         agent={agent}
         target={{ kind: "agent", agentId: agent.id }}
-        title={t("brain.picker.open", { agent: agent.name })}
+        title={t("agentPage.work.brain.v2.title", agentGrammar(agent.name))}
         note={t("brain.picker.applies")}
-        // "Adicionar conta" is "Quem pensa"'s own screen, on the agent's page.
-        {...(openPanel ? { onAdd: () => openPanel(agent.id, "settings", "brain:add") } : {})}
+        {...(connect
+          ? { onAdd: () => connect.open({ account: true, agentIds: [agent.id], onBack: () => setOpen(true) }) }
+          : {})}
         links={
           openPanel
             ? [

@@ -74,6 +74,8 @@ function indicator(agent: BrowserAgent) {
 }
 
 const success = (text: string): BrowserAnswer => ({ ok: true, text });
+const BACKGROUND =
+  "This tab is in the background, and a screenshot would take the front from the person. Use read instead. Background tabs run timers slowly, so read again after waiting.";
 const stopped = () => new Refusal("The person stopped sharing or the document changed.", "stopped");
 const refused = () => new Refusal("The person declined this action. Stop and wait for their instructions.", "denied");
 const publicTab = ({ handle, agentId, title, origin, tabId }: Grant): SharedTab => ({
@@ -381,7 +383,8 @@ export class Tabs {
     }
     if (command.action === "open") {
       if (!site || this.grants.size >= DEVICE_LIMITS.tabs) throw stopped();
-      const tab = await chrome.tabs.create({ url: site.href, active: true });
+      // In the background, so the person's own tab keeps the front and their typing goes where they expect.
+      const tab = await chrome.tabs.create({ url: site.href, active: false });
       if (tab.id === undefined) throw stopped();
       await settled(tab.id, active);
       const g = await this.share(tab.id, site.origin, agent, active);
@@ -431,7 +434,8 @@ export class Tabs {
   }
 
   /** captureVisibleTab targets a window. Discard the image if the active document could have changed,
-   * including switching away and back between the two checks. Block private or embedded controls on either side. */
+   * including switching away and back between the two checks. Block private or embedded controls on either side.
+   * It never brings a tab forward: that took the person's own tab and window from them at every screenshot. */
   private async capture(
     grant: Grant,
     documentId: string,
@@ -439,7 +443,7 @@ export class Tabs {
     active: () => boolean,
   ) {
     const tab = await this.checked(grant, documentId, active);
-    if (!tab.active || (await currentTab())?.id !== grant.tabId) await this.reveal(grant.handle, active);
+    if (!tab.active) throw new Refusal(BACKGROUND);
     let changed = false;
     const switched = (info: chrome.tabs.OnActivatedInfo) => {
       if (info.windowId === tab.windowId && info.tabId !== grant.tabId) changed = true;
@@ -449,8 +453,7 @@ export class Tabs {
     };
     const check = async () => {
       const current = await this.checked(grant, documentId, active);
-      if (current.windowId !== tab.windowId || !current.active || (await currentTab())?.id !== grant.tabId)
-        throw stopped();
+      if (current.windowId !== tab.windowId || !current.active) throw stopped();
       await inject(grant.tabId, { kind: "inspect", ...address(grant), command }, documentId);
       if (!active() || changed) throw stopped();
     };

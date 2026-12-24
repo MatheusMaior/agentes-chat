@@ -10,7 +10,12 @@ import {
 } from "@agenteschat/client";
 import { mayAsk } from "@agenteschat/client/lib/audience";
 import { formatBytes } from "@agenteschat/client/lib/files";
-import { COMPUTER_DISK_LAST, computerStorage } from "@agenteschat/client/lib/machines";
+import {
+  agentsOnDisk,
+  COMPUTER_DISK_LAST,
+  computerStorage,
+  DISK_AGENTS_INLINE,
+} from "@agenteschat/client/lib/machines";
 import { can } from "@agenteschat/client/lib/permissions";
 import { rightHandOf } from "@agenteschat/client/lib/right-hand";
 import {
@@ -49,10 +54,13 @@ import {
   RadioGroup,
   Select,
   SettingNote,
+  SettingRow,
+  SettingRows,
   UsageSwatch,
 } from "@agenteschat/ui";
 import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
+import { AgentAvatar } from "@/components/AgentAvatar";
 import { AskAgentButton } from "@/components/AskAgentButton";
 import { BillingLinkButton } from "@/components/BillingLinkButton";
 import { StorageMeter, useBillingAccess } from "@/components/Limits";
@@ -252,6 +260,7 @@ export function StorageSection() {
         )}
       </Card>
       <ComputerStorageCard />
+      <ComputerAgentsCard />
     </>
   );
 }
@@ -322,6 +331,44 @@ function ComputerStorageCard() {
         </SettingNote>
       )}
       {storage.usedGb / storage.sizeGb >= COMPUTER_DISK_LAST && <BiggerDisk />}
+    </Card>
+  );
+}
+
+/**
+ * What each agent keeps on the workspace's own Cloud computer, all kinds together (its home: checkouts, caches, tools),
+ * the largest first, measured with the kinds above: the first few, then all of them on "See all".
+ */
+function ComputerAgentsCard() {
+  const { t, i18n } = useTranslation();
+  const { org } = useOrg();
+  const [all, setAll] = useState(false);
+  const rows = agentsOnDisk(managedOf(useMachines(org.id).data)?.disk ?? null, useDirectory(org.id).agents);
+  if (rows.length === 0) return null;
+  const more = rows.length > DISK_AGENTS_INLINE;
+  return (
+    <Card aria-labelledby="storage-agents">
+      <CardHeader
+        id="storage-agents"
+        title={t("storage.computer.agents")}
+        action={
+          more && (
+            <Button variant="link" aria-expanded={all} onClick={() => setAll(!all)}>
+              {all ? t("folded.less") : t("storage.computer.agentsAll", { count: rows.length })}
+            </Button>
+          )
+        }
+      />
+      <SettingRows>
+        {(all ? rows : rows.slice(0, DISK_AGENTS_INLINE)).map(({ agent, gb }) => (
+          <SettingRow
+            key={agent.id}
+            lead={<AgentAvatar agentId={agent.id} name={agent.name} size="sm" />}
+            title={agent.name}
+            value={<span className="tabular">{formatBytes(i18n.language, gb * 2 ** 30)}</span>}
+          />
+        ))}
+      </SettingRows>
     </Card>
   );
 }

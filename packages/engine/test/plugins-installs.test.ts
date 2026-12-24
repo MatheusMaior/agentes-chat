@@ -320,7 +320,7 @@ describe("installing", () => {
     // The person's turn: the code to scan shows, and only what the screen needs.
     await p.until(view.id, (r) => r.status === "waiting" && r.detail.qr === "2@scan-me", "the code");
     const shown = await getPlugin(p.deps, f.owner.id, f.org.id, view.id);
-    expect(shown).toMatchObject({ status: "waiting", step: "scan", version: "0.27.0" });
+    expect(shown).toMatchObject({ status: "waiting", step: "scan", version: "0.28.0" });
     expect(shown.detail).toEqual({ qr: "2@scan-me" });
     scan.open();
 
@@ -713,7 +713,7 @@ describe("when it fails", () => {
     const p = await pluginsSetup();
     p.computer.answers.installed = () => ({
       stdout: "AGENTES_PLUGIN checksum\n",
-      stderr: "sha256 mismatch on wacli_0.27.0_linux_amd64.tar.gz",
+      stderr: "sha256 mismatch on wacli_0.28.0_linux_amd64.tar.gz",
       exitCode: 7,
     });
     const view = await p.install("whatsapp");

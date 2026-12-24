@@ -1,8 +1,17 @@
 import type { CallJoin, MediaRequest, MediaResponse } from "@agenteschat/client";
-import { CALL_AUDIO_KEY, type CallAudio, callAudioOf } from "@agenteschat/client/lib/call-audio";
+import {
+  CALL_AUDIO_KEY,
+  type CallAudio,
+  callAudioOf,
+  type MicTrouble,
+  micConstraints,
+  type NoiseSuppression,
+  RAW_SOUND,
+} from "@agenteschat/client/lib/call-audio";
 import { CALL_BACKGROUND_KEY, type CallBackground, callBackgroundOf } from "@agenteschat/client/lib/call-backgrounds";
 import type { Caption, FaceEvent } from "@agenteschat/client/lib/call-faces";
 import type { CallMember } from "@agenteschat/client/lib/call-store";
+import { mediaViews } from "@agenteschat/client/lib/call-views";
 import { createContext } from "react";
 
 /**
@@ -29,9 +38,22 @@ export interface CallMediaHandlers {
   speaking(): void;
   /** My microphone went off: I turned it off, or an owner or admin did for everyone. */
   micOff(): void;
+  /** My camera or my shared screen stopped by itself (the browser's own Stop sharing, a camera unplugged). */
+  videoEnded(source: "camera" | "screen"): void;
   /** My camera turned on plain: the background picked for it couldn't start on this device. */
   backgroundFailed(): void;
+  /** I have been talking with my microphone off. */
+  mutedSpeech(): void;
+  /** My microphone is on and brings nothing, or my speech too faint (null: heard well again, muted, or another one). */
+  micTrouble(trouble: MicTrouble | null): void;
+  /** Strong noise suppression couldn't start on this device: the microphone runs standard suppression from now on. */
+  noiseFellBack(): void;
+  /** My connection has been poor for a while (or is fine again); my camera sends nothing though it is on. */
+  link(link: { poor: boolean; cameraStuck: boolean }): void;
 }
+
+/** What a `<video>` shows; `plain` is my own camera as it comes, on or in its preview, with no background drawn. */
+export type VideoSource = "camera" | "screen" | "plain";
 
 export interface CallMedia {
   setMic(on: boolean): Promise<void>;
@@ -47,7 +69,7 @@ export interface CallMedia {
   /** The camera this device uses, in the preview and on the call, now and whenever it turns on. */
   setCameraDevice(deviceId: string): Promise<void>;
   /** Shows a participant's camera or screen in a `<video>`; returns the detach. */
-  attachVideo(identity: string, source: "camera" | "screen", el: HTMLVideoElement): () => void;
+  attachVideo(identity: string, source: VideoSource, el: HTMLVideoElement): () => void;
   /** Asks the voice service to turn an agent's camera on or off for everyone in the call. */
   setAgentCamera(agentId: string, on: boolean): Promise<void>;
   /** The smoothed level (0..1) of a participant's voice, read by the faces' loop; never React state. */
@@ -56,8 +78,13 @@ export interface CallMedia {
   setVolume(identity: string, volume: number): void;
   /** Raises or lowers my hand for everyone in the call. */
   setHand(up: boolean): Promise<void>;
-  /** Moves my voice to another microphone, or everyone's to another speaker (null: the system's). */
+  /**
+   * Moves my voice to another microphone, or everyone's to another speaker (null: the system's). A microphone that
+   * won't start leaves the call on the system's one and rejects with `device`.
+   */
   setDevice?(kind: "audioinput" | "audiooutput", deviceId: string | null): Promise<void>;
+  /** How much noise my microphone takes out; strong suppression that can't start here falls back (`noiseFellBack`). */
+  setNoise?(noise: NoiseSuppression): Promise<void>;
   /** The connection's round trip now (ms), or null before one is measured. */
   rtt?(): Promise<number | null>;
   disconnect(): void;
@@ -68,19 +95,35 @@ export interface CallMediaOptions {
   callId: string;
   /** Me, `u:<userId>`. */
   identity: string;
+  /** What the microphone gives is another meeting's sound, not a person: sent unprocessed (`RAW_SOUND`). */
+  rawSound?: boolean;
   /** `POST …/calls/{callId}/media` (signaling for an `sfu` join). */
   media(request: MediaRequest): Promise<MediaResponse>;
   /** A new join for this call (`POST …/calls/{callId}/token`): fresh ICE servers. */
   refresh?(): Promise<CallJoin>;
+  /** Aborted once this device left: a join still connecting stops there, its microphone closed at once. */
+  signal?: AbortSignal;
+  /** My microphone, opening since the call was asked for (`openMicEarly`); without it the media opens one itself. */
+  mic?: EarlyMic;
   /** My user events (`call.media`, `call.room` among them); returns the unsubscribe. */
   events(listener: (event: { type: string }) => void): () => void;
 }
 
 export type ConnectCallMedia = (join: CallJoin, options: CallMediaOptions) => Promise<CallMedia>;
 
+/** The tiles' videos across media connections (`mediaViews`). */
+export function createVideoViews() {
+  type View = { identity: string; source: VideoSource; el: HTMLVideoElement };
+  const views = mediaViews<CallMedia, View>((media, v) => media.attachVideo(v.identity, v.source, v.el));
+  return {
+    set: views.set,
+    attach: (identity: string, source: VideoSource, el: HTMLVideoElement) => views.add({ identity, source, el }),
+  };
+}
+
 /** Why media can't start: each has its own way out on screen. */
 export class CallMediaError extends Error {
-  constructor(readonly problem: "mic_blocked" | "no_webrtc" | "connect") {
+  constructor(readonly problem: "mic_blocked" | "no_webrtc" | "connect" | "device") {
     super(problem);
   }
 }
@@ -94,6 +137,49 @@ export const screenShareSupported = () =>
 
 export const isMicBlocked = (error: unknown) =>
   error instanceof Error && (error.name === "NotAllowedError" || error.name === "SecurityError");
+
+/** A microphone from this device (null: the system's), closed at once when `signal` aborts, still opening or open. */
+export async function openMicTrack(
+  deviceId: string | null,
+  noise: NoiseSuppression,
+  signal?: AbortSignal,
+  rawSound = false,
+): Promise<MediaStreamTrack> {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: { ...(rawSound ? RAW_SOUND : micConstraints(noise)), ...(deviceId ? { deviceId } : {}) },
+    });
+    const track = stream.getAudioTracks()[0];
+    if (!track) throw new CallMediaError("mic_blocked");
+    if (signal?.aborted) track.stop();
+    else signal?.addEventListener("abort", () => track.stop(), { once: true });
+    return track;
+  } catch (error) {
+    throw isMicBlocked(error) ? new CallMediaError("mic_blocked") : error;
+  }
+}
+
+/** A microphone and what it was opened with: the call's media takes it only while that is still what I chose. */
+export interface EarlyMic {
+  input: string | null;
+  noise: NoiseSuppression;
+  track: Promise<MediaStreamTrack>;
+}
+
+/** My microphone, opened while the server still starts the call. A failure is the media's to find when it takes it. */
+export function openMicEarly(signal: AbortSignal): EarlyMic {
+  const { input, noise } = savedAudio();
+  const track = openMicTrack(input, noise, signal);
+  track.catch(() => {});
+  return { input, noise, track };
+}
+
+/** The microphones as the system lists them; on the default, the call reopens it only when this changes. */
+export const micListKey = (devices: MediaDeviceInfo[]) =>
+  devices
+    .filter((d) => d.kind === "audioinput")
+    .map((d) => `${d.deviceId}|${d.groupId}|${d.label}`)
+    .join(",");
 
 export const connectRoomMedia: ConnectCallMedia = async (join, options) => {
   if (webrtcMissing()) throw new CallMediaError("no_webrtc");
@@ -171,6 +257,10 @@ export function saveAudio(audio: CallAudio) {
     // A browser that keeps nothing: this tab still has it.
   }
 }
+
+/** A browser that can run strong noise suppression (an audio worklet with the speech model). */
+export const strongNoiseSupported = () =>
+  typeof window !== "undefined" && typeof window.AudioWorkletNode === "function";
 
 /** A browser that can play a call on a speaker other than the system's. */
 export const outputPickSupported = () =>

@@ -109,6 +109,10 @@ const Report = z
             webviewBytes: VitalStat.optional(),
             getsPerReturn: VitalStat.optional(),
             reconnects: VitalStat.optional(),
+            chatOpenMs: VitalStat.optional(),
+            chatOpenFetchMs: VitalStat.optional(),
+            historyPageMs: VitalStat.optional(),
+            mediaFirstPaintMs: VitalStat.optional(),
           }),
         )
         .openapi({

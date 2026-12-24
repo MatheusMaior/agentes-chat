@@ -125,7 +125,7 @@ describe("a person's stop", () => {
     const { run, reply, events } = await stoppedWhileWriting((id) => cancelRun(deps(), f.owner.id, f.org.id, id));
     expect(run).toMatchObject({ status: "canceled", error: `canceled_by:${f.owner.id}` });
     expect(reply?.meta.canceled).toEqual({ byUserId: f.owner.id, text: "Lendo os logs." });
-    expect(reply?.body).toBe("Lendo os logs.\n\n_Stopped by ana._");
+    expect(reply?.body).toBe("Lendo os logs.\n\n_Interrompido por ana._");
     const [notice] = await stopNotices();
     expect(refsOf(notice)).toMatchObject({ runId: run.id, byUserId: f.owner.id, byName: "ana" });
     expect(refsOf(notice).byAgentId).toBeUndefined();
@@ -146,7 +146,7 @@ describe("the right hand's stop at a person's word", () => {
     const lodi = await lodiOf();
     expect(run.error).toBe(`canceled_by:${f.owner.id}|agent:${lodi.id}`);
     expect(reply?.meta.canceled).toEqual({ byUserId: f.owner.id, byAgentId: lodi.id, text: "Lendo os logs." });
-    expect(reply?.body).toBe(`Lendo os logs.\n\n_Stopped by ${lodi.name} for ana._`);
+    expect(reply?.body).toBe(`Lendo os logs.\n\n_Interrompido por ${lodi.name}._`);
     expect(events.find((e) => e.type === "run.canceled")).toMatchObject({ byUserId: f.owner.id, byAgentId: lodi.id });
     const [notice] = await stopNotices();
     expect(refsOf(notice)).toMatchObject({ byUserId: f.owner.id, byName: "ana", byAgentId: lodi.id });
@@ -214,7 +214,7 @@ describe("the system's stop: its cause, nobody's name", () => {
     expect(stopped?.error).toBe("mission_stopped");
     // Nobody to continue it for: Continuar refuses it.
     if (!stopped) throw new Error("no run");
-    expect(continuableEnd({ ...stopped, transcript: { messages: [] } }, null)).toBe(false);
+    expect(continuableEnd({ ...stopped, transcript: { messages: [] } })).toBe(false);
     const closed = await where("@dev fecha a missão");
     await engine.cancelRuns({ ...closed.input, actorId: f.owner.id, reason: "closed" });
     expect((await runById(closed.run.id))?.error).toBe(`canceled_by:${f.owner.id}`);

@@ -12,12 +12,13 @@ export { listedEffort, REASONING_EFFORTS } from "./model-limits";
  * 1-hour writes cost `LONG_CACHE_WRITE` × input.
  * Update this table when prices change: usage records store the computed cost,
  * so history is never repriced.
- * New models: the `model-catalog` workflow (`scripts/model-catalog.ts`) reads
- * OpenRouter's public model list daily and opens one draft pull request,
- * "Catalog: new models", adding a row for each model a provider here gained,
- * with the list's prices and window and no tier or `recommended`. A person
- * checks each row on the provider's own pages before merging; a model not to
- * carry goes in the script's `IGNORED`.
+ * New models: a workspace's own key lists its provider's models live
+ * (`LISTED_PROVIDERS`), priced by estimate until a row lands here. The
+ * `model-catalog` workflow reads OpenRouter's public list weekly and keeps one
+ * issue, "Catalog: new models", naming the rows missing; `bun
+ * scripts/model-catalog.ts` adds them with the list's prices and window and no
+ * tier or `recommended`. A person checks each row on the provider's own pages
+ * before merging; a model not to carry goes in the script's `IGNORED`.
  */
 export interface TokenPrices {
   input: number;
@@ -100,6 +101,11 @@ export interface ModelInfo {
   offPeak?: { prices: TokenPrices; peakHoursUtc: readonly (readonly [number, number])[] };
   /** Prices for the whole request when its prompt exceeds `aboveInputTokens`. */
   longContext?: { aboveInputTokens: number; prices: TokenPrices };
+  /**
+   * OpenRouter's list: other prices at some hours, days or another condition than the prompt's length, folded into
+   * `prices` at their highest. Never one flat price, so no list agreement counts it (`model-feeds.ts`).
+   */
+  variablePrices?: true;
   /** Ask the API to retry a refused request on a fallback model (Anthropic `fallbacks: "default"`). */
   serverSideFallback: boolean;
   /** Takes a reasoning `effort` (OpenAI reasoning models). */
@@ -141,10 +147,11 @@ export interface ModelInfo {
   /** It can't follow an `outputSchema`: never a pick for routing, the judge or summaries. */
   structuredOutput?: false;
   /**
-   * Reads tool results' pictures (no PDFs) through its provider's Anthropic-compatible endpoint (`ProviderInfo.compat`),
-   * which otherwise gets them left out.
+   * Reads tool results' pictures (no PDFs) through an API that otherwise gets them left out: its provider's
+   * Anthropic-compatible endpoint (`ProviderInfo.compat`), OpenRouter's Chat Completions, a workspace endpoint (where
+   * `false` is its admin saying it doesn't).
    */
-  images?: true;
+  images?: boolean;
   /**
    * `false`: the pickers offer it only to a workspace with its provider's key (OpenRouter's long list, Command Code's).
    * `true`: a long list's good pick, shown first, greyed without a key. Absent: a catalog model.
@@ -160,6 +167,12 @@ export interface ModelInfo {
    * never run on the platform key.
    */
   estimated?: true;
+  /**
+   * Not in the catalog, priced as two public price lists agree (`model-feeds.ts`): exact prices, so it runs on the
+   * platform key too. Never a tier, a recommendation, a pick for routing, the judge or summaries, nor a server-side
+   * fallback.
+   */
+  learned?: true;
   /** An estimated model's keys that list it (credential ids): a picker offers it where one of them is. */
   listedBy?: string[];
 }
@@ -241,6 +254,19 @@ export const MODEL_CATALOG: Record<string, ModelInfo> = {
     serverSideFallback: true,
     thinkingUpdates: true,
   },
+  // Claude Opus 5.6 at Opus 5.5's prices and limits (platform.claude.com/docs/en/models/opus-5-6/overview,
+  // 2026-12-21). No tier yet: it refuses calls from an organization without 30-day data retention, which a workspace's
+  // own key may not have, so "Automático" keeps Opus 5.5 and people choose 5.6.
+  "claude-opus-5-6": {
+    provider: "anthropic",
+    label: "Claude Opus 5.6",
+    prices: { input: 4000, output: 20000, cacheRead: 200, cacheWrite: 5000 },
+    contextWindow: 1_000_000,
+    maxOutputTokens: 128_000,
+    efforts: CLAUDE_EFFORTS,
+    serverSideFallback: true,
+    thinkingUpdates: true,
+  },
   "claude-opus-5-5": {
     provider: "anthropic",
     label: "Claude Opus 5.5",
@@ -251,6 +277,19 @@ export const MODEL_CATALOG: Record<string, ModelInfo> = {
     serverSideFallback: true,
     thinkingUpdates: true,
     tier: "large",
+  },
+  // Claude Sonnet 5.6 at Sonnet 5.5's prices and limits (platform.claude.com/docs/en/models/sonnet-5-6/overview,
+  // 2026-12-21). No tier yet, as Opus 5.6: "Automático" keeps Sonnet 5.5 and people choose 5.6. Its thinking can't be
+  // turned off, which no request here asks of a model without `leastThinking`.
+  "claude-sonnet-5-6": {
+    provider: "anthropic",
+    label: "Claude Sonnet 5.6",
+    prices: { input: 2000, output: 10000, cacheRead: 100, cacheWrite: 2500 },
+    contextWindow: 1_000_000,
+    maxOutputTokens: 128_000,
+    efforts: CLAUDE_EFFORTS,
+    serverSideFallback: true,
+    thinkingUpdates: true,
   },
   "claude-sonnet-5-5": {
     provider: "anthropic",
@@ -531,6 +570,22 @@ export const MODEL_CATALOG: Record<string, ModelInfo> = {
     recommended: true,
     tier: "medium",
   },
+  // MiniMax's flagship and its faster serving (platform.minimax.io/docs/guides/pricing-paygo, read 2026-12-16): no
+  // cache-write or long-context price listed, so the input's and none. Choosable; Automático's tiers stay as they are.
+  "MiniMax-M4": {
+    provider: "minimax",
+    label: "MiniMax M4",
+    prices: { input: 800, output: 3100, cacheRead: 50, cacheWrite: 800 },
+    contextWindow: 1_000_000,
+    serverSideFallback: false,
+  },
+  "MiniMax-M4-Highspeed": {
+    provider: "minimax",
+    label: "MiniMax M4 Highspeed",
+    prices: { input: 1600, output: 6200, cacheRead: 100, cacheWrite: 1600 },
+    contextWindow: 1_000_000,
+    serverSideFallback: false,
+  },
   "MiniMax-M3.1-Flash": {
     provider: "minimax",
     label: "MiniMax M3.1 Flash",
@@ -768,10 +823,59 @@ export const MODEL_CATALOG: Record<string, ModelInfo> = {
 
 /** Models a provider lists at run time (OpenRouter's, `openrouter.ts`), beside the fixed catalog. */
 let listed = new Map<string, ModelInfo>();
+/** Bumped whenever `listedModels()` may change, so what is worked out from it (`newestClaudeModels`) is worked out again. */
+let listedGeneration = 0;
 
 /** Replaces the models listed at run time. A catalog id is never shadowed. */
 export function setListedModels(models: Record<string, ModelInfo>) {
   listed = new Map(Object.entries(models).filter(([id]) => !Object.hasOwn(MODEL_CATALOG, id)));
+  listedGeneration++;
+}
+
+/**
+ * Models newer than the catalog whose prices two public lists agree on, as the server keeps them (`learned_models`,
+ * loaded by the engine's `loadLearnedModels`), so every process prices them alike. A call is priced when its usage is
+ * recorded, at the row in memory then; a newer agreement replaces a row.
+ */
+const learned = new Map<string, ModelInfo>();
+/**
+ * Learned rows the lists stopped agreeing on, at their last agreed price, marked estimated: they price only a call
+ * that started before (`modelInfo`); no new call takes one on the platform key.
+ */
+const withdrawn = new Map<string, ModelInfo>();
+
+/**
+ * Replaces the learned models with what the lists agree on now. A catalog id is never shadowed, and a learned row never
+ * picks itself for anything. A row left out is withdrawn.
+ */
+export function setLearnedModels(models: Record<string, ModelInfo>) {
+  const next = new Map<string, ModelInfo>();
+  for (const [id, info] of Object.entries(models)) {
+    if (Object.hasOwn(MODEL_CATALOG, id)) continue;
+    const { tier: _t, recommended: _r, router: _o, cheap: _c, estimated: _e, ...rest } = info;
+    next.set(id, { ...rest, serverSideFallback: false, learned: true });
+  }
+  let changed = false;
+  for (const [id, row] of learned) {
+    if (next.has(id)) continue;
+    const { learned: _l, ...rest } = row;
+    withdrawn.set(id, { ...rest, estimated: true });
+    learned.delete(id);
+    changed = true;
+  }
+  for (const [id, row] of next) {
+    withdrawn.delete(id);
+    if (JSON.stringify(learned.get(id)) !== JSON.stringify(row)) changed = true;
+    learned.set(id, row);
+  }
+  if (changed) listedGeneration++;
+}
+
+/** Forgets every learned model (tests). */
+export function clearLearnedModels() {
+  learned.clear();
+  withdrawn.clear();
+  listedGeneration++;
 }
 
 /**
@@ -795,6 +899,14 @@ export function parseCustomModel(id: string): { credentialId: string; model: str
 }
 
 export const isCustomModel = (id: string) => CUSTOM_ID.test(id);
+
+/**
+ * Whether an endpoint's model reads images when neither the admin nor its list says: Claude does wherever it is served
+ * (Amazon Bedrock's runtime and Mantle, a gateway) on an Anthropic-compatible endpoint, and its ids all name it
+ * (`global.anthropic.claude-sonnet-5-5`). Another company's model isn't trusted to (`ModelInfo.images`).
+ */
+export const endpointReadsImages = (style: "openai" | "anthropic", model: string) =>
+  style === "anthropic" && /claude/i.test(model);
 
 /** Agents work by tool calls: a model that made one first, then an untested one, then one that only talked, then failed. */
 const CHECK_RANK = { ok: 0, unchecked: 1, no_tools: 2, failed: 3 } as const;
@@ -844,7 +956,7 @@ const lastEstimated = new Map<string, ModelInfo>();
 
 /** Replaces an organization's estimated models; catalog ids are dropped, an empty record forgets them. */
 export function setEstimatedModels(orgId: string, models: Record<string, ModelInfo>) {
-  const entries = Object.entries(models).filter(([id]) => !Object.hasOwn(MODEL_CATALOG, id));
+  const entries = Object.entries(models).filter(([id]) => !Object.hasOwn(MODEL_CATALOG, id) && !learned.has(id));
   if (entries.length === 0) {
     estimated.delete(orgId);
     return;
@@ -877,6 +989,8 @@ export const OLDER_MODEL_LINES: Partial<Record<ProviderId, readonly string[]>> =
   openai: ["gpt-3", "gpt-4", "gpt-4o", "gpt-5", "o1", "o3", "o4"],
   gemini: ["gemini-1", "gemini-2"],
   moonshot: ["kimi-k1", "kimi-k2"],
+  minimax: ["MiniMax-M1", "MiniMax-M2", "MiniMax-Text"],
+  zai: ["glm-3", "glm-4"],
 };
 
 export const isOlderModelLine = (provider: ProviderId, id: string) =>
@@ -886,16 +1000,25 @@ export const isOlderModelLine = (provider: ProviderId, id: string) =>
 
 /**
  * A listed model without a catalog row, priced so budgets err high: each rate is the highest of its family's catalog
- * rows (`estimatedPriceRows`), so never below the family's newest, else of its tier's, else of all its provider's rows;
- * long-context prices kept from the dearest above the lowest threshold. Null when the provider has no catalog row:
- * nothing to price it by. No reasoning, effort or thinking flags: the adapters send it plain. Its window is what the
- * list said, else `DEFAULT_CONTEXT_WINDOW`.
+ * rows (`estimatedPriceRows`; the family its list's `line` names, else its id's words), so never below the family's
+ * newest, else of its tier's, else of all its provider's rows; long-context prices kept from the dearest above the
+ * lowest threshold. Null when the provider has no catalog row: nothing to price it by. Efforts and thinking that turns
+ * off only as its list says (Anthropic's `capabilities`), no reasoning flag: the adapters otherwise send it plain. Its
+ * window is what the list said, else `DEFAULT_CONTEXT_WINDOW`.
  */
 export function estimatedModelInfo(
   provider: ProviderId,
-  model: { id: string; label?: string; contextWindow?: number; maxOutputTokens?: number },
+  model: {
+    id: string;
+    label?: string;
+    contextWindow?: number;
+    maxOutputTokens?: number;
+    efforts?: readonly string[];
+    leastThinking?: "off";
+    line?: string;
+  },
 ): ModelInfo | null {
-  const rows = estimatedPriceRows(model.id, provider).rows.flatMap((id) => MODEL_CATALOG[id] ?? []);
+  const rows = estimatedPriceRows(model.line ?? model.id, provider).rows.flatMap((id) => MODEL_CATALOG[id] ?? []);
   if (rows.length === 0) return null;
   const top = (all: TokenPrices[]): TokenPrices => ({
     input: Math.max(...all.map((p) => p.input)),
@@ -919,6 +1042,8 @@ export function estimatedModelInfo(
       : {}),
     contextWindow: model.contextWindow ?? DEFAULT_CONTEXT_WINDOW,
     ...(model.maxOutputTokens ? { maxOutputTokens: model.maxOutputTokens } : {}),
+    ...(model.efforts?.length ? { efforts: model.efforts } : {}),
+    ...(model.leastThinking ? { leastThinking: model.leastThinking } : {}),
     serverSideFallback: false,
     structuredOutput: false,
     estimated: true,
@@ -927,15 +1052,16 @@ export function estimatedModelInfo(
 
 /**
  * A model of the catalog, of a list read at run time, of an endpoint or a key's list loaded in this process (also one
- * removed since, for the cost of a call still running); undefined for any other id.
+ * removed or withdrawn since, for the cost of a call still running); undefined for any other id.
  */
 export function modelInfo(model: string): ModelInfo | undefined {
   if (Object.hasOwn(MODEL_CATALOG, model)) return MODEL_CATALOG[model];
-  return isCustomModel(model) ? lastKnown.get(model) : (listed.get(model) ?? lastEstimated.get(model));
+  if (isCustomModel(model)) return lastKnown.get(model);
+  return learned.get(model) ?? listed.get(model) ?? lastEstimated.get(model) ?? withdrawn.get(model);
 }
 
-/** Every model: the catalog's, then the listed ones in their list's order. */
-export const listedModels = (): [string, ModelInfo][] => [...Object.entries(MODEL_CATALOG), ...listed];
+/** Every model: the catalog's, the learned ones, then the listed ones in their list's order. */
+export const listedModels = (): [string, ModelInfo][] => [...Object.entries(MODEL_CATALOG), ...learned, ...listed];
 
 /**
  * The model a provider's system tasks use (summaries, reflection): its cheap
@@ -978,7 +1104,7 @@ export function modelForTier(provider: string, tier: ModelTier): string | null {
 /** The model's context window in tokens (`DEFAULT_CONTEXT_WINDOW` when the catalog doesn't say). */
 export const contextWindowOf = (model: string) => modelInfo(model)?.contextWindow ?? DEFAULT_CONTEXT_WINDOW;
 
-/** A model with real prices: the catalog's, a list's or an endpoint's, never an estimated one. */
+/** A model with real prices: the catalog's, a list's, a learned one or an endpoint's, never an estimated one. */
 export const isKnownModel = (model: string) => {
   const info = modelInfo(model);
   return info !== undefined && !info.estimated;
@@ -1001,6 +1127,27 @@ function withoutBracketSuffix(name: string): string {
 export function catalogModelOf(model: string | null | undefined): string | null {
   const base = model ? withoutBracketSuffix(model).replace(/-\d{8}$/, "") : model;
   return base && isKnownModel(base) ? base : null;
+}
+
+/**
+ * A model's name without the maker ("Opus 5.6"): its row's label (catalog, a list, a key's list), else for a Claude id
+ * one read off the id (`claude-opus-5-6` → "Opus 5.6", a variant or a date cut), else `said` (what a CLI called it),
+ * else the id. Read off the id before `said`, since Claude Code names a model by its family alone ("Opus").
+ */
+export function modelLabelOf(id: string, said?: string): string {
+  const base = withoutBracketSuffix(id).replace(/-\d{8}$/, "");
+  const row = modelInfo(base)?.label;
+  if (row && row !== base) return row.replace(/^Claude /, "");
+  if (/^claude-[a-z0-9-]+$/.test(base)) {
+    const words = base.slice("claude-".length).split("-");
+    const out: string[] = [];
+    for (const w of words) {
+      if (/^\d+$/.test(w) && /\d$/.test(out.at(-1) ?? "")) out[out.length - 1] += `.${w}`;
+      else out.push(w.charAt(0).toUpperCase() + w.slice(1));
+    }
+    return out.join(" ");
+  }
+  return said || id;
 }
 
 const MAKER_NAMES: readonly (readonly [RegExp, string])[] = [
@@ -1029,16 +1176,44 @@ const FAMILIES: Record<string, readonly (readonly [string, ModelTier?])[]> = {
 };
 
 const nameWords = (name: string) => name.toLowerCase().split(/[^a-z0-9]+/);
-/** A catalog id's version, by its numbers in order (`gpt-6.2-sol` → 6, 2; `claude-fable-5-2` → 5, 2). */
-const versionOf = (id: string) => (id.match(/\d+/g) ?? []).map(Number);
-function newer(a: string, b: string) {
+/** A provider's dated copy of a model (`claude-opus-5-20270101`, `gpt-4o-2024-08-06`). */
+export const DATED = /-(\d{8}|\d{4}-\d{2}-\d{2})$/;
+/**
+ * A model id's version, by its numbers in order (`gpt-6.2-sol` → 6, 2; `claude-fable-5-2` → 5, 2). A date or a variant
+ * (`[1m]`) is no version: `claude-opus-5-20270101` is 5.
+ */
+const versionOf = (id: string) => (withoutBracketSuffix(id).replace(DATED, "").match(/\d+/g) ?? []).map(Number);
+/** `a`'s version is above `b`'s, by their numbers in order (`claude-opus-5-6` over `claude-opus-5-5`). */
+export function isNewerModel(a: string, b: string) {
   const [x, y] = [versionOf(a), versionOf(b)];
   for (let i = 0; i < Math.max(x.length, y.length); i++)
     if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);
   return false;
 }
-const newest = (ids: string[]) =>
-  ids.reduce<string | undefined>((best, id) => (!best || newer(id, best) ? id : best), undefined);
+/** The newest of some model ids by their version numbers (`claude-opus-5-6` over `claude-opus-5-5`). */
+export const newestModel = (ids: string[]) =>
+  ids.reduce<string | undefined>((best, id) => (!best || isNewerModel(id, best) ? id : best), undefined);
+
+/** A Claude id's family (`claude-opus-5-6` → "opus"); undefined for any other id. */
+export const claudeFamilyOf = (id: string) => id.match(/^claude-([a-z]+)-\d/)?.[1];
+
+let newestClaude: { of: number; families: Map<string, string> } | undefined;
+/**
+ * Each Claude family's newest model a person may pick, the catalog's or a listed one ("opus" → `claude-opus-5-6`).
+ * Kept until the listed models change: the catalog is fixed at run time.
+ */
+export function newestClaudeModels(): ReadonlyMap<string, string> {
+  if (newestClaude?.of === listedGeneration) return newestClaude.families;
+  const families = new Map<string, string>();
+  for (const [id, m] of listedModels()) {
+    const family = claudeFamilyOf(id);
+    if (!family || m.provider !== "anthropic" || m.pick === false) continue;
+    const best = families.get(family);
+    if (!best || isNewerModel(id, best)) families.set(family, id);
+  }
+  newestClaude = { of: listedGeneration, families };
+  return families;
+}
 
 /**
  * The catalog rows a model the catalog lacks is priced by: its family's (a new `claude-haiku-6` by Haiku's), else that
@@ -1072,9 +1247,15 @@ function estimatedPriceRows(model: string, maker: string | null): { rows: string
 export function estimatedPriceRow(model: string, maker: string | null = makerOfModel(model)): string | null {
   const { rows, kin } = estimatedPriceRows(model, maker);
   if (rows.length === 0) return null;
-  if (kin) return newest(rows) ?? null;
+  if (kin) return newestModel(rows) ?? null;
   const output = (id: string) => MODEL_CATALOG[id]?.prices.output ?? 0;
   return rows.reduce((top, id) => (output(id) > output(top) ? id : top));
+}
+
+/** The newest catalog row of a model's family (or that family's tier); null when only its maker is known. */
+export function familyPriceRow(model: string, maker: string | null = makerOfModel(model)): string | null {
+  const { rows, kin } = estimatedPriceRows(model, maker);
+  return kin ? (newestModel(rows) ?? null) : null;
 }
 
 /**

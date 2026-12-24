@@ -77,12 +77,13 @@ import {
 } from "@agenteschat/ui";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
 import { type CSSProperties, Fragment, type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActorAvatar, AgentAvatar } from "@/components/AgentAvatar";
 import { AskAgentButton } from "@/components/AskAgentButton";
+import { AgentsAiTab } from "@/components/ai/AgentsAiTab";
 import { fileSaver } from "@/components/artifacts/fileSaver";
 import { ErrorState, LoadingList } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
@@ -92,7 +93,9 @@ import { UsageOverview } from "@/components/usage/UsageOverview";
 import { useDirectory } from "@/hooks/useDirectory";
 import { usePersonalView } from "@/hooks/usePersonalView";
 import { useRightHandLook } from "@/hooks/useRightHandLook";
+import { holdOnScreen, island } from "@/lib/island";
 import { useToast } from "@/lib/toast";
+import type { UsageTab } from "@/pages/settings-sections";
 import "./people-usage.css";
 
 /*
@@ -110,9 +113,9 @@ const partStyle = (dir: Dir, agentId: string) =>
 const agentName = (t: TFunction, dir: Dir, id: string) => dir.anyAgent(id)?.name ?? t("channel.unknownAgent");
 
 /**
- * The tabs of Orçamento e uso: Resumo (what was there) and Pessoas for who sees money, else Seu uso. Alone in a
- * personal workspace, only Resumo, without tabs (ADR 0159): an owner has no limit and nobody else uses it. A link to a
- * person still opens Pessoas.
+ * The tabs of IA e uso: Contas (every AI and who uses it), Agentes (each agent's AI), Consumo (ADR 0296), then Pessoas
+ * for who sees money, else Seu uso; not that one alone in a personal workspace (ADR 0159): an owner has no limit and
+ * nobody else uses it. A link to a person still opens Pessoas.
  */
 export function UsageTabs({
   accounts,
@@ -124,39 +127,50 @@ export function UsageTabs({
   /** What bills per use and Composio's calls, under the overview; none when nothing does. */
   summary?: ReactNode;
   person?: string;
-  /** Contas de IA in place of Uso: a link about the accounts themselves. */
-  opens?: "accounts";
+  opens?: UsageTab;
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
+  const navigate = useNavigate();
   const { solo } = usePersonalView();
   const money = can(org, "view_usage");
-  // Uso first (ADR 0296): whether the agents' AI lasts until it renews, then how much was used.
-  const [tab, setTab] = useState<"usage" | "accounts" | "people">(person ? "people" : (opens ?? "usage"));
-  useEffect(() => {
-    if (person) setTab("people");
-  }, [person]);
-  useEffect(() => {
-    if (opens) setTab(opens);
-  }, [opens]);
   const people = !solo || Boolean(person);
+  // On screen, an account's trouble shows no notice on the island (ADR 0071 §9): the account says it here.
+  useEffect(() => {
+    island.opened({ aiAccounts: true });
+    return holdOnScreen({ aiAccounts: true });
+  }, []);
+  // The address holds the tab (one person's month is Pessoas): a reload stays on it, and a link opens its own.
+  const asked = person ? "people" : opens;
+  const tab = asked && (people || asked !== "people") ? asked : "accounts";
+  const show = (next: UsageTab) =>
+    void navigate({
+      to: ".",
+      search: ((s: Record<string, unknown>) => ({ ...s, tab: next, person: undefined })) as never,
+      replace: true,
+      resetScroll: false,
+    });
   return (
     <Tabs
       value={tab}
-      onValueChange={setTab}
+      onValueChange={show}
       label={t(settingsSectionNameKey(org, "usage"))}
       items={[
-        { value: "usage", label: t("aiHub.usageTab") },
-        { value: "accounts", label: t("aiHub.tab") },
+        { value: "accounts", label: t("aiFlow.tabs.accounts") },
+        { value: "agents", label: t("aiFlow.tabs.agents") },
+        { value: "usage", label: t("aiFlow.tabs.usage") },
         ...(people
           ? [{ value: "people" as const, label: money ? t("peopleUsage.tabs.people") : t("peopleUsage.tabs.mine") }]
           : []),
       ]}
     >
+      <TabPanel value="accounts">{accounts}</TabPanel>
+      <TabPanel value="agents">
+        <AgentsAiTab />
+      </TabPanel>
       <TabPanel value="usage">
         <UsageOverview orgId={org.id}>{summary && <div className="uso-more">{summary}</div>}</UsageOverview>
       </TabPanel>
-      <TabPanel value="accounts">{accounts}</TabPanel>
       {people && <TabPanel value="people">{money ? <PeopleTab person={person} /> : <MyUsage />}</TabPanel>}
     </Tabs>
   );
@@ -1176,6 +1190,7 @@ export function PersonLimitCardView({ card }: { message: Message; card: PersonLi
             <Link
               to="/org/$orgId/settings/$section"
               params={{ orgId: org.id, section: "usage" }}
+              search={{ tab: "people" }}
               className="ac-eventpill__action"
             >
               {t("peopleUsage.card.see")}

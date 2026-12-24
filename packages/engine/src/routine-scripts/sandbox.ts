@@ -100,6 +100,8 @@ export type ScriptErrorCode =
   | "script.stopped";
 
 export class ScriptError extends Error {
+  /** The host saw a read fail. A ToolError string from the script itself proves nothing. */
+  readFailed = false;
   /** The tools it called before it failed, in order, and what it logged: for its agent to see what went wrong. */
   calls: string[] = [];
   logs: string[] = [];
@@ -417,6 +419,17 @@ function plainObject(value: unknown): Record<string, unknown> | null {
 
 const text = (value: unknown) => (typeof value === "string" ? value : "");
 
+/** The slice limit in force: `SCRIPT_LIMITS.sliceMs` unless a test relaxed it. */
+let sliceMs: number = SCRIPT_LIMITS.sliceMs;
+
+/**
+ * Tests only. The slice is wall time, so a loaded test runner's pause (its garbage collector, other jobs on its CPUs)
+ * trips it in a script that does almost nothing: tests that aren't about the slice relax it. No argument restores it.
+ */
+export function setScriptSliceMs(ms: number = SCRIPT_LIMITS.sliceMs) {
+  sliceMs = ms;
+}
+
 /** Checks a script parses as a module with a default export function. Its top level runs, with no tools. */
 export async function checkScript(code: string): Promise<void> {
   if (!code.trim()) throw new ScriptError("script.invalid", "The script is empty.");
@@ -426,7 +439,7 @@ export async function checkScript(code: string): Promise<void> {
   const rt = qjs.newRuntime();
   try {
     rt.setMaxStackSize(SCRIPT_LIMITS.stackBytes);
-    const deadline = performance.now() + SCRIPT_LIMITS.sliceMs;
+    const deadline = performance.now() + sliceMs;
     rt.setInterruptHandler(() => performance.now() > deadline);
     const ctx = rt.newContext();
     try {
@@ -527,6 +540,7 @@ export async function runScript(
   const started = Date.now();
   const { host } = input;
   const calls: string[] = [];
+  let failedCall = false;
   /** The reads that failed, however they failed (the script may have caught it): a few names, each cut. */
   const refused = new Set<string>();
   const refuse = (read: string) => {
@@ -534,6 +548,7 @@ export async function runScript(
   };
   const logs: string[] = [];
   const failed = (error: ScriptError) => {
+    error.readFailed = failedCall;
     error.calls = [...calls];
     error.logs = [...logs];
     return error;
@@ -577,11 +592,11 @@ export async function runScript(
     // Nothing of the script may run outside a timed entry, nor after the firing was ended.
     if (broke || depth === 0) return true;
     const slice = performance.now() - sliceStart;
-    if (slice > SCRIPT_LIMITS.sliceMs) {
+    if (slice > sliceMs) {
       breakWith(
         new ScriptError(
           "script.limit",
-          `The script worked over ${SCRIPT_LIMITS.sliceMs} ms without a break, which the server can't wait for: do less between its calls.`,
+          `The script worked over ${sliceMs} ms without a break, which the server can't wait for: do less between its calls.`,
         ),
       );
       return true;
@@ -696,8 +711,14 @@ export async function runScript(
                   try {
                     if (broke) throw broke;
                     const answer = await host.call(name, args, reads.signal);
-                    if (answer.isError) refuse(name);
+                    if (answer.isError) {
+                      failedCall = true;
+                      refuse(name);
+                    }
                     return handedAnswer(answer, ANSWER_CHARS);
+                  } catch (error) {
+                    failedCall = true;
+                    throw error;
                   } finally {
                     release();
                   }

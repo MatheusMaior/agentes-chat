@@ -28,8 +28,8 @@ desktop-only change is not checked by them, and the next web pull request fails 
 - Outside Tauri the app runs on a fake host, for designing a window in a browser:
   `?window=popover|app|notch&scenario=first|windows|linux|cloud|selfhost|link|here` (`src/dev/address.ts`, `src/host/fake.ts`).
 
-The catalog pictures each window and its main states in Chrome, light and dark, on main and on a pull request with the
-label `pictures` (`apps/desktop/stories`, `tools/catalog/README.md`): a new window or state gets a story there.
+The catalog shows each window and its main states (`apps/desktop/stories`, `tools/catalog/README.md`): a new window or
+state gets a story there.
 `scripts/catalog/coverage.ts` lists the typed states with no story; an error or a menu with no typed name is counted
 by nothing.
 

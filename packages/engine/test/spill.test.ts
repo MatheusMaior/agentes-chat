@@ -266,13 +266,13 @@ test("a run that looked for another computer and found none looks again only onc
   await drainOutbox(f.db, handlers);
   const id = fired.agentRunId ?? "";
   await waitedLong(id);
-  await drainOutbox(f.db, handlers, { now: new Date(Date.now() + COMPUTER_BUSY_RETRY_MS + 1_000) });
+  await drainOutbox(f.db, handlers, { now: new Date(Date.now() + COMPUTER_BUSY_RETRY_MS + 1_000), maxBatches: 5 });
   expect((await runOf(id))?.waitingMachineId).toBe(home);
   expect((await runOf(id))?.transcript).toHaveProperty("spillLookedAt");
 
   // Marked the workspace's, it could take the routine now; the next retries of the line don't look yet.
   await f.db.update(schema.machines).set({ belongsToWorkspace: true }).where(eq(schema.machines.id, theirs));
-  await drainOutbox(f.db, handlers, { now: new Date(Date.now() + 2 * COMPUTER_BUSY_RETRY_MS + 1_000) });
+  await drainOutbox(f.db, handlers, { now: new Date(Date.now() + 2 * COMPUTER_BUSY_RETRY_MS + 1_000), maxBatches: 5 });
   expect((await runOf(id))?.waitingMachineId).toBe(home);
   expect(seen).toEqual([]);
 

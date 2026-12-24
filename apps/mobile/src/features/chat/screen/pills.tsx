@@ -1,16 +1,25 @@
-import type { DirectMessage, LiveConsult, LiveRun, RunConsultation } from "@agenteschat/client";
+import {
+  type DirectMessage,
+  type LiveConsult,
+  type LiveRun,
+  type RunConsultation,
+  type ThreadState,
+  useCodingTask,
+} from "@agenteschat/client";
 import { activityVerb } from "@agenteschat/client/lib/activity";
 import { capitalize } from "@agenteschat/client/lib/format";
 import type { GroupFaceMembers } from "@agenteschat/client/lib/group-conversations";
+import type { TFunction } from "i18next";
 import { memo, type ReactNode, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, StyleSheet, View } from "react-native";
 import { LivePause } from "@/agent/live";
 import { markChatOpening, PERF_BENCH } from "@/lib/perf-bench";
-import { Icon, type IconName, Text } from "@/ui";
+import { Icon, type IconName, ProviderLogo, Text } from "@/ui";
+import { type CodingRoot, codingStatus } from "../../coding/logic";
 import { AgentFace, Face } from "../../shared/Face";
 import { GroupFace } from "../../shared/GroupFace";
-import { useColors, useDirectory } from "../../shared/hooks";
+import { useColors, useDirectory, useOrgId } from "../../shared/hooks";
 import { useDmStatusLine } from "../../status/hooks";
 import { type StatusWords, wordsOf } from "../../status/logic";
 import { HeaderPill, LEAD, LEAD_AURA, LEAD_RADIUS } from "../HeaderPill";
@@ -48,25 +57,70 @@ interface PillHands {
  * conversation redrawing (an agent's step, someone typing) handed the header a new element each time. Each redraws
  * when what it shows changes.
  */
-export const ThreadPill = memo(function ThreadPill({
-  title,
-  subtitle,
-  label,
-  icon = "reply",
-  ...hands
-}: PillHands & {
+interface ThreadWords extends PillHands {
   title: string;
   subtitle: string | undefined;
   label: string;
   extraActions: number;
   /** Its mark: a thread's reply, a code session's code (ADR 0215), whose pill opens its code. */
   icon?: IconName;
-}) {
+}
+
+export const ThreadPill = memo(function ThreadPill({
+  coding,
+  readOnly = false,
+  state,
+  ...props
+}: ThreadWords & { coding?: CodingRoot | null | undefined; readOnly?: boolean; state?: ThreadState | undefined }) {
+  return coding ? (
+    <CodingThreadPill root={coding} readOnly={readOnly} state={state} {...props} />
+  ) : (
+    <ThreadWordsPill {...props} />
+  );
+});
+
+/** The line opens with "Closed" or "Archived": at the end, a narrow phone's pill cut it off. */
+export const stateLed = (t: TFunction, state: ThreadState | undefined, line: string) =>
+  state && state !== "open" ? `${t(`threads.status.${state}`)} · ${line}` : line;
+
+function CodingThreadPill({
+  root,
+  readOnly,
+  state,
+  ...props
+}: ThreadWords & { root: CodingRoot; readOnly: boolean; state: ThreadState | undefined }) {
+  const { t } = useTranslation();
+  const { data, task } = useCodingTask(useOrgId(), root.id);
+  const name = useDirectory().agentById.get(root.agentId)?.name;
+  if (!data || data.id !== root.id || data.threadId !== root.threadId || task.isError)
+    return <ThreadWordsPill {...props} />;
+  const subtitle = stateLed(t, state, codingStatus(t, data, readOnly, name));
+  return (
+    <ThreadWordsPill
+      {...props}
+      subtitle={subtitle}
+      provider={data.provider}
+      label={t("mobile.chat.headerChannel", { who: who(props.title, subtitle) })}
+    />
+  );
+}
+
+function ThreadWordsPill({
+  title,
+  subtitle,
+  label,
+  icon = "reply",
+  provider,
+  ...hands
+}: ThreadWords & { provider?: string }) {
   if (PERF_BENCH) markChatOpening("pill");
   const c = useColors();
-  const lead = useMemo(() => <Icon name={icon} size={18} color={c.muted} />, [c.muted, icon]);
+  const lead = useMemo(
+    () => (provider ? <ProviderLogo id={provider} size="xs" /> : <Icon name={icon} size={18} color={c.muted} />),
+    [c.muted, icon, provider],
+  );
   return <HeaderPill lead={lead} title={title} subtitle={subtitle} label={label} {...hands} />;
-});
+}
 
 /** What a DM's header is handed to say how the other side is and what the agent does here. */
 interface DmWordsOf {

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { and, eq, schema } from "@agenteschat/db";
+import { channelTopic } from "@agenteschat/adapters";
+import { and, eq, inTransaction, schema, tracingLogger } from "@agenteschat/db";
 import {
   addChannelMember,
   CHANNEL_JOINED_JOB,
@@ -8,6 +9,7 @@ import {
   createPassToolSource,
   drainOutbox,
   joinChannel,
+  type OutboxJob,
   removeChannelMember,
   setBillingHold,
 } from "../src";
@@ -20,7 +22,9 @@ import { addMember, type Fixture, setup } from "./fixtures";
  */
 
 let f: Fixture;
+const { logQuery } = tracingLogger;
 afterEach(async () => {
+  tracingLogger.logQuery = logQuery;
   const current = f;
   f = undefined as unknown as Fixture;
   await current?.close();
@@ -103,13 +107,52 @@ describe("an agent added to a channel", () => {
     await addChannelMember(f.db, f.owner.id, f.org.id, channel.id, { agentId: iara.id });
     await addChannelMember(f.db, f.owner.id, f.org.id, channel.id, { agentId: bento.id });
     const calls = f.provider.calls.length;
+    const heard: unknown[] = [];
+    f.pubsub.subscribe(channelTopic(channel.id), (e) => {
+      if (e.type === "message.created") heard.push({ inTransaction: inTransaction() });
+    });
     await drain();
     const lines = await notices(channel.id);
     expect(lines.map((l) => l.body)).toEqual([
       "Dev joined this channel, added by ana",
       "Iara and Bento joined this channel, added by ana",
     ]);
+    // Who has the channel open is told of the line, once it is there to be read.
+    expect(heard).toEqual([{ inTransaction: false }]);
     expect(f.provider.calls.length).toBe(calls);
+  });
+
+  test("joins a moment apart whose jobs run at once are said once", async () => {
+    f = await setup();
+    const channel = await room();
+    const iara = await bot("Iara", "iara");
+    await addChannelMember(f.db, f.owner.id, f.org.id, channel.id, { agentId: iara.id });
+    const [job] = await f.db.select().from(schema.outbox).where(eq(schema.outbox.kind, CHANNEL_JOINED_JOB));
+    await Promise.all([1, 2].map(() => f.handlers[CHANNEL_JOINED_JOB]?.(job as OutboxJob, { finalAttempt: false })));
+    expect((await notices(channel.id)).filter((l) => l.kind === "joined").map((l) => l.body)).toEqual([
+      "Dev joined this channel, added by ana",
+      "Iara joined this channel, added by ana",
+    ]);
+  });
+
+  test("the channel is locked before its members and lines are read: another server's job waits, then reads this one's line", async () => {
+    f = await setup();
+    const channel = await room();
+    const iara = await bot("Iara", "iara");
+    await addChannelMember(f.db, f.owner.id, f.org.id, channel.id, { agentId: iara.id });
+    const [job] = await f.db.select().from(schema.outbox).where(eq(schema.outbox.kind, CHANNEL_JOINED_JOB));
+    // PGlite is one session, which its own locks never hold back: what a real Postgres does follows from the order.
+    const ran: string[] = [];
+    tracingLogger.logQuery = (query = "", params: unknown[] = []) => {
+      ran.push(`${query} ${JSON.stringify(params)}`);
+      logQuery();
+    };
+    await f.handlers[CHANNEL_JOINED_JOB]?.(job as OutboxJob, { finalAttempt: false });
+    const first = (...parts: string[]) => ran.findIndex((q) => parts.every((part) => q.includes(part)));
+    const lock = first("pg_advisory_xact_lock", `channel-joined:${channel.id}`);
+    expect(lock).toBeGreaterThanOrEqual(0);
+    expect(first('from "channel_members"')).toBeGreaterThan(lock);
+    expect(first('from "messages"')).toBeGreaterThan(lock);
   });
 
   test("on a billing hold the line comes and no model is called", async () => {

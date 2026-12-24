@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
 import { ApiError } from "../src/api/http";
+import type { Message } from "../src/api/types";
 import {
   answeredFirst,
+  choiceAnsweredBelow,
   choiceDetail,
   choiceLetter,
   choiceOfKey,
@@ -13,6 +15,7 @@ import {
   otherChoice,
   pickChoice,
 } from "../src/lib/choices";
+import { buildTimeline } from "../src/lib/timeline";
 
 const Q = [
   { question: "Quando?", options: [{ label: "Hoje" }, { label: "Amanhã" }] },
@@ -95,4 +98,75 @@ test("the agent's mark leads its recommended option's line, before its descripti
   );
   expect(choiceDetail({ label: "Escura", description: "Fundo preto" }, "Recommended")).toBe("Fundo preto");
   expect(choiceDetail({ label: "Escura" }, "Recommended")).toBeUndefined();
+});
+
+const card: Message = {
+  id: "ask",
+  author: { type: "agent", id: "dev" },
+  agentRunId: "run",
+  channelId: "dm",
+  threadId: null,
+  mentionedAgentIds: [],
+  body: "Escolha os detalhes.",
+  meta: {
+    artifacts: [
+      { id: "c1", version: 1 },
+      { id: "keep", version: 1 },
+    ],
+  },
+  createdAt: "2026-10-16T10:00:00Z",
+};
+const choiceReply = {
+  id: "c1",
+  answers: [
+    { question: "Quando?", answer: "Hoje" },
+    { question: "Quem?", answer: "Ana" },
+  ],
+};
+const reply: Message = {
+  ...card,
+  id: "answer",
+  author: { type: "person", id: "person" },
+  agentRunId: null,
+  body: "@dev Quando? Hoje\nQuem? Ana",
+  meta: { choiceReply },
+  createdAt: "2026-10-16T10:01:00Z",
+};
+
+test("only the card repeated in the next visible reply is folded, including when history loads out of order", () => {
+  const first = (list: Message[]) => buildTimeline(list, [], []).find((r) => r.kind === "message");
+  expect(first([reply, card])).toMatchObject({ message: card, answeredChoiceId: "c1" });
+  expect(
+    first([card, { ...reply, id: "between", body: "Oi", meta: {}, createdAt: "2026-10-16T10:00:30Z" }, reply]),
+  ).not.toHaveProperty("answeredChoiceId");
+  expect(first([card, { ...reply, createdAt: "2026-10-17T10:00:00Z" }])).not.toHaveProperty("answeredChoiceId");
+  expect(first([card])).not.toHaveProperty("answeredChoiceId");
+  expect(card.meta?.artifacts).toEqual([
+    { id: "c1", version: 1 },
+    { id: "keep", version: 1 },
+  ]);
+});
+
+test("keep the card when a reply is edited, old, unsent, unrelated or cannot stand in for the entire card", () => {
+  expect(choiceAnsweredBelow(card, reply)).toBe("c1");
+  for (const change of [
+    { local: "pending" },
+    { local: "failed" },
+    { author: card.author },
+    { threadId: "elsewhere" },
+    { channelId: "other" },
+    { body: "Quando? Hoje" },
+    { meta: {} },
+    { meta: { choiceReply: { id: "c1" } } },
+    { meta: { choiceReply: { ...choiceReply, id: "other" } } },
+  ] satisfies Partial<Message>[])
+    expect(choiceAnsweredBelow(card, { ...reply, ...change })).toBeUndefined();
+  for (const change of [
+    { local: "failed" },
+    { body: "  " },
+    { author: reply.author },
+    { meta: {} },
+    { meta: { artifacts: [{ id: "c1", deleted: true }] } },
+  ] satisfies Partial<Message>[])
+    expect(choiceAnsweredBelow({ ...card, ...change }, reply)).toBeUndefined();
 });

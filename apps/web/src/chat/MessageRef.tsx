@@ -7,8 +7,8 @@ import { useTranslation } from "react-i18next";
 /**
  * A message's link in a message (ours: `parseMessageLink`), as a pill like Discord's: "# general › 💬", "@Ana › 💬"
  * in a DM, "# general › Thread › 💬" for a reply. A click opens the message in the app (scrolled to and highlighted),
- * never a new tab. One the viewer can't see is a plain "Mensagem sem acesso" line after a lock, naming nothing of its
- * place.
+ * never a new tab; one in a file's or a task's conversation names the file or task. One the viewer can't see is a plain
+ * "Mensagem sem acesso" line after a lock, naming nothing of its place.
  */
 export function MessageRef({ link }: { link: MessageLink }) {
   const { t } = useTranslation();
@@ -34,14 +34,16 @@ export function MessageRef({ link }: { link: MessageLink }) {
       `@${c.name}`
     ) : (
       <>
-        <Icon name="channel" size={14} />
+        <Icon name={c.kind === "file" ? "file" : c.kind === "task" ? "issue" : "channel"} size={14} />
         {c.name}
       </>
     );
+  // A file's or a task's conversation is named by its title: its messages always open on the thread page.
+  const conversation = c.kind === "file" || c.kind === "task";
   const parts = (
     <>
       {where}
-      {c.threadId && (
+      {c.threadId && !conversation && (
         <>
           <Icon name="chevronRight" size={14} className="message-ref__sep" />
           {t("messageRefs.thread")}

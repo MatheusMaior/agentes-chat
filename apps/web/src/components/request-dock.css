@@ -159,16 +159,12 @@
 }
 
 /*
- * A docked request's place among the messages (RequestStub): one quiet line, no box, its kind's icon, what it asks in
- * muted type, and "View" once it is pointed at or focused (always, where nothing hovers). Its plate shows on hover, the
- * words keeping their place: the padding is taken back by the margin.
+ * A docked request's place among the messages (RequestStub). The whole row brings its card forward. The plate shows
+ * on hover, the words keeping their place: the padding is taken back by the margin.
  */
 .rq-stub {
-  display: flex;
   width: fit-content;
   align-self: flex-start;
-  align-items: flex-start;
-  gap: var(--space-2);
   max-width: min(100%, var(--msg-card-w));
   margin-inline-start: calc(-1 * var(--space-2));
   padding: var(--space-1) var(--space-2);
@@ -178,39 +174,22 @@
   font-size: var(--text-sm);
   line-height: 20px;
   text-align: start;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
   color: var(--muted);
   cursor: pointer;
 }
-.rq-stub__words {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.rq-stub__words > b {
+.rq-stub__kind {
   font-weight: 600;
   color: var(--ink2);
 }
-.rq-stub__what::before {
-  content: " · ";
-}
-/* On the first line's capitals, however many lines the words take: its 20px line, `lh` where known. */
 .rq-stub__icon {
-  flex: none;
-  translate: 0 calc(10px - var(--cap-mid) - 50%);
   color: var(--warn);
 }
-@supports (top: 1lh) {
-  .rq-stub__icon {
-    translate: 0 calc(0.5lh - var(--cap-mid) - 50%);
-  }
-}
 .rq-stub__where {
-  flex: none;
   gap: var(--space-1);
-  margin-inline-start: var(--space-2);
   font-weight: 600;
-  color: var(--ink);
-  opacity: 0;
-  transition: opacity 120ms ease-out;
+  color: var(--muted);
 }
 /* In Bolhas the words start inside their bubble: the icon where they start, the plate on the bubbles' edge. */
 .rq-stub--bubbles {
@@ -229,14 +208,10 @@
 }
 .rq-stub:hover .rq-stub__where,
 .rq-stub:focus-visible .rq-stub__where {
-  opacity: 1;
+  color: var(--ink);
 }
 @media (hover: none) {
-  .rq-stub__where {
-    opacity: 1;
-    color: var(--muted);
-  }
-  /* No plate here, so nothing to pad on its far side: the words keep that room (two lines at 320, not three). */
+  /* No plate here, so nothing to pad on its far side: the words keep that room. */
   .rq-stub--bubbles {
     padding-inline-end: 0;
   }

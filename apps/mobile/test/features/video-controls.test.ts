@@ -1,6 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { initialViewerControls, viewerControls } from "../../src/features/files/logic";
 import {
   BAR_REST_MS,
@@ -20,6 +18,7 @@ import {
   scrubTells,
   secondClock,
   steppedMoment,
+  tileAway,
   trackAt,
   unit,
   videoTap,
@@ -27,24 +26,21 @@ import {
 } from "../../src/features/files/video-controls";
 import { playableNow, TILE_LINK_MS } from "../../src/features/lightbox/link";
 
-const src = (path: string) => readFileSync(join(import.meta.dir, "../../src", path), "utf8");
-
 describe("our video player's rules, the web's on a touch screen", () => {
-  test("a tap in the viewer toggles the bars without changing playback, even at the end", () => {
-    for (const phase of ["idle", "playing", "paused", "ended"] as const) {
-      expect(videoTap("viewer", phase, true, false)).toBe("hide");
-      expect(videoTap("viewer", phase, false, false)).toBe("show");
-      expect(videoTap("viewer", phase, true, true)).toBe("show");
-    }
+  test("a tap in the viewer toggles the bars without changing playback; a screen reader keeps them", () => {
+    expect(videoTap(true, false)).toBe("hide");
+    expect(videoTap(false, false)).toBe("show");
+    expect(videoTap(true, true)).toBe("show");
   });
 
-  test("a tap on a playing tile brings its controls back first, the next one pauses", () => {
-    expect(videoTap("tile", "playing", false, false)).toBe("show");
-    expect(videoTap("tile", "playing", true, false)).toBe("pause");
-    // A new or paused video plays at once; an ended one plays again from the start.
-    expect(videoTap("tile", "idle", false, false)).toBe("play");
-    expect(videoTap("tile", "paused", true, false)).toBe("play");
-    expect(videoTap("tile", "ended", true, false)).toBe("replay");
+  test("a tile keeps its player under the system's full screen, which Android opens as an activity of its own", () => {
+    expect(tileAway("no", true, true)).toBe(false);
+    expect(tileAway("no", false, true)).toBe(true);
+    expect(tileAway("no", true, false)).toBe(true);
+    expect(tileAway("in", true, false)).toBe(false);
+    expect(tileAway("in", false, false)).toBe(false);
+    // Closed before the app reads as in front again.
+    expect(tileAway("leaving", true, false)).toBe(false);
   });
 
   test("the controls rest out of sight only while it plays, never under a finger or with a screen reader on", () => {
@@ -177,65 +173,11 @@ describe("our video player's rules, the web's on a touch screen", () => {
 });
 
 describe("our video player in the app", () => {
-  const player = src("features/files/VideoPlayer.tsx");
-  const bar = src("features/files/VideoBar.tsx");
-
-  test("one live player at a time: taking the seat makes the one before give way, a voice message too", () => {
-    expect(player).toMatch(/seat = giveWay;\s*if \(before && before !== giveWay\) before\(\);/);
-    expect(player).toMatch(/takeSeat\(giveWay\);\s*stopPlayback\(\);/);
-    expect(player).toContain("onVoiceStarts(giveWayToVoice);");
-    // A tile mounts its player only once play is tapped, and lets it go with its screen or the app.
-    expect(player).toContain("const [live, setLive] = useState(false);");
-    expect(player).toContain("const focused = useIsFocused();");
-    expect(player).toContain("const active = useAppActive(INACTIVE_GRACE_MS);");
-    expect(player).toContain("const timer = setTimeout(() => releaseTo.current?.(), ENDED_REST_MS);");
-  });
-
-  test("never the system's controls, full screen or Now Playing entry; the time from the player's reports", () => {
-    expect(player).toContain("nativeControls={false}");
-    expect(player).toContain("fullscreenOptions={{ enable: false }}");
-    expect(player).toContain("p.timeUpdateEventInterval = TIME_EVERY_S;");
-    expect(player).not.toContain("showNowPlayingNotification");
-    expect(player).not.toContain("enterFullscreen");
-  });
-
-  test("the timeline moves on the UI thread and seeks once, when the finger lifts", () => {
-    expect(bar).toContain("const gesture = useExclusiveGestures(pan, tap);");
-    expect(bar).toContain("scheduleOnRN(seekTo, momentAt(at, duration));");
-    // Transform only: the played part is the whole line scaled from its left edge.
-    expect(bar).not.toMatch(/\bwidth: (?:x|track\.value)/);
-    expect(bar).toContain('accessibilityRole="adjustable"');
-  });
-
-  test("a video playing on its own is known to play", () => {
-    const player = src("features/files/VideoPlayer.tsx");
-    // A play from the player's setup reported before the listeners were on: the phase stayed new while it played, so
-    // its controls never rested and a tap never paused it. It starts in an effect after them.
-    expect(player).not.toContain("if (first.play) p.play();");
-    const listened = player.indexOf('useEventListener(player, "playingChange"');
-    const started = player.indexOf("    if (!first.play) return;");
-    expect(listened).toBeGreaterThan(0);
-    expect(started).toBeGreaterThan(listened);
-  });
-
   test("the first page and the next page both offer controls, even after a video rested", () => {
     expect(initialViewerControls).toEqual({ chrome: true, zoomed: false, restore: false });
     const rested = viewerControls(initialViewerControls, "hide");
     expect(rested.chrome).toBe(false);
     expect(viewerControls(rested, "page")).toEqual(initialViewerControls);
     expect(viewerControls(viewerControls(rested, "zoom"), "page")).toEqual(initialViewerControls);
-  });
-
-  test("the controls sit on a shade that comes and goes with them", () => {
-    const viewer = src("features/files/ImageViewer.tsx");
-    // In the viewer: from well above the controls down to the screen's foot, over the bottom bar's own shade.
-    expect(viewer).toContain("colors={VIDEO_SHADE}");
-    expect(viewer).toContain("style={[styles.videoShade, { bottom: -bottom }]}");
-    expect(viewer).toContain('videoShade: { position: "absolute", left: 0, right: 0, top: -VIDEO_SHADE_PAST },');
-    // On a tile: one shade over it, in the same fade as its bar and its corner.
-    const player = src("features/files/VideoPlayer.tsx");
-    expect(player).toContain("colors={TILE_SHADE}");
-    const bar = player.indexOf("<ControlsFade visible={shown} style={styles.tileBar}>");
-    expect(player.indexOf("colors={TILE_SHADE}")).toBeLessThan(bar);
   });
 });

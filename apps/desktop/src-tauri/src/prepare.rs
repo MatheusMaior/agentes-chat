@@ -234,6 +234,30 @@ pub async fn screen_request(app: AppHandle) -> Result<bool, String> {
     .map_err(|e| e.to_string())
 }
 
+#[cfg(target_os = "macos")]
+#[link(name = "ApplicationServices", kind = "framework")]
+extern "C" {
+    fn AXIsProcessTrusted() -> bool;
+}
+
+#[cfg(target_os = "macos")]
+fn accessibility_allowed() -> bool {
+    // SAFETY: an ApplicationServices call without arguments, on every macOS the app runs on.
+    unsafe { AXIsProcessTrusted() }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn accessibility_allowed() -> bool {
+    true
+}
+
+/// Accessibility (the person's apps, ADR 0258): whether macOS lets the app, and the runners it starts, use other apps'
+/// controls. Asks nothing: the app sends the person to its pane in System Settings.
+#[tauri::command]
+pub fn accessibility_access() -> bool {
+    accessibility_allowed()
+}
+
 /// Whether the first of `files` that is there opens.
 fn opens_first(files: &[PathBuf]) -> bool {
     files

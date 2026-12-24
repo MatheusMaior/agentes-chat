@@ -18,7 +18,7 @@ import { useTour } from "@/features/preview/tour";
 import { PushedHeader } from "@/features/shared/parts";
 import { SheetHostProvider } from "@/features/shared/SheetHost";
 import { Composer, SCREEN_X, Text } from "@/ui";
-import { chatScrollAnchor, EdgeBlur } from "@/ui/EdgeBlur";
+import { ChatEdgeScope, chatScrollAnchor, EdgeBlur } from "@/ui/EdgeBlur";
 import { ToastAnchorInView } from "@/ui/Toast";
 import { useTheme } from "@/ui/theme";
 
@@ -82,7 +82,7 @@ function HeaderPreview() {
   );
   return (
     <SheetHostProvider>
-      <View style={[styles.fill, { backgroundColor: colors.bg }]}>
+      <ChatEdgeScope style={[styles.fill, { backgroundColor: colors.bg }]}>
         {paper ? (
           <ChatWallpaper wallpaper={wallpaper} width={width} height={screen} style={StyleSheet.absoluteFill} />
         ) : null}
@@ -108,6 +108,7 @@ function HeaderPreview() {
           </View>
         </ScrollView>
         <DockBox
+          hasField
           bottomPad={Math.max(safe.bottom, 10)}
           wall={paper ? { wallpaper, strength: 1, size: { width, height: screen } } : null}
           boxHeight={boxHeight}
@@ -116,7 +117,7 @@ function HeaderPreview() {
           lift={0}
         >
           <ChatPeek agentId="preview-agent" pull={pull} />
-          <Composer placeholder="Mensagem em #Equipe" onSend={noop} onPlus={noop} />
+          <Composer liquid placeholder="Mensagem em #Equipe" onSend={noop} onPlus={noop} />
         </DockBox>
         <EdgeBlur edge="top" color={colors.bg} hold={safe.top / band} style={{ top: 0, height: band }} />
         <ChannelName
@@ -131,7 +132,7 @@ function HeaderPreview() {
           onHold={noop}
           holdHint="Opções"
         />
-      </View>
+      </ChatEdgeScope>
     </SheetHostProvider>
   );
 }

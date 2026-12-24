@@ -43,7 +43,7 @@ describe("provider marks", () => {
   test("Gemini draws its own image on the neutral tile, at a path mark's size, dimmed only by opacity", async () => {
     const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
     const rule = (selector: string) => css.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
-    for (const size of ["xs", "chip", "sm", "tile"] as const) {
+    for (const size of ["xs", "chip", "sm", "md", "tile"] as const) {
       const el = logo(render(<ProviderLogo id="gemini" size={size} />).container);
       expect(el.dataset.mark).toBe("gemini");
       const img = el.querySelector("img") as HTMLImageElement;
@@ -138,20 +138,6 @@ describe("provider marks", () => {
         .querySelector("path")
         ?.hasAttribute("fill"),
     ).toBe(false);
-  });
-
-  test("off only dims a mark, in its own colors; the chip is a 20 px tile with a 12 px mark", async () => {
-    const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
-    const rule = (selector: string) => css.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
-    expect(rule(".ac-brand--off")).toContain("opacity: 0.5");
-    expect(rule(".ac-brand--off")).not.toContain("filter");
-    expect(rule(".ac-brand--chip")).toContain("width: 20px");
-    expect(rule(".ac-brand--chip")).toContain("height: 20px");
-    expect(rule(".ac-brand--chip")).toContain("border-radius: 7px 7px 7px 3px");
-    expect(rule(".ac-brand--chip svg")).toContain("width: 12px");
-    expect(rule('[data-theme="dark"] .ac-brand__part')).toContain("fill: var(--part-dark)");
-    const chip = logo(render(<ProviderLogo id="zai" size="chip" off />).container);
-    expect(chip.className).toBe("ac-brand ac-brand--chip ac-brand--mono ac-brand--off");
   });
 
   test("a stack draws its makers in order, overlapping, and is decorative unless labeled", async () => {

@@ -57,6 +57,30 @@ test("hidden beats everything, and coming back into view is present again", () =
   expect(sight()).toBe("present");
 });
 
+test("the tab hidden while its picture-in-picture window is open is still seen, until that window closes", async () => {
+  const pip = Object.assign(new EventTarget(), { window: null as EventTarget | null });
+  Object.defineProperty(window, "documentPictureInPicture", { configurable: true, value: pip });
+  try {
+    stop = watchSight(60_000);
+    focused = false;
+    hidden = true;
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(outOfSight()).toBe(true);
+    // Opened by the switch to another tab: the page was hidden first.
+    const popped = new EventTarget();
+    pip.window = popped;
+    pip.dispatchEvent(Object.assign(new Event("enter"), { window: popped }));
+    expect(sight()).toBe("away");
+    expect(outOfSight()).toBe(false);
+    popped.dispatchEvent(new Event("pagehide"));
+    pip.window = null;
+    await new Promise((r) => setTimeout(r, 5));
+    expect(sight()).toBe("hidden");
+  } finally {
+    Reflect.deleteProperty(window, "documentPictureInPicture");
+  }
+});
+
 test("a window that can't be seen is hidden, unless it has the focus or the pointer", () => {
   stop = watchSight(60_000);
   setWindowSeen(false);

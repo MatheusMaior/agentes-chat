@@ -41,8 +41,10 @@ const TAKE_MS = 500;
 const ENDED_KEPT = 50;
 /** Holds on one computer at most (the server's own limit is 10 per agent). */
 const MAX_HOLDS = 200;
-/** Its browser's slice empty this many looks in a row (2 s apart): it closed, not moved between screens. */
-const BROWSER_GONE_LOOKS = 3;
+/** How often a lock's own wait looks at what it holds, in seconds: each look starts processes. */
+const WAIT_LOOK_S = 5;
+/** Its browser's slice empty this many looks in a row: it closed, not moved between screens. */
+const BROWSER_GONE_LOOKS = 2;
 
 export const keepScope = (id: string) => `agentes-keep-${id}.scope`;
 /**
@@ -51,9 +53,7 @@ export const keepScope = (id: string) => `agentes-keep-${id}.scope`;
  * new lines, `*`): everything up to the last `) ` goes, and nothing is globbed. Root may signal any process, so
  * `kill -0` would go on holding a pid used again by another one. Absolute paths: root never looks these up on a PATH.
  */
-const PROGRAM_WAIT =
-  // biome-ignore lint/suspicious/noTemplateCurlyInString: the shell's own expansion, not JavaScript's.
-  'set -f; t=$1; while s=$(/bin/cat "$0" 2>/dev/null); do set -- ${s##*) }; [ "$1" != Z ] || exit 0; shift 19; [ "$1" = "$t" ] || exit 0; /bin/sleep 1; done';
+const PROGRAM_WAIT = `set -f; t=$1; while s=$(/bin/cat "$0" 2>/dev/null); do set -- \${s##*) }; [ "$1" != Z ] || exit 0; shift 19; [ "$1" = "$t" ] || exit 0; /bin/sleep ${WAIT_LOOK_S}; done`;
 const browserCgroup = (uid: number) => `/agents.slice/${agentSlice(uid)}/${agentCategorySlice(uid, "browser")}`;
 
 interface Running {
@@ -176,7 +176,7 @@ export function lockCommand(
       ? [
           "/bin/sh",
           "-c",
-          `n=0; while [ "$n" -lt ${BROWSER_GONE_LOOKS} ]; do if /usr/bin/grep -qs '^populated 1' "$0"; then n=0; else n=$((n+1)); fi; /bin/sleep 2; done`,
+          `n=0; while :; do if /usr/bin/grep -qs '^populated 1' "$0"; then n=0; else n=$((n+1)); [ "$n" -lt ${BROWSER_GONE_LOOKS} ] || exit 0; fi; /bin/sleep ${WAIT_LOOK_S}; done`,
           `/sys/fs/cgroup${browserCgroup(hold.uid)}/cgroup.events`,
         ]
       : ["/bin/sleep", String(Math.max(1, Math.ceil((Date.parse(hold.until ?? "") - now) / 1000)))];

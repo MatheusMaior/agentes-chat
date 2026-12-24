@@ -438,10 +438,10 @@
       "warn": "butuh perhatianmu"
     },
     "fail": {
+      "computer": "{{device}} ini tidak dapat terhubung ke agentes.chat.",
       "start": "agentes.chat tidak berjalan di {{device}} ini.",
       "database": "Database tidak berhasil disiapkan.",
-      "account": "Akunmu tidak berhasil dibuat.",
-      "computer": "{{device}} ini tidak dapat terhubung ke agentes.chat."
+      "account": "Akunmu tidak berhasil dibuat."
     },
     "reason": {
       "https": "HTTPS mati di jaringan Tailscale-mu",
@@ -457,6 +457,9 @@
     "operatorRun": "Berikan izin itu sekali, di terminal:",
     "turnOn": "Aktifkan",
     "copyDetails": "Salin detail",
+    "foreign": "{{folder}} berisi database yang dibuat aplikasi lain. agentes.chat membiarkannya apa adanya.",
+    "newDatabase": "Mulai dengan database baru",
+    "help": "Butuh bantuan? <report>Kirim laporan</report> atau <issues>tanya di GitHub</issues>.",
     "slow": "Sedikit lebih lama dari perkiraan",
     "notifyFailed": "Penyiapan agentes.chat di {{device}} ini tidak selesai",
     "notifyFailedBody": "Buka agentes.chat untuk melihat apa yang terjadi.",
@@ -621,6 +624,7 @@
     "linkBody": "Kalau kamu tidak memintanya, pilih Nanti saja.",
     "waiting": "Menunggu {{by}} mengizinkannya masuk…",
     "done": "Terhubung ke {{org}}",
+    "already": "{{device}} ini sudah terhubung ke {{org}}",
     "doneLead": "Agennya sekarang bisa bekerja di {{device}} ini.",
     "share": "Izinkan seluruh ruang kerja memakainya",
     "internet": "Agen memakai internet komputer ini",
@@ -645,7 +649,9 @@
     "ready": {
       "title": "Siapkan {{device}} ini untuk agen {{org}}?",
       "browser": "Browser milik agen sendiri",
-      "browserDesc": "Tanpa login dan kata sandimu.",
+      "browserDesc": "Tanpa login dan kata sandimu. Hubungkan Chrome-mu sendiri di Perangkat agar mereka memakainya saat kamu minta.",
+      "apps": "Aplikasimu, saat tak ada browser yang bisa",
+      "appsDesc": "Agen memakainya lewat aksesibilitas sistem, tidak pernah lewat mouse atau keyboard-mu.",
       "code": "Perintah dan alat coding",
       "codeOne": "{{tool}}, sudah ada di sini. Semuanya berjalan sebagai penggunamu.",
       "codeTwo": "{{a}} dan {{b}}, sudah ada di sini. Semuanya berjalan sebagai penggunamu.",
@@ -658,11 +664,12 @@
       "allow": "Siapkan"
     },
     "prepare": {
-      "title": "macOS menanyakan tiga hal, sekali saja",
+      "title": "macOS menanyakan empat hal, sekali saja",
       "notifications": "Notifikasi",
       "notificationsDesc": "Saat agen butuh kamu.",
       "screenDesc": "Supaya agen bisa melihat apa yang mereka lakukan di layar.",
       "diskDesc": "Untuk membuka folder yang kamu izinkan tanpa macOS bertanya lagi.",
+      "accessibilityDesc": "Agar agen bisa memakai aplikasimu tanpa mouse atau keyboard-mu.",
       "waitList": "Di Pengaturan Sistem yang terbuka, nyalakan agentes.chat di daftar.",
       "waitNotifications": "Di Pengaturan Sistem yang terbuka, izinkan notifikasi untuk agentes.chat.",
       "later": "Nanti saja"
@@ -676,6 +683,7 @@
     "screenAgain": "macOS bertanya lagi kira-kira sebulan sekali. Pilih Izinkan.",
     "disk": "Akses Disk Penuh",
     "diskDesc": "Membuat agen bisa membuka file-mu tanpa macOS bertanya untuk tiap folder.",
+    "accessibility": "Aksesibilitas",
     "notifications": "Notifikasi",
     "notificationsDesc": "Memberitahumu saat agen butuh kamu, dan saat sesuatu di {{device}} ini berhenti berfungsi.",
     "diskHow": "Di Pengaturan, aktifkan agentes.chat di daftar, atau tambahkan dengan +.",
@@ -720,6 +728,20 @@
         "body": "Mulai ulang agentes.chat di sini supaya tetap terjaga untuk ponsel dan timmu."
       }
     }
+  },
+  "programs": {
+    "title": "Apa yang ingin Anda instal untuk agen?",
+    "lead": "Anda juga bisa menginstalnya nanti di Folder dan alat.",
+    "tools": "Alat pengembangan",
+    "desktop": "Desktop virtual untuk agen",
+    "install": "Instal dan lanjutkan",
+    "installed": "{{name}} berhasil diinstal.",
+    "permission": "Sistem mungkin meminta izin untuk menginstal dengan {{manager}}.",
+    "manual": "Instal melalui sistem Anda.",
+    "checkFailed": "Program di {{device}} ini tidak dapat diperiksa.",
+    "failed": "Masih belum tersedia. Coba lagi atau instal nanti.",
+    "wait": "Jika Anda melanjutkan sekarang, hanya instalasi yang sedang berjalan yang akan selesai.",
+    "leave": "Lanjutkan tanpa menunggu"
   },
   "tools": {
     "accessHelp": "Gunakan sakelar untuk memilih apa yang boleh dipakai agen. Instalasi tidak mengubah izin.",
@@ -1270,20 +1292,10 @@
     "requests": "Permintaan akses",
     "bringAllToFront": "Bawa semua ke depan",
     "help": "Bantuan",
+    "contactUs": "Hubungi kami",
+    "helpCenter": "Pusat bantuan",
+    "sendFeedback": "Kirim masukan",
+    "whatsNew": "Yang baru",
     "downloaded": "Unduhan selesai"
-  },
-  "programs": {
-    "title": "Apa yang ingin Anda instal untuk agen?",
-    "lead": "Anda juga bisa menginstalnya nanti di Folder dan alat.",
-    "tools": "Alat pengembangan",
-    "desktop": "Desktop virtual untuk agen",
-    "install": "Instal dan lanjutkan",
-    "permission": "Sistem mungkin meminta izin untuk menginstal dengan {{manager}}.",
-    "manual": "Instal melalui sistem Anda.",
-    "checkFailed": "Program di {{device}} ini tidak dapat diperiksa.",
-    "failed": "Masih belum tersedia. Coba lagi atau instal nanti.",
-    "wait": "Jika Anda melanjutkan sekarang, hanya instalasi yang sedang berjalan yang akan selesai.",
-    "leave": "Lanjutkan tanpa menunggu",
-    "installed": "{{name}} berhasil diinstal."
   }
 }

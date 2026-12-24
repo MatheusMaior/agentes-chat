@@ -3,6 +3,7 @@ import type {
   ConfirmWidgetInput,
   CreateDashboardInput,
   CreateWidgetInput,
+  CustomPress,
   Dashboard,
   DashboardLayoutInput,
   DashboardList,
@@ -57,6 +58,8 @@ export interface DashboardsApi {
   refreshWidget(orgId: string, widgetId: string, auto?: boolean): Promise<Widget>;
   /** "Ask for a change". */
   askWidgetChange(orgId: string, widgetId: string, text: string): Promise<Widget>;
+  /** A custom widget's button that changes its data, or a checklist's tick (ADR 0324 §5): whoever sees its board. */
+  pressWidget(orgId: string, widgetId: string, press: CustomPress): Promise<Widget>;
   /** What the agent reads and three things it could keep up to date. */
   widgetSuggestions(orgId: string, agentId: string): Promise<WidgetSuggestions>;
   /** "Pin from chat": charts agents sent where I read, newest first. */
@@ -105,6 +108,7 @@ export function createDashboardsApi(request: Requester): DashboardsApi {
       request<Widget>(`${widget(orgId, widgetId)}/refresh`, { json: auto ? { auto } : {} }),
     askWidgetChange: (orgId, widgetId, text) =>
       request<Widget>(`${widget(orgId, widgetId)}/change`, { json: { text } }),
+    pressWidget: (orgId, widgetId, press) => request<Widget>(`${widget(orgId, widgetId)}/press`, { json: press }),
     widgetSuggestions: (orgId, agentId) =>
       request<WidgetSuggestions>(`${org(orgId)}/widget-suggestions/${enc(agentId)}`),
     pinnableBlocks: async (orgId, limit) =>

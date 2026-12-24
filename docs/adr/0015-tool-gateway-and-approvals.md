@@ -1,6 +1,6 @@
 # 0015. Tool Gateway, scopes and approvals; runs as resumable tool loops
 
-- Status: Accepted. Amended 2026-10-30: approvals a call asks for by saying why (`whyAsks`). Addenda 2026-10-31: the step limit ends with Continuar; the cap becomes a backstop and runs that go in circles stop; approved ahead (`schedule_action`). Addendum 2026-12-11: a run still getting somewhere goes on by itself at the cap, twice
+- Status: Accepted. Amended 2026-10-30: approvals a call asks for by saying why (`whyAsks`). Addenda 2026-10-31: the step limit ends with Continuar; the cap becomes a backstop and runs that go in circles stop; approved ahead (`schedule_action`). Addendum 2026-12-11: a run still getting somewhere goes on by itself at the cap, twice. Addendum 2026-12-20: no step limit; a run goes on while it makes progress, and one found stuck ends with a plain line (replaces the 2026-10-31 step-limit and backstop addenda's cap, and the 2026-12-11 addendum)
 - Date: 2026-10-14
 - Extends 0008.
 
@@ -116,3 +116,12 @@ People approved the same image again and again through a server connected by add
 ## Addendum (2026-12-15) · Reopening a tool result
 
 An `expand` of a completed tool call already includes the original tool, arguments and result. Its outcome fingerprint uses those bytes, ignoring the id used to reopen the call. A changed number in a CSV or a different query page counts as new evidence. Repeated identical evidence under fresh ids can now trigger the existing `nothing_new` check. Expanding messages and memories still counts each item's identity. The judge, warning and stop sequence stay the same.
+
+## Addendum (2026-12-20): no step limit
+
+Product decision: agents stay autonomous, with no count of model calls and no limit line or Continuar under their replies. This replaces the cap in the 2026-10-31 addendum ("the step limit ends with Continuar"), in its later addendum ("the cap is a backstop") and the whole 2026-12-11 addendum.
+
+1. **No count ends a run.** `AGENT_MAX_TOOL_TURNS` and the executor's `maxToolTurns` are gone, and so are `AUTO_CONTINUES` (`Transcript.autoContinued`), the wrap-up notes (`WRAP_UP_NOTE`, `WRAP_UP_REPLY_NOTE`, `WRAP_UP_WORK_NOTE`, `Transcript.wrapUpNoted`), the closing line "I ran out of steps before finishing." (`bodyCode` `step_limit`), `meta.stepLimit` on new replies, the `step_limit` turn-end bound, and `progressing` (`STUCK.progress`). A run, a person's or a routine's, makes model calls for as long as it makes progress.
+2. **Stuck detection is the one end inside a run.** As before, a model-brain run whose steps repeat is judged (`stuck.ts`): stuck once it reads `STUCK_NOTE`; stuck again it reads `STUCK_END_REPLY_NOTE` (a routine's run `STUCK_END_NOTE`) and has `WRAP_UP_TURNS` (2) more calls to say where it stands (`stuck.endAt`). A conversation run then ends `done` with its own words, or, if it is still calling tools, with the plain line "I got stuck and stopped before finishing." (`bodyCode` `stuck`); neither carries `meta.stepLimit` nor offers Continuar, and the person's next message picks the work up. Long work's report home says it didn't finish (`run.stuck`). A routine's background run fails with `stuck` and its ledger says so, as before.
+3. **What else bounds a run.** The budget the Model Gateway checks before every call (the agent's monthly budget: its own, else the workspace's default for agents), the plans' limits and the long-work pause near them (ADR 0118), and a person's stop. A computer brain's tool calls never reach the server, so its turn is bounded by its own program and by the same budgets and plan limits.
+4. **Older replies are past lines.** A reply an older run ended with at its step limit (`meta.stepLimit`, with `stuck: true` for a stuck end) renders as a plain line on the web and the phone, with no Continuar, and `continueRun` refuses it (`run.not_continuable`). Continuar stays for a run a person stopped and for long work its AI provider cut off (`continuableEnd`). Readers that tell an answer from a server line still read `meta.stepLimit` on those older replies.

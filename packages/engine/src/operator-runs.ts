@@ -48,7 +48,8 @@ import {
 import { jobsOfRun } from "./outbox";
 import { LEAD } from "./reply-policy";
 import { rightHandReaches } from "./right-hand";
-import { DEFAULT_CAP, UNDER_NEED_GATE } from "./router";
+import { ADMIN_LEAD, DEFAULT_CAP, UNDER_NEED_GATE } from "./router";
+import { PROPOSE_SCRIPT_TOOL } from "./routine-scripts/tool";
 import { RELEASE_REASONS } from "./run-inbox";
 import { runState } from "./run-state";
 import { runClaims, runWaterfall } from "./run-timings";
@@ -90,6 +91,7 @@ const {
   organizations,
   outbox,
   routingDecisions,
+  routineRuns,
   secretRequests,
   usageRecords,
 } = schema;
@@ -518,6 +520,41 @@ const STALLED = sql`(${KIND} = 'error' and ${DATA}->>'reason' = 'brain_stalled')
 /** An error step of a call the brain's CLI refused on its own before it ran (`brain_refused`). */
 const REFUSED = sql`(${KIND} = 'error' and ${DATA}->>'reason' = 'brain_refused')`;
 
+// An error, verdict or mismatch is one of these words, never a result's content, a field name or an exception.
+const SCRIPT_ERRORS = [
+  "script.invalid",
+  "script.threw",
+  "script.tool",
+  "script.limit",
+  "script.ending",
+  "script.data",
+  "script.state",
+  "script.stopped",
+];
+const TRIAL_REASONS = [...SCRIPT_ERRORS, "differs", "invalid", "tools", "no_read", "ending", "off"];
+const SCRIPT_RESULTS = [
+  ...SCRIPT_ERRORS,
+  "agreed",
+  "disagreed",
+  "report",
+  "silent",
+  "escalate",
+  "error",
+  "widget_note",
+  "widget_number",
+  "widget_text",
+  "widget_structure",
+  "agent_action",
+  "delivery",
+];
+
+function scriptStepCode(mode: string | null, result: string | null) {
+  if (!mode || !result) return null;
+  const phase = listedOf(["trial", "shadow", "recheck", "active"], mode);
+  const reason = listedOf(phase === "trial" ? TRIAL_REASONS : SCRIPT_RESULTS, result);
+  return phase && reason ? `script.${phase}.${reason.replace(/^script\./, "")}` : null;
+}
+
 // Each fact is read only from the kind of step that writes it: on another kind the same name may hold text.
 const stepColumns = {
   seq: agentRunSteps.seq,
@@ -540,6 +577,16 @@ const stepColumns = {
   refusal: sql<string | null>`case when ${KIND} = 'tool_result' then ${DATA}->'data'->>'refusal' end`,
   code: sql<string | null>`case when ${KIND} = 'error' then ${DATA}->>'code'
     when ${KIND} = 'tool_result' then ${DATA}->'data'->>'code' end`,
+  // The context step precedes the comparison. Read its verdict by the indexed agent_run_id, even for old runs.
+  scriptMode: sql<string | null>`case when ${KIND} = 'context' then ${DATA} #>> '{routineScript,mode}'
+    when ${KIND} = 'tool_result' and ${DATA}->>'name' = ${PROPOSE_SCRIPT_TOOL} then 'trial' end`,
+  scriptResult: sql<string | null>`case when ${KIND} = 'context' and ${DATA} ? 'routineScript' then
+    (select coalesce(r.script->>'mismatch', r.script->>'code', r.script->>'verdict', r.script->>'outcome')
+      from ${routineRuns} r where r.agent_run_id = ${STEP}.run_id and r.org_id = ${STEP}.org_id
+        and r.script->>'scriptId' = ${STEP}.data #>> '{routineScript,scriptId}'
+        and r.script->>'mode' = ${STEP}.data #>> '{routineScript,mode}' limit 1)
+    when ${KIND} = 'tool_result' and ${DATA}->>'name' = ${PROPOSE_SCRIPT_TOOL} and ${DATA}->'isError' = 'true'::jsonb
+      then ${DATA} #>> '{data,script}' end`,
   errorClass: sql<ErrorClass | null>`case when ${KIND} = 'tool_result' then ${errorClassSql(sql`${DATA}`)} end`,
   errorStatus: sql<number | null>`case when ${KIND} = 'tool_result' then ${errorStatusSql(sql`${DATA}`)} end`,
   // A context step's: why a run's unread messages were handed on (`handOn`), how the triage said the agent takes a
@@ -658,7 +705,7 @@ export async function operatorRunTrace(
   const called = new Map<string, Date>();
   const trail = steps.reverse().map((step) => {
     const { toolUseId, inputHash, pauseSource, pauseUsed, pauseWindow, keptMs, ...rest } = step;
-    const { autoSource, autoTier, autoEffort, toolGroupsSource, ...s } = rest;
+    const { autoSource, autoTier, autoEffort, toolGroupsSource, scriptMode, scriptResult, ...s } = rest;
     if (s.kind === "tool_call" && toolUseId) called.set(toolUseId, s.at);
     const auto = listedOf(AUTO_SOURCES, autoSource);
     const since = s.kind === "tool_result" && toolUseId ? called.get(toolUseId) : undefined;
@@ -670,7 +717,10 @@ export async function operatorRunTrace(
       connector: s.connector ? cutText(s.connector, 100) : null,
       refusal: codeOf(s.refusal),
       // Why a run had nothing to think with is one of a list: any other word in its place reads as absent.
-      code: s.kind === "error" && reason === NO_AI ? listedOf(NO_AI_CARD_REASONS, s.code) : codeOf(s.code),
+      code:
+        s.kind === "error" && reason === NO_AI
+          ? listedOf(NO_AI_CARD_REASONS, s.code)
+          : (scriptStepCode(scriptMode, scriptResult) ?? codeOf(s.code)),
       errorClass: listedOf(OPERATOR_ERROR_CLASSES, s.errorClass),
       reason,
       toRunId: uuidOf(s.toRunId),
@@ -964,6 +1014,7 @@ const ROUTING_MARKERS: ReadonlySet<string> = new Set([
   "talking to",
   "best",
   "last talked to",
+  ADMIN_LEAD,
   "already answered by another agent",
   "for people",
   "held back",

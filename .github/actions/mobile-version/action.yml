@@ -71,16 +71,23 @@ runs:
             # commits head closes the pipe, git log dies of it and pipefail ends the step (exit 141).
             NOTES=$(git log -n 40 --no-merges --format='- %s' ${PREV:+"$PREV"..HEAD} -- apps/mobile packages)
           fi
-          # Only this store's line changes: the other store's version stays where it is.
-          perl -0pi -e "s/\"$PLATFORM\": \"\Q$CURRENT\E\"/\"$PLATFORM\": \"$NEXT\"/" "$FILE"
-          git diff --stat
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -am "chore(mobile): $PLATFORM $NEXT"
-          # main may move while this runs (the other store's release among it): rebase onto it and retry. Commit and
-          # tag go up together (--atomic), so a rejected push never leaves a tag outside main.
+          # main may move while this runs (the other store's release among it). Each attempt raises the version on main
+          # as it is then, never by a rebase: the two stores' lines sit side by side in the file, so one store's release
+          # rebased over the other's always conflicted. Commit and tag go up together (--atomic), so a rejected push
+          # never leaves a tag outside main.
           for attempt in 1 2 3; do
-            git pull --rebase origin main
+            git fetch --quiet origin main
+            git reset --quiet --hard origin/main
+            if [ "$(jq -r --arg p "$PLATFORM" '.[$p]' "$FILE")" != "$CURRENT" ]; then
+              echo "::error::main's $PLATFORM version is no longer $CURRENT: another release went first"
+              exit 1
+            fi
+            # Only this store's line changes: the other store's version stays where it is.
+            perl -0pi -e "s/\"$PLATFORM\": \"\Q$CURRENT\E\"/\"$PLATFORM\": \"$NEXT\"/" "$FILE"
+            git diff --stat
+            git commit --quiet -am "chore(mobile): $PLATFORM $NEXT"
             git tag -f -a "$TAG" -m "${NOTES:-$TAG}"
             if git push --atomic origin HEAD:main "refs/tags/$TAG"; then break; fi
             if [ "$attempt" = 3 ]; then echo "::error::Couldn't push the version to main"; exit 1; fi

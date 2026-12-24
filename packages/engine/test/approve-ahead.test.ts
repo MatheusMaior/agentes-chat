@@ -62,7 +62,13 @@ function composioMcp() {
       {
         description: "Executes up to 50 tools in parallel.",
         inputSchema: {
-          tools: z.array(z.object({ tool_slug: z.string(), arguments: z.record(z.string(), z.unknown()).optional() })),
+          tools: z.array(
+            z.object({
+              tool_slug: z.string(),
+              arguments: z.record(z.string(), z.unknown()).optional(),
+              account: z.string().optional(),
+            }),
+          ),
           thought: z.string().optional(),
           sync_response_to_workbench: z.boolean(),
         },
@@ -521,6 +527,74 @@ describe("an action approved ahead", () => {
     expect(out.content).toContain("not typed in agentes.chat");
     expect(await f.db.select().from(schema.approvals)).toEqual([]);
     expect(await f.db.select().from(schema.routines)).toEqual([]);
+    expect(mcp.calls).toEqual([]);
+  });
+
+  test("an action of one of several accounts in an app is asked with its account, and runs with it at its time", async () => {
+    f = await setup();
+    const { mcp, gateway } = await world(f);
+    const ctx = await personRun(f);
+    const publish = {
+      tools: [
+        {
+          tool_slug: "INSTAGRAM_PUBLISH_MEDIA",
+          arguments: { ig_user_id: "42", creation_id: "7" },
+          account: "studio",
+        },
+      ],
+      sync_response_to_workbench: false,
+    };
+    const approval = asked(
+      await invoke(gateway, ctx, "schedule_action", {
+        tool: EXEC,
+        arguments: publish,
+        when: inTwoHours(),
+        title: "Post do estúdio no Instagram",
+        why: WHY,
+      }),
+    );
+    // The card holds the exact call, its account too; nothing went out before its time.
+    expect(approval).toMatchObject({ status: "pending", tool: EXEC, params: publish });
+    expect(approval.title).toContain("INSTAGRAM_PUBLISH_MEDIA");
+    expect(approval.detail).toContain('"account":"studio"');
+    expect(mcp.calls).toEqual([]);
+    if (!approval.runAt || !approval.routineId) throw new Error("not prepared ahead");
+
+    await decide(approval.id, "approve");
+    expect(mcp.calls).toEqual([]);
+    const run = await routineRun(f, approval.routineId, approval.runAt);
+    expect(answered(await invoke(gateway, run, RUN_APPROVED_ACTION, { id: approval.id })).isError).toBeFalsy();
+    expect(mcp.calls).toEqual([{ tool: COMPOSIO_EXECUTOR, args: publish }]);
+  });
+
+  test("an action named alone, which only the executor runs, is told how to call it there", async () => {
+    f = await setup();
+    const { mcp, gateway } = await world(f);
+    const ctx = await personRun(f);
+    const out = answered(
+      await invoke(gateway, ctx, "schedule_action", {
+        tool: "INSTAGRAM_PUBLISH_MEDIA",
+        arguments: { ig_user_id: "42", creation_id: "7" },
+        when: inTwoHours(),
+        title: "Post no Instagram",
+        why: WHY,
+      }),
+    );
+    expect(out.isError).toBe(true);
+    expect(out.content).toContain(`run through ${EXEC}`);
+    expect(out.content).toContain('"tool_slug": "INSTAGRAM_PUBLISH_MEDIA"');
+    // A name that is no app's action keeps the plain answer.
+    const other = answered(
+      await invoke(gateway, ctx, "schedule_action", {
+        tool: "post_everywhere",
+        arguments: {},
+        when: inTwoHours(),
+        title: "Depois",
+        why: WHY,
+      }),
+    );
+    expect(other.content).toContain('No tool named "post_everywhere"');
+    expect(await f.db.select().from(schema.approvals)).toEqual([]);
     expect(mcp.calls).toEqual([]);
   });
 

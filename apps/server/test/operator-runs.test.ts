@@ -1212,6 +1212,78 @@ async function bareRun(
 }
 type ToolCall = Record<string, unknown> & { seq: number };
 const traceOf = (runId: string) => get(`/runs/${runId}/trace`).then((res) => ok<Trace>(res));
+
+test("script results on the trace use the settled proof and only listed reasons, including older trials", async () => {
+  const run = await bareRun();
+  const scriptId = crypto.randomUUID();
+  const routineId = crypto.randomUUID();
+  await t.db.insert(schema.routines).values({
+    id: routineId,
+    orgId: run.orgId,
+    agentId: run.agentId,
+    name: "canary",
+    prompt: "canary",
+    target: { type: "widget" },
+    triggerType: "schedule",
+  });
+  const line: schema.RoutineRunScript = {
+    scriptId,
+    mode: "shadow",
+    outcome: "report",
+    calls: 1,
+    ms: 5,
+    settled: true,
+    verdict: "disagreed",
+    mismatch: "widget_note",
+  };
+  await t.db.insert(schema.routineRuns).values({
+    routineId,
+    orgId: run.orgId,
+    agentRunId: run.id,
+    at: new Date(),
+    trigger: "schedule",
+    status: "reported",
+    summary: "canary",
+    script: line,
+  });
+  const mark = { scriptId, mode: line.mode, outcome: line.outcome, error: "canary-error" };
+  await addRunStep(t.db, run, "context", { routineScript: mark });
+  await addRunStep(t.db, run, "context", { routineScript: { ...mark, scriptId: crypto.randomUUID() } });
+  await addRunStep(t.db, run, "context", { routineScript: { ...mark, mode: "canary" } });
+  const trial = async (name: string, script: string) =>
+    addRunStep(t.db, run, "tool_result", {
+      toolUseId: crypto.randomUUID(),
+      name,
+      isError: true,
+      data: { script },
+      content: "canary-input",
+    });
+  await trial("propose_routine_script", "differs");
+  await trial("propose_routine_script", "script.data");
+  await trial("propose_routine_script", "canary");
+  await trial("another_tool", "invalid");
+  const result = await traceOf(run.id);
+  expect(result.steps.map((s) => s.code)).toEqual([
+    "script.shadow.widget_note",
+    null,
+    null,
+    "script.trial.differs",
+    "script.trial.data",
+    null,
+    null,
+  ]);
+  expect(JSON.stringify(result)).not.toContain("canary");
+  const first = async (script: schema.RoutineRunScript) => {
+    await t.db.update(schema.routineRuns).set({ script }).where(eq(schema.routineRuns.agentRunId, run.id));
+    return (await traceOf(run.id)).steps[0]?.code;
+  };
+  const legacy: schema.RoutineRunScript = { scriptId, mode: "shadow", outcome: "report", calls: 1, ms: 5 };
+  expect(await first({ ...legacy, verdict: "disagreed" })).toBe("script.shadow.disagreed");
+  expect(await first({ ...legacy, verdict: "agreed" })).toBe("script.shadow.agreed");
+  expect(await first({ ...legacy, outcome: "error", code: "script.tool" })).toBe("script.shadow.tool");
+  expect(await first({ ...legacy, outcome: "error", code: "canary" })).toBeNull();
+});
+
 const callsOf = async (run: { id: string; orgId: string }) =>
   (
     await ok<{ calls: ToolCall[] }>(

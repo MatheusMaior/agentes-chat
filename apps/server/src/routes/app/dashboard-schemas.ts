@@ -1,3 +1,5 @@
+import { CUSTOM_LIMITS } from "@agenteschat/ui/widgets/custom";
+import { WIDGET_GROUNDS, WIDGET_READING_LAYOUTS, WIDGET_TEXTURES, WIDGET_VOICES } from "@agenteschat/ui/widgets/look";
 import {
   WIDGET_FORMATS,
   WIDGET_KINDS,
@@ -39,6 +41,73 @@ export const DashboardEditPolicy = z.enum(["viewers", "owner", "roles"]).openapi
 const Width = z.union([z.literal(2), z.literal(4), z.literal(8)]);
 const Height = z.union([z.literal(2), z.literal(3), z.literal(4)]);
 const Delta = z.object({ text: z.string(), up: z.boolean().openapi({ description: "The good direction, any sign." }) });
+
+/** A custom widget's value of `data` (ADR 0324 §4): a number, a text, a list of names or a checklist. */
+const CustomValue = z.union([
+  z.number(),
+  z.string(),
+  z.array(z.string()),
+  z.array(z.object({ text: z.string(), done: z.boolean(), who: z.string().optional() })),
+]);
+
+/** One part of a custom widget, drawn top to bottom: its own value, or one of `data` read by `key`. */
+const CustomPart = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("number"),
+    value: z.number().optional(),
+    key: z.string().optional(),
+    prefix: z.string().optional(),
+    unit: z.string().optional(),
+  }),
+  z.object({ type: z.literal("word"), text: z.string().optional(), key: z.string().optional() }),
+  z.object({ type: z.literal("caption"), text: z.string() }),
+  z.object({
+    type: z.literal("countdown"),
+    to: z.string().optional().openapi({ description: "An ISO time." }),
+    key: z.string().optional(),
+    done: z.string().optional(),
+  }),
+  z.object({
+    type: z.literal("progress"),
+    value: z.number().optional(),
+    key: z.string().optional(),
+    max: z.number().optional(),
+  }),
+  z.object({ type: z.literal("bars"), values: z.array(z.number()), labels: z.array(z.string()).optional() }),
+  z.object({ type: z.literal("line"), values: z.array(z.number()) }),
+  z.object({
+    type: z.literal("dots"),
+    values: z.array(z.number()).openapi({ description: "Each 0 to 1: 1 lit, 0 off, between dimmer." }),
+    columns: z.number().int().optional(),
+  }),
+  z.object({
+    type: z.literal("list"),
+    rows: z.array(z.object({ text: z.string(), meta: z.string().optional(), tone: z.enum(["ok", "warn"]).optional() })),
+  }),
+  z.object({ type: z.literal("checklist"), key: z.string() }),
+  z.object({
+    type: z.literal("people"),
+    names: z.array(z.string()).optional(),
+    key: z.string().optional(),
+    caption: z.string().optional(),
+  }),
+  z.object({ type: z.literal("stars"), value: z.number().optional(), key: z.string().optional() }),
+  z.object({ type: z.literal("tape") }),
+]);
+
+/** What a custom widget's button does: the first three in the app, the others through `…/press`. */
+const CustomAction = z.union([
+  z.object({ open: z.string().openapi({ description: "An https address." }) }),
+  z.object({
+    go: z.string().openapi({ description: '"@handle", "#channel", "board:<id>", "tasks", "inbox" or "home".' }),
+  }),
+  z.object({ ask: z.string(), text: z.string() }).openapi({
+    description: "Opens the agent's conversation with `text` ready to send: the person sends it.",
+  }),
+  z.object({ set: z.record(z.string(), z.union([z.number(), z.string()])) }),
+  z.object({ add: z.record(z.string(), z.number()) }),
+  z.object({ pick: z.string(), into: z.string() }),
+]);
 
 export const WidgetSpec = z
   .discriminatedUnion("kind", [
@@ -148,8 +217,30 @@ export const WidgetSpec = z
       unit: z.string().optional(),
       note: z.string().optional(),
     }),
+    z.object({
+      kind: z.literal("custom"),
+      parts: z.array(CustomPart).max(CUSTOM_LIMITS.parts),
+      buttons: z
+        .array(z.object({ label: z.string(), primary: z.boolean().optional(), action: CustomAction }))
+        .max(CUSTOM_LIMITS.buttons)
+        .optional(),
+      data: z.record(z.string(), CustomValue).optional(),
+      note: z.string().optional(),
+    }),
   ])
   .openapi("WidgetSpec", { description: "What a widget draws (`@agenteschat/ui/widgets/spec`)." });
+
+export const WidgetLook = z
+  .object({
+    ground: z.enum(WIDGET_GROUNDS),
+    layout: z.enum(WIDGET_READING_LAYOUTS).optional(),
+    voice: z.enum(WIDGET_VOICES),
+    texture: z.enum(WIDGET_TEXTURES),
+  })
+  .openapi("WidgetLook", {
+    description:
+      "How a widget is drawn (ADR 0324): a ground of the palette (each with its light and dark tones), a voice for its large numbers and words, a texture and an optional layout. Only standalone readings use this layout.",
+  });
 
 /** The tool call a widget's run is in while it builds or updates (the card's foot says it in words). */
 const WidgetStep = z
@@ -256,6 +347,7 @@ export const Widget = z
     format: WidgetFormat,
     kind: WidgetKind.nullable(),
     spec: WidgetSpec.nullable().openapi({ description: "Null while it is first built." }),
+    look: WidgetLook.nullable().openapi({ description: "Null for the standard look." }),
     sources: z.array(z.string()),
     layout: z.object({ position: z.number(), w: Width, h: Height }),
     schedule: WidgetSchedule,
@@ -311,6 +403,17 @@ export const Widget = z
       description: "What its latest update cost (“This test cost $0.01”); null on a plan or before it is known.",
     }),
     step: WidgetStep,
+    lastRun: z
+      .object({
+        status: z.enum(["queued", "skipped", "superseded", "missed"]),
+        code: z.string().nullable(),
+        at: z.string(),
+      })
+      .nullable()
+      .openapi({
+        description:
+          "Its routine's latest slot when it hasn't redone the widget since: still in line, or passed without a run, with the routine ledger's code (why).",
+      }),
     createdAt: z.string(),
     updatedAt: z.string(),
   })
@@ -320,6 +423,9 @@ export const Dashboard = DashboardSummary.extend({
   widgets: z.array(Widget),
   tiles: z.array(HomeTile),
 }).openapi("Dashboard");
+
+/** Who pressed: null once they left the workspace's people. */
+const PressedBy = z.object({ id: z.string(), name: z.string() }).nullable();
 
 export const WidgetUpdate = z
   .object({
@@ -331,6 +437,16 @@ export const WidgetUpdate = z
     failureCode: z.string().nullable(),
     change: z.string().nullable(),
     costUsd: z.number().nullable(),
+    press: z
+      .union([
+        z.object({ by: PressedBy, button: z.string() }),
+        z.object({ by: PressedBy, check: z.string(), done: z.boolean() }),
+      ])
+      .nullable()
+      .openapi({
+        description:
+          "A person's press on a custom widget (ADR 0324 §5): a button (its label) or a checklist's item (its text, ticked now or not). Null for its agent's update.",
+      }),
   })
   .openapi("WidgetUpdate");
 
@@ -445,6 +561,19 @@ export const UpdateWidgetBody = z
     schedule: WidgetSchedule.optional(),
     alert: AlertInput.optional(),
     size: WidgetSize.optional(),
+    look: z
+      .object({
+        ground: z.enum(WIDGET_GROUNDS),
+        layout: z.enum(WIDGET_READING_LAYOUTS).optional(),
+        voice: z.enum(WIDGET_VOICES).optional(),
+        texture: z.enum(WIDGET_TEXTURES).optional(),
+      })
+      .nullable()
+      .optional()
+      .openapi({
+        description:
+          "Its look (null: the standard one). Kept from then on: its agent never changes a look a person chose.",
+      }),
     dashboardId: z.uuid().optional().openapi({ description: "Move it to another board the caller edits." }),
     agentId: z
       .uuid()
@@ -470,6 +599,30 @@ export const ConfirmWidgetBody = z
   .openapi("ConfirmWidget");
 
 export const WidgetChangeBody = z.object({ text: z.string().trim().min(1).max(1000) }).openapi("WidgetChange");
+
+export const WidgetPressBody = z
+  .union([
+    z.object({
+      button: z
+        .number()
+        .int()
+        .min(0)
+        .max(CUSTOM_LIMITS.buttons - 1),
+    }),
+    z.object({
+      check: z.object({
+        key: z.string().regex(/^[a-z][a-z0-9_]{0,31}$/),
+        index: z
+          .number()
+          .int()
+          .min(0)
+          .max(CUSTOM_LIMITS.checks - 1),
+      }),
+    }),
+  ])
+  .openapi("WidgetPress", {
+    description: "A custom widget's button that changes its data (by its place), or a checklist's item to tick.",
+  });
 
 export const WidgetRefreshBody = z
   .object({

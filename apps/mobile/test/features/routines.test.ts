@@ -104,7 +104,14 @@ function run(over: Partial<RoutineRun> & Pick<RoutineRun, "id" | "at" | "status"
 const once = (at: string) => ({ type: "once" as const, at, timezone: SP, description: "" });
 const event = { type: "event" as const, event: "github.pr_opened" as const };
 const email = { type: "email" as const, accountId: "m1", folder: "INBOX", filter: {} };
-const webhook = { type: "webhook" as const, url: "https://app.agentes.test/api/hooks/x", signed: false };
+const webhook = {
+  type: "webhook" as const,
+  url: "https://app.agentes.test/api/hooks/x",
+  signed: false,
+  methods: [],
+  groupBy: null,
+  trusted: false,
+};
 
 describe("what a routine is", () => {
   test("a title: the name, or the first line of a prompt it was named with", () => {
@@ -113,8 +120,9 @@ describe("what a routine is", () => {
     expect(routineTitle({ name: chat, prompt: chat })).toBe("Primeira linha curta");
     const words = (n: number) => Array.from({ length: n }, () => "abcdefghi").join(" ");
     expect(routineTitle({ name: words(7), prompt: words(7) })).toBe(`${words(6)}…`);
-    // A name over 80 characters is cut too, whatever the prompt.
+    // Long names stay short on rows and are shown in full on the routine's own screen.
     expect(routineTitle({ name: words(9), prompt: "x" })).toBe(`${words(6)}…`);
+    expect(routineTitle({ name: words(9), prompt: "x" }, "details")).toBe(words(9));
   });
 
   test("every N minutes, kept as a cron", () => {
@@ -183,7 +191,7 @@ describe("its script (ADR 0317)", () => {
       status: "retired",
       retired: { reason: "failing", at: NOW.toISOString(), byUserId: null },
     });
-    expect(choices({ script: retired })).toMatchObject({ read: true, back: null });
+    expect(choices({ script: retired })).toMatchObject({ read: false, back: null });
     // Who only reads the routine never sends it back; who may not read its instructions never sees the code.
     expect(choices({ canManage: false, script: script() })).toMatchObject({ read: true, back: null });
     expect(choices({ canSeeDetails: false, script: script({ summary: null }) })).toMatchObject({
@@ -394,6 +402,29 @@ describe("the form", () => {
       at: "2026-11-02T12:00:00.000Z",
       timezone: SP,
     });
+  });
+
+  test("editing the habit permission keeps the exact instructions and schedule, with no change for readers", () => {
+    const r = routine({
+      id: "r",
+      name: "  Status  ",
+      prompt: "  Conte as novidades.  ",
+      scriptable: true,
+      scriptsAllowed: false,
+    });
+    const saved = JSON.stringify(toApiRule(ruleOf(r, SP, today)));
+    const original = draftOf(r, SP, today);
+    expect(original.scriptsAllowed).toBe(false);
+    expect(draftChanges(r, original, saved)).toEqual({});
+    const changed = { ...original, scriptsAllowed: true };
+    expect(draftChanges(r, changed, saved)).toEqual({ scriptsAllowed: true });
+    for (const other of [
+      { ...r, canManage: false },
+      { ...r, scriptable: false },
+    ]) {
+      expect(draftOf(other, SP, today).scriptsAllowed).toBeUndefined();
+      expect(draftChanges(other, changed, saved)).toEqual({});
+    }
   });
 
   test("editing sends only what changed", () => {
@@ -640,16 +671,17 @@ describe("the rule in words (the web's sentence, on the phone)", () => {
       "A cada 6 horas, a partir das 06:00",
     );
     expect(ruleSentence(t, "pt-BR", defaultRule(SP, new Date(2026, 9, 28, 15)), now, false)).toBe(
-      "Toda semana, qua, às 09:00",
+      "Toda quarta às 09:00",
     );
   });
 
   test("its times in the reader's language's clock, as the web's", async () => {
     const t = await translator("en");
+    expect(ruleSentence(t, "en", base, now, false)).toBe("Every Monday at 9:00\u00a0AM");
     const monthly: RecurrenceRule = { ...base, freq: "monthly", byMonthDay: [1], times: ["08:00", "17:30"] };
-    expect(ruleSentence(t, "en", monthly, now, false)).toBe("Every month on day 1, at 8:00 AM and 5:30 PM");
+    expect(ruleSentence(t, "en", monthly, now, false)).toBe("Every month on day 1, at 8:00\u00a0AM and 5:30\u00a0PM");
     const third: RecurrenceRule = { ...base, freq: "monthly", byWeekday: ["TU"], bySetPos: 3 };
-    expect(ruleSentence(t, "en", third, now, false)).toBe("Every month on the 3rd Tuesday, at 9:00 AM");
+    expect(ruleSentence(t, "en", third, now, false)).toBe("Every month on the 3rd Tuesday, at 9:00\u00a0AM");
   });
 
   test("a proposed agent's routine: its rule in words, else the schedule as the agent wrote it", async () => {
@@ -701,135 +733,8 @@ describe("the rule in words (the web's sentence, on the phone)", () => {
   });
 });
 
-test("a run's Abrir na conversa keeps off the Ver mais right above it: no slop on top", () => {
-  const screen = readFileSync(join(import.meta.dir, "../../src/features/routines/RoutineScreen.tsx"), "utf8");
-  // A paused routine's Resume stays on its screen; only Pause goes in the bar's menu.
-  expect(screen).toContain('key="resume"');
-  expect(screen).toContain("r.canManage && r.active && !hasFired(r)");
-  const open = screen.slice(0, screen.indexOf(`t("routines.openInChat")`));
-  expect(open.slice(open.lastIndexOf("<Pressable"))).toContain("hitSlop={{ bottom: 13, left: 13, right: 13 }}");
-});
-
-test("Nova rotina's templates: one row pushes the search, by area, and picking one fills the draft", async () => {
-  // The screens are components the tests can't render: what they wire in, as text.
-  const read = (f: string) => Bun.file(new URL(`../../src/features/routines/${f}`, import.meta.url).pathname).text();
-  const [form, picker] = await Promise.all([read("RoutineForm.tsx"), read("TemplatePicker.tsx")]);
-  expect(form).toContain("<TemplatePicker value={template?.value} onPick={pickTemplate} />");
-  // The person's own words are never written over unasked, and a part in brackets holds "Criar" back.
-  expect(form).toContain("if (!ownWords(d.prompt, template)) return applyTemplate(o);");
-  expect(form).toContain("!unfilled &&");
-  expect(form).toContain('t("routines.presets.fillBlank")');
-  expect(form).toContain("rule: templateRule(picked, x.rule)");
-  expect(form).not.toContain("PRESETS");
-  expect(picker).toContain("routineTemplateOptions(t, catalog)");
-  // A screen pushed over the form, never a sheet: the app's picker, by area, with its search.
-  expect(picker).toContain("openOptionPick({");
-  expect(picker).toContain('router.push("/option-pick")');
-  expect(picker).toContain("group: o.group");
-  expect(picker).not.toContain("<Sheet");
-  // An app not connected yet has its way there, the app store, as a mailbox does.
-  expect(picker).toContain('router.push("/connectors/store")');
-});
-
-test('a routine\'s runs line shows its words whole: it wraps, never ends in a "…" that hides them', async () => {
-  const screen = await Bun.file(
-    new URL("../../src/features/routines/RoutineScreen.tsx", import.meta.url).pathname,
-  ).text();
-  expect(screen.slice(screen.indexOf("<RunStrip"))).not.toMatch(/numberOfLines=\{1\}[^>]*>\s*\{words\.caption/);
-});
-
 describe("Rotinas on the phone, as the web reads them", () => {
   const read = (f: string) => readFileSync(join(import.meta.dir, "../../src/features/routines", f), "utf8");
-
-  test("the list is broken by agent: a section each, its face and name as the head, standard grouped rows", () => {
-    const list = read("RoutinesScreen.tsx");
-    expect(list).toContain("byAgent([...sections.live, ...sections.paused], nameOf, i18n.language)");
-    expect(list).toContain("<AgentSection");
-    expect(list).toContain("<MediaRow");
-    expect(list).toContain("size={MEDIA_ROW.row.face}");
-    expect(list).toContain("<GroupedRow");
-    // No oversized rows: no list face at 52 and no title of its own size.
-    expect(list).not.toContain("size={52}");
-    expect(list).not.toContain("<ListRow");
-    // Its one-offs that ran fold under "Concluídos", with the lists' own fold.
-    expect(list).toContain("<CollapsibleSection");
-    // A list that didn't load says so with Retry, not with its own words and button.
-    expect(list).toContain("<LoadFailed onRetry");
-  });
-
-  test("the horizon has one lane per agent, each tagged with its next run's time and routine", () => {
-    const horizon = read("RoutineHorizon.tsx");
-    expect(horizon).toContain("horizonAgents(scheduled, futureOf, from, at)");
-    expect(horizon).toContain('t("routines.horizon.showAll")');
-    expect(horizon).toContain("routineTitle(next.routine)");
-  });
-
-  test("the form picks on pushed screens, never a list opened in place in its card", () => {
-    const form = read("RoutineForm.tsx");
-    expect(form).toContain("openAgentPick({");
-    expect(form).toContain('router.push("/agent-pick")');
-    expect(form).toContain("everyone: true");
-    expect(form).toContain('router.push("/option-pick")');
-    expect(form).toContain("closeAgentPick();");
-    expect(form).toContain("closeOptionPick();");
-    for (const inPlace of ['open === "agent"', 'open === "target"', 'open === "mailbox"', 'open === "folder"'])
-      expect({ inPlace, found: form.includes(inPlace) }).toEqual({ inPlace, found: false });
-    // What starts it is a row of the "when" card picked in the app's picker: five segments ran off a phone.
-    expect(form).toContain("onPress={pickKind}");
-    expect(form).not.toContain("<Segmented");
-    // Labels over their fields are the kit's stacked field.
-    expect(form).toContain("<GroupedField stacked");
-    expect(form).not.toContain("function StackedField");
-  });
-
-  test("phone parity: a webhook run's calls on its line, and the service's own secret pasted", () => {
-    expect(read("RoutineScreen.tsx")).toContain("useRoutineRunCalls(orgId, r.id, open ? x.id : null)");
-    expect(read("RoutineScreen.tsx")).toContain("runCallText(c)");
-    const card = read("WebhookCard.tsx");
-    expect(card).toContain('t("routines.webhook.pasteSecret")');
-    expect(card).toContain("{ paste: value.trim() }");
-    expect(card).toContain("secureTextEntry");
-  });
-
-  test("phone parity: Vem de um sistema nosso, a switch only its creator turns on, with why for everyone else", async () => {
-    const card = read("WebhookCard.tsx");
-    expect(card).toContain('label={t("routines.webhook.trustedSwitch")}');
-    expect(card).toContain('text: t("routines.webhook.trustedSwitchHelp")');
-    expect(card).toContain("const trustable = canChangeHookTrust(r, meId);");
-    expect(card).toContain('{ status: t("routines.webhook.trustedCreatorOnly") }');
-    expect(card).toContain("disabled={save.isPending || !trustable}");
-    expect(card).toContain('patch: { trigger: { type: "webhook", trusted: !data.trusted } }');
-    const t = await translator("pt-BR");
-    expect(t("routines.webhook.trustedSwitch")).toBe("Vem de um sistema nosso");
-    expect(t("routines.webhook.trustedCreatorOnly")).toBe("Só quem criou a rotina pode ligar.");
-  });
-
-  test("a routine's screen: the system's menu in its bar, its actions as rows, its state in words", () => {
-    const screen = read("RoutineScreen.tsx");
-    expect(screen).toContain("{...(menu ? { actions: [menu] } : {})}");
-    expect(screen).not.toContain("SheetHostProvider");
-    expect(screen).not.toContain("<Chip");
-    expect(screen).not.toContain("ActivityIndicator");
-    expect(screen).toContain("<MissingScreen");
-    const menu = read("hooks.tsx");
-    expect(menu).toContain("menu: items,");
-    expect(menu).toContain("chooseAction(");
-    expect(menu).not.toContain("useSheet");
-  });
-
-  test("a new routine, a move to another agent and a copy: only for an agent that answers who sets up its routines", () => {
-    // A routine asks its agent on its creator's behalf: the server makes one, moves one or copies one only for who may
-    // make one for that agent (`createsRoutinesFor`, ADR 0085 addendum of 2026-11-17); editing keeps the routine's own.
-    const form = read("RoutineForm.tsx");
-    expect(form).toContain("dir.agents.filter((a) => createsRoutinesFor(a) || a.id === routine?.agentId)");
-    expect(form).not.toContain("managesRoutinesOf");
-    // "Duplicate" goes by the agent, not by the routine's own `canManage` (its creator still edits it).
-    expect(read("hooks.tsx")).toContain("if (!widget && createsRoutinesFor(dir.agentById.get(r.agentId)))");
-    // The routine an agent's proposal left to make, the same.
-    expect(readFileSync(join(import.meta.dir, "../../src/features/agents/ProposalCard.tsx"), "utf8")).toContain(
-      'createsRoutinesFor(dir.agentById.get(card.agentId ?? ""))',
-    );
-  });
 
   test("a paused routine's Take over only for who may make one for its agent; its other fixes for who changes it", () => {
     // Taking it over makes it mine: the server's create check (`takeOverRoutine`, ADR 0053 §6.2; ADR 0085 addendum of

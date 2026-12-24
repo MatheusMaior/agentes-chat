@@ -205,6 +205,55 @@
     opacity: 0;
   }
 }
+/* A verification solving: the shield beats slowly, and the cursor stays at full strength while it waits. */
+.brw-cur__mark.is-shield > svg {
+  animation: brw-cur-beat 1.6s steps(2) infinite;
+}
+@keyframes brw-cur-beat {
+  50% {
+    opacity: 0.55;
+  }
+}
+/* The widget it solves, outlined a few pixels out (`AgentCursor`'s `box`): the agent's color between paper edges, so
+   it reads on light and dark pages, and a ring that keeps leaving it, in the cursor's pixel steps. */
+.brw-cur-solve {
+  --cursor-shadow: rgba(10, 20, 40, 0.38);
+  position: absolute;
+  animation: brw-cur-solve-in 0.3s ease-out;
+}
+.brw-cur-solve::before,
+.brw-cur-solve::after {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  border: 2px solid var(--cursor);
+  border-radius: 4px;
+}
+.brw-cur-solve::before {
+  box-shadow:
+    0 0 0 1px var(--site-paper),
+    inset 0 0 0 1px var(--site-paper),
+    1px 1px 0 1px var(--cursor-shadow);
+}
+.brw-cur-solve::after {
+  animation: brw-cur-solve-ring 1.6s steps(8) infinite;
+}
+@keyframes brw-cur-solve-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes brw-cur-solve-ring {
+  from {
+    inset: -5px;
+    opacity: 0.8;
+  }
+  to {
+    inset: -15px;
+    border-radius: 8px;
+    opacity: 0;
+  }
+}
 /* No glide (`usePrefersReducedMotion`), no fade, still marks: each gesture shows at once, as it is. */
 @media (prefers-reduced-motion: reduce) {
   .brw-cur,
@@ -214,8 +263,14 @@
   .brw-cur__mark.is-caret > svg,
   .brw-cur__mark.is-scroll > svg,
   .brw-cur__mark.is-spin > svg,
-  .brw-cur__mark.is-open > svg {
+  .brw-cur__mark.is-open > svg,
+  .brw-cur__mark.is-shield > svg,
+  .brw-cur-solve,
+  .brw-cur-solve::after {
     animation: none;
+  }
+  .brw-cur-solve::after {
+    display: none;
   }
   .brw-cur-ring {
     animation-duration: 0.01s;

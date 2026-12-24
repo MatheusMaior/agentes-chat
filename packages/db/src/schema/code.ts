@@ -1,3 +1,4 @@
+import type { CodingAppId } from "@agenteschat/providers/coding";
 import {
   foreignKey,
   index,
@@ -185,5 +186,80 @@ export const agentCheckouts = pgTable(
   (t) => [
     primaryKey({ columns: [t.agentId, t.machineId] }),
     foreignKey({ columns: [t.orgId, t.agentId], foreignColumns: [agents.orgId, agents.id] }).onDelete("cascade"),
+  ],
+);
+
+/** Where this agent delegates coding. A grant is always checked separately (ADR 0320). */
+export const codingDestinations = pgTable(
+  "coding_destinations",
+  {
+    orgId: uuid()
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    agentId: uuid().notNull(),
+    provider: text().$type<CodingAppId>().notNull(),
+    /** An authorized workspace MCP connection, computer or coding app pairing. */
+    targetId: uuid().notNull(),
+    projectId: text(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.orgId, t.agentId] }),
+    foreignKey({ columns: [t.orgId, t.agentId], foreignColumns: [agents.orgId, agents.id] }).onDelete("cascade"),
+  ],
+);
+
+/** The remote turn as of the last successful read. Opaque IDs stay on the server. */
+export interface CodingTurn {
+  id: string;
+  cursor?: string;
+  url?: string;
+  state: "working" | "waiting" | "completed" | "failed" | "stopped";
+  /** Only set when the app explicitly reports a native permission prompt. */
+  approvalRequired?: true;
+  text?: string;
+  branch?: string;
+  prUrl?: string;
+  /** Totals on the last known head of this PR. The working tree may contain further edits. */
+  prDetails?: { branch?: string; changes?: { additions: number; deletions: number } };
+  /** A temporary GitHub error while discovering an open pull request. */
+  checkRetry?: boolean;
+}
+
+/** One chat request linked to one session, including follow-up turns and PR monitoring. */
+export const codingTasks = pgTable(
+  "coding_tasks",
+  {
+    id: uuid()
+      .primaryKey()
+      .$defaultFn(() => Bun.randomUUIDv7()),
+    orgId: uuid()
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    agentId: uuid().notNull(),
+    channelId: uuid().notNull(),
+    threadId: uuid(),
+    runId: uuid().notNull(),
+    requestKey: text().notNull(),
+    createdBy: text().references(() => users.id, { onDelete: "set null" }),
+    provider: text().$type<CodingAppId>().notNull(),
+    targetId: uuid().notNull(),
+    projectId: text().notNull(),
+    project: text().notNull(),
+    title: text().notNull(),
+    state: text().$type<CodingTurn["state"] | "starting" | "disconnected">().notNull().default("starting"),
+    session: jsonb().$type<CodingTurn>(),
+    prState: text().$type<"open" | "merged" | "closed">(),
+    ci: text().$type<"pending" | "passed" | "failed">(),
+    /** Each successful change supersedes the previous poll. A lease serializes people and workers across replicas. */
+    revision: integer().notNull().default(0),
+    leaseUntil: timestamp({ withTimezone: true }),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique().on(t.orgId, t.runId, t.requestKey),
+    foreignKey({ columns: [t.orgId, t.agentId], foreignColumns: [agents.orgId, agents.id] }).onDelete("cascade"),
+    foreignKey({ columns: [t.orgId, t.channelId], foreignColumns: [channels.orgId, channels.id] }).onDelete("cascade"),
+    index().on(t.orgId, t.channelId, t.threadId, t.agentId),
   ],
 );

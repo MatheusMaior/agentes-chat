@@ -665,9 +665,16 @@ describe("every account, or one", () => {
     expect(sourceState(pt, "pt-BR", api({ budget: { percent: 104, ends: 130, full: null } }), now)?.level).toBe(
       "limited",
     );
-    // A Gemini account never tells; one in use not read yet waits for its next use; one nobody uses says nothing.
-    const gemini = source({ kind: "antigravity", account: { ...account, kind: "antigravity" } });
-    expect(sourceState(pt, "pt-BR", gemini, now)?.text).toBe(pt("aiAccounts.usage.geminiNotShared"));
+    // A Grok Build account never tells; one in use not read yet waits for its next use (a Gemini one too); one nobody
+    // uses says nothing.
+    const grok = source({ kind: "grok", account: { ...account, kind: "grok" } });
+    expect(sourceState(pt, "pt-BR", grok, now)?.text).toBe("Grok Build não mostra o uso por aqui.");
+    const gemini = source({
+      kind: "antigravity",
+      account: { ...account, kind: "antigravity" },
+      agents: [{ agentId: "ada", name: "Ada" }],
+    });
+    expect(sourceState(pt, "pt-BR", gemini, now)?.text).toBe("O limite aparece depois do próximo uso desta conta.");
     expect(sourceState(pt, "pt-BR", source({ agents: [{ agentId: "ada", name: "Ada" }] }), now)?.text).toBe(
       "O limite aparece depois do próximo uso desta conta.",
     );
@@ -781,8 +788,8 @@ describe("every account, or one", () => {
     // The API, and an account that never tells, keep the state they had.
     const budget = api({ budget: { percent: 20, ends: 62, full: null } });
     expect(limitState(pt, "pt-BR", budget, now)).toEqual(sourceState(pt, "pt-BR", budget, now));
-    const gemini = source({ kind: "antigravity", account: { ...account, kind: "antigravity" } });
-    expect(limitState(pt, "pt-BR", gemini, now)?.text).toBe(pt("aiAccounts.usage.geminiNotShared"));
+    const grok = source({ kind: "grok", account: { ...account, kind: "grok" } });
+    expect(limitState(pt, "pt-BR", grok, now)?.text).toBe("Grok Build não mostra o uso por aqui.");
   });
 
   test("the source the answer speaks of: its account's seat under its first login, or the API", () => {
@@ -808,8 +815,8 @@ describe("every account, or one", () => {
     expect(sourceNote(pt, api({ agents: ada }))).toBeNull();
     expect(sourceNote(pt, source({ agents: ada }))).toBe("O limite aparece depois do próximo uso desta conta.");
     expect(sourceNote(pt, source({}))).toBe(pt("usageViews.unused"));
-    const gemini = source({ kind: "antigravity", account: { ...account, kind: "antigravity" } });
-    expect(sourceNote(pt, gemini)).toBe(pt("aiAccounts.usage.geminiNotShared"));
+    const gemini = source({ kind: "antigravity", account: { ...account, kind: "antigravity" }, agents: ada });
+    expect(sourceNote(pt, gemini)).toBe("O limite aparece depois do próximo uso desta conta.");
     const read = { at: "2026-12-11T14:58:00.000Z", source: "turn" as const, windows: [] };
     expect(sourceNote(pt, source({ usage: read }))).toBeNull();
     expect(sourceNote(pt, source({ account: null, removed: true }))).toBe(

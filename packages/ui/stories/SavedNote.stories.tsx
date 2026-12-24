@@ -12,6 +12,7 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Shown: Story = {};
+export const IconOnly: Story = { args: { iconOnly: true } };
 export const Hidden: Story = { args: { shown: false }, tags: ["renders-nothing"] };
 export const LongLabel: Story = {
   name: "Long label",

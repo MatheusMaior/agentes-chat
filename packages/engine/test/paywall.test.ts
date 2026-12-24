@@ -149,6 +149,11 @@ describe("what isn't a person's message to keep", () => {
     const m = await person();
     const [first] = await f.db.transaction((tx) => createAgentRuns(tx, m, [f.agent.id], "mention"));
     await f.db.delete(schema.outbox).where(eq(schema.outbox.kind, "agent_run.execute"));
+    // Its hand-off is its reply, and ends it: the call starts a run of its own, not this turn.
+    await f.db
+      .update(schema.agentRuns)
+      .set({ status: "done", finishedAt: new Date() })
+      .where(eq(schema.agentRuns.id, first?.id ?? ""));
     const handed = await insertMessage(f.db, {
       orgId: f.org.id,
       channelId: f.general.id,

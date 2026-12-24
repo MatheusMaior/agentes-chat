@@ -319,6 +319,7 @@ test("every routine event says who writes it: a new one takes a side", () => {
     "github.pr_comment": "per event",
     "github.pr_closed": "per event",
     "issue.created": "team",
+    "issue.updated": "team",
     "deploy.succeeded": "team",
     "email.received": "outside",
     "webhook.received": "hook",

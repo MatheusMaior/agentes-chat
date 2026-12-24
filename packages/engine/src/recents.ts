@@ -3,13 +3,15 @@ import { readableChannelIds } from "./channels";
 import { wordsOf } from "./confidential";
 import { type PreviewMeta, previewMediaKind, previewMeta, readableBody } from "./message-preview";
 import { replyExcerpt } from "./messages";
-import { quietNoticeSql } from "./notices";
+import { quietNoticeSql, threadActivitySql } from "./notices";
 import { requirePermission } from "./organizations";
+import { workThreadTitleSql } from "./threads";
 
 const {
   channels,
   channelReads,
   threadReads,
+  agentWorks,
   messages,
   channelMembers,
   users,
@@ -87,13 +89,25 @@ export async function listRecents(
   await requirePermission(db, userId, orgId, "read");
   const since = new Date(Date.now() - RECENTS_DAYS * 86_400_000).toISOString();
   // ponytail: channel_reads and thread_reads have no index by person; add (user_id, last_read_at) if this list slows.
+  // A person can read a work thread just before its only request goes back, even on another device.
+  // Count the visit in the original chat before grouping and suppressing nearby channel reads.
+  // Keep explicit threads and every thread with a discussion. Never rewrite a person's read receipts.
   const visits = rowsOf<Visit>(
     await db.execute(sql`with mine as (
         select channel_id, null::uuid as root_id, last_read_at as at, false as wrote from ${channelReads}
           where org_id = ${orgId}::uuid and user_id = ${userId} and last_read_at > ${since}::timestamptz
         union all
-        select channel_id, root_message_id, last_read_at, false from ${threadReads}
-          where org_id = ${orgId}::uuid and user_id = ${userId} and last_read_at > ${since}::timestamptz
+        select r.channel_id, case when exists (
+            select 1 from ${agentWorks} w
+            where w.org_id = r.org_id and w.channel_id = r.channel_id and w.anchor_message_id = r.root_message_id
+              and w.home_thread_id is null and not w.own_thread and w.how <> 'handed'
+              and not exists (select 1 from ${threads} t where t.org_id = r.org_id and t.channel_id = r.channel_id
+                and t.root_message_id = r.root_message_id)
+              and not exists (select 1 from ${messages} reply where reply.org_id = r.org_id
+                and reply.channel_id = r.channel_id and reply.thread_id = r.root_message_id and reply.deleted_at is null
+                and ${threadActivitySql(sql`reply.meta`)})
+          ) then null else r.root_message_id end, r.last_read_at, false from ${threadReads} r
+          where r.org_id = ${orgId}::uuid and r.user_id = ${userId} and r.last_read_at > ${since}::timestamptz
         union all
         select channel_id, thread_id, max(created_at), true from ${messages}
           where org_id = ${orgId}::uuid and author_user_id = ${userId} and created_at > ${since}::timestamptz
@@ -135,7 +149,7 @@ export async function listRecents(
       where cm.channel_id = any(${idList}::uuid[]) and (cm.user_id is null or cm.user_id <> ${userId})`),
     roots.length === 0
       ? []
-      : db.execute(sql`select r.id, r.body, r.meta, t.title from ${messages} r
+      : db.execute(sql`select r.id, r.body, r.meta, coalesce(t.title, ${workThreadTitleSql(sql`r`)}) as title from ${messages} r
           left join ${threads} t on t.org_id = r.org_id and t.root_message_id = r.id
           where r.org_id = ${orgId}::uuid and r.id = any(${`{${roots.join(",")}}`}::uuid[]) and r.deleted_at is null`),
     db.execute(sql`select conversation_channel_id as channel_id, number, title from ${issues}
@@ -154,7 +168,7 @@ export async function listRecents(
       cross join lateral (select * from (
         (select m.body, m.meta, m.created_at, m.author_type, m.author_user_id, m.author_agent_id from ${messages} m
           where p.root_id is not null and m.org_id = ${orgId}::uuid and m.thread_id = p.root_id
-            and m.deleted_at is null and not ${quietNoticeSql(sql`m.meta`)} and m.meta->>'mediaAfter' is null
+            and m.deleted_at is null and ${threadActivitySql(sql`m.meta`)}
           order by m.created_at desc limit 1)
         union all
         (select m.body, m.meta, m.created_at, m.author_type, m.author_user_id, m.author_agent_id from ${messages} m

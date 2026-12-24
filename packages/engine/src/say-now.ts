@@ -2,12 +2,14 @@ import type { PubSub } from "@agenteschat/adapters";
 import { and, type Database, type Executor, eq, gte, schema, sql } from "@agenteschat/db";
 import { runAuthority } from "./authority";
 import { threadIsConfidential } from "./confidential";
+import { answersQuestion } from "./consultations";
 import { getChannelCached } from "./context";
 import { inAgentOnlyDm } from "./dms";
 import { publishMessageCreated } from "./events";
 import { plainWords } from "./format";
 import { insertMessage, messageView } from "./messages";
 import { missionOfThread } from "./missions";
+import { callAskOf } from "./notices";
 import { runReadOutside } from "./outside";
 import { endsWithSentinel, isSentinelOnly } from "./reply-policy";
 import { personAmong } from "./run-inbox";
@@ -48,7 +50,13 @@ export interface SaidNow {
  * agents' DM, a mission's thread, background work, a routine's run or a confidential thread). Elsewhere the tool
  * refuses with the reason, and the prompt doesn't speak of it.
  */
-export async function sayNowApplies(db: Executor, run: RunRow, confidential?: boolean) {
+export async function sayNowApplies(
+  db: Executor,
+  run: RunRow,
+  confidential?: boolean,
+  /** The meta of the message that started the run, when the caller has it already (no read for it then). */
+  triggerMeta?: Record<string, unknown> | null,
+) {
   if (run.background || run.workId) return false;
   // Known to the run already (`sealedAtClaim`): no read of the thread's row on its way to the model.
   if (confidential ?? (await threadIsConfidential(db, run.orgId, run.threadRootId))) return false;
@@ -68,6 +76,18 @@ export async function sayNowApplies(db: Executor, run: RunRow, confidential?: bo
     if (thread && (await missionOfThread(db, run.orgId, thread))) return false;
     return (await runAuthority(db, run)).kind === "person";
   }
+  // Asked out loud in a call (`call_ask`): the call already heard it take the ask, and hears its answer.
+  const meta =
+    triggerMeta !== undefined
+      ? triggerMeta
+      : (
+          await db
+            .select({ meta: messages.meta })
+            .from(messages)
+            .where(and(eq(messages.orgId, run.orgId), eq(messages.id, run.triggerMessageId)))
+            .limit(1)
+        )[0]?.meta;
+  if (callAskOf(meta)) return false;
   return movableRun(db, run);
 }
 
@@ -288,7 +308,9 @@ export function createSayNowToolSource(deps: { pubsub?: PubSub }): ToolSource {
     name: "say-now",
     async tools(ctx) {
       // The same list in every run but a background one or one between agents: where it doesn't apply, it says why.
-      return ctx.runId && !ctx.background && (listsEveryTool(ctx) || !(await inAgentOnlyDm(ctx))) ? [tool] : [];
+      // A run answering an agent's question never has it, even where every tool is listed.
+      if (!ctx.runId || ctx.background) return [];
+      return (listsEveryTool(ctx) ? !(await answersQuestion(ctx)) : !(await inAgentOnlyDm(ctx))) ? [tool] : [];
     },
   };
 }

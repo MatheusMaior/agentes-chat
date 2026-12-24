@@ -334,8 +334,8 @@ export function AgentSetupCard({ agent, place }: { agent: Agent; place: "dm" | "
     });
 
   const act = (step: AgentSetupStep) => {
-    // Its AI is its "Quem pensa", on the account list ("Adicionar conta" at its foot): in the panel beside the
-    // conversation, else on its page. The one place an AI is added for it, others of the person's waiting or not.
+    // Its AI is its "Quem pensa", on the account list ("Adicionar IA" at its foot): in the panel beside the
+    // conversation, else on its page. Others of the person's may be waiting for one or not.
     if (step === "ai") {
       if (openPanel) openPanel(agent.id, "settings", "brain:switch");
       else

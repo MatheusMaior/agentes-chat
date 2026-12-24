@@ -1,15 +1,24 @@
 import type { TFunction } from "i18next";
-import type {
-  CallParticipantKind,
-  CallRecapCard,
-  CallRecapItem,
-  CallRecapOwner,
-  CallRecapState,
-  CallRecordingCard,
-  CallRecordingFailure,
-  CallTranscriptItem,
+import {
+  type CallMeetingCard,
+  type CallParticipantKind,
+  type CallRecapCard,
+  type CallRecapItem,
+  type CallRecapOwner,
+  type CallRecapState,
+  type CallRecordingCard,
+  type CallRecordingFailure,
+  type CallTranscriptItem,
+  MEETING_INVITE_STATES,
+  MEETING_REASONS,
+  MEETING_STATES,
+  type MeetingInviteAnswer,
+  type MeetingInviteCard,
+  type MeetingInviteState,
+  type MeetingPlatform,
 } from "../calls/types";
 import { toCsv } from "./artifacts";
+import { daysBetween, nextLabel, upcomingAt } from "./format";
 import { taskClock } from "./task-manager";
 import { slugify } from "./text";
 
@@ -17,6 +26,9 @@ import { slugify } from "./text";
  * A call's recap card from its message's `meta.callRecap` (ADR 0297), checked field by field: a card from a newer
  * server with parts this build doesn't know still shows what it can, and a broken one shows none (null).
  */
+
+/** Someone who just joined a call isn't in the workspace's lists for a moment: past this, they stay unknown. */
+export const NAME_WAIT_MS = 8000;
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
@@ -81,6 +93,7 @@ export function callRecapOf(meta: unknown): CallRecapCard | null {
       if (!recordingId || !messageId) return [];
       return [{ recordingId, messageId, artifactId: str(r.artifactId), durationMs: num(r.durationMs) }];
     }),
+    ...(c.outside === true ? { outside: true } : {}),
   };
 }
 
@@ -117,6 +130,168 @@ export function callRecordingOf(meta: unknown): CallRecordingCard | null {
     height: num(c.height),
     reason: RECORDING_FAILURES.find((r) => r === c.reason) ?? null,
   };
+}
+
+/** The services an outside meeting is held on: the name people know each by, and its own mark. */
+export const MEETING_PLATFORMS = {
+  meet: { name: "Google Meet", mark: "/brands/googlemeet.svg" },
+  teams: { name: "Teams", mark: "/brands/microsoftteams.svg" },
+} as const satisfies Record<MeetingPlatform, { name: string; mark: string }>;
+
+/** The option of a company's Teams that keeps AI guests out, as its admin finds it (and in PowerShell). */
+export const TEAMS_BOTS_SETTING = "Manage external bots and their access to meetings (ExternalBotAccessMode)";
+
+/** An outside meeting's card from its message's `meta.callMeeting`, checked like the recap (null when broken). */
+export function callMeetingOf(meta: unknown): CallMeetingCard | null {
+  if (!isObj(meta) || !isObj(meta.callMeeting)) return null;
+  const c = meta.callMeeting;
+  const meetingId = str(c.meetingId);
+  const callId = str(c.callId);
+  const agentId = str(c.agentId);
+  const startedAt = str(c.startedAt);
+  const platform = c.platform === "meet" || c.platform === "teams" ? c.platform : null;
+  const state = MEETING_STATES.find((s) => s === c.state);
+  if (!meetingId || !callId || !agentId || !startedAt || !platform || !state) return null;
+  const { shown } = c;
+  const shownId = isObj(shown) && (shown.kind === "file" || shown.kind === "screen") ? str(shown.id) : null;
+  return {
+    v: 1,
+    meetingId,
+    callId,
+    agentId,
+    byUserId: str(c.byUserId),
+    platform,
+    state,
+    reason: MEETING_REASONS.find((r) => r === c.reason) ?? null,
+    shown: shownId && isObj(shown) ? { kind: shown.kind === "file" ? "file" : "screen", id: shownId } : null,
+    asks: (Array.isArray(c.asks) ? c.asks : []).flatMap((a) => {
+      const id = isObj(a) && str(a.id);
+      const text = isObj(a) && str(a.text);
+      return id && text ? [{ id, text, at: str(a.at) ?? startedAt }] : [];
+    }),
+    startedAt,
+    stateAt: str(c.stateAt) ?? startedAt,
+    joinedAt: str(c.joinedAt),
+    endedAt: str(c.endedAt),
+    againUntil: str(c.againUntil),
+  };
+}
+
+/** What a meeting's card says of it now: where Lodi is, or why Lodi is out of it. */
+export function meetingLine(t: TFunction, card: CallMeetingCard): string {
+  if (card.state !== "ended") return t(`callMeeting.${card.state}`);
+  const platform = MEETING_PLATFORMS[card.platform].name;
+  const reason =
+    card.reason === "left" && !card.joinedAt
+      ? "canceled"
+      : // The words for a company's own rule name Teams' admin, the only service with that rule.
+        card.reason === "bots_blocked" && card.platform !== "teams"
+        ? "refused_by_platform"
+        : (card.reason ?? "other");
+  return t(`callMeeting.ended.${reason}`, { platform });
+}
+
+/** Since when the card's clock runs: the way there, the wait at the door, the meeting; null once it is over. */
+export const meetingClock = (card: CallMeetingCard): string | null =>
+  card.state === "ended" ? null : ((card.state === "in" ? card.joinedAt : null) ?? card.stateAt);
+
+/**
+ * The card's way on from where it is: stop the asking or the meeting, ask again with the link kept (`againUntil`, for
+ * who sent Lodi), copy what a company's admin must change, read the recap (`recap`: there is one), or send a link.
+ */
+export type MeetingWay = "cancel" | "leave" | "again" | "setting" | "recap" | "link";
+export function meetingWay(card: CallMeetingCard, at: { me: string; now: number; recap: boolean }): MeetingWay {
+  if (card.state !== "ended") return card.state === "in" ? "leave" : "cancel";
+  if (card.byUserId === at.me && card.againUntil && Date.parse(card.againUntil) > at.now) return "again";
+  if (card.reason === "bots_blocked" && card.platform === "teams") return "setting";
+  return at.recap ? "recap" : "link";
+}
+
+/** A calendar invitation's card from its message's `meta.meetingInvite`, checked like the recap (null when broken). */
+export function meetingInviteOf(meta: unknown): MeetingInviteCard | null {
+  if (!isObj(meta) || !isObj(meta.meetingInvite)) return null;
+  const c = meta.meetingInvite;
+  const inviteId = str(c.inviteId);
+  const startsAt = str(c.startsAt);
+  const platform = c.platform === "meet" || c.platform === "teams" ? c.platform : null;
+  const state = MEETING_INVITE_STATES.find((s) => s === c.state);
+  if (!inviteId || !startsAt || Number.isNaN(Date.parse(startsAt)) || !platform || !state) return null;
+  const code = isObj(c.error) ? str(c.error.code) : null;
+  return {
+    inviteId,
+    platform,
+    title: str(c.title) ?? "",
+    startsAt,
+    endsAt: str(c.endsAt),
+    repeats: c.repeats === true,
+    role: c.role === "organizer" ? "organizer" : "guest",
+    organizer: str(c.organizer),
+    state,
+    by: c.by === "yes" || c.by === "always" ? c.by : null,
+    soon: c.soon === true,
+    joined: c.joined === true,
+    error: code && isObj(c.error) ? { code, ...(isObj(c.error.params) ? { params: c.error.params } : {}) } : null,
+  };
+}
+
+/** An invitation as it stands at `now`: one still open when its meeting's time ran out is over. */
+export const inviteStateAt = (card: MeetingInviteCard, now: number): MeetingInviteState =>
+  (card.state === "asked" || card.state === "going") && now >= Date.parse(card.endsAt ?? card.startsAt)
+    ? "past"
+    : card.state;
+
+/** How long past its end a meeting's invitation may still change. */
+const INVITE_KEPT_MS = 24 * 3600_000;
+
+/** Whether the server may still change this card, so one whose events were missed is worth reading again. */
+export const inviteMayChange = (card: MeetingInviteCard, now: number): boolean =>
+  ["asked", "going", "no", "skipped"].includes(card.state) &&
+  now < Date.parse(card.endsAt ?? card.startsAt) + INVITE_KEPT_MS;
+
+/** The organizer's yes, or no, to a repeating event covers every date; a guest is asked again for each. */
+export const answerRepeats = (card: MeetingInviteCard): boolean => card.repeats && card.role === "organizer";
+
+/**
+ * What an invitation's card says in `state` (`inviteStateAt`), a key under `meetingInvite`. `named`: the sentence says
+ * which meeting; for any other the card's head does.
+ */
+export function inviteWords(card: MeetingInviteCard, state: MeetingInviteState) {
+  switch (state) {
+    case "asked":
+      return { key: `asked.${card.role}`, named: true } as const;
+    case "going":
+      if (card.soon) return { key: "soon", named: true } as const;
+      if (card.by === "always") return { key: "goingAlways", named: false } as const;
+      return { key: card.by === "yes" && answerRepeats(card) ? "goingRepeats" : "going", named: false } as const;
+    case "no":
+      return { key: answerRepeats(card) ? "declinedRepeats" : "declined", named: false } as const;
+    case "skipped":
+    case "changed":
+      return { key: state, named: false } as const;
+    default:
+      return { key: state, named: true } as const;
+  }
+}
+
+/**
+ * What the person may answer an invitation's card with at `now`, the main one first. A question, and a no, stay open
+ * until the meeting's end; what Lodi was already told to do changes until its start, or until Lodi was sent.
+ */
+export function inviteAnswers(card: MeetingInviteCard, now: number): MeetingInviteAnswer[] {
+  const state = inviteStateAt(card, now);
+  if (state === "asked") return card.role === "organizer" ? ["yes", "no", "always"] : ["yes", "no"];
+  if (state === "no") return now < Date.parse(card.endsAt ?? card.startsAt) ? ["undo"] : [];
+  if (now >= Date.parse(card.startsAt)) return [];
+  if (state === "skipped") return ["undo"];
+  if (state !== "going" || card.joined) return [];
+  if (!card.soon) return ["undo"];
+  return card.by === "always" || (card.by === "yes" && answerRepeats(card)) ? ["skip", "ask_first"] : ["skip"];
+}
+
+/** When an invitation's meeting is, in the reader's words: "today 15:00", "Thu 15:00", past a week "Mon 20 Oct, 15:00". */
+export function inviteTime(t: TFunction, locale: string, startsAt: string, now = new Date()): string {
+  const days = -daysBetween(startsAt, now);
+  return days >= 0 && days < 7 ? upcomingAt(t, locale, startsAt, now) : nextLabel(locale, startsAt);
 }
 
 /** A recording's length as the recap and the phone's card say it: seconds under a minute, else whole minutes. */
@@ -162,12 +337,36 @@ export function parseCallIdentity(identity: string): { kind: CallParticipantKind
   return { kind: m[1] === "a" ? "agent" : "person", id: m[2] };
 }
 
+/** A raised hand going up or down: a row of its own, never run into the words around it. */
+export const isHandMark = (item: Pick<CallTranscriptItem, "mark">) => item.mark === "hand" || item.mark === "hand_down";
+
+/**
+ * The transcript's rows as both apps show them: a hand in the reader's words, and a line someone talked over ending
+ * in a dash where it was cut.
+ */
+export function transcriptShown<T extends Pick<CallTranscriptItem, "text" | "mark">>(
+  items: readonly T[],
+  words: { handUp: string; handDown: string },
+): T[] {
+  return items.map((item) => {
+    if (item.mark === "hand") return { ...item, text: words.handUp };
+    if (item.mark === "hand_down") return { ...item, text: words.handDown };
+    return item.mark === "cut" ? { ...item, text: `${item.text}—` } : item;
+  });
+}
+
 /** The transcript's lines with one speaker's turns run together, in time order. */
 export function transcriptTurns(items: readonly CallTranscriptItem[]): CallTranscriptItem[] {
   const out: CallTranscriptItem[] = [];
   for (const item of [...items].sort((a, b) => a.startMs - b.startMs)) {
     const last = out[out.length - 1];
-    if (last && last.speaker === item.speaker && item.startMs - last.endMs < 2000) {
+    if (
+      last &&
+      !isHandMark(last) &&
+      !isHandMark(item) &&
+      last.speaker === item.speaker &&
+      item.startMs - last.endMs < 2000
+    ) {
       out[out.length - 1] = { ...last, endMs: item.endMs, text: `${last.text} ${item.text}` };
     } else out.push({ ...item });
   }

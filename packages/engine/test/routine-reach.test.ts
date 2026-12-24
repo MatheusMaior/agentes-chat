@@ -15,9 +15,6 @@ import {
   openDm,
   reportHandOffs,
   runRoutineNow,
-  STRETCH,
-  STRETCH_REFUSAL,
-  stretchCardOf,
   updateRoutine,
 } from "../src";
 import { openRoutineRoom } from "../src/routine-room";
@@ -67,9 +64,10 @@ const routineTurn = (req: ModelRequest, calls: { name: string; input: Record<str
   seen(req).includes("tool_result") ? { chunks: [done] } : { chunks: [], toolUses: calls };
 
 const runsOf = (fx: Fixture) => fx.db.select().from(schema.agentRuns).orderBy(asc(schema.agentRuns.createdAt));
+/** Agent lines that would stop the work for a person: an older pause card's code. */
 const cardsOf = async (fx: Fixture) =>
-  (await fx.db.select().from(schema.messages).orderBy(asc(schema.messages.createdAt))).filter((m) =>
-    stretchCardOf(m.meta),
+  (await fx.db.select().from(schema.messages)).filter((m) =>
+    String(m.meta.bodyCode ?? "").startsWith("stretch_paused"),
   );
 
 test("a routine set to act tells another agent: it wakes, and its reply reaches where the routine reports", async () => {
@@ -367,7 +365,7 @@ const pingPong = (req: ModelRequest) => {
   };
 };
 
-test("loops stay held: agents a routine's post set off stop at the limit of work nobody asked for, with one card for its creator", async () => {
+test("agents a routine's post set off go on with no pause card, until the hop backstop ends the chain silently", async () => {
   f = await setup({
     handOff: true,
     chatTools: true,
@@ -379,65 +377,15 @@ test("loops stay held: agents a routine's post set off stop at the limit of work
   for (const agentId of [iris.id, f.agent.id]) await addChannelMember(f.db, f.owner.id, f.org.id, dev.id, { agentId });
   const routine = await channelRoutine(f, { access: "act", prompt: "Cobre a Iris até o PR #42 ficar pronto." });
   await runRoutineNow(routineDeps(f), f.owner.id, f.org.id, routine.id);
-  await drainOutbox(f.db, f.handlers, { maxBatches: 2000 });
+  await drainOutbox(f.db, createJobHandlers({ ...f.jobDeps, maxHops: 15 }), { maxBatches: 2000 });
 
   const [brief] = await briefs(f);
   const runs = await runsOf(f);
-  expect(runs.filter((r) => r.hop >= 2).length).toBe(STRETCH.unattendedRuns);
+  // Past the old limit of 10 for work nobody asked for.
+  expect(runs.filter((r) => r.hop >= 2).length).toBeGreaterThan(10);
+  expect(Math.max(...runs.map((r) => r.hop))).toBe(15);
   expect(runs.every((r) => r.stretchId === brief?.id && r.status === "done")).toBe(true);
-  const [card, ...more] = await cardsOf(f);
-  expect(more).toEqual([]);
-  expect(card?.channelId).toBe(dev.id);
-  expect(card?.meta.actionCard).toMatchObject({
-    reason: "runs",
-    limit: STRETCH.unattendedRuns,
-    forUserId: f.owner.id,
-  });
-  const told = await f.db.select().from(schema.notifications);
-  expect(told.some((n) => n.userId === f.owner.id && n.source.messageId === card?.id)).toBe(true);
-});
-
-test("a routine's tell_agent at the limit is refused, and the card goes where the routine reports", async () => {
-  const results: string[] = [];
-  f = await setup({
-    handOff: true,
-    askAgent: true,
-    reply: (req) => {
-      if (!isRoutine(req)) return { chunks: ["ok"] };
-      if (seen(req).includes("tool_result")) results.push(seen(req));
-      return routineTurn(
-        req,
-        [{ name: "tell_agent", input: { agent: "@iris", message: "O PR #42 já está pronto?" } }],
-        "ok",
-      );
-    },
-  });
-  const iris = await agentIn(f, "Iris", "iris");
-  const routine = await channelRoutine(f, { access: "act", prompt: "Cobre a Iris até o PR #42 ficar pronto." });
-  await fire(f, routine.id, new Date());
-  const [brief] = await briefs(f);
-  if (!brief) throw new Error("the routine didn't fire");
-  // The routine's work already started as many runs as work nobody asked for may.
-  await f.db.insert(schema.agentRuns).values(
-    Array.from({ length: STRETCH.unattendedRuns }, () => ({
-      orgId: f.org.id,
-      agentId: iris.id,
-      channelId: f.general.id,
-      threadRootId: brief.id,
-      triggerMessageId: Bun.randomUUIDv7(),
-      trigger: "mention" as const,
-      hop: 2,
-      stretchId: brief.id,
-      status: "done" as const,
-    })),
-  );
-  await drainOutbox(f.db, f.handlers);
-
-  expect(results[0]?.split(STRETCH_REFUSAL).length).toBe(2);
-  const [card] = await cardsOf(f);
-  expect(card?.channelId).toBe(f.general.id);
-  expect(card?.meta.actionCard).toMatchObject({ limit: STRETCH.unattendedRuns, forUserId: f.owner.id });
-  expect((await runsOf(f)).filter((r) => r.agentId === iris.id && r.status !== "done")).toEqual([]);
+  expect(await cardsOf(f)).toEqual([]);
 });
 
 test("only its creator sets what a routine does: anyone else takes it over first", async () => {

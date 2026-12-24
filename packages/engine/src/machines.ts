@@ -13,6 +13,7 @@ import {
   MIN_RUNNER_PROTOCOL,
   type PubSub,
   REMOTE_PAUSE_PROTOCOL,
+  type ReportedDevice,
   RUNNER_STOPPED_CLOSE,
   type TaskRoomReport,
 } from "@agenteschat/adapters";
@@ -27,18 +28,21 @@ import {
   isNotNull,
   isNull,
   or,
+  type SQL,
   schema,
   sql,
 } from "@agenteschat/db";
 import { appLocale } from "@agenteschat/i18n/locale";
-import { getAgent, workspaceHomeId } from "./agents";
+import { type Agent, getAgent, workspaceHomeId } from "./agents";
 import { agentOwnerIds, listsAgentSql, managesAgent, managesAgentSql, ownsAgent, REACH_COLUMNS } from "./audience";
 import { type AuditEntry, recordAudit } from "./audit";
 import { isComputerBrain, isSandboxedBrain } from "./brains/types";
 import { caches } from "./cache";
 import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { publishOrgEvent } from "./events";
-import { can, requireActiveMembership, requirePermission } from "./organizations";
+import { untilClock } from "./format";
+import { knownModel } from "./machine-names";
+import { can, type Membership, requireActiveMembership, requirePermission } from "./organizations";
 import { maySql } from "./permissions";
 import { isRightHand, RIGHT_HAND } from "./right-hand";
 import {
@@ -157,14 +161,7 @@ export function pausedMessage(name: string, until: string | null, timezone?: str
   const zone = timezone || "UTC";
   let when: string;
   try {
-    const sameDay = at.getTime() - now.getTime() < 20 * 3600_000;
-    when = new Intl.DateTimeFormat("en-GB", {
-      timeZone: zone,
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-      ...(sameDay ? {} : { day: "numeric", month: "short" }),
-    }).format(at);
+    when = untilClock(at, now, zone);
   } catch {
     when = until.slice(11, 16);
   }
@@ -868,6 +865,24 @@ export function egressOnRoute(m: Pick<MachineRow, "egress" | "egressVia">, lende
 }
 
 /**
+ * What each agent keeps on a computer's disk as one person may see it: only the agents shown to them there, and the
+ * right hand's seats added up under its own id, so no seat's (one person's) figure goes out.
+ */
+function diskByAgent(
+  gb: Record<string, number>,
+  shown: ReadonlySet<string>,
+  seats: ReadonlySet<string>,
+  rightHandId: string | undefined,
+): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [id, n] of Object.entries(gb)) {
+    const as = seats.has(id) || id === rightHandId ? rightHandId : shown.has(id) ? id : undefined;
+    if (as) out[as] = Math.round(((out[as] ?? 0) + n) * 10) / 10;
+  }
+  return out;
+}
+
+/**
  * The machines of an org as one person sees them: every member sees them;
  * the workspace path and the access report only admins and the pairer.
  */
@@ -907,8 +922,19 @@ async function machineViews(db: Database, actorId: string, orgId: string, only?:
   const homeRow = rows.find((r) => r.machine.id === home)?.machine;
   const placeId = (await seatPlaceOf(db, orgId, actorId)).machineId;
   const placeRow = rows.find((r) => r.machine.id === placeId)?.machine;
+  // A seat's home is measured under the seat's id (`diskAgents`): the disk counts it as the right hand's.
+  const seatIds = new Set(
+    rows.some(({ machine: m }) => m.load?.diskAgents)
+      ? (
+          await db
+            .select({ id: schema.rightHandSeats.id })
+            .from(schema.rightHandSeats)
+            .where(eq(schema.rightHandSeats.orgId, orgId))
+        ).map((s) => s.id)
+      : [],
+  );
   const [rightHand] =
-    homeRow || placeRow
+    homeRow || placeRow || seatIds.size > 0
       ? await db
           .select({ id: agents.id, name: agents.name, handle: agents.handle, owner: agents.ownerUserId })
           .from(agents)
@@ -944,6 +970,8 @@ async function machineViews(db: Database, actorId: string, orgId: string, only?:
     const online = shownOnline(m, now);
     const viaId = egressViaNow(m.egressVia, now);
     const via = viaId ? rows.find((r) => r.machine.id === viaId) : undefined;
+    // A private agent stays out for whom it is unlisted (`listsAgentTo`), but not on the computer of who paired it.
+    const shown = using.filter((a) => a.machineId === m.id && (a.listed || mine));
     return {
       id: m.id,
       name: m.name,
@@ -986,6 +1014,9 @@ async function machineViews(db: Database, actorId: string, orgId: string, only?:
       hostname: managed ? "" : m.hostname,
       os: managed ? "other" : m.os,
       arch: managed ? "" : m.arch,
+      /** Its model and kind of box, which the apps draw it by; null: unknown, or the workspace's own. */
+      model: managed ? null : knownModel({ hostname: m.hostname, model: m.size?.model }) || null,
+      formFactor: managed ? null : (m.size?.formFactor ?? null),
       /** `system`: each agent works as its own OS user (ADR 0057); `single`: all as the runner's user. */
       mode: m.executors?.mode === "system" ? ("system" as const) : ("single" as const),
       runnerVersion: m.runnerVersion,
@@ -1034,10 +1065,7 @@ async function machineViews(db: Database, actorId: string, orgId: string, only?:
       /** What holds Codex's commands on a Windows computer (`CODEX_UNELEVATED_PROTOCOL`); null elsewhere or unknown. */
       codexSandbox: m.os === "windows" ? (m.executors?.codex?.sandbox ?? null) : null,
       pairedBy: m.pairedByUserId ? { id: m.pairedByUserId, name: pairedByName ?? "" } : null,
-      // A private agent stays out for whom it is unlisted (`listsAgentTo`), but not on the computer of who paired it.
-      agents: using
-        .filter((a) => a.machineId === m.id && (a.listed || mine))
-        .map((a) => ({ id: a.id, name: a.name, handle: a.handle })),
+      agents: shown.map((a) => ({ id: a.id, name: a.name, handle: a.handle })),
       /**
        * The right hand's id where this computer holds its shared seat (ADR 0175) and this person may open it, as they
        * may any agent's computer here; null otherwise.
@@ -1059,6 +1087,9 @@ async function machineViews(db: Database, actorId: string, orgId: string, only?:
               sharedGb: m.load.sharedGb ?? null,
               sizeGb: m.load.diskGb ?? null,
               parts: m.load.diskParts ?? null,
+              agents: m.load.diskAgents
+                ? diskByAgent(m.load.diskAgents, new Set(shown.map((a) => a.id)), seatIds, rightHand?.id)
+                : null,
             }
           : null,
       /** Whether the agent browser can run there (protocol 12, ADR 0040); null when its runner doesn't say. */
@@ -1120,6 +1151,10 @@ export const withTaskLimit = (maxTasks: number, room?: TaskRoomReport) => {
   const limit = sql`jsonb_set(${machines.size}, '{maxTasks}', to_jsonb(${maxTasks}::int))`;
   return room ? sql`jsonb_set(${limit}, '{room}', ${JSON.stringify(room)}::jsonb)` : limit;
 };
+
+/** `size` (the column, or it with a new task limit) with the model and kind of box its runner read after `hello`. */
+export const withDevice = (device: ReportedDevice, size: SQL | typeof machines.size = machines.size) =>
+  sql`${size} || ${JSON.stringify(device)}::jsonb`;
 
 /** `machine.updated` to every member: what changed (no access details: those are for admins and the pairer). */
 
@@ -1627,6 +1662,38 @@ export function setWorkspaceComputers(on: boolean) {
 export const mayBeHome = (m: Pick<MachineRow, "kind">) => !workspaceComputers || m.kind !== "connected";
 
 /**
+ * Why the person can't point the agent at a computer (null: at none), as the error that says so; null: they can. Who
+ * manages the agent may give it any; its owner one they connected, or the workspace's own.
+ */
+export function computerTargetRefusal(
+  agent: Agent,
+  machine: MachineRow | null,
+  actorId: string,
+  membership: Membership,
+): ForbiddenError | null {
+  if (machine && isRightHand(agent))
+    return new ForbiddenError(
+      "Each person picks where their own right hand works, on its page (PUT …/me/right-hand-place), not here.",
+      "agent.right_hand_computer",
+    );
+  if (machine && !mayBeHome(machine))
+    return new ForbiddenError(
+      `${machine.name} can't be an agent's computer here: agents live on the workspace computer and use ${machine.name} when they name it.`,
+      "device.not_home",
+    );
+  if (managesAgent(agent, actorId, membership)) return null;
+  if (!ownsAgent(agent, actorId, membership.roleIds))
+    return new ForbiddenError("Only an admin or the agent's owner can choose its computer", "machine.forbidden");
+  // The workspace's own computers (managed, host) are nobody's: any agent of the workspace may use them.
+  if (machine && machine.kind === "connected" && machine.pairedByUserId !== actorId)
+    return new ForbiddenError(
+      "You can only give your agent a computer you connected yourself. Ask an admin for this one.",
+      "machine.forbidden",
+    );
+  return null;
+}
+
+/**
  * Points an agent at a connected machine, or at none with null. Who manages it (`managesAgent`, ADR 0085 addendum of
  * 2026-11-17) may; so may the agent's owner when they paired that machine or it is the workspace's own (leaving it with
  * none only needs the owner). Never at a brought computer where workspaces have their own (`mayBeHome`).
@@ -1643,33 +1710,10 @@ export async function setAgentComputerTarget(
   const membership = await requirePermission(deps.db, actorId, orgId, "read");
   const agent = await getAgent(deps.db, orgId, agentId);
   if (!agent || agent.archivedAt) throw new NotFoundError("Agent not found");
-  if (machineId && isRightHand(agent)) {
-    throw new ForbiddenError(
-      "Each person picks where their own right hand works, on its page (PUT …/me/right-hand-place), not here.",
-      "agent.right_hand_computer",
-    );
-  }
-  const admin = managesAgent(agent, actorId, membership);
   const machine = machineId ? await getMachine(deps.db, orgId, machineId) : null;
   if (machineId && !machine) throw new NotFoundError("Computer not found", "machine.not_found");
-  if (machine && !mayBeHome(machine)) {
-    throw new ForbiddenError(
-      `${machine.name} can't be an agent's computer here: agents live on the workspace computer and use ${machine.name} when they name it.`,
-      "device.not_home",
-    );
-  }
-  if (!admin) {
-    if (!ownsAgent(agent, actorId, membership.roleIds)) {
-      throw new ForbiddenError("Only an admin or the agent's owner can choose its computer", "machine.forbidden");
-    }
-    // The workspace's own computers (managed, host) are nobody's: any agent of the workspace may use them.
-    if (machine && machine.kind === "connected" && machine.pairedByUserId !== actorId) {
-      throw new ForbiddenError(
-        "You can only give your agent a computer you connected yourself. Ask an admin for this one.",
-        "machine.forbidden",
-      );
-    }
-  }
+  const refused = computerTargetRefusal(agent, machine, actorId, membership);
+  if (refused) throw refused;
   const moved = (machine?.id ?? null) !== agent.machineId;
   // An account is a folder on one computer (ADR 0041): on another computer the agent takes the same person's sign-in
   // of the same plan there, else none, and the move says the plan stayed behind.

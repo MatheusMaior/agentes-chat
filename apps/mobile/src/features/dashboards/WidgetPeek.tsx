@@ -1,4 +1,5 @@
 import { useBuildOnceAi, useRefreshWidget, useRemoveWidget, type Widget, widgetNeedsAi } from "@agenteschat/client";
+import type { WidgetBoardMode } from "@agenteschat/ui/widgets/look";
 import { Link } from "expo-router";
 import { memo, useMemo } from "react";
 import { useTranslation } from "react-i18next";
@@ -9,8 +10,11 @@ import { widgetHref } from "../links/logic";
 import { useFailed } from "../routines/hooks";
 import { useOrgId } from "../shared/hooks";
 import { successHaptic } from "../shared/parts";
+import type { CustomHandlers } from "./CustomView";
+import { useCustomHandlers } from "./custom-actions";
 import { useAgentLook } from "./hooks";
 import { shownWidgetTitle } from "./logic";
+import { widgetEditHref } from "./WidgetEditScreen";
 import { useWidgetSurface, WidgetCard, type WidgetCardData } from "./WidgetView";
 
 /** The long press's preview: the widget drawn big, as tall as this. */
@@ -19,19 +23,24 @@ const PREVIEW_HEIGHT = 360;
 /**
  * A widget's card on a board or the home's strip that opens its screen, with iOS's own gestures (ADR 0135): a tap
  * zooms the card into its screen (iOS 18+); a long press lifts it into the system's preview with the widget drawn
- * big, and for whoever edits the board the system's menu under it (Update now, Organize, Remove, confirmed).
- * Tapping the preview opens the widget. Elsewhere (Android) the card just opens it.
+ * big. Readers can change this card's colors locally. Editors also get the shared actions.
+ * Tapping the preview opens the widget. Elsewhere (Android) the card just opens it. The board mode affects the
+ * trigger only. The preview shows the widget's own look and the strip stays clean (ADR 0324 §3).
  * `board`: the board's route id for Organize (`home` for My Home) and whether it is My Home (Remove's words).
  */
 export const WidgetPeek = memo(function WidgetPeek({
   widget: w,
   canEdit,
   board,
+  boardMode = "clean",
+  onModeChange,
   compact = false,
 }: {
   widget: Widget;
   canEdit: boolean;
   board: { id: string; home: boolean };
+  boardMode?: WidgetBoardMode;
+  onModeChange?: (mode: WidgetBoardMode) => void;
   compact?: boolean;
 }) {
   const { t } = useTranslation();
@@ -62,11 +71,23 @@ export const WidgetPeek = memo(function WidgetPeek({
       needsAi: widgetNeedsAi(w),
       wait: w.wait,
       step: w.step ?? null,
+      look: w.look ?? null,
+      lastRun: w.lastRun ?? null,
     }),
     [w, compact],
   );
+  // A custom widget's buttons and ticks work on the board too (ADR 0324 §5).
+  const custom = useCustomHandlers(w);
   if (Platform.OS !== "ios") {
-    return <WidgetCard widget={data} compact={compact} onPress={() => router.push(href)} />;
+    return (
+      <WidgetCard
+        widget={data}
+        compact={compact}
+        boardMode={boardMode}
+        custom={custom}
+        onPress={() => router.push(href)}
+      />
+    );
   }
   const shown = shownWidgetTitle(w.title, w.kind, (k) => t(k));
   const updateNow = () =>
@@ -100,26 +121,44 @@ export const WidgetPeek = memo(function WidgetPeek({
   return (
     <Link href={href} asChild>
       <Link.Trigger withAppleZoom>
-        <PeekTrigger widget={data} compact={compact} />
+        <PeekTrigger widget={data} compact={compact} boardMode={boardMode} custom={custom} />
       </Link.Trigger>
       <Link.Preview style={{ width: width - 32, height: PREVIEW_HEIGHT }}>
         {/* The card fills the preview; the surface behind it keeps its corners from showing white. */}
         <View style={[styles.preview, surface]}>
-          <WidgetCard big widget={{ ...data, w: 8, h: 4 }} />
+          <WidgetCard big widget={{ ...data, w: 8, h: 4 }} custom={custom} />
         </View>
       </Link.Preview>
-      {/* Only for whoever edits the board: someone who only sees it gets the preview alone. */}
-      {canEdit ? (
+      {canEdit || onModeChange ? (
         <Link.Menu>
-          <Link.MenuAction icon="arrow.clockwise" onPress={updateNow}>
-            {t("widgets.menu.refresh")}
-          </Link.MenuAction>
-          <Link.MenuAction icon="square.grid.2x2" onPress={() => router.push(`/board-organize/${board.id}`)}>
-            {t("widgets.organize.start")}
-          </Link.MenuAction>
-          <Link.MenuAction icon="trash" destructive onPress={confirmRemove}>
-            {board.home ? t("widgets.menu.removeHome") : t("widgets.menu.removeBoard")}
-          </Link.MenuAction>
+          {onModeChange ? (
+            <Link.MenuAction
+              icon="paintpalette"
+              onPress={() => onModeChange(boardMode === "clean" ? "colorful" : "clean")}
+            >
+              {t(boardMode === "clean" ? "widgets.panel.showColor" : "widgets.panel.showClean")}
+            </Link.MenuAction>
+          ) : null}
+          {canEdit ? (
+            <Link.MenuAction icon="pencil" onPress={() => router.push(widgetEditHref(w.id, "title"))}>
+              {t("widgets.panel.edit")}
+            </Link.MenuAction>
+          ) : null}
+          {canEdit ? (
+            <Link.MenuAction icon="arrow.clockwise" onPress={updateNow}>
+              {t("widgets.menu.refresh")}
+            </Link.MenuAction>
+          ) : null}
+          {canEdit ? (
+            <Link.MenuAction icon="square.grid.2x2" onPress={() => router.push(`/board-organize/${board.id}`)}>
+              {t("widgets.organize.start")}
+            </Link.MenuAction>
+          ) : null}
+          {canEdit ? (
+            <Link.MenuAction icon="trash" destructive onPress={confirmRemove}>
+              {board.home ? t("widgets.menu.removeHome") : t("widgets.menu.removeBoard")}
+            </Link.MenuAction>
+          ) : null}
         </Link.Menu>
       ) : null}
     </Link>
@@ -132,10 +171,22 @@ export const WidgetPeek = memo(function WidgetPeek({
  * kept as a real view (`collapsable={false}`, never flattened away) lets the card's own corners show. `onPress`
  * comes from the link (`Link.Trigger` passes it on).
  */
-function PeekTrigger({ widget, compact, onPress }: { widget: WidgetCardData; compact: boolean; onPress?: () => void }) {
+function PeekTrigger({
+  widget,
+  compact,
+  boardMode,
+  custom,
+  onPress,
+}: {
+  widget: WidgetCardData;
+  compact: boolean;
+  boardMode: WidgetBoardMode;
+  custom: CustomHandlers | undefined;
+  onPress?: () => void;
+}) {
   return (
     <View collapsable={false} style={styles.trigger}>
-      <WidgetCard widget={widget} compact={compact} onPress={onPress} />
+      <WidgetCard widget={widget} compact={compact} boardMode={boardMode} custom={custom} onPress={onPress} />
     </View>
   );
 }

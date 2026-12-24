@@ -1,19 +1,17 @@
 name: Model catalog
 
-# The providers' new models (packages/providers/src/catalog.ts): once a day, the models OpenRouter's public list
-# (no key, no paid call) has that the catalog lacks, with their prices and windows (`bun scripts/model-catalog.ts`),
-# as one draft pull request on the branch catalog/new-models, moved forward by new commits (never a force push).
-# Once a person has pushed to it or marked it ready, a run only comments with what it finds. Never merged here: a
-# person checks each row on the provider's own pages, sets its tier and the rest, and merges it. Nothing new: nothing
-# is opened.
+# The providers' new models that packages/providers/src/catalog.ts lacks, from OpenRouter's public list (no key, no paid
+# call), as one issue: "Catalog: new models", its body replaced each week and closed once the catalog has them all. A
+# workspace's own key already lists such models live (`LISTED_PROVIDERS`, priced by estimate); the issue is for a
+# person to give them their exact prices, tier and the rest: `bun scripts/model-catalog.ts` adds the rows locally.
 on:
   schedule:
-    - cron: "37 6 * * *"
+    - cron: "37 6 * * 1"
   workflow_dispatch:
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
+  issues: write
 
 concurrency:
   group: model-catalog
@@ -25,61 +23,14 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # The branch's commits since main are read to tell the bot's from a person's.
-          fetch-depth: 0
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
-      - name: New models
-        id: models
-        run: |
-          bun scripts/model-catalog.ts | tee summary.md
-          if git diff --quiet -- packages/providers/src/catalog.ts; then
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          else
-            bunx biome format --write packages/providers/src/catalog.ts
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Pull request
-        if: steps.models.outputs.changed == 'true'
+      - name: Issue
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          branch="catalog/new-models"
-          bot="41898282+github-actions[bot]@users.noreply.github.com"
-          message="feat(providers): new models from OpenRouter's public list, for review"
-          git config user.name "github-actions[bot]"
-          git config user.email "$bot"
-          git add packages/providers/src/catalog.ts
-          tree="$(git write-tree)"
-          main="$(git rev-parse HEAD)"
-          pr="$(gh pr list --head "$branch" --state open --json number,isDraft --jq '.[0] // empty | "\(.number) \(.isDraft)"')"
-          # Never a force push: the branch only moves forward, by a commit whose parents are its tip and main (so the
-          # pull request's diff stays the new rows alone), and only while nobody but the bot has touched it.
-          if git fetch origin "$branch" 2>/dev/null; then
-            tip="$(git rev-parse FETCH_HEAD)"
-            if git log --format=%ae "$main..$tip" | grep -qvxF "$bot" || [ "${pr#* }" = "false" ]; then
-              if [ -n "$pr" ]; then
-                last="$(gh pr view "${pr% *}" --json body,comments --jq '[.body] + [.comments[] | select(.author.login | startswith("github-actions")) | .body] | last')"
-                [ "$last" = "$(cat summary.md)" ] || gh pr comment "${pr% *}" --body-file summary.md
-              else
-                echo "::warning::$branch has someone else's commits and no open pull request: nothing pushed."
-              fi
-              exit 0
-            fi
-            if [ "$(git rev-parse "$tip^{tree}")" != "$tree" ]; then
-              tip="$(git commit-tree "$tree" -p "$tip" -p "$main" -m "$message")"
-              git push origin "$tip:refs/heads/$branch"
-            fi
-          else
-            tip="$(git commit-tree "$tree" -p "$main" -m "$message")"
-            git push origin "$tip:refs/heads/$branch"
-          fi
-          if [ -n "$pr" ]; then
-            gh pr edit "${pr% *}" --body-file summary.md
-          elif [ -z "$(gh pr list --head "$branch" --state closed --json headRefOid --jq ".[] | select(.headRefOid == \"$tip\") | .headRefOid")" ]; then
-            # A pull request closed on these same rows stays closed until something else is new.
-            gh pr create --draft --base main --head "$branch" --title "Catalog: new models" --body-file summary.md
-          fi
+          bun scripts/model-catalog.ts | tee summary.md
+          if git diff --quiet -- packages/providers/src/catalog.ts; then body=-; else body=summary.md; fi
+          .github/scripts/report-issue.sh "Catalog: new models" "$body"

@@ -3,6 +3,7 @@ import { createCallsApi } from "../calls/api";
 import { createCodeApi } from "../code/api";
 import { createDashboardsApi } from "../dashboards/api";
 import type { ChatPrefs } from "../lib/chat-look";
+import { goesInParts } from "../lib/files";
 import { humanCheckHeaders } from "../lib/human-check";
 import type { OnboardingStepId } from "../lib/onboarding";
 import { type LodiPrefs, lodiPrefsOf } from "../lib/right-hand-prefs";
@@ -23,6 +24,7 @@ import type {
   ViewTask,
 } from "../lib/surface-view";
 import { type UnreadThreads, unreadThreadsOf } from "../lib/unread";
+import { sampleVital } from "../lib/vitals";
 import { createLiveApi } from "../live/api";
 import type { PluginCatalog, PluginInstall } from "../plugins/types";
 import { consultSeeds } from "../realtime/consults";
@@ -339,8 +341,10 @@ import type {
   WorkspaceActionCardView,
   WorkspaceBoot,
   WorkspaceLimits,
+  WorkThreadResult,
   XcodeFixView,
 } from "./types";
+import { createPartUploads, formOptions } from "./upload";
 
 /** Search filters as query parameters (lists comma-separated). */
 const filterQuery = (f: SearchFilterInput | undefined) =>
@@ -403,6 +407,7 @@ const artifactQuery = (f: ArtifactFilters) => ({
 export function createHttpApi(options: TransportOptions = {}): HttpApi {
   const request = createRequester(options);
   const files = createFileRequester(options);
+  const inParts = createPartUploads(request, files);
   // agentes.chat itself, for its public answers (the desktop app's newest build): another origin, no cookie.
   const cloud = createRequester({ baseUrl: CLOUD_SERVER, ...(options.fetch ? { fetch: options.fetch } : {}) });
   /** Prefix for URLs the platform opens itself (file links); "" on the web. */
@@ -582,9 +587,9 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         }),
       cancel: (orgId, handoffId) =>
         request<BrowserHandoff>(`${org(orgId)}/browser/handoffs/${enc(handoffId)}/cancel`, { json: {} }),
-      takeover: (orgId, agentId, runId, screen = "browser", seat) =>
+      takeover: (orgId, agentId, runId, screen = "browser", seat, callId) =>
         request<BrowserHandoff>(`${org(orgId)}/agents/${enc(agentId)}/${screen}/takeover`, {
-          json: { ...(runId ? { runId } : {}), ...(seat ? { seat } : {}) },
+          json: { ...(runId ? { runId } : {}), ...(seat ? { seat } : {}), ...(callId ? { callId } : {}) },
         }),
       open: (orgId, agentId, to) =>
         request<void>(`${org(orgId)}/agents/${enc(agentId)}/browser/open`, { json: pageBody(to) }),
@@ -817,7 +822,7 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
           ...viewSession(session),
         }),
       endpointModels: (session, input) =>
-        request<{ baseURL: string; models: { id: string; label?: string }[]; error?: string }>(
+        request<{ baseURL: string; models: { id: string; label?: string; images?: boolean }[]; error?: string }>(
           "/api/app/view/connect-ai/endpoint-models",
           { json: input, ...viewSession(session) },
         ),
@@ -851,7 +856,8 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
     },
     surfaces: {
       list: () => request<SurfaceLinks>("/api/app/me/surface-links"),
-      mintCode: (orgId) => request<SurfaceLinkCode>(`${org(orgId)}/surface-link/code`, { json: {} }),
+      mintCode: (orgId, surface) =>
+        request<SurfaceLinkCode>(`${org(orgId)}/surface-link/code`, { json: surface ? { surface } : {} }),
       confirm: (linkId, digits) =>
         request<SurfaceLink>(`/api/app/me/surface-links/${enc(linkId)}/confirm`, { json: digits ? { digits } : {} }),
       remove: (linkId) => request<void>(`/api/app/me/surface-links/${enc(linkId)}`, { method: "DELETE" }),
@@ -1172,7 +1178,7 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       addCredential: (orgId, input) =>
         request<Credential & { checks?: EndpointCheck[] }>(`${org(orgId)}/credentials`, { json: input }),
       endpointModels: (orgId, input) =>
-        request<{ baseURL: string; models: { id: string; label?: string }[]; error?: string }>(
+        request<{ baseURL: string; models: { id: string; label?: string; images?: boolean }[]; error?: string }>(
           `${org(orgId)}/credentials/endpoint-models`,
           { json: input },
         ),
@@ -1247,6 +1253,10 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         }),
       continueRun: (orgId, runId) =>
         request<{ runId: string }>(`${org(orgId)}/runs/${enc(runId)}/continue`, { json: {} }),
+      setWorkThread: (orgId, runId, inThread) =>
+        request<WorkThreadResult>(`${org(orgId)}/runs/${enc(runId)}/work-thread`, {
+          json: { inThread },
+        }),
       activeRuns: async (orgId, channelId) => {
         const askedAt = Date.now();
         const res = await nullOn(404, () =>
@@ -1416,7 +1426,9 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         const path = `${org(orgId)}/channels/${enc(channelId)}/messages`;
         const { threadId, before, after, around, limit, onCards } = options;
         const query = { threadId, before, after, around, limit, include: onCards ? "cards" : undefined };
+        const asked = performance.now();
         const { messages, cards } = await request<{ messages: Message[]; cards?: MessageCards }>(path, { query });
+        if (before && !threadId) sampleVital("historyPageMs", performance.now() - asked);
         steerStore.seed(channelId, messages);
         if (cards) onCards?.(cards);
         return messages;
@@ -1579,7 +1591,7 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         }),
     },
     devices: {
-      pairBrowser: (orgId) => request<BrowserPairing>(`${org(orgId)}/devices/browsers`, { json: {} }),
+      pairBrowser: (orgId, input = {}) => request<BrowserPairing>(`${org(orgId)}/devices/browsers`, { json: input }),
       updateBrowser: (orgId, id, input) =>
         request<void>(`${org(orgId)}/devices/browsers/${enc(id)}`, { method: "PATCH", json: input }),
       removeBrowser: (orgId, id) => request<void>(`${org(orgId)}/devices/browsers/${enc(id)}`, { method: "DELETE" }),
@@ -1976,20 +1988,29 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       },
       thumbUrl: (orgId, id, { version, width }) =>
         `${base}${org(orgId)}/artifacts/${enc(id)}/thumb?version=${version}&w=${width}`,
-      upload: (orgId, file, options = {}, upload) => {
+      upload: async (orgId, file, options = {}, upload) => {
+        const sent = goesInParts(file) ? await inParts(org(orgId), file, options, upload) : null;
+        if (sent) return sent;
         const form = new FormData();
         form.append("file", file, file.name);
         if (options.title) form.append("title", options.title);
         if (options.channelId) form.append("channelId", options.channelId);
         if (options.threadId) form.append("threadId", options.threadId);
         if (options.folderId) form.append("folderId", options.folderId);
-        return files.upload<ArtifactDetail>(`${org(orgId)}/artifacts/files`, form, upload);
+        return files.upload<ArtifactDetail>(`${org(orgId)}/artifacts/files`, form, formOptions(file, upload));
       },
-      uploadVersion: (orgId, id, file, options = {}) => {
+      uploadVersion: async (orgId, id, file, options = {}, upload) => {
+        const target = { artifactId: id, ...options };
+        const sent = goesInParts(file) ? await inParts(org(orgId), file, target, upload) : null;
+        if (sent) return sent;
         const form = new FormData();
         form.append("file", file, file.name);
         if (options.note) form.append("note", options.note);
-        return files.upload<ArtifactDetail>(`${org(orgId)}/artifacts/${enc(id)}/files`, form);
+        return files.upload<ArtifactDetail>(
+          `${org(orgId)}/artifacts/${enc(id)}/files`,
+          form,
+          formOptions(file, upload),
+        );
       },
       fileBlob: (orgId, id, version) =>
         files.blob(`${org(orgId)}/artifacts/${enc(id)}/file${version ? `?version=${version}` : ""}`),

@@ -494,8 +494,8 @@ export const BAR_TAP_MS = 600;
 
 /**
  * The page's tap was the bars' own (`BAR_TAP_MS`). Both times come from a clock that only runs forward
- * (`performance.now()`): the wall clock can stand still or jump (the picture builds fix it), and then a touch on the
- * bars kept every later tap.
+ * (`performance.now()`): the wall clock can stand still or jump, and then a touch on the bars kept every later
+ * tap.
  */
 export const barsTookTap = (now: number, barsTouchedAt: number | null) =>
   barsTouchedAt !== null && now - barsTouchedAt <= BAR_TAP_MS;

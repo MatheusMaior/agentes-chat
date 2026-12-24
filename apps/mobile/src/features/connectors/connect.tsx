@@ -1,6 +1,7 @@
 import {
   type Agent,
   APP_OAUTH_RETURN,
+  type CodingProvider,
   type Connection,
   type ConnectOutcome,
   type ConnectorDef,
@@ -87,9 +88,13 @@ export const openWhoPick = (id: string, fresh = false) =>
   router.push(connectorsHref("/who-pick", { id, fresh: fresh ? "1" : undefined }) as never);
 
 /** "Conectar pelo endereço": `url`, an address already typed (the search's, a card's). */
-export const openAddress = (opts: { url?: string | undefined; personal?: boolean } = {}) =>
+export const openAddress = (opts: { url?: string | undefined; personal?: boolean; codingApp?: CodingProvider } = {}) =>
   router.push(
-    connectorsHref("/address", { url: opts.url || undefined, personal: opts.personal ? "1" : undefined }) as never,
+    connectorsHref("/address", {
+      url: opts.url || undefined,
+      personal: opts.personal ? "1" : undefined,
+      codingApp: opts.codingApp,
+    }) as never,
   );
 
 /** What a server answered when it needs a key: why (`not_approved`: only apps it approved), in its own words. */

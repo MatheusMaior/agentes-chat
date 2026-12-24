@@ -135,7 +135,7 @@ describe("a workspace's limits in words (ADR 0079)", () => {
     }
   });
 
-  test("no payer and no support chat here: ask the agentes.chat team, never chat with us", () => {
+  test("no payer and no support chat here: ask the agentes.chat team, never Contact us", () => {
     expect(membersFullWho(t, noPayer, true, null, false)).toBe("limits.members.fullPhoneTeam");
     expect(approveWaitsText(t, noPayer, true, null, false)).toBe("limits.members.approvePhoneTeam");
   });

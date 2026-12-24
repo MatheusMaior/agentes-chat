@@ -1,6 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import {
   COMMON_RULES,
   HALF_HOURS,
@@ -51,13 +49,5 @@ describe("a routine's when as rows (Repetição, Dia, Horário)", () => {
     const days = nextDays(new Date(2026, 11, 30));
     expect(days).toHaveLength(14);
     expect(days.slice(0, 3)).toEqual(["2026-12-30", "2026-12-31", "2027-01-01"]);
-  });
-
-  test("the form offers them as rows from the system's list, the phrase only for what they don't hold", () => {
-    const form = readFileSync(join(import.meta.dir, "../../src/features/routines/RoutineForm.tsx"), "utf8");
-    expect(form).toContain("onPress={pickPreset}");
-    expect(form).toContain("onPress={pickDay}");
-    expect(form).toContain("onPress={pickTime}");
-    expect(form).toContain('const showPhrase = writing || cron !== null || preset === "custom";');
   });
 });

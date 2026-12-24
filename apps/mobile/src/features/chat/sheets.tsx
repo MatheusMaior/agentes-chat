@@ -14,6 +14,7 @@ import {
   resolvedOf,
   type ThreadInfo,
   useApi,
+  useChannelThreads,
   useCloseMission,
   useFollowThread,
   useMissionControl,
@@ -60,6 +61,8 @@ import type { MenuSymbol } from "@/ui/SystemMenu";
 import { sectorHref } from "../channel-sectors/logic";
 import { useMovesChannel } from "../channel-sectors/menus";
 import { askThreadWork } from "../chats/thread-work";
+import { CodingDetails } from "../coding/CodingDetails";
+import type { CodingRoot } from "../coding/logic";
 import { setPinDraft } from "../dashboards/logic";
 import { chatHref } from "../links/logic";
 import { messageTalkFile } from "../live-files/talk/hooks";
@@ -71,7 +74,8 @@ import { SheetTitle } from "../shared/PromptForm";
 import { type ActionItem, ActionList, copyText, successHaptic, Tile, tapHaptic } from "../shared/parts";
 import { useSheet } from "../shared/SheetHost";
 import { useWallpaperName } from "./ChatWallpaper";
-import { reactionName, reactionPills } from "./logic";
+import { reactionName, reactionPills, threadMenuSubtitle } from "./logic";
+import { OpenThreadsSheet } from "./OpenThreadsSheet";
 import { wallpaperHrefs } from "./wallpaper-logic";
 
 // ── Long press on a message ──────────────────────────────────────────────────
@@ -465,6 +469,8 @@ export const optionMenuItem = (row: OptionRow, section: string): HeaderMenuItem 
 /** What a thread's or a mission's options are about (`ThreadOptions`, `useThreadOptionRows`). */
 export interface ThreadOptionsOf {
   thread: ThreadInfo;
+  coding?: CodingRoot | null | undefined;
+  readOnly?: boolean | undefined;
   mission: Mission | null;
   /** "Turn into a mission" (a plain thread). */
   onMission?: (() => void) | undefined;
@@ -491,7 +497,7 @@ export function useThreadOptionRows(of: ThreadOptionsOf | null): [OptionRow[], O
   const control = useMissionControl(orgId);
   const close = useCloseMission(orgId);
   if (!of) return [[], []];
-  const { mission, onMission, onPins } = of;
+  const { mission, onMission, onPins, coding } = of;
   // Its state and work as they are now: closed or stopped elsewhere (the Threads list, the task manager) shows here.
   const thread = live.data ?? of.thread;
   const following = Boolean(thread.following);
@@ -533,9 +539,11 @@ export function useThreadOptionRows(of: ThreadOptionsOf | null): [OptionRow[], O
   const act = (action: "close" | "reopen" | "archive") =>
     action === "reopen"
       ? run(action)
-      : askThreadWork(t, [thread], action, (stop) =>
-          stop ? void stopThreadWork(api, orgId, [thread]).then(() => run(action)) : run(action),
-        );
+      : askThreadWork(t, [thread], action, async (stop) => {
+          if (stop && !(await stopThreadWork(api, orgId, [thread])))
+            return toast({ title: t("agentComputer.kept.stopFailed"), icon: "x" });
+          run(action);
+        });
   const open =
     mission &&
     (mission.status === "active" ||
@@ -544,6 +552,25 @@ export function useThreadOptionRows(of: ThreadOptionsOf | null): [OptionRow[], O
       mission.status === "awaiting_close");
   return [
     [
+      ...(coding
+        ? [
+            {
+              key: "coding",
+              icon: "code" as const,
+              sf: "terminal" as const,
+              label: t("coding.details"),
+              onPress: () =>
+                sheet.push(
+                  <CodingDetails
+                    id={coding.id}
+                    threadId={coding.threadId}
+                    agent={dir.agentById.get(coding.agentId)?.name}
+                    readOnly={!!of.readOnly || thread.state === "archived"}
+                  />,
+                ),
+            },
+          ]
+        : []),
       {
         key: "follow",
         icon: "bell",
@@ -692,16 +719,13 @@ export function ThreadOptions(of: ThreadOptionsOf) {
   const [first, second] = useThreadOptionRows(of);
   // A thread on a GIF or a sticker has no words of its own to title it (ADR 0091).
   const title = thread.title?.trim() || previewOf(thread.rootText) || t("mobile.chat.thread");
+  const subtitle = threadMenuSubtitle(t, thread, Boolean(mission));
   return (
     <>
       <SheetTitle
         leading={<Tile icon={mission ? "target" : "reply"} />}
         title={title}
-        subtitle={
-          mission
-            ? t("mobile.thread.missionIn", { channel: thread.channelName })
-            : t("mobile.thread.threadIn", { channel: thread.channelName })
-        }
+        {...(subtitle ? { subtitle } : {})}
       />
       <ActionList items={first.map(sheetItem)} />
       <ActionList items={second.map(sheetItem)} />
@@ -737,6 +761,10 @@ export function useChannelOptionRows(of: ChannelOptionsOf | null): OptionRow[] {
   const channelId = of?.channelId ?? "";
   // A channel's: who is in it, its section, whether agents reply in threads.
   const channelRows = Boolean(of?.onMembers);
+  // The timeline already reads this page. Opening the menu alone never fetches coding sessions.
+  const threads = useChannelThreads(orgId, channelId, "all", false);
+  const openCount = threads.isSuccess ? threads.data.threads.filter((row) => row.state === "open").length : 0;
+  const more = threads.isSuccess && !!threads.data.nextCursor;
   const pins = usePins(orgId, channelId, of !== null);
   const count = pins.data?.length ?? 0;
   // Who may change the channel (its "reply in threads").
@@ -792,6 +820,20 @@ export function useChannelOptionRows(of: ChannelOptionsOf | null): OptionRow[] {
             sf: "person.2" as const,
             label: t("shell.members"),
             onPress: onMembers,
+          },
+        ]
+      : []),
+    ...((agentId || onMembers) && (openCount || more)
+      ? [
+          {
+            key: "openThreads",
+            icon: "reply" as const,
+            sf: "text.bubble" as const,
+            label: t("coding.openThreads"),
+            ...(!more
+              ? { sub: formatInt(i18n.language, openCount), trailing: <Count value={openCount} max={99} /> }
+              : {}),
+            onPress: () => sheet.push(<OpenThreadsSheet channelId={channelId} />),
           },
         ]
       : []),

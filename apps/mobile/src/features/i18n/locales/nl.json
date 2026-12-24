@@ -180,15 +180,6 @@
     "onlyOwnerRole": "Alleen wie de rol {{role}} heeft of een beheerder kan beslissen.",
     "onlyAdmins": "Alleen een beheerder kan beslissen.",
     "notFound": "Dit verzoek bestaat niet meer of je kunt het niet zien.",
-    "trait": {
-      "production": "Voor iedereen, in productie",
-      "irreversible": "Kan niet ongedaan worden",
-      "reversible": "Kan ongedaan worden",
-      "external": "Gaat buiten het bedrijf",
-      "externalPersonal": "Gaat buiten je werkruimte",
-      "unsent": "Er wordt niets verstuurd",
-      "deletable": "Kan worden verwijderd"
-    },
     "status": {
       "approved": "Al goedgekeurd.",
       "refused": "Al geweigerd.",
@@ -402,8 +393,6 @@
     "stopped": {
       "by": "{{name}} stopte hier",
       "plain": "Hier gestopt",
-      "limit": "Stappenlimiet bereikt",
-      "stuck": "Gestopt omdat hij vastliep",
       "continue": "Doorgaan",
       "failed": "Doorgaan lukte niet. Probeer het opnieuw."
     },
@@ -1002,6 +991,8 @@
       "plan_serves_other": "Je {{plan}} bedient nu de hele workspace",
       "plan_model_dropped_one": "{{model}} is uit {{plan}} gehaald. {{names}} gebruikt voorlopig {{runs}}",
       "plan_model_dropped_other": "{{model}} is uit {{plan}} gehaald. {{names}} gebruikt voorlopig {{runs}}",
+      "audience_narrowed_one": "Alleen jij kunt nu met {{names}} praten: het abonnement van iemand anders is weg",
+      "audience_narrowed_other": "Alleen jij kunt nu met {{names}} praten: het abonnement van iemand anders is weg",
       "computer_disk_full_one": "De schijf van een computer is bijna vol",
       "computer_disk_full_other": "Schijven van computers zijn bijna vol",
       "computer_no_chrome_one": "Een computer heeft Google Chrome nodig. Download het op google.com/chrome",
@@ -1104,9 +1095,11 @@
       "apps": "AI-apps, MCP",
       "computers": "apparaten, machines, computer, telefoon",
       "storage": "bestanden, S3, opslag",
+      "captcha": "captcha, verificatie, browser, HTTPS, tegoed",
       "import": "exporteren, importeren, migreren",
       "audit": "logboek, geschiedenis",
-      "captcha": "captcha, verificatie, browser, HTTPS, tegoed"
+      "contact": "help, ondersteuning, contact, vraag, chat",
+      "feedback": "bug, probleem, idee, suggestie, melden"
     }
   },
   "homeLayout": {
@@ -1175,6 +1168,9 @@
     "edit": "Bewerken",
     "status": "Status",
     "workspace": "Werkruimte",
+    "help": "Help",
+    "helpCenter": "Helpcentrum",
+    "whatsNew": "Wat is er nieuw",
     "workspaceMore_one": "Nog {{count}}",
     "workspaceMore_other": "Nog {{count}}",
     "workspaceMoreElsewhere_one": "Nog {{count}}, op een andere server",
@@ -2307,7 +2303,6 @@
     "dontRunTitle": "Dit verzoek niet uitvoeren?",
     "dontRunText": "Het wordt geannuleerd en loopt niet wanneer de limiet terug is.",
     "change": "Wijzigen",
-    "how": "Hoe koppelen",
     "whose": "Van wie is de sleutel",
     "meanwhile": "Ondertussen kunnen agents denken met een API-sleutel.",
     "failed": "Deze sleutel kon niet worden opgeslagen. Controleer of hij klopt en probeer het opnieuw.",
@@ -2322,13 +2317,7 @@
     "audience": "Wie hij helpt",
     "audience_female": "Wie zij helpt",
     "another": "Een andere AI",
-    "question": "Hoe gaat {{name}} denken?",
-    "questionAny": "Hoe gaan de agents denken?",
-    "planRow": "Mijn AI-abonnement",
-    "planRowSub": "Logt in op de computer van de agent, zonder sleutel",
-    "keyRow": "Een sleutel",
-    "keyRowSub": "Je betaalt per gebruik, rechtstreeks aan de aanbieder",
-    "stepOf": "{{step}} van {{total}}",
+    "whoUses": "Wie gebruikt deze AI?",
     "useOn": "Gebruiken voor {{name}}",
     "useOn_female": "Gebruiken voor {{name}}"
   },
@@ -2374,7 +2363,7 @@
       "toolsHowOwner": "Tik op een tool om hem aan of uit te zetten.",
       "agents": "Agents",
       "seeScreen": "Scherm bekijken",
-      "specs": "{{cpus}} cpu's · {{memoryGb}} GB · {{diskGb}} GB schijf",
+      "specs": "{{cpus}} cpu's · {{memoryGb}} GB · {{storage}} opslag",
       "folders": "Mappen",
       "toolsOn_one": "{{count}} aan",
       "toolsOn_other": "{{count}} aan",
@@ -2400,7 +2389,7 @@
       "browserOnly": "Alleen {{sites}}",
       "browserHelping": "Een persoon heeft de controle",
       "version": "Versie",
-      "disk": "Schijf"
+      "disk": "Opslag"
     },
     "import": {
       "preparing": "Het bestand voorbereiden…",
@@ -2828,7 +2817,10 @@
       "share1": "Team",
       "share2": "Persoonlijk",
       "share3": "Bedrijf",
-      "share4": "Gratis"
+      "share4": "Gratis",
+      "customUnit": "dagen",
+      "customCaption": "Record: {record} dagen",
+      "customButton": "Resetten"
     },
     "formatAuto": "{{name}} kiest de beste",
     "newWidget": {
@@ -3229,8 +3221,6 @@
     }
   },
   "aiHub": {
-    "accounts": "Accounts",
-    "accountsHint": "Elk abonnement en elke API-sleutel van deze workspace, wie hem ook verbond. Tik op een account voor de limieten en wie het mag gebruiken.",
     "order": "Gebruiksvolgorde",
     "orderSub": "Bij een limiet gaan de agents verder met het volgende account.",
     "skipped": "overgeslagen",
@@ -3289,7 +3279,9 @@
     "on": "Aan",
     "codeText": "Stuur het bericht dat daar opent en kom dan hier terug.",
     "openFailed": "{{surface}} kon niet openen op deze telefoon. Stuur de code hieronder er zelf heen.",
-    "orType": "Of stuur deze code daar"
+    "orType": "Of stuur deze code daar",
+    "appCodeText": "Log in met {{surface}} op de pagina die opent en kom dan hier terug.",
+    "appOpenFailed": "De pagina kon niet openen op deze telefoon. Probeer het opnieuw of koppel via een computer."
   },
   "arrival": {
     "ai": {
@@ -3350,6 +3342,10 @@
     "returnToCallIn": "Terug naar het gesprek in {{place}}",
     "liveHere_one": "Hier loopt een gesprek met {{count}} persoon",
     "liveHere_other": "Hier loopt een gesprek met {{count}} personen",
+    "liveIn_one": "Er loopt een gesprek met {{count}} persoon",
+    "liveIn_other": "Er loopt een gesprek met {{count}} personen",
+    "inElsewhere": "Je zit op een ander apparaat in dit gesprek",
+    "inElsewhereHome": "Je zit op een ander apparaat in een gesprek",
     "minimize": "Gesprek verkleinen",
     "openChat": "Chat openen",
     "mute": "Dempen",
@@ -3376,6 +3372,7 @@
     "connecting": "Verbinden",
     "reconnecting": "Opnieuw verbinden",
     "micBlocked": "Je microfoon is geblokkeerd, dus niemand hoort je. Sta hem toe in Instellingen.",
+    "micTroubleBody": "Controleer of niets hem bedekt en of hij niet op de headset is gedempt, en probeer het opnieuw.",
     "openSettings": "Instellingen openen",
     "cameraBlocked": "Je camera is geblokkeerd. Sta hem toe in Instellingen om hem aan te zetten.",
     "stillHereTitle": "Ben je er nog?",
@@ -3405,6 +3402,7 @@
     "channelDescription": "Iemand belt je",
     "recap": {
       "title": "Samenvatting van het gesprek",
+      "outside": "Externe vergadering",
       "meta_one": "{{count}} minuut · {{people}} in het gesprek",
       "meta_other": "{{count}} minuten · {{people}} in het gesprek",
       "minutes_one": "{{count}} minuut",
@@ -3460,6 +3458,46 @@
         "upload": "De video kon niet in de Drive worden bewaard.",
         "disk": "De opnameserver had geen ruimte meer, dus dit gesprek heeft geen video.",
         "storage": "De bestandsopslag van de workspace heeft de video geweigerd. Een admin kan dit controleren in Instellingen › Opslag."
+      }
+    },
+    "meeting": {
+      "starting": "Lodi is onderweg",
+      "waiting": "Lodi vraagt om mee te doen. De host moet Lodi binnenlaten.",
+      "admit": {
+        "meet": "Open in Meet de deelnemerslijst. Tik bij de mogelijke risico's op ⋮ naast Lodi AI en laat Lodi binnen.",
+        "teams": "Open in Teams de deelnemerslijst en laat Lodi AI binnen. Kijk ook bij de mogelijke bedreigingen."
+      },
+      "in": "Lodi is in de vergadering",
+      "sees": {
+        "file": "De vergadering ziet ‘{{title}}’",
+        "someFile": "De vergadering ziet een bestand",
+        "screen": "De vergadering ziet het scherm van {{name}}",
+        "someScreen": "De vergadering ziet het scherm van een agent"
+      },
+      "stopShowing": "Stoppen met tonen",
+      "again": "Opnieuw vragen",
+      "otherLink": "Een andere link sturen",
+      "sameLink": "De link opnieuw sturen",
+      "copySetting": "Naam van de instelling kopiëren",
+      "otherWorks": "Een link van {{place}} werkt.",
+      "ended": {
+        "not_admitted": "Niemand heeft Lodi binnengelaten",
+        "refused_by_host": "De host heeft geweigerd",
+        "refused_by_platform": "{{place}} heeft Lodi geweigerd voordat de host iets zag",
+        "sign_in_needed": "Deze vergadering laat alleen mensen binnen die zijn ingelogd, dus Lodi kan niet meedoen",
+        "check_needed": "Deze vergadering vroeg om een controle die alleen een mens kan doen, dus Lodi is weggegaan",
+        "bots_blocked": "Dit bedrijf laat geen AI-gasten toe. De Teams-beheerder daar kan dat wijzigen.",
+        "removed": "Lodi is uit de vergadering verwijderd",
+        "meeting_ended": "De vergadering is afgelopen",
+        "asked_to_leave": "Lodi is gevraagd om weg te gaan",
+        "alone": "Iedereen is weg, dus Lodi ook",
+        "quiet": "Er is 15 minuten niet gesproken, dus Lodi is weggegaan",
+        "time_limit": "Lodi is na 3 uur weggegaan",
+        "lost": "Lodi is de verbinding kwijt",
+        "page_changed": "Lodi kwam niet binnen in {{place}}. We zijn ermee bezig.",
+        "left": "Lodi heeft de vergadering verlaten",
+        "canceled": "Lodi vraagt niet meer om mee te doen",
+        "other": "Lodi is niet meer in de vergadering"
       }
     },
     "voice": {

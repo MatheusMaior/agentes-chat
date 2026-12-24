@@ -9,6 +9,10 @@ import { Keyboard, type StyleProp, View, type ViewStyle } from "react-native";
  * `keepKeyboard`: the keyboard stays up. The screens before the app ask one thing after another on the same keyboard;
  * closing it while a step's request ran and reopening it on the next field made the whole screen jump twice.
  * `readable`: a lock that lasts (a workspace being deleted), so screen readers still read what it holds.
+ *
+ * It stays a view of its own, on and off (`collapsable`): React Native drops a box that only lays out, so a lock that
+ * opened took everything it holds out of the screen and put it in again. A screen that saves and then closes did that
+ * as it left, and Android crashed on it ("The specified child already has a parent").
  */
 export function Locked({
   when,
@@ -28,6 +32,7 @@ export function Locked({
   }, [when, keepKeyboard]);
   return (
     <View
+      collapsable={false}
       pointerEvents={when ? "none" : "auto"}
       aria-hidden={when && !readable}
       style={[style, when ? { opacity: 0.6 } : null]}

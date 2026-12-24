@@ -7,9 +7,9 @@
 .sidebar {
   --presence-ring: var(--side);
 }
-/* The account card at the sidebar's foot is raised; the rail leaves you on the sidebar's paper. */
-.sidebar:not([data-rail="true"]) .sidebar__me {
-  --presence-ring: var(--raised);
+/* Your face's tile at the tool column's foot, on its plate while hovered or open. */
+.sidebar__me-tile:is(:hover, [data-state="open"]) {
+  --presence-ring: var(--side-hover);
 }
 /* A hovered row's plate, so the ring never shows as a dark arc around the badge on it in dark. */
 .sidebar__item:hover,
@@ -71,13 +71,6 @@
   white-space: nowrap;
 }
 
-/* The account row: your line under your name. The lines end at its baseline (out of its 16px line), as the name's
-   `.ac-captop` starts them at its capitals. */
-.sidebar__user-line {
-  font-size: 12px;
-  line-height: 16px;
-  margin-bottom: calc(var(--cap-top) - 2 * var(--cap-mid) - 8px);
-}
 /* A sidebar row: someone offline is quieter. */
 .sidebar__item[data-presence="offline"] .sidebar__item-label {
   color: var(--muted);

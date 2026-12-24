@@ -5,8 +5,7 @@ import { useTranslation } from "react-i18next";
 import { StyleSheet } from "react-native";
 import { useOrg } from "@/providers/org";
 import { InfoHint, Notice, Text } from "@/ui";
-import { BRAIN_LIST, opensAgentBrain } from "../ai/brain-flow";
-import { openAgentBrain, openConnectAi } from "../ai/NoAiCard";
+import { openConnectAi } from "../ai/NoAiCard";
 import { useDirectory, useMeId, useOwnerRoles } from "../shared/hooks";
 import { ownerNameIn } from "../shared/owner";
 import type { NoAiBannerView } from "./no-ai-banner";
@@ -14,10 +13,9 @@ import type { NoAiBannerView } from "./no-ai-banner";
 /**
  * Above the box, as on the web (ADR 0061): an agent's DM whose agent has no AI says so, and a conversation
  * with agents in a workspace with no AI at all says the agents don't have one yet, each with "Connect"
- * (./no-ai-banner.ts decides which, and when the agent's no-AI card right above says it already): the DM's agent's
- * own "Thinks with" for who may change its AI, else Connect an AI. Who may do neither reads who can behind the ⓘ
- * (`noAiLockedLine`), never a notice with no way out. On iOS 26's glass the notice stands on the box's ground with no
- * plate of its own (`Notice`).
+ * (./no-ai-banner.ts decides which, and when the agent's no-AI card right above says it already), for that agent or for
+ * the team. Who may not reads who can behind the ⓘ (`noAiLockedLine`), never a notice with no way out. Above the glass
+ * field, `DockNotices` backs the notice.
  */
 export function NoAiBanner({ banner }: { banner: NoAiBannerView }) {
   const { t } = useTranslation();
@@ -29,12 +27,7 @@ export function NoAiBanner({ banner }: { banner: NoAiBannerView }) {
   const agent = banner.kind === "agent" ? dir.agentById.get(banner.agentId) : undefined;
   const name = banner.kind === "agent" ? (agent?.name ?? t("channel.unknownAgent")) : "";
   const action = banner.kind === "agent" ? t("noAi.action") : t("noAi.banner.orgAction");
-  // The DM's agent, for who may change its AI: its own "Thinks with", its accounts and "Add account" (the web's
-  // "Who thinks"). Anyone else, and the whole workspace without an AI, Connect.
-  const connect = () =>
-    banner.kind === "agent" && opensAgentBrain(agent, meId, dir.memberById)
-      ? openAgentBrain(banner.agentId, BRAIN_LIST)
-      : openConnectAi(banner.agentId ? { agentId: banner.agentId } : {});
+  const connect = () => openConnectAi(banner.agentId ? { agentId: banner.agentId } : {});
   const acts = banner.kind === "org" || mayConnectAi(agent, meId, org);
   const line =
     banner.kind === "agent" ? (

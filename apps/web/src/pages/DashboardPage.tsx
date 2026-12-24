@@ -31,7 +31,7 @@ import { useTranslation } from "react-i18next";
 import { useDefaultDashboardAction } from "@/components/dashboards/DefaultDashboard";
 import { NewWidgetDialog } from "@/components/dashboards/NewWidgetDialog";
 import { ProposalBanner } from "@/components/dashboards/ProposalBanner";
-import { BoardInfo } from "@/components/dashboards/parts";
+import { useBoardInfo } from "@/components/dashboards/parts";
 import { ShareDashboardDialog } from "@/components/dashboards/ShareDialog";
 import { ErrorState, LoadingCards } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
@@ -128,6 +128,7 @@ function Board({
   const update = useUpdateDashboard(org.id);
   const toast = useToast();
   const count = board.widgets.length;
+  const info = useBoardInfo(board, count);
   const empty = count === 0;
   // The empty state's agent: who made the board when an agent did, else the first one.
   const artAgent = dir.anyAgent(board.owner?.kind === "agent" ? board.owner.id : (dir.agents[0]?.id ?? ""));
@@ -154,7 +155,7 @@ function Board({
         <BackCrumb />
         <PageHeader
           title={title}
-          count={<BoardInfo board={board} widgets={count} />}
+          hint={info}
           {...(board.about ? { meta: board.about } : {})}
           actions={
             <>
@@ -229,10 +230,15 @@ function Board({
           board={board}
           arranging={arranging}
           onOpen={(id) => onWidget(id)}
-          onChangeSchedule={(id) => onWidget(id)}
+          openId={widgetId}
         />
       )}
-      <WidgetPanel orgId={org.id} widgetId={widgetId} onClose={() => onWidget(null)} />
+      <WidgetPanel
+        orgId={org.id}
+        widgetId={widgetId}
+        onClose={() => onWidget(null)}
+        onArrange={board.canEdit && board.widgets.some((w) => w.id === widgetId) ? () => setArranging(true) : undefined}
+      />
       <NewWidgetDialog
         orgId={org.id}
         open={adding}

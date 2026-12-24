@@ -51,8 +51,13 @@ export function showsPicture(canvas: HTMLCanvasElement) {
 /** The class of a picture held over an element's canvas while what draws it is replaced (`holdPicture`). */
 const STILL = "dsk-still";
 
-/** The canvas drawn in `el`, under any picture held over it. */
-export const liveCanvas = (el: ParentNode) => el.querySelector<HTMLCanvasElement>(`canvas:not(.${STILL})`);
+/**
+ * The canvas drawn in `el`, under any picture held over it. Never one of a pointer over the screen: its tag draws a face,
+ * and it comes first once the screen opened again behind it.
+ */
+export const liveCanvas = (el: ParentNode) =>
+  [...el.querySelectorAll<HTMLCanvasElement>(`canvas:not(.${STILL})`)].find((c) => !c.closest(".brw-cur-layer")) ??
+  null;
 
 /** The picture held over `el`'s canvas, if any: its own last one, or another view's (`holdImage`). */
 export const heldPicture = (el: ParentNode) => el.querySelector<HTMLCanvasElement | HTMLImageElement>(`.${STILL}`);

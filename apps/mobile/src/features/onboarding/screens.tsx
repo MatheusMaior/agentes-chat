@@ -261,13 +261,15 @@ export function planWords(
   const who = agentGrammar(f.name);
   const the = t("onboarding.hire.the", who);
   const wakes = t("mobile.onb.wakes", who);
+  const paid = t("common.joinSentences", { a: wakes, b: t("connectAi.billingWeb") });
   return {
     title: f.personal
       ? t("onboarding.hire.titlePersonal", { agent: the })
       : t("onboarding.hire.title", { org: f.org, agent: the }),
     agentTitle: f.area ? t(`onboarding.areas.list.${f.area}.heading`, { name: f.name, org: f.org }) : f.name,
     sleepLine: t("mobile.onb.sleepingLine", who),
-    note: f.mayPay ? t("common.joinSentences", { a: wakes, b: t("connectAi.billingWeb") }) : wakes,
+    // Where the person may pay, the plan is said apart from the AI, as on the web's plan step.
+    note: f.mayPay ? t("common.joinSentences", { a: paid, b: t("onboarding.hire.ai") }) : wakes,
   };
 }
 

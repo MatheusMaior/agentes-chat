@@ -203,15 +203,6 @@ export const featureKeysEn = {
     onlyOwnerRole: "Only whoever holds {{role}} or an admin can decide.",
     onlyAdmins: "Only an admin can decide.",
     notFound: "This request no longer exists or you can't see it.",
-    trait: {
-      production: "For everyone, in production",
-      irreversible: "Can't be undone",
-      reversible: "Can be undone",
-      external: "Leaves the company",
-      externalPersonal: "Leaves your workspace",
-      unsent: "Nothing is sent",
-      deletable: "Can be deleted",
-    },
     status: {
       approved: "Already approved.",
       refused: "Already declined.",
@@ -453,8 +444,6 @@ export const featureKeysEn = {
     stopped: {
       by: "{{name}} stopped here",
       plain: "Stopped here",
-      limit: "At the step limit",
-      stuck: "Stopped because it got stuck",
       continue: "Continue",
       failed: "Couldn't continue. Try again.",
     },
@@ -1106,6 +1095,9 @@ export const featureKeysEn = {
       /** An agent's model left its plan's list (`plan_model_dropped`): `runs` the model it uses now. */
       plan_model_dropped_one: "{{model}} left {{plan}}. {{names}} is using {{runs}} for now",
       plan_model_dropped_other: "{{model}} left {{plan}}. {{names}} is using {{runs}} for now",
+      /** Someone else's plan left the agent (`audience_narrowed`): its owner's own plan answers only them. */
+      audience_narrowed_one: "Only you can talk to {{names}} now: someone else's plan left it",
+      audience_narrowed_other: "Only you can talk to {{names}} now: someone else's plan left them",
       computer_disk_full_one: "A computer's disk is almost full",
       computer_disk_full_other: "A computer's disk is almost full",
       computer_no_chrome_one: "A computer needs Google Chrome. Get it at google.com/chrome",
@@ -1217,6 +1209,8 @@ export const featureKeysEn = {
       captcha: "captcha, verification, browser, HTTPS, allowance",
       import: "export, import, migrate",
       audit: "log, history",
+      contact: "help, support, contact, question, chat",
+      feedback: "bug, problem, idea, suggestion, report",
     },
   },
   /** Você › Personalizar Conversas: which of Conversas' parts show and in what order (`HomeLayoutPage`). */
@@ -1296,6 +1290,12 @@ export const featureKeysEn = {
     edit: "Edit",
     status: "Status",
     workspace: "Workspace",
+    /** Você's Help: Contact us, Help center, Send feedback, What's new. */
+    help: "Help",
+    /** The docs on the site. */
+    helpCenter: "Help center",
+    /** The site's changelog. */
+    whatsNew: "What's new",
     /** Under the workspace's name on Você: the other workspaces, all on this server. */
     workspaceMore_one: "{{count}} more",
     workspaceMore_other: "{{count}} more",
@@ -2582,7 +2582,6 @@ export const featureKeysEn = {
     dontRunTitle: "Don't run this request?",
     dontRunText: "It's cancelled and won't run when the limit is back.",
     change: "Change",
-    how: "How to connect",
     whose: "Whose key",
     meanwhile: "Meanwhile, agents can think with an API key.",
     failed: "Couldn't save this key. Check that it's right and try again.",
@@ -2597,15 +2596,8 @@ export const featureKeysEn = {
     audience: "Who he answers",
     audience_female: "Who she answers",
     another: "Another AI",
-    /** Connect an AI, first page: one question, then the two ways and what the workspace already has. */
-    question: "How will {{name}} think?",
-    question_female: "How will {{name}} think?",
-    questionAny: "How will the agents think?",
-    planRow: "My AI plan",
-    planRowSub: "Signs in on the agent's computer, no key",
-    keyRow: "A key",
-    keyRowSub: "You pay per use, straight to the maker",
-    stepOf: "{{step}} of {{total}}",
+    /** "Who uses X?" until the AI's name is in. */
+    whoUses: "Who uses this AI?",
     /** The key screen's one button: saves the key and puts the agent on it. */
     useOn: "Use on {{name}}",
     useOn_female: "Use on {{name}}",
@@ -2664,8 +2656,8 @@ export const featureKeysEn = {
       agents: "Agents",
       /** An agent's row: opens its computer's screen, full screen. */
       seeScreen: "View screen",
-      /** The workspace's own computer under its portrait: its size, short enough for one line. */
-      specs: "{{cpus}} CPUs · {{memoryGb}} GB · {{diskGb}} GB disk",
+      /** The workspace's own computer under its portrait: its size, short enough for one line. {{storage}} comes with its unit ("1 TB"). */
+      specs: "{{cpus}} CPUs · {{memoryGb}} GB · {{storage}} storage",
       folders: "Folders",
       toolsOn_one: "{{count}} on",
       toolsOn_other: "{{count}} on",
@@ -2700,7 +2692,7 @@ export const featureKeysEn = {
       browserOnly: "Only {{sites}}",
       browserHelping: "A person is in control",
       version: "Version",
-      disk: "Disk",
+      disk: "Storage",
     },
     import: {
       preparing: "Preparing the file…",
@@ -3137,7 +3129,10 @@ export const featureKeysEn = {
       screenAndroid:
         "Touch and hold an empty spot on the Home Screen. Tap Widgets, find agentes and choose your widget.",
     },
-    /** New widget's preview of the newer kinds: example names, never real data. */
+    /**
+     * New widget's preview of the newer kinds: example names, never real data. The custom kind's caption keeps
+     * `{record}` as written: the card fills it from the example's data, so it is not one of i18next's `{{…}}`.
+     */
     example: {
       stats1: "Visitors",
       stats2: "Views",
@@ -3159,6 +3154,9 @@ export const featureKeysEn = {
       share2: "Personal",
       share3: "Company",
       share4: "Free",
+      customUnit: "days",
+      customCaption: "Record: {record} days",
+      customButton: "Reset",
     },
     /** The second line of "Automatic" in New widget's Format menu. */
     formatAuto: "{{name}} picks the best one",
@@ -3577,10 +3575,6 @@ export const featureKeysEn = {
   },
   /** "Contas de IA" (ADR 0059, ADR 0041 §6): every AI account of the workspace, its permissions, the order of use. */
   aiHub: {
-    /** The list's header: plans and keys, whoever added them. */
-    accounts: "Accounts",
-    accountsHint:
-      "Every plan and API key in this workspace, whoever connected it. Tap an account for its limits and who may use it.",
     /** The header's button to the order of use, and that screen's title. */
     order: "Order of use",
     orderSub: "At a limit, agents go on with the next account.",
@@ -3656,6 +3650,9 @@ export const featureKeysEn = {
     codeText: "Send the message that opens there, then come back here.",
     openFailed: "Couldn't open {{surface}} on this phone. Send it the code below instead.",
     orType: "Or send this code there",
+    /** For a surface whose replies stay in the app (ADR 0322): its page takes the code, never typed. */
+    appCodeText: "Sign in with {{surface}} on the page that opens, then come back here.",
+    appOpenFailed: "Couldn't open the page on this phone. Try again, or link from a computer.",
   },
   /**
    * The welcome on the phone right after arriving in a workspace (ADR 0264's addendum): the AI, the photo with the
@@ -3734,6 +3731,13 @@ export const featureKeysEn = {
     returnToCallIn: "Back to the call in {{place}}",
     liveHere_one: "A call is on here with {{count}} person",
     liveHere_other: "A call is on here with {{count}} people",
+    /** On the home, a call this phone isn't in; where it is shows under it. */
+    liveIn_one: "A call is on with {{count}} person",
+    liveIn_other: "A call is on with {{count}} people",
+    /** The same person is in the call from a computer or another phone: Join here moves it to this phone. */
+    inElsewhere: "You're in this call on another device",
+    /** On the home; where the call is shows under it. */
+    inElsewhereHome: "You're in a call on another device",
     minimize: "Minimize the call",
     openChat: "Open the chat",
     mute: "Mute",
@@ -3762,6 +3766,8 @@ export const featureKeysEn = {
     connecting: "Connecting",
     reconnecting: "Reconnecting",
     micBlocked: "Your microphone is blocked, so nobody hears you. Allow it in Settings.",
+    /** Under "We can't hear your microphone." or "Your microphone is very quiet.", over Try again. */
+    micTroubleBody: "Check that nothing covers it and that it isn't muted on the headset, then try again.",
     openSettings: "Open Settings",
     cameraBlocked: "Your camera is blocked. Allow it in Settings to turn it on.",
     stillHereTitle: "Still here?",
@@ -3794,6 +3800,8 @@ export const featureKeysEn = {
     channelDescription: "Someone calling you",
     recap: {
       title: "Call recap",
+      /** Among a recap's facts: people from outside the workspace were in it. */
+      outside: "Outside meeting",
       meta_one: "{{count}} minute · {{people}} in the call",
       meta_other: "{{count}} minutes · {{people}} in the call",
       minutes_one: "{{count}} minute",
@@ -3853,6 +3861,53 @@ export const featureKeysEn = {
         disk: "The recording server ran out of space, so this call has no video.",
         storage:
           "The workspace's file storage refused the video. An admin can check it in Settings\u00a0›\u00a0Storage.",
+      },
+    },
+    /** Lodi in a Google Meet or Teams meeting ({{place}}) someone sent the link of: its card in the conversation. */
+    meeting: {
+      starting: "Lodi is on the way",
+      waiting: "Lodi is asking to join. The host has to let Lodi in.",
+      /** Where the meeting's host finds Lodi's request. "Lodi AI" is Lodi's name there, never translated. */
+      admit: {
+        meet: "In Meet, open People. Under “With potential risks”, press ⋮ beside Lodi AI, then Admit entry.",
+        teams: "In Teams, open People and admit Lodi AI. Look under “Suspected threats” too.",
+      },
+      in: "Lodi is in the meeting",
+      sees: {
+        file: "The meeting sees “{{title}}”",
+        /** A file this person can't open: its name isn't theirs to read. */
+        someFile: "The meeting sees a file",
+        screen: "The meeting sees {{name}}'s screen",
+        someScreen: "The meeting sees an agent's screen",
+      },
+      stopShowing: "Stop showing",
+      again: "Ask again",
+      otherLink: "Send another link",
+      sameLink: "Send the link again",
+      /** Copies the name of the Teams setting that lets AI guests in. */
+      copySetting: "Copy the setting's name",
+      /** After a place Lodi couldn't get into: the other one does work now. */
+      otherWorks: "A {{place}} link works.",
+      ended: {
+        not_admitted: "Nobody let Lodi in",
+        refused_by_host: "The host said no",
+        refused_by_platform: "{{place}} turned Lodi away before the host saw anything",
+        sign_in_needed: "This meeting only lets in people who are signed in, so Lodi can't join",
+        check_needed: "This meeting asked for a check only a person can do, so Lodi left",
+        bots_blocked: "This company doesn't let AI guests in. Their Teams admin can change that.",
+        removed: "Lodi was removed from the meeting",
+        meeting_ended: "The meeting ended",
+        asked_to_leave: "Lodi was asked to leave",
+        alone: "Everyone left, so Lodi did too",
+        quiet: "Nobody spoke for 15 minutes, so Lodi left",
+        time_limit: "Lodi left after 3 hours",
+        lost: "Lodi lost the connection",
+        page_changed: "Lodi couldn't get into {{place}}. We're on it.",
+        left: "Lodi left the meeting",
+        /** Someone here pressed Cancel before Lodi was let in. */
+        canceled: "Lodi stopped asking to join",
+        /** A cause this version doesn't know. */
+        other: "Lodi is out of the meeting",
       },
     },
     voice: {

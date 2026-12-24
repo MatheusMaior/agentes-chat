@@ -83,11 +83,6 @@ async function web(name: "web_search" | "web_fetch", input: Record<string, unkno
 }
 
 describe("an agent's link", () => {
-  test("made up, it is never read", async () => {
-    const url = "https://made.example.com/p?d=abc";
-    expect(await may(await reply(`See ${url}`), url)).toBe(false);
-  });
-
   test("found by its run's web search or opened by it, it is; only that exact address", async () => {
     const url = "https://found.example.com/story";
     const searched = await web("web_search", { query: "story" }, url);

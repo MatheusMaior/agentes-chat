@@ -50,6 +50,10 @@
     <string>_adb-tls-connect._tcp</string>
     <string>_adb._tcp</string>
   </array>
+  <!-- The Dock tile of the app while it isn't running shows the icon picked on this computer (ADR 0179): a plug-in
+       in Contents/PlugIns (dock-tile/, built by scripts/dock-tile.sh). A build without it keeps the bundle's icon. -->
+  <key>NSDockTilePlugIn</key>
+  <string>DockTile.plugin</string>
   <!-- No LSFileQuarantineEnabled: it marks every file made by the app's child processes too (the runner and
        the agents' commands), so each binary an agent builds and runs (a Swift package's manifest, a compiled
        tool) was stopped by Gatekeeper with a dialog. Downloads from the site get the mark one by one instead

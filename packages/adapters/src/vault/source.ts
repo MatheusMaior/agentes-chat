@@ -78,6 +78,23 @@ export interface VaultSourceItem {
   updatedAt?: string;
 }
 
+/**
+ * Why items where a connection reads were left out of its listing: `organization`, they belong to an organization
+ * whose key the account doesn't have (a membership not confirmed yet); `unreadable`, they use encryption the source
+ * can't read.
+ */
+export type VaultLeftOutReason = "organization" | "unreadable";
+
+/** A listing, with how many items it had to leave out (if any) and why, for the Vault page to say. */
+export interface VaultSourceListing {
+  items: VaultSourceItem[];
+  leftOut?: { count: number; reason: VaultLeftOutReason };
+}
+
+/** A `list` answer as a listing, whichever form the source returned. */
+export const listingOf = (listed: VaultSourceItem[] | VaultSourceListing): VaultSourceListing =>
+  Array.isArray(listed) ? { items: listed } : listed;
+
 export type VaultSourceErrorCode =
   | "auth_failed"
   | "locked"
@@ -138,6 +155,9 @@ export interface VaultLoginChange {
  */
 export const VAULT_READ_ONLY_CONFIG = "readOnly";
 
+/** The `config` keys where each sync keeps how many items its listing left out and why (absent: none). */
+export const VAULT_LEFT_OUT_CONFIG = { count: "leftOut", reason: "leftOutReason" } as const;
+
 export interface VaultSource {
   readonly kind: string;
   describe(): VaultSourceDescriptor;
@@ -150,8 +170,11 @@ export interface VaultSource {
     signal?: AbortSignal,
     context?: VaultSourceContext,
   ): Promise<VaultConnectResult>;
-  /** Every item the connection reads, metadata only. Throws `VaultSourceError`. */
-  list(connection: VaultConnection, signal?: AbortSignal): Promise<VaultSourceItem[]>;
+  /**
+   * Every item the connection reads, metadata only; as a listing when some had to be left out. Throws
+   * `VaultSourceError`.
+   */
+  list(connection: VaultConnection, signal?: AbortSignal): Promise<VaultSourceItem[] | VaultSourceListing>;
   /** One value, read now and kept nowhere. Throws `VaultSourceError` (`not_found` when the item or field is gone). */
   reveal(connection: VaultConnection, ref: string, field: VaultSecretField, signal?: AbortSignal): Promise<string>;
   /**

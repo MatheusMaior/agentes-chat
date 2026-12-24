@@ -13,6 +13,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import {
   type AgentUser,
@@ -32,6 +33,7 @@ import {
   prepareAgents,
 } from "../../runner/browser-bind-policy";
 import { browserBand, browserPortsForUid } from "../../runner/browser-ports";
+import { CallPriority } from "../../runner/call-priority";
 import { Holds } from "../../runner/holds";
 import { LoopbackGuard, RUNNER_NFT_TABLE } from "../../runner/loopback-guard";
 import {
@@ -40,6 +42,7 @@ import {
   AGENT_TMP_CLEANUP,
   AGENT_TMP_POOL,
   AGENT_TMP_ROOT,
+  AGENTS_CGROUP,
   agentCgroup,
   agentSlice,
   agentTmp,
@@ -1046,6 +1049,8 @@ describe.if(ROOT)("the agents' isolation on this computer, as root", () => {
       const pid = await program();
       const id = "c0000000-0000-4000-8000-0000000000a1";
       expect(await holds.start(agent, A, { op: "keep.start", holdId: id, pid })).toEqual({ held: true });
+      // logind lists a new lock a moment after its holder starts.
+      await until(() => ours()?.length === 1, 10_000);
       const [lock] = ours() ?? [];
       console.log(`a program's hold: ${JSON.stringify(lock)}`);
       expect(lock?.slice(0, 5)).toEqual(["idle", "agentes.chat", "keep_running", "block", 0]);
@@ -1079,6 +1084,50 @@ describe.if(ROOT)("the agents' isolation on this computer, as root", () => {
       await until(() => ours()?.length === 0, 10_000);
     } finally {
       holds.close();
+    }
+  });
+
+  test("an agent at work for a live call gets the larger share of a busy computer, what it starts too, and gives it back", async () => {
+    // As the service's drop-in does (`agentLimits`): without a weight systemd leaves the CPU controller off here.
+    for (const user of [A, B]) must("systemctl", ["set-property", "--runtime", agentSlice(user.uid), "CPUWeight=100"]);
+    const priority = new CallPriority({ users: () => readAgentUsers(HOME) });
+    const burn = `import os\nprint("burning", flush=True)\nfor _ in range(${os.cpus().length} - 1):\n    if os.fork() == 0: break\nwhile True: pass`;
+    const weight = (user: AgentUser) => readFileSync(path.join(agentCgroup(user.uid), "cpu.weight"), "utf8").trim();
+    const kept = (dir: string) => Number(readFileSync(path.join(dir, "memory.low"), "utf8"));
+    const used = (user: AgentUser) =>
+      Number(/^usage_usec (\d+)/m.exec(readFileSync(path.join(agentCgroup(user.uid), "cpu.stat"), "utf8"))?.[1]);
+    /** How many times B's CPU time A got over 5 seconds. */
+    const share = async () => {
+      const before = [used(A), used(B)] as const;
+      await Bun.sleep(5_000);
+      return (used(A) - before[0]) / (used(B) - before[1]);
+    };
+    const first = running.length;
+    try {
+      const release = priority.hold(A.id);
+      // Started after the hold: they are in the agent's slice, so they are covered.
+      for (const user of [A, B]) await hold(user, [PYTHON, "-u", "-c", burn], (l) => l.includes("burning"));
+      await until(() => weight(A) === "1000", 5_000);
+      await until(() => kept(AGENTS_CGROUP) > 0 && kept(agentCgroup(A.uid)) === kept(AGENTS_CGROUP), 5_000);
+      expect(kept(agentCgroup(B.uid))).toBe(0);
+      const during = await share();
+      must("systemctl", ["daemon-reload"]);
+      await until(() => weight(A) === "1000", 5_000);
+      expect(weight(B)).toBe("100");
+      const programs = bindPrograms(A);
+      for (let i = 0; i < 100; i++) priority.hold(A.id)();
+      expect(bindPrograms(A)).toBe(programs);
+      release();
+      expect(weight(A)).toBe("100");
+      expect([kept(AGENTS_CGROUP), kept(agentCgroup(A.uid))]).toEqual([0, 0]);
+      const after = await share();
+      console.log(`CPU of the agent in a call against another's: ${during.toFixed(1)}x, then ${after.toFixed(1)}x`);
+      expect(during).toBeGreaterThan(4);
+      expect(after).toBeLessThan(2);
+    } finally {
+      priority.close();
+      for (const user of [A, B]) runSync("pkill", ["-KILL", "-u", String(user.uid), "-f", "burning"]);
+      for (const child of running.splice(first)) child.kill("SIGKILL");
     }
   });
 

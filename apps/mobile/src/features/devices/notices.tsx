@@ -9,7 +9,7 @@ import {
 } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { firstName } from "@agenteschat/client/lib/format";
-import { cliInstallFailure, computerKind, installableCli } from "@agenteschat/client/lib/machines";
+import { cliInstallFailure, computerShape, installableCli } from "@agenteschat/client/lib/machines";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
@@ -216,7 +216,7 @@ function JoinNotice({ n, d }: { n: AppNotification; d: DeviceNotice }) {
       <WaitingCard
         leading={
           <Tile>
-            <ComputerIcon kind={computerKind(request.os)} size={18} color={c.muted} />
+            <ComputerIcon kind={computerShape(request)} size={18} color={c.muted} />
           </Tile>
         }
         name={request.name || request.hostname}

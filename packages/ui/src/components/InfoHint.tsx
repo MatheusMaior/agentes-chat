@@ -20,6 +20,8 @@ export interface InfoHintProps {
   align?: "start" | "center" | "end";
   /** The mark in place of the ⓘ, for a fact rather than an explanation: `lock` for who can see something. */
   icon?: IconName;
+  /** A larger mark beside a page title, with the same hit target. */
+  iconSize?: 14 | 18;
   /** In a flex row that centres its items (a card's meta line): it takes the row's middle, no nudge onto a line. */
   centred?: boolean;
   className?: string;
@@ -38,6 +40,7 @@ export function InfoHint({
   side = "top",
   align = "center",
   icon = "info",
+  iconSize = 14,
   centred = false,
   className,
 }: InfoHintProps) {
@@ -82,7 +85,7 @@ export function InfoHint({
             hint.onOpenChange(hint.open !== "press");
           }}
         >
-          <Icon name={icon} size={14} />
+          <Icon name={icon} size={iconSize} />
         </button>
       </RPopover.Anchor>
       <span id={hintId} hidden>

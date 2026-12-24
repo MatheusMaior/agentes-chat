@@ -9,6 +9,13 @@ import {
   uploadMessageFiles,
   withSentFiles,
 } from "../../src/features/files/local-files";
+import {
+  canCancelUpload,
+  cancelUpload,
+  sharesOf,
+  uploadEnded,
+  uploadStarts,
+} from "../../src/features/files/upload-progress";
 
 const photo = (name: string): LocalFile => ({ uri: `file:///cache/${name}`, name, type: "image/jpeg" });
 
@@ -108,4 +115,28 @@ test("the message goes with its files' refs in place of the phone's copies, and 
   const meta = withSentFiles(local.meta, [refOf(photo("a.jpg"))]);
   expect(meta).toEqual({ replyTo: { messageId: "m0" }, artifacts: [{ id: "file-a.jpg", version: 1, title: "a.jpg" }] });
   expect(localFilesOf(meta)).toEqual([]);
+});
+
+test("a message says how much of its files went, each by its size, once a large one moves", () => {
+  const film = { uri: "file:///film.mov", size: 900 };
+  const small = { uri: "file:///a.jpg", size: 100 };
+  const at = (now: Record<string, number>) => (uri: string) => now[uri];
+  expect(sharesOf([film, small], at({}))).toBeNull();
+  expect(sharesOf([film, small], at({ [film.uri]: 0.5 }))).toBe(0.45);
+  // Up already on an earlier try.
+  expect(sharesOf([film, { ...small, ref: refOf(photo("a.jpg")) }], at({ [film.uri]: 0.5 }))).toBeCloseTo(0.55, 5);
+  // The picker gave no size: nothing to say.
+  expect(sharesOf([{ uri: film.uri }], at({ [film.uri]: 0.5 }))).toBeNull();
+});
+
+test("Cancel stops only its own message's files, while they go up", () => {
+  const one = uploadStarts("k1");
+  const two = uploadStarts("k2");
+  expect(canCancelUpload("k1")).toBe(true);
+  cancelUpload("k1");
+  expect([one.aborted, two.aborted]).toEqual([true, false]);
+  uploadEnded("k1");
+  uploadEnded("k2");
+  expect(canCancelUpload("k1")).toBe(false);
+  expect(canCancelUpload(null)).toBe(false);
 });

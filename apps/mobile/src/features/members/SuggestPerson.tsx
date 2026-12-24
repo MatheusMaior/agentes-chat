@@ -9,6 +9,7 @@ import { StyleSheet, TextInput, type TextInputInstance, View } from "react-nativ
 import { useOrg } from "@/providers/org";
 import { fieldText, GROUPED_ROW, GroupedFooter, GroupedHeader, GroupedList, Text, useToast } from "@/ui";
 import { Page } from "../me/parts";
+import { useUnsavedGuard } from "../settings/parts";
 import { useColors } from "../shared/hooks";
 import { goBack, successHaptic } from "../shared/parts";
 import { overLimit, TextArea } from "../shared/TextArea";
@@ -31,6 +32,7 @@ export function SuggestPersonScreen() {
   const emails = sendsEmail(useAuthConfig().data);
   const [email, setEmail] = useState("");
   const [note, setNote] = useState("");
+  const leave = useUnsavedGuard(email.trim() !== "" || note.trim() !== "");
   const noteField = useRef<TextInputInstance | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -48,6 +50,7 @@ export function SuggestPersonScreen() {
           ? t("members.suggest.sent", { count: inviters.length, names: namesText(t, inviters, 2) })
           : t("members.suggest.sentNoNames"),
       });
+      leave();
       goBack();
     } catch (e) {
       const refusal = suggestRefusal(errorCode(e));

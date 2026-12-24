@@ -85,6 +85,10 @@ export const Limits = z
         description:
           "Not a limit: the computer's disk another plan gives, in GB. Once its disk is almost full, the web app offers it to whoever pays (`payerUserId`) and tells other owners and admins to ask them, and the email to them says it; never on the phone. Null (or left out): nothing offered.",
       }),
+    mcpCallsPer10Min: z.number().int().min(1).max(1_000_000).nullable().default(null).openapi({
+      description:
+        "Calls one connection of an AI app (Claude, ChatGPT…) may make to `/mcp` in 10 minutes, on top of 120 a minute. Past it the call gets 429 with `Retry-After`. Null (or left out): the server's `APPS_MCP_CALLS_PER_10_MIN`.",
+    }),
   })
   .openapi("OperatorLimits", { description: "Null: no limit. A self-hosted server never sets any." });
 
@@ -179,7 +183,7 @@ export function registerOperatorLimits(api: OpenAPIHono, { db, pubsub, hub }: Op
       tags,
       summary: "Set a workspace's limits",
       description:
-        "All at once. Enforced where each is used: joining and inviting (`org.members_full`), every file written to this server's storage (`storage.full`, `storage.daily_full`), the platform's AI (within a minute), each paid connector call (`connector.capped`). Lowering one takes nothing away: people stay, files stay, only what is new is refused. Allowed whatever the workspace's standing. Setting what is already set changes nothing, `updatedAt` included.",
+        "All at once. Enforced where each is used: joining and inviting (`org.members_full`), every file written to this server's storage (`storage.full`, `storage.daily_full`), the platform's AI (within a minute), each paid connector call (`connector.capped`), each call to `/mcp` (429). Lowering one takes nothing away: people stay, files stay, only what is new is refused. Allowed whatever the workspace's standing. Setting what is already set changes nothing, `updatedAt` included.",
       request: { params: OrgParams, body: body(Limits) },
       responses: { 200: json(LimitsState), ...errors },
     }),

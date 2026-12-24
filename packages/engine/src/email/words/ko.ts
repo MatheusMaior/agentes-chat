@@ -13,6 +13,11 @@ export const words: EmailWords = {
       ? ["이 메일은 ", { nobr: host }, "의 agentes.chat 서버에서 보냈어요."]
       : "이 메일은 agentes.chat에서 보냈어요.",
   fallback: "버튼이 작동하지 않나요? 이 주소를 브라우저에 복사해 붙여넣으세요.",
+  help: {
+    replyOrApp: ["궁금한 점이 있으면 이 메일에 답장하거나 앱의 ", { b: "문의하기" }, "를 이용하세요."],
+    app: ["궁금한 점이 있으면 앱의 ", { b: "문의하기" }, "를 이용하세요."],
+    write: (email) => ["궁금한 점이 있으면 ", { mail: email }, "로 메일을 보내세요."],
+  },
   role: { owner: "소유자", member: "멤버" },
   anAgent: "에이전트",
   someone: "누군가",

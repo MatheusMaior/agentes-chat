@@ -41,21 +41,31 @@ const reported = (message: string, fields: Omit<ReportedError, "name" | "message
 /**
  * A claim's slow turns and failed brain turns as reports (`errors`), each grouped by what it is and not by its stack:
  * a slow one by its stage, cause and brain, a failed one by its brain and code. Tags hold ids, the brain, model and
- * how its CLI started, and its computer's runner protocol; contexts hold the turn's timings and its CLI's evidence.
+ * how its CLI started, its computer's runner protocol, and its CLI and version (`agent_runs.cli`, so a new release's
+ * failures can be told apart); contexts hold the turn's timings and its CLI's evidence.
  */
 export async function reportRunProfile(
   errors: ErrorReporter,
   profile: RunProfileReport,
   runnerProtocol: (machineId: string) => Promise<number | undefined> = async () => undefined,
+  runCli: (runId: string) => Promise<string | null | undefined> = async () => undefined,
 ) {
   if (profile.slow.length === 0 && profile.turns.every((t) => NOT_FAILURES.has(t.end))) return;
-  const protocol = profile.machineId ? await runnerProtocol(profile.machineId).catch(() => undefined) : undefined;
+  const [protocol, cli] = profile.machineId
+    ? await Promise.all([
+        runnerProtocol(profile.machineId).catch(() => undefined),
+        runCli(profile.runId).catch(() => undefined),
+      ])
+    : [];
+  const [cliName, cliVersion] = cli?.split(" ") ?? [];
   const ids = {
     org_id: profile.orgId,
     agent_id: profile.agentId,
     run_id: profile.runId,
     machine_id: profile.machineId,
     runner_protocol: protocol,
+    cli: cliName,
+    cli_version: cliVersion,
   };
   for (const mark of profile.slow) {
     const turn = mark.turn ? profile.turns[mark.turn - 1] : profile.turns.at(-1);

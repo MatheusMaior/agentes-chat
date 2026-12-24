@@ -16,16 +16,15 @@ const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
 /**
  * The team arrives on the horizon as you come in: each one rises a few points onto it and fades in, the first (the
  * one at work) leading and the others closing in behind with shrinking gaps, so the four read as one wave, not a
- * queue. A rare moment (signing in, switching workspace), so it may take its time; nothing waits on it.
+ * queue. A rare moment (signing in, switching workspace), so it may take its time; nothing waits on it. With reduced
+ * motion they are simply there.
  */
 const ARRIVE_AT = [140, 200, 245, 280];
-const arrive = (i: number, reduced: boolean) =>
-  reduced
-    ? FadeIn.duration(200)
-    : FadeInUp.duration(420)
-        .delay(ARRIVE_AT[i] ?? 280)
-        .easing(EASE_OUT)
-        .withInitialValues({ opacity: 0, transform: [{ translateY: 14 }] });
+const arrive = (i: number) =>
+  FadeInUp.duration(420)
+    .delay(ARRIVE_AT[i] ?? 280)
+    .easing(EASE_OUT)
+    .withInitialValues({ opacity: 0, transform: [{ translateY: 14 }] });
 
 /**
  * The passage into the app after signing in: the workspace's mark over its sky, "Entrando na Acme…", and the team
@@ -43,8 +42,8 @@ export function Entering({ org }: { org: string | null }) {
   const team = agents.filter((a) => !a.former).slice(0, TEAM);
   return (
     <Animated.View
-      entering={FadeIn.duration(180)}
-      exiting={FadeOut.duration(260)}
+      entering={reducedMotion ? undefined : FadeIn.duration(180)}
+      exiting={reducedMotion ? undefined : FadeOut.duration(260)}
       style={[StyleSheet.absoluteFill, { backgroundColor: c.bg }]}
       accessibilityLiveRegion="polite"
     >
@@ -66,9 +65,9 @@ export function Entering({ org }: { org: string | null }) {
         </Text>
       </View>
       {team.length > 0 ? (
-        <View style={styles.team} accessibilityElementsHidden>
+        <View style={styles.team} aria-hidden>
           {team.map((a, i) => (
-            <Animated.View key={a.id} entering={arrive(i, reducedMotion)} style={styles.member}>
+            <Animated.View key={a.id} entering={reducedMotion ? undefined : arrive(i)} style={styles.member}>
               {/* The first one at work: the team is busy, not posed. */}
               <AgentAvatar
                 agent={{ ...agentLook(a), id: a.id }}

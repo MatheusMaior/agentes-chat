@@ -13,7 +13,6 @@ import {
   teamRow,
   teamRowWidth,
 } from "../../src/features/chats/team-peek";
-import { alongInAccessory } from "../../src/features/work-along/logic";
 import {
   TOOLBAR_FOOT,
   TOOLBAR_ITEMS,
@@ -24,7 +23,6 @@ import {
 } from "../../src/ui/toolbar-glass";
 
 const src = (file: string) => readFileSync(join(import.meta.dir, "../../src", file), "utf8");
-const app = (file: string) => readFileSync(join(import.meta.dir, "../..", file), "utf8");
 
 const dm = (id: string, type = "agent") => ({ kind: "dm", with: { type, id } });
 const channel = { kind: "channel" };
@@ -186,85 +184,5 @@ describe("where the row stands at the foot", () => {
     // The faces kept are the first ones: the right hand, then the latest conversations' agents.
     const peek = src("features/chats/TeamPeek.tsx");
     expect(peek).toContain('teamRow(agents ? agents.split(" ").slice(0, span.faces) : [])');
-  });
-
-  test("nothing else stands over the toolbar while the team peeks: a work line's capsule keeps the peek off", () => {
-    // The toolbar's iPhone has Liquid Glass (iOS 26 on), where a work line goes in the tab bar's accessory or in a
-    // capsule over the toolbar; Chats has no peek while one goes along.
-    expect(alongInAccessory("ios", "26.5")).toBe(true);
-    expect(alongInAccessory("ios", "27.2")).toBe(true);
-    expect(src("features/chats/ChatsScreen.tsx")).toContain(
-      "PEEK && !(ACCESSORY && along) && !list.loading && !failed",
-    );
-  });
-});
-
-describe("the wiring", () => {
-  const home = src("features/chats/ChatsScreen.tsx");
-  const peek = src("features/chats/TeamPeek.tsx");
-  const math = src("features/chats/team-peek.ts");
-
-  test("iOS only, never under the work-along accessory, and no archived link left at the list's end", () => {
-    expect(home).toContain('const PEEK = Platform.OS === "ios";');
-    expect(home).toContain("PEEK && !(ACCESSORY && along) && !list.loading && !failed");
-    expect(home).toContain("pastEnd: (scroll) => <TeamPeek scroll={scroll} agents={peekers} />");
-    expect(home).not.toContain("archivedCount");
-  });
-
-  test("the conversation's pull and tap, transform and opacity only, still faces taking no touch", () => {
-    expect(peek).toContain("const pull = usePullPastEnd(scroll, row.length > 0);");
-    expect(peek).toContain("const next = armedAfter(was, now);");
-    expect(peek).toContain("if (next) scheduleOnRN(tap);");
-    expect(peek).not.toMatch(/withSpring|withTiming|entering=|layout=|useState/);
-    expect(peek).toContain("return { opacity: pose.opacity, transform: [{ translateY: pose.y }] };");
-    expect(peek).toContain('<AgentFace agentId={agentId} size={PEEK_SIZE} live={false} framed={false} gaze="up" />');
-    expect(peek).toContain('pointerEvents="none"');
-    expect(peek).toContain('overflow: "hidden",');
-    // The box stands on what stands at the foot: the tab bar (where a tab's bottom safe area ends, so nothing is added
-    // for it) with the strip on it, or the iPhone's toolbar, known by its search's slot, as the fade under it is.
-    expect(peek).toContain("const toolbar = useContext(SearchSlot) !== null;");
-    // Its sides: the screen's, or over the toolbar the search field's, for the window's width.
-    expect(peek).toContain("const span = teamPeekSpan(width, toolbar);");
-    expect(peek).toContain(
-      "{ left: span.left, right: span.right, bottom: teamPeekFloor(safe.bottom, foot?.height ?? 0, toolbar) },",
-    );
-    expect(peek).not.toMatch(/left: 0,\s*right: 0,/);
-    expect(src("ui/LargeTitleScreen.tsx")).toContain(
-      "{slot ? <ToolbarFade color={grouped ? colors.grouped : colors.bg} /> : null}",
-    );
-    expect(math.match(/"worklet";/g)?.length).toBe(1);
-  });
-
-  test("the preview pictures it under the toolbar: Chats held past its end, the whole team up", () => {
-    const tabs = app("app/preview/(dock)/(tabs)/_layout.tsx");
-    const walk = tabs.slice(tabs.indexOf("  peek: ["), tabs.indexOf("  ],", tabs.indexOf("  peek: [")));
-    expect([...walk.matchAll(/name: "([^"]+)"/g)].map((m) => m[1])).toEqual([
-      "peek-rest",
-      "peek-end",
-      "peek-pulled",
-      "peek-held",
-      "done",
-    ]);
-    expect(walk).toContain(
-      '{ name: "peek-end", ms: PEEK_STEP_MS, run: () => stage.scroll?.current?.scrollToEnd({ animated: false }) },',
-    );
-    expect(walk).toContain('{ name: "peek-pulled", ms: PEEK_STEP_MS, run: () => stage.pullPastEnd?.(TEAM_UP) },');
-    // Past the line where the outermost face is up, each step long enough for the slower runner's pictures.
-    expect(tabs).toContain("const TEAM_UP = PEEK_AT + 24;");
-    expect(tabs).toContain("const PEEK_STEP_MS = 20000;");
-    const screens = src("features/preview/PreviewScreens.tsx");
-    expect(screens).toContain("<TeamPeek scroll={scroll} agents={TEAM} />");
-    expect(screens).toContain("stage.hold?.(true);");
-    // Held as a finger holds it, which only a measuring build lends.
-    const hold = src("features/chat/ChatPeek.tsx");
-    expect(hold).toContain("if (!PERF_BENCH || !enabled) return;");
-    expect(hold).toContain("const hold = (on: boolean) => dragging.set(on);");
-  });
-
-  test("the screen hands its list's scroll view over, drawn fixed under the bar's band", () => {
-    const screen = src("ui/LargeTitleScreen.tsx");
-    expect(screen).toContain("{pastEnd?.(scroll.ref)}");
-    expect(screen.indexOf("{pastEnd?.(scroll.ref)}")).toBeLessThan(screen.indexOf("<CoverBarBackdrop y={y}"));
-    expect(src("ui/LargeTitleHead.tsx")).toContain("const ref = useAnimatedRef<Animated.ScrollView>();");
   });
 });

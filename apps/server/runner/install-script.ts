@@ -3,8 +3,6 @@ import {
   AGENT_BROWSER_VERSION,
   agentBrowserUrl,
   CHROME_NEEDED,
-  CHROMIUM_LINUX,
-  CHROMIUM_NEEDED,
 } from "@agenteschat/adapters/machine-protocol";
 import {
   CODE_PROGRAMS,
@@ -116,12 +114,6 @@ export const GOOGLE_APT = {
 } as const;
 
 /**
- * `--desktop` on Linux on ARM, where the agents' browser is Debian's Chromium (ADR 0153): hides its own menu entry,
- * as `GOOGLE_APT.desktopEntry` hides Chrome's.
- */
-export const CHROMIUM_DESKTOP_ENTRY = "/usr/local/share/applications/chromium.desktop";
-
-/**
  * `--requirements` (the self-host setup's step, ADR 0153 §6): what it can install, as root, alone. The coding CLIs go
  * to /usr/local/bin, on every agent's PATH in either mode. On a Mac only the coding CLIs, for the person running it,
  * in ~/.local/bin (the runner's PATH there has it, login-path.ts): no root.
@@ -167,14 +159,15 @@ export const CODEX_EXE = "/usr/local/bin/codex";
  * at its browser's first use; one that can't be fetched is left to that first
  * use, warned about), Google Chrome stable from Google's apt repository
  * (`GOOGLE_APT`, its key checked against its fingerprint) when the computer
- * has none, or on arm64, where Google makes no Chrome, Debian's `chromium`
- * (ADR 0153), upgraded every 6 hours by a timer of its own, the launcher at
+ * has none (x86_64 and arm64 alike), upgraded every 6 hours by a timer of its own, the launcher at
  * `SYSTEM_LAUNCHER`, the home
  * `SYSTEM_RUNNER_HOME` (0700) and the root unit (`service install --system`).
  * With `--no-pair` it doesn't connect, with `--no-start` it starts nothing,
  * `--desktop` adds `DESKTOP_APT_PACKAGES` (then `DESKTOP_LOOK_APT_PACKAGES`,
  * `DESKTOP_CJK_APT_PACKAGES` and `DESKTOP_DOCK_APT_PACKAGES`, each in an apt call
- * of its own, where apt has them), and `--agent-uid-range` sets the
+ * of its own, where apt has them), `--no-browser` leaves out agent-browser and
+ * Chrome (a machine too small for browsers: the runner then reports Chrome
+ * missing, as for any computer without it), and `--agent-uid-range` sets the
  * agents' uids (default `DEFAULT_AGENT_UID_RANGE`). Everything runs from
  * `main`, so a download cut short runs nothing.
  *
@@ -199,8 +192,7 @@ export const CODEX_EXE = "/usr/local/bin/codex";
  * self-host setup's simple mode (ADR 0153 §5): this server's computer runs as
  * that user, its agents sharing it. `--requirements LIST` (alone, as root on
  * Linux) installs only what the agents need of `REQUIREMENTS` and stops: the
- * browser (`get_chrome`; on Linux on ARM Debian's Chromium, else Ubuntu's
- * snap), their screens, apps and coding tools, and Claude Code and Codex in /usr/local/bin.
+ * browser (`get_chrome`), their screens, apps and coding tools, and Claude Code and Codex in /usr/local/bin.
  *
  * `--link CODE` (any mode, baked in by `/i/<code>`, so `curl -fsSL <publicUrl>/i/<code> | sh` takes no arguments)
  * connects with a connect link's code instead (`agentes-runner pair --link`): the link's maker lets this computer
@@ -219,7 +211,7 @@ ${TOOLS_SUPPORT}
 # Usage: curl -fsSL <server>/api/machines/install.sh | sh -s -- [--dir DIR] [--no-exec] [--name NAME] [--no-service] [--enroll-file FILE | --link CODE]
 # With a link made under Settings › Devices (the link's maker lets this computer join): curl -fsSL <server>/i/<code> | sh
 # On a Linux server, as root, the runner for the whole computer with each agent as its own user:
-#        curl -fsSL <server>/api/machines/install.sh | sh -s -- --system [--desktop] [--no-pair] [--no-start] [--agent-uid-range FIRST-LAST] [--enroll-file FILE]
+#        curl -fsSL <server>/api/machines/install.sh | sh -s -- --system [--desktop | --no-browser] [--no-pair] [--no-start] [--agent-uid-range FIRST-LAST] [--enroll-file FILE]
 set -eu
 
 SERVER=${server}
@@ -241,14 +233,10 @@ AB_URL=${shQuote(agentBrowserUrl("linux-x64"))}
 AB_SHA256_ARM=${shQuote(AGENT_BROWSER_SHA256["linux-arm64"])}
 AB_URL_ARM=${shQuote(agentBrowserUrl("linux-arm64"))}
 CHROME_EXE=${shQuote(GOOGLE_CHROME_LINUX)}
-CHROMIUM_EXE=${shQuote(CHROMIUM_LINUX[0])}
-CHROMIUM_SNAP=${shQuote(CHROMIUM_LINUX[1])}
 CLAUDE_INSTALL_URL=${shQuote(CLAUDE_INSTALL_URL)}
 CLAUDE_EXE=${shQuote(CLAUDE_EXE)}
 CODEX_RELEASES=${shQuote(CODEX_RELEASES)}
 CODEX_EXE=${shQuote(CODEX_EXE)}
-CHROMIUM_DESKTOP=${shQuote(CHROMIUM_DESKTOP_ENTRY)}
-CHROMIUM_NEEDED=${shQuote(CHROMIUM_NEEDED)}
 CHROME_KEY_URL=${shQuote(GOOGLE_APT.key)}
 CHROME_KEY_FPR=${shQuote(GOOGLE_APT.fingerprint)}
 CHROME_KEYRING=${shQuote(GOOGLE_APT.keyring)}
@@ -264,6 +252,7 @@ NO_EXEC=0
 NO_SERVICE=0
 SYSTEM=0
 DESKTOP=0
+NO_BROWSER=0
 NO_PAIR=0
 NO_START=0
 UID_RANGE=""
@@ -292,10 +281,11 @@ sha256() {
 
 usage() {
   printf '%s\\n' "Usage: sh install.sh [--dir DIR] [--no-exec] [--name NAME] [--no-service] [--enroll-file FILE]" \\
-    "       sh install.sh --system [--desktop] [--no-pair] [--no-start] [--agent-uid-range FIRST-LAST] [--enroll-file FILE]" \\
+    "       sh install.sh --system [--desktop | --no-browser] [--no-pair] [--no-start] [--agent-uid-range FIRST-LAST] [--enroll-file FILE]" \\
     "" \\
     "  --system           Linux, as root: the runner for the whole computer, each agent as its own user" \\
     "  --desktop          with --system: also the packages for the agents' screens" \\
+    "  --no-browser       with --system: no browser for the agents (no Google Chrome or agent-browser)" \\
     "  --no-pair          with --system: don't connect it to the server now" \\
     "  --no-start         with --system: install or update without starting or restarting the service" \\
     "  --agent-uid-range  with --system: the uids agent users get (default ${uids})" \\
@@ -589,77 +579,11 @@ update_timer() {
   systemctl enable --now "$TIMER" 2>/dev/null || systemctl enable "$TIMER" || true
 }
 
-# Linux on ARM, where Google makes no Chrome: the agents' browser is Chromium (ADR 0153).
-on_arm_linux() {
-  [ "$(uname -s)" = Linux ] || return 1
-  case "$(uname -m)" in aarch64 | arm64) return 0 ;; esac
-  return 1
-}
-
-# Debian's chromium (the arm64 build Debian keeps patched), upgraded by the same timer as Chrome. The package may make
-# itself the default web browser: the computer's own choice is put back. Ubuntu has no chromium package of its own
-# (apt's only installs the snap): there the snap, which refreshes itself (CHROMIUM_FROM=snap).
-install_chromium() {
-  WWW=$(update-alternatives --query x-www-browser 2>/dev/null | sed -n 's/^Value: //p')
-  GNOME_WWW=$(update-alternatives --query gnome-www-browser 2>/dev/null | sed -n 's/^Value: //p')
-  CHROMIUM_FROM=apt
-  if ! apt_install chromium; then
-    command -v snap >/dev/null 2>&1 || return 1
-    CHROMIUM_FROM=snap
-    snap install chromium || return 1
-    return 0
-  fi
-  if [ -n "$WWW" ]; then update-alternatives --set x-www-browser "$WWW" || true; fi
-  if [ -n "$GNOME_WWW" ]; then update-alternatives --set gnome-www-browser "$GNOME_WWW" || true; fi
-  update_timer chromium Chromium
-}
-
-# The computer's Chromium: Debian's, else the snap.
-chromium_exe() {
-  if [ -x "$CHROMIUM_EXE" ]; then echo "$CHROMIUM_EXE"; elif [ -x "$CHROMIUM_SNAP" ]; then echo "$CHROMIUM_SNAP"; fi
-}
-
-chromium_version() { "$(chromium_exe)" --version 2>/dev/null | sed -n 's/^Chromium \\([0-9.]*\\).*/\\1/p'; }
-
-# get_chrome on Linux on ARM: the computer's Chromium, else Debian's installed with apt (Ubuntu's snap where apt has
-# none).
-get_chromium() {
-  if [ -n "$(chromium_exe)" ]; then
-    V=$(chromium_version)
-    t_step "Chromium\${V:+ $V}, updated by this computer's own updates"
-  elif ! command -v apt-get >/dev/null 2>&1; then
-    t_warn "$CHROMIUM_NEEDED"
-    return 0
-  else
-    if ! t_run "Installing Chromium (Google makes no Chrome for Linux on ARM)" install_chromium; then
-      t_tail "$T_LOG"
-      t_warn "Installing Chromium failed: run this installer again. Until then the agents say their browser isn't installed"
-      return 0
-    fi
-    V=$(chromium_version)
-    if [ "$CHROMIUM_FROM" = snap ]; then
-      t_step "Chromium\${V:+ $V} (snap), updated by snap"
-    else
-      t_step "Chromium\${V:+ $V}, upgraded every 6 hours"
-    fi
-  fi
-  if [ "$DESKTOP" -eq 1 ]; then
-    mkdir -p "$(dirname "$CHROMIUM_DESKTOP")"
-    printf '%s\\n' '[Desktop Entry]' 'Type=Application' 'Name=Chromium' 'Exec=/usr/bin/chromium' 'NoDisplay=true' \\
-      > "$CHROMIUM_DESKTOP"
-    chmod 644 "$CHROMIUM_DESKTOP"
-  fi
-}
-
 chrome_version() { "$CHROME_EXE" --version 2>/dev/null | sed -n 's/^Google Chrome \\([0-9.]*\\).*/\\1/p'; }
 
 # The agents' browser is the computer's Google Chrome: installed when it has none (with apt), never pinned. A key that
 # isn't Google's stops the install; anything else only says so, and each agent says so when it needs its browser.
 get_chrome() {
-  if on_arm_linux && [ ! -x "$CHROME_EXE" ]; then
-    get_chromium
-    return 0
-  fi
   if [ -x "$CHROME_EXE" ]; then
     V=$(chrome_version)
     t_step "Google Chrome\${V:+ $V}, updated by this computer's own updates"
@@ -685,21 +609,11 @@ get_chrome() {
   fi
 }
 
-# Without root nothing installs Chrome: a runner that updates here says what the agents' browser needs (the paths
-# findChrome looks at, but Windows, which has no sh installer; Chromium's too on Linux on ARM).
+# Without root on Linux nothing installs Chrome: a runner that updates there says what the agents' browser needs.
+# Elsewhere the runner installs Google Chrome itself.
 chrome_or_warn() {
-  for EXE in "$CHROME_EXE" "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
-    "$HOME/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"; do
-    if [ -x "$EXE" ]; then return 0; fi
-  done
-  if ! on_arm_linux; then
-    t_warn "$CHROME_NEEDED"
-    return 0
-  fi
-  for EXE in ${CHROMIUM_LINUX.map(shQuote).join(" ")}; do
-    if [ -x "$EXE" ]; then return 0; fi
-  done
-  t_warn "$CHROMIUM_NEEDED"
+  [ "$(uname -s)" = Linux ] || return 0
+  [ -x "$CHROME_EXE" ] || t_warn "$CHROME_NEEDED"
 }
 
 # The shared part of the agents' PATH. Root's own git, node or Python won't be there for them.
@@ -911,7 +825,7 @@ install_requirements() {
     case "$R" in
       browser)
         get_chrome
-        if [ ! -x "$CHROME_EXE" ] && { ! on_arm_linux || [ -z "$(chromium_exe)" ]; }; then
+        if [ ! -x "$CHROME_EXE" ]; then
           FAILED="$FAILED $R"
         fi ;;
       desktop) desktop_packages || FAILED="$FAILED $R" ;;
@@ -971,8 +885,10 @@ install_system() {
   chmod 755 "$SYSTEM_DIR" "$SYSTEM_DIR/bin"
   chmod 700 "$RUNNER_HOME"
   get_bun
-  get_browser
-  get_chrome
+  if [ "$NO_BROWSER" -eq 0 ]; then
+    get_browser
+    get_chrome
+  fi
   get_runner
   set -- service install --system --no-start
   if [ -n "$UID_RANGE" ]; then set -- "$@" --agent-uid-range "$UID_RANGE"; fi
@@ -1099,6 +1015,7 @@ main() {
       --no-service) NO_SERVICE=1; shift ;;
       --system) SYSTEM=1; shift ;;
       --desktop) DESKTOP=1; shift ;;
+      --no-browser) NO_BROWSER=1; shift ;;
       --no-pair) NO_PAIR=1; shift ;;
       --no-start) NO_START=1; shift ;;
       --agent-uid-range) need_value "$1" $#; UID_RANGE="$2"; shift 2 ;;
@@ -1165,9 +1082,9 @@ main() {
     [ "$NO_SERVICE" -eq 0 ] || die "--system always installs the service (to leave it stopped, use --no-start)"
     [ -z "$DIR" ] || die "--dir doesn't go with --system: each agent works in its own user's home"
     install_system
-  elif [ "$DESKTOP" -eq 1 ] || [ "$NO_PAIR" -eq 1 ] || [ "$NO_START" -eq 1 ] || [ -n "$UID_RANGE" ] ||
+  elif [ "$DESKTOP" -eq 1 ] || [ "$NO_BROWSER" -eq 1 ] || [ "$NO_PAIR" -eq 1 ] || [ "$NO_START" -eq 1 ] || [ -n "$UID_RANGE" ] ||
     { [ -n "$HOST_TOKEN_FILE" ] && [ "$USER_HOST" -eq 0 ]; }; then
-    die "--desktop, --no-pair, --no-start, --agent-uid-range and --host-token-file go with --system (on a Mac, or on Linux as another user, --host-token-file goes alone)"
+    die "--desktop, --no-browser, --no-pair, --no-start, --agent-uid-range and --host-token-file go with --system (on a Mac, or on Linux as another user, --host-token-file goes alone)"
   else
     [ "$USER_HOST" -eq 0 ] || [ "$NO_SERVICE" -eq 0 ] ||
       die "--host-token-file installs the service: it's how this computer keeps up with the server"

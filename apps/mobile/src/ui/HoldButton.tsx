@@ -6,6 +6,7 @@ import { Platform, Pressable, Text as RNText, StyleSheet, View } from "react-nat
 import Animated, {
   cancelAnimation,
   Easing,
+  makeMutable,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
@@ -48,6 +49,13 @@ const TICKS = [190, 340, 460, 550, 620].map((ms) => ms / 700);
 export const OWN_HOLD = "own-hold";
 
 /**
+ * False while a finger holds a `HoldButton`. A message row's own hold (`useMessageHold`, a gesture that starts at
+ * 380 ms) is on only while this is true: otherwise it took the finger from an approval's 700 ms hold inside the message
+ * and opened the message's menu instead, on iOS and Android alike.
+ */
+export const holdFree = makeMutable(true);
+
+/**
  * Hold to confirm (high-risk approvals): the button rests as `Button`'s primary (the ink, solid, its words padded as
  * `Button`'s) and a lighter shade of the ink sweeps in from the left while held, slowly then faster, with light taps
  * that come closer together and a success one when full. Released early it snaps back fast on an ease-out, the taps
@@ -66,6 +74,7 @@ export function HoldButton({ label, onConfirm, durationMs = 700, disabled = fals
   const press = useSharedValue(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const ticks = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const held = useRef(false);
   const confirmRef = useRef(onConfirm);
   confirmRef.current = onConfirm;
 
@@ -75,6 +84,8 @@ export function HoldButton({ label, onConfirm, durationMs = 700, disabled = fals
   }, []);
   useEffect(
     () => () => {
+      // Approved, the card can leave with the finger still down: no press-out comes then.
+      if (held.current) holdFree.value = true;
       if (timer.current) clearTimeout(timer.current);
       for (const tick of ticks.current) clearTimeout(tick);
     },
@@ -82,6 +93,8 @@ export function HoldButton({ label, onConfirm, durationMs = 700, disabled = fals
   );
 
   const start = () => {
+    held.current = true;
+    holdFree.value = false;
     haptics.light();
     stopTicks();
     if (!theme.reducedMotion) ticks.current = TICKS.map((share) => setTimeout(haptics.light, share * durationMs));
@@ -97,6 +110,8 @@ export function HoldButton({ label, onConfirm, durationMs = 700, disabled = fals
     }, durationMs);
   };
   const stop = useCallback(() => {
+    if (held.current) holdFree.value = true;
+    held.current = false;
     if (!timer.current) return;
     clearTimeout(timer.current);
     timer.current = null;

@@ -1478,6 +1478,8 @@ export function delegatedTask(
     cwd: bridge.cwd,
     folder,
     ...(bridge.serverToken ? { serverToken: bridge.serverToken } : {}),
+    // A background task's list is its own, never the agent's last one.
+    ...(bridge.task ? {} : { agentId: bridge.agent.id }),
     ...(redact ? { redact } : {}),
     delegated: tools.surface({
       session: bridge.session,

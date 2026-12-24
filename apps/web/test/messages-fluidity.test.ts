@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { ChannelEvent, Message } from "@agenteschat/client";
+import type { Message } from "@agenteschat/client";
 import { ApiError } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
 import type { TimelineItem } from "@agenteschat/client/lib/timeline";
@@ -158,7 +158,7 @@ describe("'Continuar' in the live store", () => {
       runId: "r3",
       newRunId: "r4",
       messageId: "m3",
-    } as unknown as ChannelEvent);
+    });
     expect(store.get().continued.r3).toBe("r4");
   });
 });

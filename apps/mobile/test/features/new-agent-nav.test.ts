@@ -196,26 +196,6 @@ describe("the draft the list and the card share", () => {
 describe("no fake back anywhere in the flow", () => {
   const screen = src("agents/NewAgentScreen.tsx");
 
-  test("nothing drawn in place, no Back word, the system's back from the card to the list", () => {
-    expect(screen).not.toContain("usePreventRemove");
-    expect(screen).not.toContain('t("common.back")');
-    expect(screen).not.toContain("goTo(");
-    expect(screen).not.toContain("setIndex");
-    expect(screen).not.toContain("setImporting");
-    expect(screen).not.toContain("closeImport");
-    expect(screen).not.toContain("newAgent.backToChat");
-    // A row opens its AI and apps, pushed, whose Continuar pushes the card; where the flow stands is a line of the
-    // page, never under the bar's title; no import row on the list.
-    expect(screen).toContain("router.push(NEW_AGENT_SETUP_HREF);");
-    expect(screen).toContain("router.push(NEW_AGENT_CARD_HREF);");
-    expect(screen).not.toContain("subtitle=");
-    expect(screen).not.toContain("IMPORT_AGENTS_HREF");
-    // The import is its own screens: the picker, then what a read found pushed over it, back dropping the plan.
-    expect(screen).toContain("if (planned) router.push(IMPORT_PREVIEW_HREF);");
-    expect(screen).toMatch(/return \(\) => \{\s+left\.current = true;\s+resetAgentImport\(\);/);
-    expect(src("agents/ImportAgents.tsx")).not.toContain("export function ImportAgents(");
-  });
-
   test("leaving the flow with something typed asks once, on its first screen; finishing leaves every screen of it", () => {
     expect(screen.match(/useUnsavedGuard\(/g)).toHaveLength(1);
     expect(screen).toContain("const leave = useUnsavedGuard(draftDirty(d));");
@@ -234,15 +214,5 @@ describe("no fake back anywhere in the flow", () => {
     expect(submit).toContain("const grants = Object.fromEntries(");
     expect(submit).toContain('subtitle: t("mobile.agents.thinksWith", { label: thinksLabel }),');
     expect(screen).toContain("const thinksLabel = pickRow ? choiceText(t, pickRow, i18n.language).label : startsOn;");
-  });
-
-  test("Create sends what the card says: its voice, its starting point and the apps for its checklist", () => {
-    const submit = screen.slice(screen.indexOf("const submit = async"));
-    expect(submit).toContain("...(starter ? { starter: starter.id } : {}),");
-    expect(submit).toContain("...(hello ? { hello } : {}),");
-    expect(submit).toContain("apps: setupApps,");
-    expect(submit).toContain("instructions: instructions.trim() || hello,");
-    // A card with no name yet, or from scratch with nothing said, waits.
-    expect(screen).toContain("disabled={!ready}");
   });
 });

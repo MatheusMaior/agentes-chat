@@ -10,10 +10,9 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { START_FILE } from "@agenteschat/adapters/browser-start";
-import type { AgentScope, MachineAgent, MachineEgress } from "@agenteschat/adapters/machine-protocol";
+import type { AgentScope, MachineAgent } from "@agenteschat/adapters/machine-protocol";
 import { accentSky, isAccentHex } from "@agenteschat/tokens/accent";
 import { normalizeAppearance } from "@agenteschat/tokens/look";
-import { countryFlagUrl } from "@agenteschat/ui/brand/flags";
 import { type AgentUser, agentGid } from "./agent-users";
 import MARK from "./assets/desktop-mark.png.b64" with { type: "text" };
 import DOTO from "./assets/start/doto.woff2.b64" with { type: "text" };
@@ -26,17 +25,15 @@ import { SYSTEM_BROWSER_DIR } from "./install-script";
 import { pageLocale, START_WORDS } from "./page-words";
 
 export const systemStartPage = (uid: number) => path.join(SYSTEM_BROWSER_DIR, "start", String(uid));
-/** What the `agents` frame says of the agent, and the address sites see. Without a look it is the apps' default agent. */
-export interface StartPageData extends Pick<MachineAgent, "locale" | "look" | "accent"> {
-  egress?: MachineEgress | null;
-}
+/** What the `agents` frame says of the agent. Without a look it is the apps' default agent. */
+export type StartPageData = Pick<MachineAgent, "locale" | "look" | "accent">;
 
 /** A letter outside the embedded Source Sans 3 (Latin, as Google Fonts cuts it). */
 const OTHER_LETTER = /(?![\0-\xff\u0131\u0152\u0153])\p{L}/u;
 
 /**
- * The agent's start page as one file: Chrome opens `file://` pages, where it loads nothing beside them reliably, so
- * its style, script, font, picture and the agent's details are all inside. The details are JSON with `<` escaped, so
+ * The agent's start page in one piece: it is written into a blank tab (`writeStartPage`), which has nothing beside it to
+ * load, so its style, script, font, picture and the agent's details are all inside. The details are JSON with `<` escaped, so
  * no name closes the script they sit in. Its language is in the markup, not only set by its script: Chrome judges
  * the page's language from what it loaded, and an `en` page in Portuguese gets the Translate bubble. `notranslate`
  * keeps that bubble off this page alone; real sites still get it.
@@ -53,8 +50,6 @@ export function startPageHtml(agent: Pick<AgentScope, "name" | "handle">, data: 
     look: sky ? { ...look, color: sky } : look,
     locale,
     words,
-    egress: data.egress ?? null,
-    flag: countryFlagUrl(data.egress?.country),
   }).replace(/</g, "\\u003c");
   const parts: Record<string, string> = {
     CSS: CSS.replace("{{DOTO}}", () => `data:font/woff2;base64,${DOTO.trim()}`).replace("{{SANS}}", () =>
@@ -112,6 +107,13 @@ export function prepareStartPage(
   }
   return dest;
 }
+
+/**
+ * The script that shows the start page in a blank tab. Written there rather than opened from its file, whose place on
+ * this computer Chrome would show in the address bar. A tab that went somewhere meanwhile is left alone.
+ */
+export const writeStartPage = (html: string) =>
+  `if (location.href === "about:blank") { document.open(); document.write(${JSON.stringify(html)}); document.close(); }`;
 
 const agentGroups = new Map<number, number>();
 export function prepareSystemStartPage(

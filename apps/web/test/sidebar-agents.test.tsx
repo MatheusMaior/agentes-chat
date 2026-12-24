@@ -358,7 +358,7 @@ describe("my own sections in Canais", () => {
     await click(within(nav()).getByRole("button", { name: "Marketing" }));
     expect(shown(channel("seo"))).toBe(true);
     expect(shown(channel("random"))).toBe(false);
-    expect(within(head("Marketing")).getByRole("img", { name: "1 menção a você" })).toBeTruthy();
+    expect(within(head("Marketing")).getByRole("img", { name: "1 para você" })).toBeTruthy();
   });
 });
 

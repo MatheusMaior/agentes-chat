@@ -45,15 +45,6 @@ test("in the build the sidebar's unread count keeps its red, after the kit's neu
   expect(painted(".sidebar__unread")).toBeGreaterThan(painted(".ac-count"));
 });
 
-test("a text button has no plate and no padding: house links, and Não rodar's words where the message's start", () => {
-  expect(last(":where(button).ac-link", "padding")).toBe("0");
-  // The minifier writes `background: none` as `0 0`.
-  expect(last(":where(button).ac-link", "background")).toBe("0 0");
-  expect(last(".cq-link", "padding")).toBe("0");
-  expect(last(".cq-link", "background")).toBe("0 0");
-  expect(last(".ac-link--muted:hover", "color")).toBe("var(--ink)");
-});
-
 test("a pressable button is never a pill: no app sheet rounds an .ac-btn fully, but a circle or one nested in a capsule", async () => {
   const { readFileSync } = await import("node:fs");
   const { Glob } = await import("bun");

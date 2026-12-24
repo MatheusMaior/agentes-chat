@@ -11,7 +11,6 @@ import { EDGE_ROOM, placeOverSelection, TIP_GAP } from "../src/floating";
 afterEach(cleanup);
 
 const body = () => within(document.body);
-const css = () => Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
 
 const FORMAT: ComposerFormatLabels = {
   toolbar: "Formatação",
@@ -273,35 +272,5 @@ describe("where the bar goes (placeOverSelection)", () => {
     expect(at.top + capped.height).toBe(500 - TIP_GAP);
     // One still wider than its column never leaves from the left.
     expect(placeOverSelection({ left: 200, right: 300, top: 500, bottom: 522 }, BAR, narrow, 320).left).toBe(10);
-  });
-});
-
-describe("the bar's CSS", () => {
-  test("it fades in and out, still for reduced motion, scrolls sideways on a narrow composer and floats over the page", async () => {
-    const sheet = await css();
-    const rule = (selector: string) => {
-      const at = sheet.indexOf(`\n${selector} {`);
-      expect(at).toBeGreaterThan(-1);
-      return sheet.slice(at, sheet.indexOf("}", at));
-    };
-    // One row that scrolls, its ends faded: wrapped, the last row ended short of the bar's edge.
-    expect(rule(".ac-formatbar__row")).toContain("overflow-x: auto");
-    expect(rule(".ac-formatbar__row")).not.toContain("flex-wrap");
-    expect(rule('.ac-formatbar__row[data-more="end"]')).toContain("mask-image");
-    // Unplaced or closed, it stays in the text's cell: a bar as wide as its buttons would scroll a 320px page sideways.
-    expect(rule(".ac-formatbar")).toContain("max-width: 100%");
-    expect(rule(".ac-formatbar")).toContain("z-index: var(--z-floating)");
-    expect(rule(".ac-formatbar")).toContain("opacity: 0");
-    expect(rule(".ac-formatbar")).toContain("visibility: hidden");
-    expect(rule(".ac-formatbar[data-open]")).toContain("opacity: 1");
-    expect(sheet).toMatch(/@starting-style \{\s*\.ac-formatbar\[data-open\] \{\s*opacity: 0;/);
-    expect(sheet).toMatch(
-      /@media \(prefers-reduced-motion: reduce\) \{\s*\.ac-formatbar,\s*\.ac-formatbar\[data-open\] \{\s*transition: none;/,
-    );
-    expect(rule(".ac-formatbar__btn")).toContain("height: var(--fmt-btn)");
-    expect(rule(".ac-formatbar")).toContain("--fmt-btn: 28px");
-    // Long unbroken text stays in its column: the text's cell may shrink, the buttons never do.
-    expect(rule(".ac-composer__text")).toContain("min-width: 0");
-    expect(rule(".ac-composer__tools")).toContain("flex: none");
   });
 });

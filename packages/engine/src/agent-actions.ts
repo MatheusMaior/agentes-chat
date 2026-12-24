@@ -47,6 +47,11 @@ export const AGENT_ACTION_KINDS = [
   /** A teammate's settings changed from the right hand's card (ADR 0137): by the person who clicked, not by an agent. */
   "agent.settings_changed",
   "pr.merged",
+  /**
+   * A `request_approval` of an agent that never asks, done at once because only those who decide its approvals were
+   * asked (`selfApprovers`): `summary`, and `people`, who may Undo (a message to the agent) or ask for cards again.
+   */
+  "approval.unasked",
   /** A change from the right hand's catalog (`workspace-actions.ts`, `params.action` says which), at once or from its card. */
   "workspace.changed",
 ] as const;
@@ -354,6 +359,8 @@ export function describeAction(a: Pick<AgentActionView, "kind" | "target" | "par
       return `changed ${Array.isArray(p.fields) ? p.fields.join(", ") : "settings"} of ${t.title ?? "an agent"}`;
     case "pr.merged":
       return `merged ${p.number ? `PR #${p.number}` : `${String(p.ref ?? "a branch")}`} in ${String(p.repo ?? t.title ?? "a repository")}`;
+    case "approval.unasked":
+      return `went ahead without asking: "${String(p.summary ?? t.title ?? "")}"`;
     case "workspace.changed":
       return `did ${String(p.action ?? "a change")}${t.title ? ` on ${t.title}` : ""}`;
   }

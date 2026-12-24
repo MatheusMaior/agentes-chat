@@ -5,6 +5,7 @@ import { keys } from "../src/api/keys";
 import type { AccountLoginStatus, AppNotification, Machine, MachineAccount } from "../src/api/types";
 import {
   type AccountLoginInput,
+  agentsOnDisk,
   allowedFolders,
   allowFolderCommand,
   allowsInApp,
@@ -21,6 +22,7 @@ import {
   codexSandboxNote,
   commandInReason,
   computerKind,
+  computerShape,
   computerState,
   computerStorage,
   desktopTargetOf,
@@ -212,6 +214,20 @@ describe("connected computers helpers (ADR 0036)", () => {
     expect(computerKind("linux")).toBe("linux");
     expect(computerKind("other")).toBe("linux");
     expect(computerKind(null)).toBe("linux");
+    // The shape: a Mac by its model, a PC laptop by its kind of box; its system's own when nothing says more.
+    expect(computerShape({ os: "darwin", model: "MacBook Air" })).toBe("mac");
+    expect(computerShape({ os: "darwin", model: "Mac mini" })).toBe("macMini");
+    expect(computerShape({ os: "darwin", model: "Mac Studio" })).toBe("macStudio");
+    expect(computerShape({ os: "darwin", model: "Mac Pro" })).toBe("macStudio");
+    expect(computerShape({ os: "darwin", model: "MacBook Pro" })).toBe("mac");
+    expect(computerShape({ os: "darwin", model: "iMac" })).toBe("imac");
+    expect(computerShape({ os: "darwin", model: null, formFactor: "desktop" })).toBe("macMini");
+    expect(computerShape({ os: "darwin" })).toBe("mac");
+    expect(computerShape({ os: "windows", formFactor: "laptop" })).toBe("windowsLaptop");
+    expect(computerShape({ os: "windows", formFactor: "desktop" })).toBe("windows");
+    expect(computerShape({ os: "linux", formFactor: "laptop" })).toBe("linuxLaptop");
+    expect(computerShape({ os: "linux", formFactor: "server" })).toBe("linux");
+    expect(computerShape(null)).toBe("linux");
     expect(computerState({ online: true, paused: null })).toBe("online");
     expect(computerState({ online: false, paused: null })).toBe("offline");
     expect(computerState({ online: true, paused: { until: null } })).toBe("paused");
@@ -549,6 +565,21 @@ describe("the shared folder (ADR 0115)", () => {
       'machines.shared.size{"size":"3.2 GB"} · machines.shared.free{"free":"43 GB"}',
     );
     expect(sharedFolderFacts(t, "en", null)).toBe("machines.shared.measuring");
+  });
+
+  test("what each agent keeps: the reader's agents alone, the largest first", () => {
+    const agents = [
+      { id: "a", name: "Ada" },
+      { id: "b", name: "Bob" },
+      { id: "c", name: "Cy" },
+    ];
+    const disk = { freeGb: 20, use: 0.8, sharedGb: null, agents: { a: 2.5, b: 40, gone: 99 } };
+    expect(agentsOnDisk(disk, agents).map((r) => [r.agent.name, r.gb])).toEqual([
+      ["Bob", 40],
+      ["Ada", 2.5],
+    ]);
+    expect(agentsOnDisk({ freeGb: 20, use: 0.8, sharedGb: null }, agents)).toEqual([]);
+    expect(agentsOnDisk(null, agents)).toEqual([]);
   });
 
   test("a computer's storage: its size, what is in use, what takes it by kind with the rest as Other, and when it fills up", () => {

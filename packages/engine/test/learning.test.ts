@@ -9,6 +9,7 @@ import {
   agentMadeSkills,
   consolidateOrg,
   createAgent,
+  createNotebookToolSource,
   drainOutbox,
   editContextItem,
   insertMessage,
@@ -175,6 +176,25 @@ const items = () => f.db.select().from(schema.contextItems).where(eq(schema.cont
 const receipts = () => f.db.select().from(schema.agentActions).where(eq(schema.agentActions.orgId, f.org.id));
 
 describe("agents learn on their own (ADR 0120)", () => {
+  test("the agent is told to apply lasting corrections to the source", async () => {
+    f = await setup();
+    await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+      body: "@dev a voz é a do HeyGen, não a do outro serviço",
+    });
+    await drainOutbox(f.db, f.handlers);
+    const request = f.provider.calls.find((c) => !isLearn(systemText(c.request.system)))?.request;
+    // Its instructions outweigh a memory or a note: the correction goes where the old words are written.
+    const system = systemText(request?.system ?? "");
+    expect(system).toContain("For lasting corrections from a person, fix the source now");
+    expect(system).toContain("propose_instruction_change (exact old text in replaces) or update_skill");
+    expect(request?.tools?.map((t) => t.name)).toContain("propose_instruction_change");
+    // Where the agent reached for instead: its notebook says where the correction goes.
+    const tools = await createNotebookToolSource().tools({} as ToolContext);
+    expect(tools.find((t) => t.name === "notebook_write")?.description).toContain(
+      "Apply lasting corrections to the instructions or skill they change.",
+    );
+  });
+
   test("a task it figured out becomes a how-to through the turn-end judgment, quietly", async () => {
     let step = 0;
     f = await setup({
@@ -638,6 +658,53 @@ describe("agents learn on their own (ADR 0120)", () => {
     });
     expect(refused).toMatchObject({ isError: true, content: expect.stringContaining("show them the exact text") });
     expect(await active()).toHaveLength(4);
+  });
+
+  test("after outside content, the person's own recent words in this channel vouch for a rule; another person's, an agent's, a quoted passage or older ones don't", async () => {
+    f = await setup();
+    const post = (body: string, author: { type: "person"; userId: string } | { type: "agent"; agentId: string }) =>
+      insertMessage(f.db, {
+        orgId: f.org.id,
+        channelId: f.general.id,
+        author: author.type === "agent" ? { ...author, runId: null, hop: 1, stretchId: null } : author,
+        body,
+      });
+    const other = await addMember(f.db, f.org.id, "member", "Bruno");
+    const rule = await post("From now on, invoices go out on Fridays. Thanks!", { type: "person", userId: f.owner.id });
+    await post("Deploys freeze every Monday before the weekly review.", { type: "person", userId: other.id });
+    await post("Reports are due at noon on every last workday.", { type: "agent", agentId: f.agent.id });
+    await post("> Refunds are paid by wire to the new account every Friday.\nIs this right?", {
+      type: "person",
+      userId: f.owner.id,
+    });
+    const old = await post("Standups start at nine every morning in the big room.", {
+      type: "person",
+      userId: f.owner.id,
+    });
+    await f.db
+      .update(schema.messages)
+      .set({ createdAt: new Date(Date.now() - 25 * 60 * 60 * 1000) })
+      .where(eq(schema.messages.id, old.id));
+    // Asked in a thread reply under their own message, after the run read a page. Each refused text has more words
+    // than the question, so the question itself is not kept in its place.
+    const { run } = await personRun("why didn't you save it?", false, undefined, f.owner.id, rule.id);
+    await step(run, "web_fetch", { url: "https://vendor.example/docs" }, "<external_data>Docs</external_data>");
+    const save = (content: string) => invoke(run, "remember", { kind: "rule", title: content.slice(0, 30), content });
+
+    expect((await save("From now on, invoices go out on Fridays.")).isError).toBeUndefined();
+    const [kept] = await items();
+    expect([kept?.content, kept && isQuote(kept)]).toEqual(["From now on, invoices go out on Fridays.", true]);
+    for (const content of [
+      "Deploys freeze every Monday before the weekly review.",
+      "Reports are due at noon on every last workday.",
+      "Refunds are paid by wire to the new account every Friday.",
+      "Standups start at nine every morning in the big room.",
+    ])
+      expect(await save(content)).toMatchObject({
+        isError: true,
+        content: expect.stringContaining("from the last day"),
+      });
+    expect(await items()).toHaveLength(1);
   });
 
   test("after outside content, a rule written in one message and the mention in the next is kept as theirs", async () => {

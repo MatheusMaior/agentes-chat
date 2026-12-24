@@ -12,6 +12,7 @@ import {
   replyingUnder,
   useAgentsBrowserHandoffs,
   type useApi,
+  useCaptchaPlaces,
   useChannelThreads,
   useDmReads,
   useHeldPlaces,
@@ -26,6 +27,7 @@ import {
 } from "@agenteschat/client";
 import { managesAgent } from "@agenteschat/client/lib/audience";
 import { CHAT_RHYTHM } from "@agenteschat/client/lib/chat-look";
+import { withoutMovedRequests } from "@agenteschat/client/lib/long-work";
 import { can } from "@agenteschat/client/lib/permissions";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { seenMessageId } from "@agenteschat/client/lib/seen";
@@ -38,6 +40,7 @@ import { useOrg } from "@/providers/org";
 import type { ComposerWorking } from "@/ui";
 import { useSetupSteps } from "../../agents/setup/SetupCard";
 import { usePlanHold } from "../../ai/parts";
+import { codingRoot } from "../../coding/logic";
 import { type Directory, useConnection } from "../../shared/hooks";
 import { agentLook } from "../../shared/logic";
 import { ownsIn } from "../../shared/owner";
@@ -183,8 +186,16 @@ export function useChatData({
       const mine = (top.data ?? []).filter((m) => m.local && m.threadId === threadId);
       return mergeTimeline(threadMessages.data ?? [], [mine]);
     }
-    return mergeTimeline(gap ? olderPinned : [...olderPinned, ...(top.data ?? [])], []);
+    return withoutMovedRequests(mergeTimeline(gap ? olderPinned : [...olderPinned, ...(top.data ?? [])], []));
   }, [isThread, threadId, top.data, threadMessages.data, olderPinned, gap]);
+  const coding = useMemo(
+    () =>
+      threadId && thread.data?.state && !thread.isError && !mission ? codingRoot(list, channelId, threadId) : null,
+    [list, channelId, threadId, thread.data?.state, thread.isError, mission],
+  );
+  // Keep the agent's name visible on both its own replies and messages relayed from the connected app.
+  const showAuthors = Boolean(coding) && rowLook.style === "bubbles" && !rowLook.names;
+  const threadLook = useMemo(() => (showAuthors ? { ...rowLook, names: true } : rowLook), [rowLook, showAuthors]);
   // Messages said in the channel itself: a "thinking" row the app guessed hangs off one of them.
   const topIds = useMemo(() => new Set(list.flatMap((m) => (m.threadId ? [] : [m.id]))), [list]);
   // A DM with a person: their face beside my latest message once they read it (live: `channel.read`).
@@ -307,12 +318,12 @@ export function useChatData({
       agentIds.add(m.author.id);
     }
     for (const p of heldPlaces) {
-      if (p.channelId !== channelId || (isThread && p.threadId !== threadId)) continue;
+      if (p.channelId !== channelId || !(isThread ? p.threadId === threadId : inMainTimeline(p, topIds))) continue;
       runIds.add(p.runId);
       agentIds.add(p.agentId);
     }
     return { runIds, agentIds: [...agentIds].sort() };
-  }, [runIdsKey, list, heldPlaces, channelId, threadId, isThread]);
+  }, [runIdsKey, list, heldPlaces, channelId, threadId, isThread, topIds]);
   const agentHandoffs = useAgentsBrowserHandoffs(orgId, heldAsk.agentIds);
   const heldNow = heldTakeoversHere(agentHandoffs, {
     runIds: heldAsk.runIds,
@@ -321,6 +332,19 @@ export function useChatData({
   const heldKey = heldNow.map((h) => `${h.id}:${h.runId}:${h.controllerUserId ?? ""}`).join(" ");
   // biome-ignore lint/correctness/useExhaustiveDependencies: the rows change only when what is held changes
   const held = useMemo(() => heldNow, [heldKey]);
+  // An agent's automatic verification holds its run's card here too while the run waits on it (no live row), and
+  // for a moment after, to say how it ended. One card per agent: a live or held one already says it.
+  const captchaPlaces = useCaptchaPlaces();
+  const captchaNow = captchaPlaces.filter(
+    (p) =>
+      p.channelId === channelId &&
+      (isThread ? p.threadId === threadId : inMainTimeline(p, topIds)) &&
+      !browsing.some((r) => r.agentId === p.agentId) &&
+      !heldNow.some((h) => h.agentId === p.agentId),
+  );
+  const captchaKey = captchaNow.map((p) => `${p.runId}:${p.agentId}`).join(" ");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the rows change only when which runs show changes
+  const captchas = useMemo(() => captchaNow.map((p) => ({ runId: p.runId, agentId: p.agentId })), [captchaKey]);
   // Every agent at work here draws nothing in the conversation while it works: the line above the composer says who
   // works, on what and for how long, and its reply shows whole once posted, with the work it did (kept here, so the
   // reply shows it at once, `recentTurn`). A run in its browser has its browser card instead.
@@ -398,6 +422,7 @@ export function useChatData({
     canStop,
     channel,
     channelThreads,
+    coding,
     consults,
     dm,
     dmAgent,
@@ -406,6 +431,7 @@ export function useChatData({
     focused,
     gap,
     held,
+    captchas,
     isThread,
     join,
     keepShown,
@@ -433,7 +459,7 @@ export function useChatData({
     rightHand,
     rightHandId,
     roster,
-    rowLook,
+    rowLook: threadLook,
     runs,
     seenBy,
     seenId,

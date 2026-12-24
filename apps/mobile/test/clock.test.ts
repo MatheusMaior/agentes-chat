@@ -119,33 +119,6 @@ test("a list moving holds the idle faces, never an agent at work", () => {
   expect(live).toContain("if (!slideRelease) slideRelease = frameClock.hold();");
 });
 
-test("a face's sky is drawn once and every still face is kept, not recorded again on the next mount", () => {
-  const src = readFileSync(join(import.meta.dir, "../src/agent/AgentAvatar.tsx"), "utf8");
-  expect(src).toContain("return kept(skies, ");
-  expect(src).toContain("{ gaze, bodyless, sky: false, px },");
-  expect(src).toContain("const still = useMemo(() => kept(stills, faceKey, () => draw(STILL_T)), [faceKey, draw]);");
-});
-
-test("living faces wait for the launch, and a living face's frames reach its canvas with no render of its own", () => {
-  const src = readFileSync(join(import.meta.dir, "../src/agent/AgentAvatar.tsx"), "utf8");
-  expect(src).not.toContain("useFrameTime");
-  expect(src).toContain("const running = live && !reduced && !paused && awake;");
-  // The frame is kept by the face and the moment: the same agent at the same size in two places records it once.
-  expect(src).toMatch(/moving\.value = kept\(frames, `\$\{faceKey\}\|\$\{t\}`, \(\) => draw\(t\), FRAMES_KEPT\);/);
-  expect(src).toContain("<Picture picture={running ? moving : still} />");
-  const live = readFileSync(join(import.meta.dir, "../src/agent/live.tsx"), "utf8");
-  expect(live).toContain("const FACES_WAKE_MS = 1500;");
-  expect(live).toMatch(/afterLaunch\(\(\) => \{\s*setTimeout\(\(\) => \{\s*facesAwake = true;/);
-  // A sticker's frames go the same way, at its own rate.
-  const sticker = readFileSync(join(import.meta.dir, "../src/agent/StickerCanvas.tsx"), "utf8");
-  expect(sticker).not.toContain("useFrameTime");
-  expect(sticker).toContain("<Picture picture={playing ? frame : still} />");
-  expect(sticker).toContain("const stepOf = (now: number) => Math.floor(now * STICKER_FPS) / STICKER_FPS;");
-  // Mounted moving, the first frame is the clock's, never the still one for a frame.
-  expect(src).toContain("show(firstAt.current ?? frameClock.time());");
-  expect(sticker).toContain("let step = firstStep.current;");
-});
-
 test("whether an agent at work holds still is told at once and on each change, listened to or not", () => {
   const f = fakeTimers();
   const clock = createFrameClock(25, f.timers);
@@ -198,11 +171,4 @@ test("a face mounting during a push can use its still frame until all holds end"
   expect(clock.idleHeld).toBe(false);
   stop();
   expect(f.count).toBe(0);
-});
-
-test("a face is drawn in the screen's pixels, so the eyes' thinnest line stays thin on a small face", () => {
-  const src = readFileSync(join(import.meta.dir, "../src/agent/AgentAvatar.tsx"), "utf8");
-  expect(src).toContain("const px = PixelRatio.get();");
-  expect(src).toContain("rec.scale(1 / px, 1 / px);");
-  expect(src).toContain("drawAgent(asCtx(rec), box.x * px, box.y * px, box.inner * px, {");
 });

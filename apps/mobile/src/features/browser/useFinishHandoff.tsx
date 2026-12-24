@@ -43,6 +43,7 @@ export function useFinishHandoff(
       await after?.();
     } catch {
       toast({ title: t("mobile.app.failed"), icon: "x" });
+      return false;
     } finally {
       setFinishing(false);
     }
@@ -92,11 +93,12 @@ export function useFinishHandoff(
         intro={t(`mobile.browser.failed.intro${g}`, { name })}
         placeholder={t("mobile.browser.failed.placeholder")}
         submitLabel={t("mobile.browser.failed.send")}
+        keep={`handoff-failed:${handoff?.id}`}
         allowEmpty
         limit={NOTE_LIMIT}
         onSubmit={async (text) => {
           sheet.close();
-          await finish(false, text.trim() || undefined);
+          return finish(false, text.trim() || undefined);
         }}
       >
         <View style={styles.reasons}>

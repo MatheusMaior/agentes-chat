@@ -33,3 +33,19 @@ export async function claimSweep(db: Database, name: string, gapMs: number, now 
     .returning({ name: serverTasks.name });
   return rows.length > 0;
 }
+
+/**
+ * Runs `task` unless another process is running it: past `leaseMs` that one is taken for dead or stuck, so two may then
+ * overlap.
+ */
+export async function oneAtATime(db: Database, name: string, leaseMs: number, task: () => Promise<void>) {
+  if (!(await claimSweep(db, name, leaseMs))) return;
+  try {
+    await task();
+  } finally {
+    await db
+      .update(serverTasks)
+      .set({ ranAt: new Date(0) })
+      .where(eq(serverTasks.name, `sweep:${name}`));
+  }
+}

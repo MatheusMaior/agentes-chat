@@ -293,6 +293,11 @@ describe("an approval's title", () => {
         params: { method: "deploy", owner: "acme", repo: "app" },
       }),
     ).toBe("Rodar deploy em acme/app");
+    const edit = { tool: "github_update_pull_request", title: "GitHub: update_pull_request" };
+    const body = { owner: "acme", repo: "app", pull_number: 128, body: "What changes" };
+    expect(approvalTitle(pt, { ...merge, ...edit, params: body })).toBe("Atualizar a descrição do PR #128");
+    const code = { tool: "run_code", connector: null, title: "Run python code", params: { language: "python" } };
+    expect(approvalTitle(pt, { ...merge, ...code })).toBe("Executar um comando");
   });
 
   test("what the server named in English reads in the person's words", () => {
@@ -710,6 +715,9 @@ describe("why Aprovar sempre is off for this person (ADR 0273, addendum of 2026-
     expect(approveAlwaysOffWhy(en, card("level"), "Theo")).toBe("Theo is set to Always ask.");
     expect(approveAlwaysOffWhy(pt, card("cover"), "Theo")).toBe("Cobrindo alguém, você aprova só desta vez.");
     expect(approveAlwaysOffWhy(pt, card("owner"), "Theo")).toBe("Theo mudou de dono depois de pedir.");
+    expect(approveAlwaysOffWhy(pt, { ...card("once"), tool: "request_permission" }, "Theo")).toBe(
+      "O acesso fica ativo até ser revogado.",
+    );
     const reasons: ApproveAlwaysOff[] = ["level", "mail", "outside", "asked", "once", "cover", "owner"];
     for (const t of [pt, en]) {
       for (const off of reasons) expect(approveAlwaysOffWhy(t, card(off), "Theo")).not.toMatch(/approval\.|\{\{/);

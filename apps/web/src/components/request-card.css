@@ -80,7 +80,7 @@
 .rq__chev[aria-expanded="true"] svg {
   rotate: 90deg;
 }
-/* Under the title, muted and close to it: where it acts, then why (two lines at most, the whole of it in Details). */
+/* Under the title, muted and close to it: where it acts, then why. */
 .rq--titled > .rq__heading {
   margin-top: var(--space-half);
 }
@@ -184,7 +184,7 @@
 .rq__lead {
   white-space: pre-line;
 }
-/* An approval's or a secret's why, under what it asks for: two quiet lines at most, the whole of it in its details. */
+/* A folded reason takes two lines. A decision still to make keeps the whole reason below. */
 .rq__why {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -516,7 +516,7 @@ html:not([data-pointer]) .rq__more:focus-visible {
 .rq__run > .rq__details {
   flex-basis: 100%;
 }
-/* Opening an approval reveals the full reason in place. */
+/* Opening a decided approval reveals the full reason in place. */
 .rq[data-ask-kind="approval"][data-open] > .rq__why {
   display: block;
   color: var(--ink2);
@@ -530,10 +530,13 @@ html:not([data-pointer]) .rq__more:focus-visible {
   max-width: none;
   margin: var(--space-2h) calc(var(--space-2) - var(--rq-x)) 0;
 }
-/* A question's why has no details to open: the whole of it, its lines kept. */
+/* Show the whole reason before a person answers a question or decides an approval. */
 .rq__why--whole {
   display: block;
   white-space: pre-line;
+}
+.rq__wt > .rq__why {
+  margin-top: 0;
 }
 /*
  * What will happen, drawn as an attachment's cover: edge to edge between hairlines, its start fading at the foot (an
@@ -551,6 +554,13 @@ html:not([data-pointer]) .rq__more:focus-visible {
 .rq-mail {
   padding: 10px var(--rq-x) var(--space-3);
   font-size: 13.5px;
+  line-height: 20px;
+  color: var(--ink2);
+}
+/* What a question refers to (the agent's message before it), in the preview: an email's padding and type. */
+.rq-said {
+  padding: 10px var(--rq-x) var(--space-3);
+  font-size: var(--text-sm);
   line-height: 20px;
   color: var(--ink2);
 }
@@ -945,6 +955,51 @@ html:not([data-pointer]) .rq__choice:focus-visible {
   font-weight: 400;
 }
 .rq--titled .rq__result[data-tone] > .rq__result-line {
+  color: var(--muted);
+}
+/*
+ * An answered card folded to one line in a conversation (`receipt`): the whole line is its button, how it ended and
+ * when in the outcome's quiet tone, the chevron at its end 8 from the card's edge, as the title line's.
+ */
+.rq--receipt {
+  padding: 0;
+}
+.rq__receipt {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--control-h-md);
+  margin: 0;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--rq-x);
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: 20px;
+  color: var(--muted);
+  text-align: start;
+  cursor: pointer;
+}
+.rq__receipt:hover {
+  background: var(--plate);
+}
+html:not([data-pointer]) .rq__receipt:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.rq__receipt-words {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rq__receipt .rq__answer {
+  font-weight: inherit;
+  color: var(--ink);
+}
+.rq__receipt-chev {
+  flex: none;
   color: var(--muted);
 }
 /* When, with its dot, is one fact: "· 14 Oct" never splits across lines. */

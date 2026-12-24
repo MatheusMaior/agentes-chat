@@ -1,9 +1,11 @@
 import type { Widget, WidgetKind, WidgetStatus, WidgetWait } from "@agenteschat/client";
 import {
+  customWidgetWords,
   useDesktopStatus,
   useWidgetLacksAi,
   widgetCardStatus,
   widgetFailureText,
+  widgetLastRunText,
   widgetStepActivity,
   widgetWaitFix,
   widgetWaiting,
@@ -26,6 +28,10 @@ import { useConnectAi } from "@/components/connect-ai-context";
 import { useOrg } from "@/components/org-context";
 import { colorOf } from "@/components/Sky";
 import { useDirectory } from "@/hooks/useDirectory";
+import { useCustomHandlers } from "./custom-actions";
+
+/** The open reading always uses the same chart and action layout, regardless of its footprint on the board. */
+export const OPEN_WIDGET_SIZE = { w: 4, h: 4 } as const;
 
 /** The widget's agent as a board shows it: its name and its color (sky when it is gone). */
 export function useWidgetAgent(agentId: string) {
@@ -36,7 +42,10 @@ export function useWidgetAgent(agentId: string) {
   return { agent, name: agent?.name ?? t("channel.unknownAgent"), color: colorOf(agent) };
 }
 
-/** The words a few kinds draw with (`WidgetWords`): a funnel's "12% went on", the ends of the days' key. */
+/**
+ * The words a few kinds draw with (`WidgetWords`): a funnel's "12% went on", the ends of the days' key, a custom
+ * widget's time left and its checklist's count.
+ */
 export function useWidgetWords(): WidgetWords {
   const { t } = useTranslation();
   return useMemo(
@@ -44,7 +53,17 @@ export function useWidgetWords(): WidgetWords {
       went: (pct: string) => t("widgets.kindWords.went", { pct }),
       fewer: t("widgets.kindWords.fewer"),
       more: t("widgets.kindWords.more"),
+      custom: customWidgetWords(t),
     }),
+    [t],
+  );
+}
+
+/** A capped card's words (ADR 0135 §23): "See more", and what it says of the rows past the card's foot. */
+export function useBoardLabels() {
+  const { t } = useTranslation();
+  return useMemo(
+    () => ({ seeMore: t("widgets.seeMore"), hidden: (count: number) => t("widgets.seeMoreHidden", { count }) }),
     [t],
   );
 }
@@ -53,7 +72,8 @@ export function useWidgetWords(): WidgetWords {
  * What a widget's card shows of its agent and its state, on a board and in its panel alike (ADR 0135): the status it
  * draws (an update asked now counts as updating), the agent's face and name for the foot, when its data was
  * read, what the agent is doing while it works, after a failure the agent's word on it with the way out
- * (`useFailureSaid`), and in the foot's place what its update waits on (`WidgetFoot`).
+ * (`useFailureSaid`), and in the foot's place what its update waits on (`WidgetFoot`). Its look and, on a custom
+ * widget, what its buttons do (ADR 0324).
  */
 export function useWidgetCardParts(
   widget: Widget,
@@ -67,9 +87,12 @@ export function useWidgetCardParts(
   // An update asked now: the card works at once (a failure's Resolve too).
   const status: WidgetStatus = resolving && (shown === "ok" || shown === "failed") ? "updating" : shown;
   const failure = useFailureSaid(widget, name, { failed: !waiting && !resolving, onResolve });
+  const custom = useCustomHandlers(widget);
   return {
     name,
     color,
+    look: widget.look ?? null,
+    custom,
     status,
     agent: {
       // At work on it (making or updating it), its face wears its aura.
@@ -82,6 +105,16 @@ export function useWidgetCardParts(
           running={status === "building" || status === "updating"}
         />
       ),
+      portrait: (dark: boolean) => (
+        <AgentAvatar
+          agentId={widget.agentId}
+          name={name}
+          size="fill"
+          framed={false}
+          state="idle"
+          ground={dark ? "dark" : "light"}
+        />
+      ),
       peek: <AgentAvatar agentId={widget.agentId} name={name} size="sm" framed={false} />,
       name,
     },
@@ -89,9 +122,10 @@ export function useWidgetCardParts(
     step: widgetStepActivity(t, widget.step) ?? undefined,
     working: { building: t("widgets.doing.building"), updating: t("widgets.doing.updating") },
     words,
-    footer: waiting ? (
-      <WidgetFoot widget={widget} name={name} now={now} resolving={resolving} onResolve={onResolve} />
-    ) : undefined,
+    footer:
+      waiting || (widget.lastRun && status === "ok") ? (
+        <WidgetFoot widget={widget} name={name} now={now} resolving={resolving} onResolve={onResolve} />
+      ) : undefined,
     failure,
   };
 }
@@ -239,6 +273,18 @@ export function WidgetFoot({
               {t("usageCard.continue")}
             </button>
           ) : null}
+        </span>
+      </span>
+    );
+  // Its latest slot didn't redo it (still in line, or passed and why): said in place, so a widget that stops updating
+  // never only looks old.
+  const last = resolving ? null : widget.lastRun;
+  if (last && widget.status === "ok")
+    return (
+      <span className="wg__wait ac-iconline" role="status">
+        <Icon name={last.status === "queued" ? "clock" : "pause"} size={14} />
+        <span>
+          {widgetLastRunText(t, last)} · {relativeTime(t, i18n.language, last.at, new Date(now))}
         </span>
       </span>
     );

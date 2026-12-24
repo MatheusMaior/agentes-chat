@@ -42,7 +42,7 @@ import {
 
 const PACKAGE_FORMAT = "openmaus.package";
 const GROK_FORMATS = ["openmaus.grok/1", "grokbot-bundle/v1"];
-const TEAM_FILE_KEYS = new Set(["version", "engines", "defaults", "teams", "bots", "rooms"]);
+const TEAM_FILE_KEYS = new Set(["version", "engines", "defaults", "teams", "bots", "rooms", "routines"]);
 /** Written by the runner's migrate beside the team file (apps/server/runner/migrate/tools.ts). */
 const MCP_SERVERS_FILE = "mcp-servers.json";
 
@@ -234,7 +234,7 @@ function schedule(s: Record<string, unknown>): Trigger | null {
   }
 }
 
-/** `openmausbot team export`: bots, teams and rooms by name; souls, briefs and skills may be files beside it. */
+/** `openmausbot team export`: bots, teams, rooms and routines by name; long texts and skills may be files beside it. */
 function fromTeamFile(doc: Record<string, unknown>, file: ImportFile, d: Draft) {
   const dir = dirName(file.name);
   const read = (value: unknown): string => {
@@ -301,6 +301,21 @@ function fromTeamFile(doc: Record<string, unknown>, file: ImportFile, d: Draft) 
       name,
       topic: read(room.brief),
       agents: members.map((k) => ({ key: k, autoReply: responder === "everyone" || k === lead })),
+    });
+  }
+
+  // A team file's schedules are always cron: the export leaves the others out.
+  for (const r of list(doc.routines).map(obj)) {
+    const name = str(r.name);
+    const bot = str(r.bot);
+    d.routine({
+      key: slug(name),
+      name,
+      agent: keys.get(bot.toLowerCase()) ?? "",
+      prompt: read(r.prompt),
+      trigger: schedule(obj(r.schedule)),
+      label: bot ? `${name} (${bot})` : name,
+      paused: true,
     });
   }
 

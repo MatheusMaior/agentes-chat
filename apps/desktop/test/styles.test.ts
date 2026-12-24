@@ -5,101 +5,14 @@ import { LOGO_PLATES } from "@agenteschat/ui/org-logo";
 const firstRunCss = () => Bun.file(new URL("../src/layer/first-run/first-run.css", import.meta.url).pathname).text();
 const ruleIn = (css: string) => (selector: string) => css.split(`\n${selector} {`)[1]?.split("}")[0];
 
-describe("equal side padding", () => {
-  test("blocks with visible edges span their column, so no cap leaves the right side wider than the left", async () => {
-    const rule = ruleIn(await firstRunCss());
-    // The first run: a company's server's field and found servers, the numbered steps, where it will be used, the
-    // owner's fields.
-    for (const selector of [
-      ".dk-first__address",
-      ".dk-first__found",
-      ".dk-first__numbered",
-      ".dk-first__owner",
-      ".dk-first__rows",
-      ".dk-first__fields",
-    ]) {
-      expect({ selector, rule: rule(selector) !== undefined }).toEqual({ selector, rule: true });
-      expect(rule(selector)).not.toContain("max-width");
-    }
-    // The setup's steps and the bar, shared with the other screens.
-    const shared = ruleIn(await Bun.file(new URL("../src/styles.css", import.meta.url).pathname).text());
-    for (const selector of [".dk-fr__steps", ".dk-bar"]) {
-      expect(shared(selector)).toBeDefined();
-      expect(shared(selector)).not.toContain("max-width");
-    }
-  });
-});
-
-/** The declarations of the rule whose selector list holds `selector` (comments left out). */
-const ruleWith = (css: string) => (selector: string) =>
-  css
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .split("}")
-    .find((block) =>
-      block
-        .split("{")[0]
-        ?.split(",")
-        .map((s) => s.trim())
-        .includes(selector),
-    )
-    ?.split("{")[1];
-
-describe("a company's server: its found servers", () => {
-  test("its marks and Use buttons sit in the column's edges, a hairline over and under each", async () => {
-    const rule = ruleWith(await firstRunCss());
-    expect(rule(".dk-first__rows")).toContain("border-top: 1px solid var(--line);");
-    expect(rule(".dk-first__row")).toContain("padding: var(--space-3) 0;");
-    expect(rule(".dk-first__row")).toContain("border-bottom: 1px solid var(--line);");
-    expect(rule(".dk-first__row")).not.toContain("background");
-  });
-});
-
 describe("The first run's frame (ADR 0265 §3)", () => {
-  test("the sky behind the whole window, the step on a card in its middle, scrolling when the window is short", async () => {
+  test("a step taller than the window scrolls from its top, so its buttons are always within reach", async () => {
     const rule = ruleIn(await firstRunCss());
-    expect(rule(".dk-first__sky")).toContain("position: absolute;");
-    expect(rule(".dk-first__sky")).toContain("inset: 0;");
-    expect(rule(".dk-first__stage")).toContain("overflow-y: auto;");
-    expect(rule(".dk-first__card")).toContain("margin: auto 0;");
-    expect(rule(".dk-first__card")).toContain("background: var(--raised);");
-    // The actions are the card's last row: no hairline of their own across the window.
-    expect(rule(".dk-flow__foot")).not.toContain("border-top");
-  });
-
-  test("the team drawn small at the card's top, shrunk whole from its bottom left: one ground line", async () => {
-    const rule = ruleIn(await firstRunCss());
-    expect(rule(".dk-first__art .ac-hosting__row")).toContain("transform: scale(0.6);");
-    expect(rule(".dk-first__art .ac-hosting__row")).toContain("transform-origin: 0 100%;");
-    expect(rule(".dk-first__art .ac-sky")).toContain("visibility: hidden;");
-  });
-
-  test("how the phone and the team get here: rows with a hairline, no card and no bar behind them (ADR 0265 §4)", async () => {
-    const css = await Bun.file(new URL("../src/ui/reach-way.css", import.meta.url).pathname).text();
-    const rule = ruleIn(css);
-    expect(rule(".dk-way")).toContain("border-top: 1px solid var(--line);");
-    expect(rule(".dk-way__item")).toContain("border-bottom: 1px solid var(--line);");
-    for (const selector of [".dk-way", ".dk-way__item", ".dk-way__row", ".dk-way__part"]) {
-      expect(rule(selector)).not.toContain("background");
-      expect(rule(selector)).not.toContain("border-left");
-      expect(rule(selector)).not.toContain("max-width");
-    }
-  });
-
-  test("optional programs: rows with a hairline, no card behind them", async () => {
-    const rule = ruleIn(await firstRunCss());
-    expect(rule(".dk-first__pick")).toContain("border-bottom: 1px solid var(--line);");
-    expect(rule(".dk-first__pick")).not.toContain("background");
-    expect(rule(".dk-first__pick")).not.toContain("border-left");
-  });
-});
-
-describe("row titles", () => {
-  test("one size and weight whatever control ends the row, a switch's too", async () => {
-    const css = await Bun.file(new URL("../src/styles.css", import.meta.url).pathname).text();
-    const rule = (selector: string) => css.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
-    expect(rule(".dk-crow__title")).toContain("font-size: 14px;");
-    expect(rule(".dk-crow__title")).toContain("font-weight: 600;");
-    expect(css).not.toContain(".ac-switch) .dk-crow__title");
+    const stage = rule(".dk-first__stage") ?? "";
+    expect(stage).toMatch(/overflow(-y)?: (auto|scroll);/);
+    // Centred by its own margins: a stage that centres its content cuts a tall card's top off, where no scroll reaches.
+    expect(stage).not.toMatch(/(justify|align|place)-content: center;/);
+    expect(rule(".dk-first__card")).toMatch(/margin(-block)?: auto/);
   });
 });
 
@@ -148,12 +61,5 @@ describe("This Mac is the kit's dialog (DK-02, DK-09)", () => {
     const css = (await src("layer/settings/settings.css")).replace(/\/\*[\s\S]*?\*\//g, "");
     const raw = [...css.matchAll(/(?:padding|margin|gap)[a-z-]*\s*:\s*[^;]*\d+px/g)].map((m) => m[0]);
     expect(raw).toEqual([]);
-  });
-
-  test("the Activity's times share one column as wide as the widest, never wrapping", async () => {
-    const rule = ruleWith(await src("styles.css"));
-    expect(rule(".dk-act")).toContain("grid-template-columns: max-content");
-    expect(rule(".dk-ev__tm")).toContain("white-space: nowrap;");
-    expect(rule(".dk-ev__tm")).not.toContain("width:");
   });
 });

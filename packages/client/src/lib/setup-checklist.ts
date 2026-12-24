@@ -2,7 +2,7 @@ import type { TFunction } from "i18next";
 import type { Agent, AgentSetupChecklist, AgentSetupStep, AudienceMode, ConnectorDef, SetupStep } from "../api/types";
 import type { Level } from "./access-levels";
 import { PERSONAL_STARTER_APPS, presetChannels, ROLE_DEFAULTS, ROLE_IDS, type RoleId } from "./new-agent";
-import { providerLabel } from "./providers";
+import { makerName } from "./providers";
 import { leadsWithPlan } from "./right-hand";
 
 /*
@@ -367,7 +367,7 @@ export interface FirstRunRowFacts {
  * maker of the API it runs on ("Claude"), the workspace key's or its model's; null when unknown.
  */
 export const firstRunAiLabel = (thinks: { text: string; kind: string }, maker: string | null | undefined) =>
-  thinks.kind !== "agent" ? thinks.text : maker ? providerLabel(maker) : null;
+  thinks.kind !== "agent" ? thinks.text : makerName(maker);
 
 /**
  * The words a personal workspace's rows say differently (ADR 0159), each a `<key>Personal` sibling of the row's key:

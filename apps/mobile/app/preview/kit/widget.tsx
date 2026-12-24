@@ -81,15 +81,73 @@ const WIDGET: WidgetDetail = {
   history: HISTORY,
 };
 
+/** The chart, two score layouts and a speaking agent. The timing run keeps its original fixture. */
+function example(sample?: string): WidgetDetail {
+  if (sample === "sales") return { ...WIDGET, look: { ground: "plum", voice: "display", texture: "plain" } };
+  if (sample === "score" || sample === "totals") {
+    const totals = sample === "totals";
+    return {
+      ...WIDGET,
+      title: "Atendimento",
+      prompt: "Mostre quantos chamados estão abertos e quantos já foram resolvidos.",
+      dashboard: { ...WIDGET.dashboard, title: "Suporte" },
+      format: "stats",
+      kind: "stats",
+      spec: {
+        kind: "stats",
+        items: [
+          { label: "Resolvidos", value: totals ? 1280 : 28 },
+          { label: "Abertos", value: totals ? 12 : 4 },
+        ],
+        note: "Cuidei dos últimos quatro.",
+      },
+      look: { ground: "lime", voice: "mono", texture: "plain", layout: "score" },
+      history: [],
+    };
+  }
+  if (sample === "digits") {
+    return {
+      ...WIDGET,
+      title: "Cadastros hoje",
+      prompt: "Compare os cadastros de hoje com os de ontem.",
+      spec: { kind: "kpi", value: 128, delta: { text: "+12%", up: true }, note: "Melhor dia do mês!" },
+      look: { ground: "sun", voice: "mono", texture: "plain", layout: "score" },
+      history: [],
+    };
+  }
+  if (sample !== "launch") return WIDGET;
+  return {
+    ...WIDGET,
+    title: "Acme 2.0",
+    prompt: "Conte os dias para o lançamento.",
+    dashboard: { ...WIDGET.dashboard, title: "Lançamento" },
+    format: "custom",
+    kind: "custom",
+    schedule: "manual",
+    nextRunAt: null,
+    spec: {
+      kind: "custom",
+      parts: [
+        { type: "countdown", to: at(18, 2), done: "Já estamos no ar!" },
+        { type: "caption", text: "Lançamento às 18h" },
+      ],
+      note: "Os convites já foram enviados.",
+      buttons: [{ label: "Abrir plano", primary: true, action: { open: "https://example.com/plan" } }],
+    },
+    look: { ground: "night", voice: "display", texture: "dots" },
+    history: [],
+  };
+}
+
 /**
  * Measuring builds only: a widget's own screen (`WidgetScreen`, as its board pushes it) over a stand-in widget, with
  * "Ask Ada for a change" at its foot, the page running under it. Nothing reaches the server: the screen has a cache of
  * its own with the widget in it, and an API that never answers.
  */
 export default function PreviewKitWidget() {
-  const { ms } = useLocalSearchParams<{ ms?: string }>();
+  const { ms, sample } = useLocalSearchParams<{ ms?: string; sample?: string }>();
   const orgId = useOrgId();
-  const [cache] = useState(() => previewCache(orgId));
+  const [cache] = useState(() => previewCache(orgId, example(sample)));
   const [api] = useState(silentApi);
   useEffect(() => () => cache.clear(), [cache]);
   useTour([
@@ -108,11 +166,11 @@ export default function PreviewKitWidget() {
 }
 
 /** The screen's own cache: the widget and who the stand-ins are, never read again from the server. */
-function previewCache(orgId: string): QueryClient {
+function previewCache(orgId: string, widget: WidgetDetail): QueryClient {
   const cache = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Number.POSITIVE_INFINITY, refetchOnWindowFocus: false } },
   });
-  cache.setQueryData(keys.widget(orgId, WIDGET_ID), WIDGET);
+  cache.setQueryData(keys.widget(orgId, WIDGET_ID), widget);
   cache.setQueryData(keys.me, PREVIEW_ME_ROW);
   cache.setQueryData(keys.agents(orgId), [PREVIEW_AGENT_ROW]);
   cache.setQueryData(keys.formerAgents(orgId), []);

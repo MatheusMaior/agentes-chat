@@ -4,13 +4,14 @@ import { deleteBrowserProfile, renameBrowserProfile, setBrowserProfileAgents } f
 import { moveConnectionToTeam, renameConnection, revokeConnection } from "../connectors/connections";
 import { saveCustomTools, type ToolDecision } from "../connectors/custom";
 import { removeOwnOAuthClient } from "../connectors/own-client";
+import { activeService } from "../connectors/transport";
 import { DB_ACTIONS, revokeDatabaseConnection, updateDatabaseConnection } from "../databases/connections";
 import { NotFoundError, ValidationError } from "../errors";
 import { deleteIntegrationApp, updateIntegrationApp } from "../integrations/apps";
 import { MAIL_ACTIONS, revokeMailAccount, updateMailAccount } from "../mail/accounts";
 import type { ToolContext } from "../tools/types";
 import type { ActionDeps, WorkspaceAction } from "../workspace-actions";
-import { fromTo, obj, oneNamed, pickOf, same, sameSet, serviceOf, str, words } from "./shared";
+import { AlreadySoError, fromTo, obj, oneNamed, pickOf, same, sameSet, serviceOf, str, words } from "./shared";
 
 const {
   browserProfileGrants,
@@ -37,8 +38,7 @@ async function connectionNamed(ctx: Ctx, person: string, name: string) {
     .from(connectorConnections)
     .where(
       and(
-        eq(connectorConnections.orgId, ctx.orgId),
-        isNull(connectorConnections.revokedAt),
+        activeService(ctx.orgId),
         or(isNull(connectorConnections.ownerUserId), eq(connectorConnections.ownerUserId, person)),
       ),
     );
@@ -119,7 +119,7 @@ const updateConnectionAction: WorkspaceAction = {
       };
     }
     const row = await renameConnection(deps.db, actorId, orgId, id, str(input.name));
-    if (row.label === before) throw new ValidationError(`It already is called ${before}`);
+    if (row.label === before) throw new AlreadySoError(`It already is called ${before}`);
     return {
       target: { type: "workspace", id, title: row.label },
       words: words({ name: before, to: row.label }),
@@ -241,7 +241,7 @@ const connectorToolsAction: WorkspaceAction = {
       ...(typeof input.useInstructions === "boolean" ? { useInstructions: input.useInstructions } : {}),
     });
     const after = Object.fromEntries(given.map((t) => [t.name, t.access]));
-    if (same(before, after)) throw new ValidationError(`${label}'s tools already are like that`);
+    if (same(before, after)) throw new AlreadySoError(`${label}'s tools already are like that`);
     return {
       target: { type: "workspace", id, title: label },
       words: { name: label, tools: given.map((t) => `${t.name}: ${t.access}`).join(", ") },
@@ -327,7 +327,7 @@ const mailboxAction: WorkspaceAction = {
     const [now] = await deps.db.select().from(mailAccounts).where(eq(mailAccounts.id, id));
     const before = pickOf(mailboxSnapshot(row), patch);
     const after = now ? pickOf(mailboxSnapshot(now), patch) : patch;
-    if (same(before, after)) throw new ValidationError(`${row.address} already is like that`);
+    if (same(before, after)) throw new AlreadySoError(`${row.address} already is like that`);
     return {
       target: { type: "workspace", id, title: row.address },
       words: words({ name: row.address }),
@@ -416,7 +416,7 @@ const browserProfileAction: WorkspaceAction = {
       return { target, words: words({ name: row.name, variant: op }), final: true };
     }
     if (op === "rename") {
-      if (str(input.name) === row.name) throw new ValidationError(`It already is called ${row.name}`);
+      if (str(input.name) === row.name) throw new AlreadySoError(`It already is called ${row.name}`);
       await renameBrowserProfile(deps.db, actorId, orgId, id, str(input.name));
       return {
         target,
@@ -427,7 +427,7 @@ const browserProfileAction: WorkspaceAction = {
     }
     const had = await profileAgents(deps, id);
     const want = (Array.isArray(input.agentIds) ? input.agentIds : []).map(str);
-    if (sameSet(had, want)) throw new ValidationError(`${row.name} already has those agents`);
+    if (sameSet(had, want)) throw new AlreadySoError(`${row.name} already has those agents`);
     await setBrowserProfileAgents(deps.db, actorId, orgId, id, want);
     return {
       target,
@@ -486,7 +486,7 @@ const databaseAction: WorkspaceAction = {
     const { connectionId: _, ...patch } = input;
     const snap = { label: row.label, offActions: [...row.offActions].sort() };
     const before = pickOf(snap, patch);
-    if (same(before, patch)) throw new ValidationError(`${row.label} already is like that`);
+    if (same(before, patch)) throw new AlreadySoError(`${row.label} already is like that`);
     await updateDatabaseConnection(plainDeps(deps), actorId, orgId, id, patch);
     return {
       target: { type: "workspace", id, title: row.label },

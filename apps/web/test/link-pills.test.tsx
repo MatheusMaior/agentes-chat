@@ -3,12 +3,12 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { copyPillAddresses, withPillAddresses } from "@/chat/link-pill-copy";
 import { MessageBody } from "@/chat/MessageBody";
 import { createI18n } from "@/i18n";
+import { createFakeApi } from "./fake-api";
+import { renderPage } from "./render";
 
 beforeAll(() => createI18n("pt-BR"));
 afterEach(() => cleanup());
@@ -93,11 +93,6 @@ describe("a bare address of a known service", () => {
     expect(anchor(body(`[${PR}](${PR})`)).textContent).toBe("agentes.chat #148");
   });
 
-  test("in a table its words keep their column: only a word too long for the line breaks", () => {
-    const css = readFileSync(join(import.meta.dir, "../src/layout.css"), "utf8");
-    expect(css.match(/\.link-pill \{[^}]*\}/)?.[0]).toContain("overflow-wrap: break-word");
-  });
-
   test("inside code it stays code", () => {
     expect(body(`\`${PR}\``).querySelector("a")).toBeNull();
   });
@@ -148,8 +143,14 @@ describe("copying a selection with a pill", () => {
     expect(copied(el, field).prevented).toHaveLength(0);
   });
 
-  test("the app listens for it", () => {
-    const main = readFileSync(join(import.meta.dir, "../src/main.tsx"), "utf8");
-    expect(main).toContain(`document.addEventListener("copy", copyPillAddresses)`);
+  test("copied in the app, the clipboard has the address", async () => {
+    await renderPage(<MessageBody body={`Abri o ${PR} hoje.`} />, { api: createFakeApi() });
+    const words = anchor(document.body).parentElement as HTMLElement;
+    const clipboard = new Map<string, string>();
+    const selection = document.getSelection() as Selection;
+    selection.selectAllChildren(words);
+    fireEvent.copy(words, { clipboardData: { setData: (kind: string, text: string) => clipboard.set(kind, text) } });
+    selection.removeAllRanges();
+    expect(clipboard.get("text/plain")).toBe(`Abri o ${PR} hoje.`);
   });
 });

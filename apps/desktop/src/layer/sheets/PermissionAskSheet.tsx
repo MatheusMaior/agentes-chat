@@ -16,6 +16,7 @@ import { useHost, useSnapshot, useStore } from "../../app";
 import { allowSteps, type PermissionAsk, permissionAsks, permissionOn, reopensApp } from "../../control/permissions";
 import { pairedHomes } from "../../control/store";
 import { useAppInfo, usePending } from "../../hooks";
+import { useThisComputerShape } from "../../ui/bits";
 import { Sheet } from "./SheetFrame";
 
 /** How long the sheet waits for this web view to hear of a wait the tray saw, before it goes. */
@@ -52,6 +53,7 @@ function useResumed(): [Resumed | null, boolean] {
 export function PermissionAskSheet({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
   const host = useHost();
+  const shape = useThisComputerShape();
   const store = useStore();
   const asks = permissionAsks(pairedHomes(useSnapshot()));
   const ask = asks[0];
@@ -102,7 +104,7 @@ export function PermissionAskSheet({ onClose }: { onClose: () => void }) {
     }, ASK_LATE_MS);
     return () => clearTimeout(late);
   }, [resumedRead, resumed, resumedOff]);
-  const art = <ComputerPortrait kind={host.platform} state="online" size={48} />;
+  const art = <ComputerPortrait kind={shape} state="online" size={48} />;
   const waiting = ask && !(resumed && resumedOn && ask.need.permission === resumed.permission);
   if (!waiting) {
     if (!resumed || !resumedOn) return null;

@@ -25,7 +25,7 @@ export interface VoicePlayerLabels {
   /** Under it when it couldn't play ("Não deu para tocar o áudio."), before `retry`. */
   cantPlay: string;
   retry: string;
-  /** Under words longer than their fold ("Ver mais"), and once opened ("Mostrar menos"). */
+  /** The chevron's name beside words longer than their fold ("Ver mais"), and once opened ("Mostrar menos"). */
   more: string;
   less: string;
 }
@@ -43,8 +43,8 @@ export interface VoicePlayerProps {
   /** Asked when it fails to play: true when the recording is gone. */
   isGone?: () => Promise<boolean>;
   /**
-   * What it says, under the wave as the message's words: its first lines, and the rest behind "Ver mais" when there is
-   * more at this width. Null or empty: there are none.
+   * What it says, under the wave as the message's words: its first lines fading out, and the rest behind a chevron at
+   * their right when there is more at this width. Null or empty: there are none.
    */
   words?: string | null;
   /** Under the player ("Vai assim que a conexão voltar"). */
@@ -77,8 +77,9 @@ export const stopVoicePlayback = stopPlayback;
 
 /**
  * A voice message: play, wave, time and speed, a click or a drag on the wave moves through it. What it says is under
- * the wave, as the message's words (ADR 0100, addendum of 2026-12-14), folded to its first three lines with "Ver mais"
- * when it runs longer. An expired one shows its wave dimmed, and doesn't play.
+ * the wave, as the message's words (ADR 0100, addendum of 2026-12-14), as wide as the wave, folded to its first three
+ * lines fading out with one chevron at their right when it runs longer. An expired one shows its wave dimmed, and
+ * doesn't play.
  */
 export function VoicePlayer({
   src,
@@ -332,15 +333,23 @@ export function VoicePlayer({
           )}
         </div>
         {hasWords && (
-          <p ref={wordsBox} className="ac-voice__words" data-open={open || undefined}>
-            {words}
-          </p>
-        )}
-        {hasWords && cut && (
-          <button type="button" className="ac-link ac-voice__more" aria-expanded={open} onClick={() => setOpen(!open)}>
-            {open ? labels.less : labels.more}
-            <Icon name={open ? "chevronUp" : "chevronDown"} size={16} inline />
-          </button>
+          <div className="ac-voice__said" data-cut={cut || undefined}>
+            <p ref={wordsBox} className="ac-voice__words" data-open={open || undefined}>
+              {words}
+            </p>
+            {cut && (
+              <button
+                type="button"
+                className="ac-voice__more"
+                aria-label={open ? labels.less : labels.more}
+                title={open ? labels.less : labels.more}
+                aria-expanded={open}
+                onClick={() => setOpen(!open)}
+              >
+                <Icon name={open ? "chevronUp" : "chevronDown"} size={16} />
+              </button>
+            )}
+          </div>
         )}
       </div>
       {broken && (

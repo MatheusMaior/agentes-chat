@@ -83,27 +83,101 @@ export type Message =
   | { type: "decide"; id: string; allow: boolean }
   | { type: "pause"; paused: boolean };
 
+/** What a page of the app asks through `bridge.ts`: who is there, and the panel, open on the person's click. */
+export type BridgeMessage = "hello" | "open" | "pairing-gesture";
+
 export async function ask(message: Message): Promise<View> {
   const result = await chrome.runtime.sendMessage(message);
   if (!result?.ok) throw new Problem(result?.issue ?? "offline");
   return result.value;
 }
 
-export function parsePairing(input: string) {
+function pairingParts(input: string) {
   const [server, code, ...extra] = input.trim().split(/\s+/);
   if (!server || !code || extra.length || !/^acbp_[A-Za-z0-9_-]{32}$/.test(code)) return null;
   const url = browserSite(server);
-  if (!url || server.replace(/\/$/, "") !== url.origin) return null;
-  if (url.protocol !== "https:" && !["localhost", "127.0.0.1"].includes(url.hostname)) return null;
-  return { server: url.origin, code };
+  return url && server.replace(/\/$/, "") === url.origin ? { url, code } : null;
 }
 
-/** Only a user invocation on the web app's Devices page can suggest a one-time code.
- * The actual origin is always shown before the person grants access. */
+/** Over https, or on this same computer. */
+const reachable = (url: URL) => url.protocol === "https:" || ["localhost", "127.0.0.1"].includes(url.hostname);
+
+export function parsePairing(input: string) {
+  const parts = pairingParts(input);
+  return parts && reachable(parts.url) ? { server: parts.url.origin, code: parts.code } : null;
+}
+
+/**
+ * Why pasted text is no server and no code. `https`: a server at a plain http address, alone or in the app's own text.
+ * `signIn`: the code "Open on another device" shows (`ABCD-EFGH`), which signs in to the account.
+ */
+export function pairingIssue(input: string): "code" | "https" | "signIn" {
+  const text = input.trim();
+  if (pairingParts(text) || /^http:\/\/\S+$/i.test(text)) return "https";
+  return /^[A-Z0-9]{4}[-\s]?[A-Z0-9]{4}$/i.test(text) ? "signIn" : "code";
+}
+
+/**
+ * Where the app opens for this person: a conversation, or their Devices. A code made in the desktop app says so
+ * (`desktopApp`): they are signed in there and maybe not in this browser, so the server's own page hands its link to
+ * that app. The browser's token is never part of an address.
+ */
+export function appAddress(
+  server: string,
+  { orgId, desktopApp }: Pick<Profile, "orgId" | "desktopApp">,
+  agent?: string,
+) {
+  if (!desktopApp) {
+    const page = agent ? `dm/agent/${encodeURIComponent(agent)}` : "settings/devices";
+    return `${server}/org/${encodeURIComponent(orgId)}/${page}`;
+  }
+  const query = new URLSearchParams({ server, org: orgId, ...(agent ? { agent } : {}) });
+  return `${server}/desktop/back#${encodeURIComponent(`agenteschat://desktop/signed-in?${query}`)}`;
+}
+
+/**
+ * The server in what a person types or pastes: `chat.example.com`, with or without `https://`, any page of it, or a link
+ * of the app's that names it. Only the address is kept. Null for anything else and for a server the extension can't reach.
+ */
+export function serverAddress(input: string): string | null {
+  const text = input.trim();
+  if (/^agenteschat:\/\//i.test(text)) return serverAddress(browserLink(text)?.searchParams.get("server") ?? "");
+  const here = /^(localhost|127\.0\.0\.1)([:/]|$)/i.test(text);
+  if (/\s/.test(text) || !(here || /^(https?:\/\/)?[^/:.]+[:.][^/]/i.test(text))) return null;
+  const url = browserSite(/^https?:\/\//i.test(text) ? text : `${here ? "http" : "https"}://${text}`);
+  return url && reachable(url) ? url.origin : null;
+}
+function browserLink(text: string) {
+  try {
+    return new URL(text);
+  } catch {
+    return null;
+  }
+}
+
+/** The server of a tab with a workspace open in it, so a person already in the app has nothing to type. */
+export function appServer(value: string | undefined) {
+  const url = value && browserSite(value);
+  return url && reachable(url) && /^\/org\/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}(\/|$)/i.test(url.pathname)
+    ? url.origin
+    : null;
+}
+
+/**
+ * The app's pages that can suggest a one-time code: the settings that connect a browser, and the server's own page for a
+ * browser its owner isn't signed in to. The actual origin is always shown before the person grants access.
+ */
 export function pairingPage(value: string | undefined) {
   const url = value && browserSite(value);
-  return url && /^\/org\/[^/]+\/settings\/devices\/?$/.test(url.pathname) ? url : null;
+  return url &&
+    /^\/(org\/[^/]+\/settings\/(devices(\/browser-setup)?|download)|connect\/browser)\/?$/.test(url.pathname)
+    ? url
+    : null;
 }
+
+/** The pages that do nothing else: whoever has one in front goes on there. */
+export const connectingPage = (value: string | undefined) =>
+  !!pairingPage(value) && /\/(devices\/browser-setup|connect\/browser)\/?$/.test(new URL(value ?? "").pathname);
 
 export function suggestedPairing(pageUrl: string | undefined, text: string) {
   const page = pairingPage(pageUrl);

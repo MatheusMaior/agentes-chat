@@ -6,7 +6,9 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 setupDom();
 
 import { setWindowSeen, sight, watchSight } from "@agenteschat/ui";
+import { applyStyles, drawn, styleOf } from "@agenteschat/ui/testing";
 import { desktopRenderer, desktopReportTags, followWindowSeen } from "@/lib/desktop";
+import { appCss } from "./app-css";
 import { atRule } from "./built-css";
 
 const app = (bridge: object | undefined) => {
@@ -81,18 +83,34 @@ test("a Windows app says when its window can be seen; one that doesn't is out of
   }
 });
 
-test("painted on the CPU, glass is solid and nothing blurs or loops", () => {
-  const css = readFileSync(path.join(import.meta.dir, "../src/desktop.css"), "utf8");
-  const rule = (selector: string) => {
-    const at = css.indexOf(`${selector} {`);
-    expect(at).toBeGreaterThan(-1);
-    return css.slice(at, css.indexOf("}", at));
-  };
-  expect(rule('html[data-desktop-renderer="cpu"] [data-theme]')).toContain("--glass: var(--glass-solid)");
-  const all = rule('html[data-desktop-renderer="cpu"] *::after');
-  expect(all).toContain("backdrop-filter: none !important");
-  expect(all).toContain("-webkit-backdrop-filter: none !important");
-  expect(all).toContain("animation-iteration-count: 1 !important");
+const css = await appCss("desktop.css");
+/** What `look` reads in a themed page whose <html> carries `data`: on the page, a box in it and what that box draws. */
+const inPage = <T>(data: Record<string, string>, look: (page: Element, parts: Element[]) => T) => {
+  const { dataset } = document.documentElement;
+  Object.assign(dataset, data);
+  document.body.innerHTML = '<div data-theme="light"><p></p></div>';
+  const [page, box] = document.body.querySelectorAll("*") as unknown as [Element, Element];
+  const undo = applyStyles(css);
+  try {
+    return look(page, [box, drawn(box, "before"), drawn(box, "after")]);
+  } finally {
+    undo();
+    document.body.innerHTML = "";
+    for (const name of Object.keys(data)) delete dataset[name];
+  }
+};
+
+test("painted on the CPU, glass is solid and nothing blurs or loops; on the GPU both stay", () => {
+  const drawnOn = (desktopRenderer: string) =>
+    inPage({ desktopRenderer }, (page, parts) => ({
+      solid: styleOf(page, "--glass") === styleOf(page, "--glass-solid"),
+      parts: ["backdrop-filter", "-webkit-backdrop-filter", "animation-iteration-count"].map((property) =>
+        parts.map((part) => styleOf(part, property)),
+      ),
+    }));
+  const each = (value: string) => [value, value, value];
+  expect(drawnOn("cpu")).toEqual({ solid: true, parts: [each("none"), each("none"), each("1")] });
+  expect(drawnOn("gpu")).toEqual({ solid: false, parts: [each(""), each(""), each("")] });
 });
 
 test("Drive previews appear at once on the CPU and keep their entrance on the GPU and the web", () => {
@@ -115,13 +133,8 @@ test("Drive previews appear at once on the CPU and keep their entrance on the GP
 });
 
 test("out of sight, endless loops end their round; behind another window or merely idle, they keep going", () => {
-  const css = readFileSync(path.join(import.meta.dir, "../src/desktop.css"), "utf8");
-  const at = css.indexOf('html[data-sight="hidden"] *,');
-  expect(at).toBeGreaterThan(-1);
-  const rule = css.slice(at, css.indexOf("}", at));
-  for (const part of ["*", "*::before", "*::after"]) expect(rule).toContain(`html[data-sight="hidden"] ${part}`);
-  expect(rule).toContain("animation-iteration-count: 1 !important");
-  expect(css).not.toContain('html[data-sight="away"] *');
-  expect(css).not.toContain('html[data-sight="idle"]');
-  expect(css).not.toContain("html[data-sight] *");
+  const rounds = (sight: string) =>
+    inPage({ sight }, (_, parts) => parts.map((part) => styleOf(part, "animation-iteration-count")));
+  expect(rounds("hidden")).toEqual(["1", "1", "1"]);
+  for (const sight of ["seen", "idle", "away"]) expect(rounds(sight)).toEqual(["", "", ""]);
 });

@@ -5,7 +5,6 @@ import {
   type AgentDraft,
   type AgentProposalCard,
   type AiStatus,
-  type AppNotification,
   type AudienceMode,
   type CalendarProposal,
   type CardDelegate,
@@ -59,77 +58,6 @@ export interface ConnectAiCard {
 }
 
 const STEPS: ReadonlySet<string> = new Set<ConnectAiStep>(["claude", "chatgpt", "api_key"]);
-
-/**
- * A stretch's pause card (ADR 0089): agents did what they may do on their own since a person last acted, and wait
- * here. Continuar (`api.chat.answerNow` on the card) lets them go on; the card then says who did, and when.
- */
-export interface StretchCard {
-  kind: "stretch_paused";
-  state: "paused" | "continued";
-  /** `runs`: the steps agents may take on their own ran out (`limit`, never shown); `spend`: `limit`% of an agent's monthly budget. */
-  reason: "runs" | "spend";
-  limit: number;
-  /** The person behind the work (else the routine's creator): with the agents' owners and admins, who may go on. */
-  forUserId: string | null;
-  /** The agents that stopped. */
-  agentIds: string[];
-  continuedByUserId: string | null;
-  continuedAt: string | null;
-}
-
-export function stretchCardOf(meta: Record<string, unknown> | null | undefined): StretchCard | null {
-  const raw = meta?.actionCard as Partial<StretchCard> | undefined;
-  if (raw?.kind !== "stretch_paused" || !Array.isArray(raw.agentIds) || typeof raw.limit !== "number") return null;
-  return {
-    kind: "stretch_paused",
-    state: raw.state === "continued" ? "continued" : "paused",
-    reason: raw.reason === "spend" ? "spend" : "runs",
-    limit: raw.limit,
-    forUserId: typeof raw.forUserId === "string" ? raw.forUserId : null,
-    agentIds: raw.agentIds.filter((id): id is string => typeof id === "string"),
-    continuedByUserId: typeof raw.continuedByUserId === "string" ? raw.continuedByUserId : null,
-    continuedAt: typeof raw.continuedAt === "string" ? raw.continuedAt : null,
-  };
-}
-
-/**
- * The pause card an inbox row still open tells of (the server's `stretch_paused:` rows), so Continuar is one tap there
- * too: its message id, else null.
- */
-export function stretchPauseMessageOf(n: Pick<AppNotification, "kind" | "doneAt" | "latest" | "source">) {
-  const code = n.latest.meta?.bodyCode;
-  return n.kind === "agent_reply" && !n.doneAt && typeof code === "string" && code.startsWith("stretch_paused")
-    ? (n.source.messageId ?? null)
-    : null;
-}
-
-/**
- * "Ada e Theo pararam para checar com você antes de continuar", in the reader's language. A budget pause says the
- * share it used, and `cost` that share in money for people who may see it ("US$ 10,00"). No step count: it means
- * nothing to the person (an old card's `limit` on a run pause is never shown).
- */
-export function stretchCardText(t: TFunction, card: StretchCard, names: string[], cost?: string | null) {
-  // Plurals by `count` and the `_cost` context are past what the typed keys can check here.
-  const say = t as unknown as (key: string, options: Record<string, unknown>) => string;
-  const agents = joinNames(names, t);
-  const count = names.length;
-  if (card.reason === "runs") return say("chat.body.stretch_paused_runs", { agents, count });
-  return say("chat.body.stretch_paused_spend", {
-    agents,
-    count,
-    percent: card.limit,
-    ...(cost ? { context: "cost", amount: cost } : {}),
-  });
-}
-
-/** Continuar is for whoever asked, the agents' owners or an admin: the same people as Continuar under a stopped reply. */
-export const mayContinueStretch = (
-  card: StretchCard,
-  meId: string | null,
-  ownerOf: (agentId: string) => string | null | undefined,
-  admin: boolean,
-) => admin || (meId !== null && (card.forUserId === meId || card.agentIds.some((id) => ownerOf(id) === meId)));
 
 /**
  * "Conectar Linear" / "Adicionar MCP" (`offer_connect_app`): the connect dialog at a catalog entry, or at connecting by
@@ -384,7 +312,6 @@ export type ActionCard =
   | SettingsProposalCard
   | AgentProposalCard
   | TeamProposalCard
-  | StretchCard
   | UsagePauseCard
   | CostlyProposalCard
   | PersonLimitCard
@@ -638,7 +565,6 @@ export function actionCardOf(meta: Record<string, unknown> | null | undefined): 
   const proposal =
     agentProposalOf(meta) ??
     teamProposalOf(meta) ??
-    stretchCardOf(meta) ??
     usagePauseCardOf(meta) ??
     costlyProposalOf(meta) ??
     personLimitCardOf(meta) ??
@@ -970,6 +896,7 @@ export function workspaceActionCardOf(raw: unknown): WorkspaceActionCard | null 
       why: typeof c.params.why === "string" ? c.params.why : "",
       ...(c.params.refused === true ? { refused: true } : {}),
       ...(c.params.self === true ? { self: true } : {}),
+      ...(c.params.stale === true ? { stale: true } : {}),
     },
     state: c.state === "applied" || c.state === "dismissed" ? c.state : "pending",
     decidedByUserId: typeof c.decidedByUserId === "string" ? c.decidedByUserId : null,

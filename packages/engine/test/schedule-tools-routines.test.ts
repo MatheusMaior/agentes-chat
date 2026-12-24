@@ -458,6 +458,30 @@ describe("schedule tools: routines", () => {
     expect((await call("delete_routine", { id: crypto.randomUUID() })).isError).toBe(true);
   });
 
+  test("a routine paused with a reason the app never writes (set in the database by hand) resumes and deletes", async () => {
+    f = await setup();
+    const ctx = await runContext(f);
+    const call = await tools(f, ctx);
+    const created = await call("create_routine", { prompt: "Veja os PRs abertos.", schedule: "todo dia às 9h" });
+    const id = (created.data?.routine as { id: string } | undefined)?.id ?? "";
+    const quarantine = () =>
+      f.db
+        .update(schema.routines)
+        .set({ active: false, nextRunAt: null, pausedReason: "migration_quarantine" })
+        .where(eq(schema.routines.id, id));
+
+    await quarantine();
+    expect((await call("update_routine", { id, active: true })).isError).toBeFalsy();
+    const resumed = await routineOf(id);
+    expect(resumed).toMatchObject({ active: true, pausedReason: null });
+    expect(resumed.nextRunAt).not.toBeNull();
+
+    await quarantine();
+    expect((await call("delete_routine", { id })).isError).toBeFalsy();
+    expect(await routineOf(id)).toMatchObject({ active: false, nextRunAt: null });
+    expect((await routineOf(id)).deletedAt).not.toBeNull();
+  });
+
   test("list_routines shows state, next run and the last runs with their coded reasons", async () => {
     f = await setup();
     const ctx = await runContext(f);

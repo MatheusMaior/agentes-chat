@@ -1,13 +1,14 @@
 import type { AppNotification, Channel, MediaKind, NotificationEvent } from "../api/types";
 import { mediaKindOf } from "./media";
-import { channelOf, headlineNames, isSnoozed } from "./notifications";
+import { channelOf, headlineNames, isSnoozed, type TeamWatchCause, teamWatchOf } from "./notifications";
 
 /**
  * The island (ADR 0071 §9): what reaches me while the app is open appears in a single line at the top of
  * the screen in place of the system's banner. Hover, focus or a tap opens the notification to show the
  * preview and actions. What isn't waiting on me leaves on its own, what is (an approval, a question, a
- * browser) shrinks and stays until I decide. Nothing shows for the conversation on screen, and whatever leaves the
- * island stays in the inbox. The same rules on the web and on the phone; each draws it its own way.
+ * browser) shrinks and stays until I decide. Nothing shows for the conversation on screen, nor for an AI account while
+ * IA e uso is, and whatever leaves the island stays in the inbox. The same rules on the web and on the phone; each
+ * draws it its own way.
  */
 
 /** How long a notice stays before it leaves (or, waiting on me, shrinks). */
@@ -26,18 +27,26 @@ export function islandChannel(
   return channel?.name && !headlineNames(n, channel.name) ? channel : undefined;
 }
 
-/** A conversation on screen: a channel or a DM, or one of its threads. */
-export interface OnScreen {
-  channelId: string;
-  threadId: string | null;
-}
+/** A place on screen: a conversation (a channel or a DM, or one of its threads), or IA e uso and what signs an AI in. */
+export type OnScreen = { channelId: string; threadId: string | null } | { aiAccounts: true };
 
-/** Whether a notification is about a conversation on screen, where its message already shows. */
-export function isOnScreen(n: Pick<AppNotification, "source">, screens: readonly OnScreen[]): boolean {
+/** What IA e uso says on the account itself, with its way out: signed out, held by its provider, at its limit. */
+const SAID_ON_ACCOUNT: ReadonlySet<TeamWatchCause | null> = new Set<TeamWatchCause>([
+  "sign_in",
+  "sign_in_hold",
+  "plan_limit",
+]);
+
+/** Whether a notification is about a place on screen, where it already shows: its conversation, or its AI account. */
+export function isOnScreen(
+  n: Pick<AppNotification, "kind" | "count" | "latest" | "source">,
+  screens: readonly OnScreen[],
+): boolean {
+  if (SAID_ON_ACCOUNT.has(teamWatchOf(n)?.cause ?? null)) return screens.some((s) => "aiAccounts" in s);
   const channel = channelOf(n);
   if (!channel) return false;
   const thread = n.source.threadId ?? null;
-  return screens.some((s) => s.channelId === channel && s.threadId === thread);
+  return screens.some((s) => "channelId" in s && s.channelId === channel && s.threadId === thread);
 }
 
 type Upserted = Extract<NotificationEvent, { type: "notification.upserted" }>;
@@ -137,6 +146,13 @@ export function createIsland({ life = ISLAND_LIFE_MS, max = ISLAND_MAX }: { life
     settle(id: string) {
       if (!items.some((i) => i.n.id === id)) return;
       items = without(id);
+      emit();
+    },
+    /** A place opens: what already shows there leaves. */
+    opened(screen: OnScreen) {
+      const rest = items.filter((i) => !isOnScreen(i.n, [screen]));
+      if (rest.length === items.length) return;
+      items = rest;
       emit();
     },
     /** ×: what is waiting on me shrinks first (it still waits); anything else, or a second ×, leaves. */

@@ -12,7 +12,8 @@ export function EditInPlace({ label, onEdit, children }: { label: string; onEdit
     <div
       className="issue-inplace"
       onClick={(e) => {
-        if (e.target instanceof Element && e.target.closest("a, button, input, label, .artifact-tile")) return;
+        if (e.target instanceof Element && e.target.closest("a, button, input, label, .artifact-tile, .artifact-item"))
+          return;
         if (window.getSelection()?.toString()) return;
         onEdit();
       }}
@@ -34,13 +35,14 @@ export function EditInPlace({ label, onEdit, children }: { label: string; onEdit
 
 /** "✓ Salvo" for a moment after something edited in place is saved (as a channel's name and description show it). */
 export function useSavedFlash() {
-  const [saved, setSaved] = useState(false);
+  // A second save before the note fades gets its full time too.
+  const [flash, setFlash] = useState(0);
   useEffect(() => {
-    if (!saved) return;
-    const id = setTimeout(() => setSaved(false), 1800);
+    if (!flash) return;
+    const id = setTimeout(() => setFlash(0), 1800);
     return () => clearTimeout(id);
-  }, [saved]);
-  return [saved, () => setSaved(true)] as const;
+  }, [flash]);
+  return [flash > 0, () => setFlash((n) => n + 1)] as const;
 }
 
 /**

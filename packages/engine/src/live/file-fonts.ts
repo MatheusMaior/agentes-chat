@@ -53,6 +53,11 @@ export async function readFileFonts(
   if (!(await liveFileAccess(deps, actor, orgId, fileId))) {
     throw new NotFoundError("Artifact not found", "artifact.not_found");
   }
+  return sortedFileFonts(deps, orgId, fileId);
+}
+
+/** `readFileFonts` with no access check: the caller already said this file may be read. */
+export async function sortedFileFonts(deps: ArtifactDeps, orgId: string, fileId: string): Promise<FileFont[]> {
   const { list } = await fileFonts(deps, orgId, fileId);
   return list.sort(
     (a, b) =>

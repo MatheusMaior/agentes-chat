@@ -8,7 +8,7 @@ import { type PendingReturn, pendingReturns } from "./follow-through";
 import { type Judge, type JudgeGroup, startJudgmentState } from "./judge";
 import { queueLiveActivityRun } from "./live-activity-queue";
 import { requirePermission } from "./organizations";
-import { type OutOfOffice, outOfOffice } from "./out-of-office";
+import { type OutOfOffice, officeOf } from "./out-of-office";
 import { rightHandId } from "./right-hand";
 import { routineSeer } from "./routines";
 import { runState } from "./run-state";
@@ -268,11 +268,12 @@ export async function loadAgentStatuses(
           and ${runState}->'waitingForBrain'->>'code' in ('plan_limit', 'budget')
           then ${runState}->'waitingForBrain'->>'code' end`,
         resetsAt: sql<string | null>`${runState}->'waitingForBrain'->>'resetsAt'`,
+        waitKey: sql<string | null>`${runState}->'waitingForBrain'->>'waitKey'`,
       })
       .from(agentRuns)
       .where(and(eq(agentRuns.orgId, orgId), inArray(agentRuns.status, [...ACTIVE, ...WAITING]), ...ofRuns)),
   ]);
-  const [works, outs] = await Promise.all([liveWorksByAgent(db, orgId, ids), outOfOffice(db, orgId, list, { now })]);
+  const [works, office] = await Promise.all([liveWorksByAgent(db, orgId, ids), officeOf(db, orgId, list, { now })]);
   const publicIds = await publicChannelIds(
     db,
     orgId,
@@ -289,7 +290,13 @@ export async function loadAgentStatuses(
     // Asking its computer from the line it still waits (`computerWaitOf`): no "working" for the ask.
     .map((r) =>
       r.status === "running" && r.waitingMachineId ? { ...r, status: "waiting_input" as const, waitCode: "busy" } : r,
-    );
+    )
+    // Parked on a sign-in's limit while its agent has room on another: it goes on there (`wakeLimitWaitsElsewhere`), so
+    // it says nothing of the agent, which answers meanwhile.
+    .filter((r) => {
+      const room = office.roomOn.get(r.agentId);
+      return !(room && r.catchUp === "plan_limit" && r.waitKey !== room);
+    });
   const runById = new Map(alive.map((r) => [r.id, r]));
   return list.map((a) => {
     // Long work (ADR 0121) speaks through its own line below, never through the wait lines.
@@ -325,7 +332,7 @@ export async function loadAgentStatuses(
     // stay. A conversation waiting on its plan or budget says so too (nothing could stand in for it), with how many
     // wait: one story for its status, its queue and its notes.
     const catchUps = runs.filter((r) => r.catchUp !== null && !r.background);
-    const out = outs.get(a.id) ?? catchUpOut(catchUps, now);
+    const out = office.out.get(a.id) ?? catchUpOut(catchUps, now);
     const thinking =
       working.some((r) => r.status === "running") ||
       mine.some((w) => w.status === "live" && (w.state === null || w.state === "working"));

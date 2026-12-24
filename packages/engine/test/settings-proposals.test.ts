@@ -150,8 +150,20 @@ describe("a change the person asked for and may make (ADR 0092 §5)", () => {
     expect(rows.map((r) => r.status)).toEqual(["accepted", "accepted"]);
     const receipts = (await actionsFor(f.db, f.org.id, [card.id])).get(card.id) ?? [];
     expect(receipts.map((r) => r.kind)).toEqual(["agent.settings_changed", "agent.settings_changed"]);
+    expect(rows.map((r) => r.undoable)).toEqual([true, true]);
+    const events = f.listen(card.channelId);
     for (const r of receipts) await undoAgentAction({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, r.id);
     expect(await getAgent(f.db, f.org.id, f.agent.id)).toMatchObject({ name: "Dev", appearance: null });
+    // The card reads as undone too, with nothing left to put back, and whoever has it open hears of its receipts.
+    const after = await cardRows(f, f.owner.id);
+    expect(after.rows.map((r) => [r.status, r.undoable])).toEqual([
+      ["undone", false],
+      ["undone", false],
+    ]);
+    expect(events.filter((e) => e.type === "message.actions")).toMatchObject([
+      { messageId: card.id, actions: [{ kind: "agent.settings_changed" }, { kind: "agent.settings_changed" }] },
+      { messageId: card.id, actions: [{ kind: "agent.settings_changed" }, { kind: "agent.settings_changed" }] },
+    ]);
   });
 
   test("a row they can't decide stays on the card; the right hand's own budget takes their words", async () => {
@@ -446,6 +458,7 @@ describe("a change of department", () => {
     const refused = await call(f, ctx, { changes: [{ agent: "@dev", group: "Marketing" }], reason: "pediu" });
     expect(refused).toMatchObject({ isError: true });
     expect(refused.content).toContain('no department called "Marketing" here');
+    expect(refused.content).toContain("create it first");
     expect((await getAgent(f.db, f.org.id, f.agent.id))?.groupId).toBe(vendas?.id);
 
     const out = await call(f, ctx, { changes: [{ agent: "@dev", group: "none" }], reason: "pediu" });
@@ -786,6 +799,20 @@ describe("an agent's skills on the card, as on its page", () => {
     expect(row?.applicable).toBe(true);
     await deleteSkill(f.db, f.owner.id, f.org.id, excel.id);
     await expect(decideProposal(f.db, f.owner.id, f.org.id, row?.id ?? "", "accept")).rejects.toThrow(/changed since/);
+    expect(await skillsOf(f)).toEqual([]);
+  });
+
+  test("every skill of a large plugin goes on in one call, and off in one, with no batches", async () => {
+    f = await setup({ rightHand: true });
+    const names = Array.from({ length: 45 }, (_, i) => `plugin-skill-${String(i + 1).padStart(2, "0")}`);
+    for (const n of names) await install(f, n);
+    const ctx = await lodiRun(f, f.owner.id, "liga todas as skills do plugin no dev", true);
+    const on = await call(f, ctx, { changes: [{ agent: "@dev", add_skills: names }], reason: "pediu" });
+    expect(on.isError).toBeFalsy();
+    expect(on.content).toContain("Done: it is in effect");
+    expect((await skillsOf(f)).sort()).toEqual(names);
+    const off = await call(f, ctx, { changes: [{ agent: "@dev", remove_skills: names }], reason: "pediu" });
+    expect(off.content).toContain("Done: it is in effect");
     expect(await skillsOf(f)).toEqual([]);
   });
 

@@ -3,6 +3,7 @@ import { and, asc, eq, schema, sql } from "@agenteschat/db";
 import {
   AUTO_MODEL,
   customModelId,
+  MODEL_CATALOG,
   MODEL_TIERS,
   modelForTier,
   parseOpenRouterModels,
@@ -316,13 +317,32 @@ describe("one decision, mapped per brain", () => {
     expect(brainModelForTier("model", "large")).toBeUndefined();
   });
 
+  test("Claude Code: a tier's model no alias runs yet goes by its full id, never another tier's alias", () => {
+    const opus = MODEL_CATALOG["claude-opus-5-5"];
+    if (!opus) throw new Error("no Opus row");
+    const { tier, ...untiered } = opus;
+    MODEL_CATALOG["claude-opus-5-5"] = untiered;
+    MODEL_CATALOG["claude-opus-9"] = { ...opus, label: "Claude Opus 9" };
+    try {
+      expect(tier).toBe("large");
+      expect(brainModelForTier("claude_code", "large")).toBe("claude-opus-9");
+      expect(brainModelForTier("claude_code", "medium")).toBe("sonnet");
+      // On a coding plan that full id is no model of the plan's: it runs the plan's sonnet, as before.
+      for (const plan of Object.values(CODING_PLANS))
+        expect(planModel(plan, brainModelForTier("claude_code", "large"))).toEqual(planModel(plan, "sonnet"));
+    } finally {
+      MODEL_CATALOG["claude-opus-5-5"] = opus;
+      delete MODEL_CATALOG["claude-opus-9"];
+    }
+  });
+
   test("on a coding plan the tier's alias runs the plan's model for it, whatever else the plan has", () => {
     const tiers = (plan: keyof typeof CODING_PLANS) =>
       MODEL_TIERS.map((tier) => planModel(CODING_PLANS[plan], brainModelForTier("claude_code", tier)).label);
     // Small, medium, large.
     expect(tiers("zai")).toEqual(["GLM-5.3 Flash", "GLM-5.3", "GLM-5.3"]);
     expect(tiers("kimi")).toEqual(["Kimi for Coding", "Kimi for Coding", "K3.1 Pro"]);
-    expect(tiers("minimax")).toEqual(["MiniMax M3.1 Flash", "MiniMax M3.1 Flash", "MiniMax M3.1 Flash"]);
+    expect(tiers("minimax")).toEqual(["MiniMax M3.1 Flash", "MiniMax M3.1 Flash", "MiniMax M4"]);
     expect(tiers("opencode")).toEqual(["Claude Haiku 5.5", "MiniMax M3", "MiniMax M3"]);
   });
 

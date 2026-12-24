@@ -4,13 +4,14 @@ import type { Agent } from "./agents";
 import { audienceError, canTalkTo, managesAgent, speakerOf } from "./audience";
 import { caches } from "./cache";
 import { wordsOf } from "./confidential";
+import { getChannelCached } from "./context";
 import { sha256 } from "./crypto";
 import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { publishChannelEvent, publishPlaceVisited, publishUserEvent } from "./events";
 import { followsThreadSql, threadReadAtSql } from "./follows";
 import { landedAfterSql } from "./message-place";
 import { type PreviewMeta, previewMediaKind, previewMeta, readableBody } from "./message-preview";
-import { quietNoticeSql } from "./notices";
+import { agentsTalkSql, quietNoticeSql } from "./notices";
 import { readConversationNotifications, resolveNotifications, unaskedGroup } from "./notifications";
 import { can, getMembership, type Membership, requirePermission } from "./organizations";
 import { isRightHand } from "./right-hand";
@@ -280,10 +281,7 @@ export const isAgentOnlyDm = (channel: { kind: string; dmKey: string | null }) =
 
 /** The run's conversation is a DM between agents only (`isAgentOnlyDm`). */
 export async function inAgentOnlyDm(ctx: { db: Executor; orgId: string; channelId: string }) {
-  const [channel] = await ctx.db
-    .select({ kind: schema.channels.kind, dmKey: schema.channels.dmKey })
-    .from(schema.channels)
-    .where(and(eq(schema.channels.orgId, ctx.orgId), eq(schema.channels.id, ctx.channelId)));
+  const channel = await getChannelCached(ctx.db as Database, ctx.orgId, ctx.channelId);
   return Boolean(channel && isAgentOnlyDm(channel));
 }
 
@@ -334,6 +332,8 @@ export interface DmSummary {
   with: { type: "person" | "agent"; id: string; name: string; handle: string | null };
   lastMessage: {
     id: string;
+    /** The latest activity can be a reply, even when opening the DM leads to the main timeline. */
+    threadId?: string;
     body: string;
     /** What the app needs to show a server-written body in the reader's language; null for a plain message. */
     meta: PreviewMeta | null;
@@ -380,6 +380,7 @@ export async function listDms(db: Database, actorId: string, orgId: string, only
     .select({
       channelId: messages.channelId,
       id: messages.id,
+      threadId: messages.threadId,
       body: messages.body,
       meta: messages.meta,
       createdAt: messages.createdAt,
@@ -396,6 +397,7 @@ export async function listDms(db: Database, actorId: string, orgId: string, only
         sql`not (${messages.authorType} = 'person' and ${messages.meta}->'routine' is not null)`,
         // Nor what only its agent reads, nor a receipt like a stopped task (ADR 0128).
         sql`not ${quietNoticeSql(sql`${messages.meta}`)}`,
+        sql`not ${agentsTalkSql(sql`${messages.meta}`)}`,
         // An agent's sticker or GIF after its own reply (ADR 0091) is part of that reply: the reply is the preview.
         sql`${messages.meta}->>'mediaAfter' is null`,
       ),
@@ -430,6 +432,7 @@ export async function listDms(db: Database, actorId: string, orgId: string, only
       .select({
         channelId: newest.channelId,
         id: newest.id,
+        threadId: newest.threadId,
         body: newest.body,
         meta: newest.meta,
         createdAt: newest.createdAt,
@@ -481,6 +484,7 @@ export async function listDms(db: Database, actorId: string, orgId: string, only
           lastMessage: m
             ? {
                 id: m.id,
+                ...(m.threadId && { threadId: m.threadId }),
                 body: readableBody(
                   wordsOf(m.body, m.meta as Record<string, unknown> | null),
                   m.meta as Record<string, unknown> | null,
@@ -506,9 +510,10 @@ export async function listDms(db: Database, actorId: string, orgId: string, only
 
 /**
  * Marks a channel (or DM) read up to now for me. In a DM between people the other one hears it
- * (`channel.read`): their app says "Visto" under the last message I read. An agent's answers there
+ * (`channel.read`): their app says "Visto" under the last message I read. An agent's answers outside its threads
  * (`agent_reply`) and what the right hand wrote there by itself are seen, so they leave the inbox and never push
- * (ADR 0071); what else was said to me there is read (`readConversationNotifications`).
+ * (ADR 0071); what else was said to me there is read (`readConversationNotifications`). An answer in a thread waits
+ * for that thread to be opened (`markThreadRead`): the conversation's own view doesn't show it.
  */
 export async function markChannelRead(
   db: Database,
@@ -531,7 +536,11 @@ export async function markChannelRead(
     .values({ orgId, channelId, userId: actorId, lastReadAt: at })
     .onConflictDoUpdate({ target: [channelReads.channelId, channelReads.userId], set: { lastReadAt: at } });
   // By place, not group key: a long work's end files its reply under `work_end:<id>`.
-  await resolveNotifications({ db, pubsub }, orgId, { place: { channelId }, userIds: [actorId], kind: "agent_reply" });
+  await resolveNotifications({ db, pubsub }, orgId, {
+    place: { channelId, threadId: null },
+    userIds: [actorId],
+    kind: "agent_reply",
+  });
   await resolveNotifications({ db, pubsub }, orgId, { groupKeyPrefix: unaskedGroup(channelId), userIds: [actorId] });
   await readConversationNotifications({ db, pubsub }, orgId, actorId, { channelId }, at);
   const read = { type: "channel.read" as const, channelId, userId: actorId, lastReadAt: at.toISOString() };

@@ -4,7 +4,9 @@
 //! A connector's sign-in that the browser hands back (`agenteschat://desktop/connectors/oauth`) goes to the
 //! main window instead, which finishes it with its own session (`org`, `state`, `code`, `iss` and `error` only).
 //! The browser's page after a sign-in for the app (`agenteschat://desktop/signed-in`) only brings the app forward: the
-//! window already signed itself in.
+//! window already signed itself in. With a `server` and an `org` it also opens that page there: the browser extension's
+//! way back to the app its owner is signed in to (ADR 0303), rebuilt from its checked fields. An app from before this
+//! reads neither and only comes forward.
 //! A pair link (`agenteschat://pair?server=&link=`, the web's "Open the agentes.chat app") goes there too, rebuilt from
 //! its two checked fields: the window asks the server who made the link (`pair_link_info`) and pairs this computer
 //! only after the person confirms there, and then the link's maker still lets it in on the web (ADR 0066 §3 as amended).
@@ -43,6 +45,33 @@ fn is_connector_return(url: &Url) -> bool {
 /// The browser's sign-in page for the app is done (apps/web DesktopSignInPage.tsx): the app comes forward, nothing else.
 fn is_signed_in(url: &Url) -> bool {
     url.host_str() == Some("desktop") && url.path() == "/signed-in"
+}
+
+/// A workspace's or an agent's id, the only part of a page a link may name.
+fn id(raw: String) -> Option<String> {
+    let shaped = raw.len() == 36
+        && raw.char_indices().all(|(i, c)| if matches!(i, 8 | 13 | 18 | 23) { c == '-' } else { c.is_ascii_hexdigit() });
+    shaped.then_some(raw)
+}
+
+/// `agenteschat://desktop/signed-in?server=<origin>&org=<id>&agent=<id>`: the person's conversation with that agent, or
+/// their Devices without one. `?server=<origin>&open=browser`, from someone the browser doesn't know: Connect a browser,
+/// in whichever workspace opens there. None for a link that names no page, or not one of these.
+fn front_page(url: &Url) -> Option<Url> {
+    if !is_signed_in(url) {
+        return None;
+    }
+    let field = |name: &str| url.query_pairs().find(|(k, _)| k == name).map(|(_, v)| v.into_owned());
+    let server: Url = crate::servers::origin_of(field("server")?.trim())?.parse().ok()?;
+    if field("org").is_none() && field("open").as_deref() == Some("browser") {
+        return server.join("/?open=browser").ok();
+    }
+    let org = id(field("org")?)?;
+    let page = match field("agent") {
+        Some(agent) => format!("/org/{org}/dm/agent/{}", id(agent)?),
+        None => format!("/org/{org}/settings/devices"),
+    };
+    server.join(&page).ok()
 }
 
 /// The page of `site` that finishes it (apps/web desktop.connector.tsx), with only its own fields.
@@ -104,8 +133,13 @@ fn receive(app: &AppHandle, urls: Vec<Url>) {
     let Some(url) = urls.into_iter().find(accept) else { return };
     if is_signed_in(&url) {
         let app = app.clone();
-        // Not from inside the link's event, as below.
-        std::thread::spawn(move || crate::open_app(&app));
+        // Not from inside the link's event, as below. A server this app doesn't have (`show_url` refuses it) changes
+        // nothing: the app only comes forward.
+        std::thread::spawn(move || {
+            if !front_page(&url).is_some_and(|page| crate::main_window::show_url(&app, page).is_ok()) {
+                crate::open_app(&app);
+            }
+        });
         return;
     }
     // On the server open now, where the window is signed in: its state is that person's there.
@@ -196,6 +230,8 @@ pub fn link_take(app: AppHandle, webview: tauri::Webview) -> Result<Option<Strin
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LinkInfo {
+    /// The workspace's id, by which the sheet knows this computer works for it already; None from an older server.
+    pub org_id: Option<String>,
     pub org: String,
     pub by: String,
     pub kind: String,
@@ -221,6 +257,7 @@ pub fn read_link_info(status: u16, body: &str) -> Result<LinkInfo, String> {
     let v: Value = serde_json::from_str(body).map_err(|_| "unreachable")?;
     let kind = v["kind"].as_str().filter(|k| matches!(*k, "computer" | "server")).ok_or("unreachable")?;
     Ok(LinkInfo {
+        org_id: v["org"]["id"].as_str().filter(|id| !id.is_empty() && id.len() <= 64).map(str::to_string),
         org: shown_name(&v["org"]["name"]).ok_or("unreachable")?,
         by: shown_name(&v["by"]["name"]).ok_or("unreachable")?,
         kind: kind.to_string(),
@@ -285,6 +322,42 @@ mod tests {
     }
 
     #[test]
+    fn a_link_to_the_front_names_only_a_conversation_or_devices() {
+        const ORG: &str = "0197f0a2-5b1c-7c3e-9a10-2f4b6c8d0e12";
+        const AGENT: &str = "0197f0a2-6d2e-7f41-8b20-3a5c7d9e1f34";
+        let page = |query: &str| {
+            front_page(&format!("agenteschat://desktop/signed-in{query}").parse().unwrap()).map(|u| u.to_string())
+        };
+        let own = "https%3A%2F%2Fagentes.example.com";
+        assert_eq!(
+            page(&format!("?server={own}&org={ORG}&agent={AGENT}")),
+            Some(format!("https://agentes.example.com/org/{ORG}/dm/agent/{AGENT}"))
+        );
+        assert_eq!(
+            page(&format!("?server=http%3A%2F%2F127.0.0.1%3A4310&org={ORG}&next=/admin")),
+            Some(format!("http://127.0.0.1:4310/org/{ORG}/settings/devices"))
+        );
+        assert_eq!(
+            page(&format!("?server={own}&open=browser")),
+            Some("https://agentes.example.com/?open=browser".into())
+        );
+        for bad in [
+            String::new(),
+            format!("?org={ORG}"),
+            format!("?server={own}"),
+            format!("?server={own}&open=password"),
+            "?open=browser".into(),
+            format!("?server={own}&org=.."),
+            format!("?server={own}&org={ORG}&agent=..%2F..%2Fsettings%2Fbilling-and-more-xxxx"),
+            format!("?server=http%3A%2F%2Fagentes.example.com&org={ORG}"),
+            format!("?server=https%3A%2F%2Fu%3Ap%40agentes.example.com&org={ORG}"),
+        ] {
+            assert_eq!(page(&bad), None, "{bad}");
+        }
+        assert!(front_page(&format!("agenteschat://desktop/other?server={own}&org={ORG}").parse().unwrap()).is_none());
+    }
+
+    #[test]
     fn pair_links() {
         let pair = |u: &str| pair_link(&u.parse().unwrap());
         let ok = Some(PairLink { server: "https://app.agentes.chat".into(), code: "ABCDEFGH".into() });
@@ -319,10 +392,11 @@ mod tests {
 
     #[test]
     fn link_info() {
-        let live = r#"{ "org": { "name": " Acme " }, "by": { "name": "Sam Rivera" }, "kind": "computer", "expiresAt": "2026-11-09T12:10:00.000Z" }"#;
+        let live = r#"{ "org": { "id": "o1", "name": " Acme " }, "by": { "name": "Sam Rivera" }, "kind": "computer", "expiresAt": "2026-11-09T12:10:00.000Z" }"#;
         assert_eq!(
             read_link_info(200, live),
             Ok(LinkInfo {
+                org_id: Some("o1".into()),
                 org: "Acme".into(),
                 by: "Sam Rivera".into(),
                 kind: "computer".into(),

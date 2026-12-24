@@ -152,6 +152,13 @@ const Computer = z
     system: z.string().nullable().openapi({
       description: "The system and its version (`macOS 26.1`); null: an older runner or the workspace's own computer.",
     }),
+    model: z.string().nullable().openapi({
+      description: "Its maker's model (`Mac mini`), from its runner or a Mac's host name; null: unknown.",
+    }),
+    formFactor: z
+      .enum(["laptop", "desktop", "server"])
+      .nullable()
+      .openapi({ description: "What kind of box it is, as its runner read it; null: unknown." }),
     memoryGb: z.number().nullable(),
     ownerUserId: z.string().nullable(),
     belongsToWorkspace: z.boolean(),
@@ -197,6 +204,9 @@ const Computer = z
     }),
     lastSeenAt: z.string().nullable(),
     mayUse: z.boolean(),
+    commandsAllowed: z.boolean().optional().openapi({
+      description: "Commands are enabled on this computer and you have ongoing access to it.",
+    }),
     mayManage: z.boolean(),
     phones: z.array(Phone),
   })
@@ -859,7 +869,7 @@ export function registerConnectLinkInfo(api: OpenAPIHono, deps: AppDeps) {
         200: json(
           z
             .object({
-              org: z.object({ name: z.string() }),
+              org: z.object({ id: z.string(), name: z.string() }),
               by: z.object({ name: z.string() }),
               kind: z.enum(["server", "computer"]),
               expiresAt: z.string(),

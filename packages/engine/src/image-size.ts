@@ -99,3 +99,30 @@ export function videoSize(bytes: Uint8Array): { width: number; height: number } 
 /** A picture's size for a file's card in a message (`ArtifactLink`): only when both are known. */
 export const pictureSize = (v: { width?: number | null; height?: number | null }) =>
   v.width && v.height ? { width: v.width, height: v.height } : {};
+
+/** The most of a video's `moov` box read for its size: hours of film stay under it. */
+const MOOV_BYTES = 32 * 1024 * 1024;
+
+/**
+ * `videoSize` of a file too big to hold, read a few bytes at a time: a camera writes `moov` after all its film, so the
+ * boxes before it are stepped over by their sizes. `read` answers bytes `start` to `end`, both included.
+ */
+export async function videoSizeIn(
+  read: (start: number, end: number) => Promise<Uint8Array>,
+  size: number,
+): Promise<{ width: number; height: number } | null> {
+  // A file has a handful of boxes at its top; one cut into fragments has its `moov` before them.
+  for (let at = 0, box = 0; at + 16 <= size && box < 32; box++) {
+    const head = await read(at, at + 15);
+    if (head.length < 16) return null;
+    const view = new DataView(head.buffer, head.byteOffset, head.byteLength);
+    const type = String.fromCharCode(...head.subarray(4, 8));
+    if (box === 0 && type !== "ftyp" && type !== "moov") return null;
+    const short = view.getUint32(0);
+    const length = short === 1 ? Number(view.getBigUint64(8)) : short === 0 ? size - at : short;
+    if (length < 8 || at + length > size) return null;
+    if (type === "moov") return length > MOOV_BYTES ? null : videoSize(await read(at, at + length - 1));
+    at += length;
+  }
+  return null;
+}

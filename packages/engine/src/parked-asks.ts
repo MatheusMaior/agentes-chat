@@ -34,11 +34,11 @@ import type { Judge } from "./judge";
 import { queueLiveActivityRun } from "./live-activity-queue";
 import { getMessage, insertMessage, type Message, messageView } from "./messages";
 import { notifyCatchUpClosed, notifyCatchUpClosedAsker } from "./notification-producers";
-import { openRequestsOf } from "./open-requests";
+import { isAsk, openRequestsOf } from "./open-requests";
 import { withdrawQuestion } from "./questions";
-import { releaseInbox } from "./run-inbox";
+import { appendToWorkInbox, markPassedOn, releaseInbox } from "./run-inbox";
 import { resumeRunWithResult } from "./run-resume";
-import { joinsRun, placeAfter } from "./run-scope";
+import { joinsRun, mainArrival, placeAfter } from "./run-scope";
 import { runState } from "./run-state";
 import { type AgentRun, addRunStep, computerWaitOf, replyThreadOf, transitionRun, usageWaitOf } from "./runs";
 import { withdrawSecretRequest } from "./secrets";
@@ -103,7 +103,7 @@ export async function scheduleParkedChecks(db: Executor, m: Message) {
         thread
           ? sql`((r.thread_root_id = ${thread}::uuid and r.thread_root_id <> r.trigger_message_id)
             or r.trigger_message_id = ${thread}::uuid or ${thread}::uuid = any(r.pending_message_ids))`
-          : joinsRun(sql`r`, { main: { userId: m.authorUserId, several } })
+          : joinsRun(sql`r`, mainArrival(m.authorUserId, several, m.meta))
       }
     on conflict do nothing`);
 }
@@ -520,9 +520,7 @@ async function checkRequests(deps: ParkedDeps, judge: Judge, run: AgentRun, trig
     ),
   );
   if (waiting.size === 0) return;
-  const open = (await openRequestsOf(db, run.orgId, run.agentId, run.channelId)).filter(
-    (r) => r.runId === run.id && waiting.has(r.id),
-  );
+  const open = (await openRequestsOf(db, run)).filter(isAsk).filter((r) => r.runId === run.id && waiting.has(r.id));
   if (open.length === 0) return;
   const prior = t.requestTriage;
   if (prior && prior.calls >= TRIAGE_MAX_CALLS) return;
@@ -577,36 +575,52 @@ export const withMootRequest = (requestId: string, text: string, takenOver = fal
  * in another turn): its waiting call reads `text` instead of "nobody will answer" (`mootRequests`), and the run may
  * stay quiet after it (`requestMoot`). A person answering at the same moment wins: their answer is what the call reads,
  * and the run owes them one. False, with nothing withdrawn, when the run no longer waits. `takenOver`: withdrawn by the
- * agent's own newer run here (`withdraw_request`), as `withMootRequest` keeps it.
+ * agent's own newer run here (`withdraw_request`), as `withMootRequest` keeps it. When a person corrects a work
+ * on its card, the work takes their message instead. Queue it only in the transaction that won the withdrawal.
  */
 export async function withdrawMoot(
   deps: Pick<ParkedDeps, "db" | "pubsub">,
-  run: Pick<AgentRun, "id" | "agentId">,
+  run: Pick<AgentRun, "id" | "agentId" | "orgId">,
   request: { id: string; kind: "browser" | "desktop" | "secret" | "question" },
   text: string,
   reason: string | null,
-  takenOver = false,
+  takenOver: boolean | { messageId: string; workId: string } = false,
 ) {
-  const marked = await deps.db
-    .update(agentRuns)
-    .set({ transcript: withMootRequest(request.id, text, takenOver) })
-    .where(
-      and(
-        eq(agentRuns.id, run.id),
-        eq(agentRuns.status, "waiting_input"),
-        // Still waiting on it: a run that stopped waiting on it and waits on something else still owes what it owed.
-        sql`exists (select 1 from jsonb_array_elements(coalesce(${agentRuns.transcript}->'pending'->'calls', '[]'::jsonb)) c
+  const noLongerWaiting = new Error("The run stopped waiting on this request.");
+  const claim = async (tx: Executor) => {
+    const marked = await tx
+      .update(agentRuns)
+      .set({
+        transcript: withMootRequest(request.id, text, takenOver === true),
+        ...(typeof takenOver === "object" ? { pendingMessageIds: appendToWorkInbox(takenOver.messageId) } : {}),
+      })
+      .where(
+        and(
+          eq(agentRuns.orgId, run.orgId),
+          eq(agentRuns.id, run.id),
+          eq(agentRuns.status, "waiting_input"),
+          typeof takenOver === "object" ? eq(agentRuns.workId, takenOver.workId) : undefined,
+          // Still waiting on it: a run that stopped waiting on it and waits on something else still owes what it owed.
+          sql`exists (select 1 from jsonb_array_elements(coalesce(${agentRuns.transcript}->'pending'->'calls', '[]'::jsonb)) c
           where jsonb_typeof(c->'result') is distinct from 'object'
             and coalesce(c->>'questionId', c->>'secretRequestId', c->>'waitId') = ${request.id})`,
-      ),
-    )
-    .returning({ id: agentRuns.id });
-  if (marked.length === 0) return false;
+        ),
+      )
+      .returning({ id: agentRuns.id });
+    // Roll back the card change too. An old request must never wake a different wait.
+    if (marked.length === 0) throw noLongerWaiting;
+    if (typeof takenOver === "object") await markPassedOn(tx, run.orgId, takenOver.messageId, takenOver.workId, run.id);
+  };
   const d = { db: deps.db, pubsub: deps.pubsub };
-  if (request.kind === "question") return Boolean(await withdrawQuestion(d, run.agentId, request.id));
-  if (request.kind === "secret") return Boolean(await withdrawSecretRequest(d, run.agentId, request.id));
-  // Help on its screens: withdrawn as by the run itself (no "nobody will do it"), then resumed with what met it.
-  if (!(await withdrawHandoff(d, request.id, run.id, reason))) return false;
+  try {
+    if (request.kind === "question") return Boolean(await withdrawQuestion(d, run.agentId, request.id, claim));
+    if (request.kind === "secret") return Boolean(await withdrawSecretRequest(d, run.agentId, request.id, claim));
+    // Help on its screens: withdrawn as by the run itself (no "nobody will do it"), then resumed with what met it.
+    if (!(await withdrawHandoff(d, request.id, run.id, reason, claim))) return false;
+  } catch (error) {
+    if (error === noLongerWaiting) return false;
+    throw error;
+  }
   await resumeRunWithResult(deps.db, {
     runId: run.id,
     waitId: request.id,

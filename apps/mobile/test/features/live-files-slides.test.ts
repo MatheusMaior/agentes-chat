@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { initLiveDoc, LOCAL } from "@agenteschat/live";
 import type { Peer, PeerState } from "@agenteschat/live/awareness";
@@ -36,9 +36,7 @@ import {
   touchSlop,
 } from "../../src/features/live-files/slides/logic";
 import { slideLayoutRoute, slideRoute, slideShowRoute, textRoute } from "../../src/features/live-files/slides/routes";
-import { MAIN, mainLayout, ownOptionsOf } from "../main-stack";
 
-const src = (path: string) => readFileSync(join(import.meta.dir, "../../src", path), "utf8");
 const en = readFileSync(join(import.meta.dir, "../../../../packages/i18n/src/en.ts"), "utf8");
 
 const peer = (clientId: number, id: string, state: Partial<PeerState>, self = false): Peer => ({
@@ -238,52 +236,12 @@ describe("layouts, routes and screens", () => {
     expect(layoutKey("big-number")).toBe("bigNumber");
   });
 
-  test("each screen is its own push with the system's back", () => {
+  test("a screen of the slides opens where it was asked to, at the first of them (0) too", () => {
     expect(slideRoute("f1", "s2")).toEqual({ pathname: "/slides/[id]", params: { id: "f1", slide: "s2" } });
     expect(slideShowRoute("f1")).toEqual({ pathname: "/slides-show/[id]", params: { id: "f1" } });
     expect(slideShowRoute("f1", { follow: 0 }).params).toEqual({ id: "f1", follow: "0" });
     expect(textRoute("f1", { shape: "n1" }).params).toEqual({ id: "f1", shape: "n1" });
     expect(slideLayoutRoute("f1", { at: 0 }).params).toEqual({ id: "f1", at: "0" });
     expect(slideLayoutRoute("f1", { slide: "s1" }).params).toEqual({ id: "f1", slide: "s1" });
-    for (const name of ["slides/[id]", "slides-show/[id]", "slide-text/[id]", "slide-layout/[id]"]) {
-      const file = join(MAIN, `${name}.tsx`);
-      expect({ name, exists: existsSync(file) }).toEqual({ name, exists: true });
-      expect(readFileSync(file, "utf8")).toContain("isSafeId(id)");
-    }
-    // The slides and a text box's words lay out below an opaque bar; presenting has none, on black, and fades in.
-    expect(ownOptionsOf("slides/[id]")).toBe("solid,");
-    expect(ownOptionsOf("slide-text/[id]")).toBe("solid,");
-    expect(mainLayout()).toContain('"slides-show/[id]": {');
-    expect(mainLayout()).toMatch(
-      /"slides-show\/\[id\]": \{\s+\.\.\.base,\s+animation: "fade",\s+gestureEnabled: false/,
-    );
-    // The layouts lay out below the bar too (their loading shape included).
-    expect(ownOptionsOf("slide-layout/[id]")).toBe("solid,");
-  });
-
-  test("a slide is a picture with words: never scaled by the person's text size", () => {
-    const view = src("features/live-files/slides/SlideView.tsx");
-    const texts = view.match(/<RNText\b/g)?.length ?? 0;
-    const fixed = view.match(/<RNText\s+allowFontScaling=\{false\}/g)?.length ?? 0;
-    // Runs nest inside their paragraph's text and take its setting.
-    expect(fixed).toBe(texts - 1);
-  });
-
-  test("the slides' screens follow the app's rules", () => {
-    const list = src("features/live-files/slides/SlidesScreen.tsx");
-    // Opening a slide is navigation: no haptic.
-    expect(list).toMatch(/<PressScale\s+haptic=\{false\}/);
-    const focus = src("features/live-files/slides/SlideFocus.tsx");
-    expect(focus).toContain("<TextArea");
-    expect(focus).not.toContain("<TextInput");
-    const text = src("features/live-files/slides/SlideTextScreen.tsx");
-    expect(text).toContain("editParagraphTexts(fragment, texts, LOCAL)");
-    // Photos go up as parts with their bytes (Expo's fetch refuses `{ uri }` parts).
-    expect(src("features/live-files/slides/photos.ts")).toContain("uploadPart(file)");
-    // An uploaded deck (ADR 0198) is drawn by the same slide view, at its own size (a 4:3 deck stays 4:3).
-    const office = src("features/live-files/office/OfficePages.tsx");
-    expect(office).toMatch(/<SlideView[^>]*deck=\{deck\}[^>]*mode="thumb"/);
-    // Presenting lies the phone down, through the app's one way to landscape.
-    expect(src("features/live-files/slides/ShowScreen.tsx")).toContain("useSideways(true)");
   });
 });

@@ -1,10 +1,15 @@
 import {
+  applySeatEvent,
   applyVoiceEvents,
   type CallRoomEvent,
   type CallsEngine,
+  keepMeetingAsk,
+  outsideContext,
   recordingUpload,
   relayRoomEvents,
   safeEqual,
+  toldToHide,
+  toldToLeave,
   type VoiceEvent,
   voiceChat,
   voiceContext,
@@ -83,7 +88,33 @@ export function createVoiceBridgeApp(calls: CallsEngine, token: string, version:
     }),
     async (c) => {
       const { events } = c.req.valid("json");
-      await applyVoiceEvents(calls, events as VoiceEvent[]);
+      await applyVoiceEvents(calls, events.filter((e) => !e.type.startsWith("seat")) as VoiceEvent[]);
+      // After what was said: a meeting's end closes its call, which its last words come before.
+      for (const event of events) {
+        if (event.type === "seat") await applySeatEvent(calls, event);
+        else if (event.type === "seat_ask") await keepMeetingAsk(calls, event);
+        else if (event.type === "agent_state" && event.state === "left" && event.reason === "asked_to_leave")
+          await toldToLeave(calls, event);
+        else if (event.type === "media" && "identity" in event && event.screenAsked && event.screenOn === false)
+          await toldToHide(calls, event);
+      }
+      // A line's numbers (an agent's voice, model, first audio and playout gaps; the media path's packets, loss,
+      // jitter and round trip), for reading a glitch back by call and speaker: never its words.
+      for (const event of events) {
+        if (event.type !== "utterances") continue;
+        for (const item of event.items) {
+          if (!item.stats) continue;
+          log?.info("voice line", {
+            ...item.stats,
+            callId: event.callId,
+            speaker: item.speaker,
+            startMs: item.startMs,
+            ms: item.endMs - item.startMs,
+            lang: item.lang,
+            mark: item.mark ?? null,
+          });
+        }
+      }
       return c.json({ ok: true as const }, 200);
     },
   );
@@ -122,7 +153,8 @@ export function createVoiceBridgeApp(calls: CallsEngine, token: string, version:
     async (c) => {
       const { callId } = c.req.valid("param");
       const { agentId } = c.req.valid("query");
-      return c.json(await voiceContext(calls, callId, agentId), 200);
+      const outside = await outsideContext(calls, callId, agentId);
+      return c.json(outside ?? (await voiceContext(calls, callId, agentId)), 200);
     },
   );
 
@@ -134,6 +166,8 @@ export function createVoiceBridgeApp(calls: CallsEngine, token: string, version:
       summary: "An agent's spoken answer, streamed as it is written",
       description:
         'NDJSON: one `{"delta":"…"}` line per piece of text, then `{"done":true,"costNanoUsd":n}`; ' +
+        "the first also has `screen`: whether the agent's screen can show in the call now (as in its context, which " +
+        "a person's permission or switch may have changed since it joined); " +
         'a failure after the first line ends with `{"error":"<code>"}`. Refused before any line when the call ' +
         "isn't live, the agent isn't in it, or the workspace can't work now.",
       request: { body: body(VoiceReply) },
@@ -164,9 +198,11 @@ export function createVoiceBridgeApp(calls: CallsEngine, token: string, version:
       const firstWord = new Promise<void>((resolve) => {
         spoke = resolve;
       });
-      const reply = voiceReply(calls, { ...input, signal: hangUp.signal }, (delta) => {
+      let first = true;
+      const reply = voiceReply(calls, { ...input, signal: hangUp.signal }, (delta, screen) => {
         spoke();
-        line({ delta });
+        line({ delta, ...(first ? { screen } : {}) });
+        first = false;
       });
       // A refusal before the first word (an ended call, an agent not in it, a held workspace) answers as an error.
       await Promise.race([firstWord, reply]);
@@ -206,6 +242,7 @@ export function createVoiceBridgeApp(calls: CallsEngine, token: string, version:
       log?.info("voice who", {
         callId: input.callId,
         answer: result.answer,
+        aside: "aside" in result ? result.aside : undefined,
         reason: result.reason,
         ms: Math.round(performance.now() - asked),
       });
@@ -244,10 +281,10 @@ export function createVoiceBridgeApp(calls: CallsEngine, token: string, version:
       path: "/control",
       tags,
       summary:
-        "A call control an agent moves when someone asks it out loud: start or stop the recording, invite someone",
+        "A call control an agent moves when someone asks it out loud: start or stop the recording, invite someone, stop its work",
       description:
         "Moves as the person who asked, with their permissions: a refusal (`recording.forbidden`, `call.invitee_not_found`, " +
-        "…) comes back with a message the agent can say. Starting a recording already on, or stopping one that is off, is done.",
+        "…) comes back with a message the agent can say. Starting a recording already on, or stopping one that is off or work already over, is done.",
       request: { body: body(VoiceControl) },
       responses: { 200: json(VoiceOk), ...errors },
     }),

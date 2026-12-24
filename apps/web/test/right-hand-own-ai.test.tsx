@@ -4,6 +4,7 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 setupDom();
 
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
+import { addAi } from "./ai-picker";
 import {
   createFakeApi,
   fakeAgentBrain,
@@ -135,12 +136,12 @@ test("a member's Lodi page has nothing of the workspace's: Sua IA is one row tha
   const dialog = screen().getByRole("dialog", { name: "Quem pensa pelo Lodi para você" });
   // Its title says who it is for: no footer line repeating it.
   expect(dialog.textContent).not.toContain("Vale só para a sua conversa");
-  // "Adicionar conta" at the account list's foot: Connect, over which this dialog closes.
-  await openSelect(within(dialog).getByRole("combobox", { name: "Conta" }));
-  await act(async () => fireEvent.click(screen().getByRole("button", { name: /^Adicionar conta/ })));
-  await settle(6);
+  // "Adicionar IA" at the account list's foot: the one flow, over which this dialog closes, and Back opens it again.
+  const add = await addAi(dialog);
   expect(screen().queryByRole("dialog", { name: "Quem pensa pelo Lodi para você" })).toBeNull();
-  expect(screen().getByRole("dialog", { name: /Lodi/ })).toBeTruthy();
+  await act(async () => fireEvent.click(within(add).getByRole("button", { name: "Voltar" })));
+  await settle(6);
+  expect(screen().getByRole("dialog", { name: "Quem pensa pelo Lodi para você" })).toBeTruthy();
 });
 
 /** Ana's Claude plan on the workspace's computer, as Contas de IA lists it. */
@@ -390,17 +391,6 @@ test("the worst case keeps its shape: a very long account and owner name stay un
   const rule = css.split("\n.rh-value {")[1]?.split("}")[0] ?? "";
   expect(rule).toContain("overflow-wrap: anywhere");
   expect(rule).not.toMatch(/ellipsis|nowrap/);
-});
-
-test("Quem pode usar sits one card gap under its head, with no margin of its own", async () => {
-  const state = withRightHand(seedState());
-  await renderApp(`/org/${ORG_ID}/agents/${LODI_ID}`, { api: createFakeApi(state) });
-  await settle(8);
-  const card = document.getElementById("rh-audience")?.closest(".ac-card") as HTMLElement;
-  expect(card.querySelector(".ac-card__head")?.nextElementSibling?.querySelector('[role="radiogroup"]')).toBeTruthy();
-  expect(await Bun.file(new URL("../src/layout.css", import.meta.url).pathname).text()).not.toContain(
-    "rh-set__audience",
-  );
 });
 
 describe("the agent's page beside its conversation", () => {

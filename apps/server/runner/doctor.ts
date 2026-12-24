@@ -3,9 +3,16 @@ import os from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { cpuName, machineSize, systemName } from "@agenteschat/adapters/host-stats";
-import type { RunnerInfo, RunnerPhone, RunnerToolchains } from "@agenteschat/adapters/machine-protocol";
+import {
+  CHROME_DOWNLOAD_URL,
+  CHROME_LINUX_COMMAND,
+  type RunnerInfo,
+  type RunnerPhone,
+  type RunnerToolchains,
+} from "@agenteschat/adapters/machine-protocol";
 import type { Term } from "@agenteschat/setup/src/term";
 import { TOOL_LABELS } from "./access";
+import { chromeVersion, findChrome } from "./browser";
 import { effectiveAccess, readStoredConfig } from "./config";
 import { shortTime } from "./daemon";
 import { errnoCode } from "./errors";
@@ -52,6 +59,8 @@ export interface DoctorSources {
   phones(): Promise<DoctorPhone[]>;
   /** The runner is this user's systemd unit: whether it outlives their logout. Null: not one, or unknown. */
   linger?(): boolean | null;
+  /** The computer's Google Chrome, which the agents' browsers run on: its version, or null when it has none. */
+  chrome?(): { version: string | null } | null;
 }
 
 export interface Check {
@@ -178,6 +187,36 @@ function toolchainChecks(t: RunnerToolchains, platform: NodeJS.Platform): Check[
   return checks;
 }
 
+function chromeCheck(s: DoctorSources): Check[] {
+  if (!s.chrome) return [];
+  const chrome = s.chrome();
+  if (chrome) {
+    const title = `Google Chrome${chrome.version ? ` ${chrome.version}` : ""}`;
+    return [{ key: "browser", status: "ok", title, detail: ["The agents' browsers run on it; it updates itself"] }];
+  }
+  if (s.platform !== "linux") {
+    return [
+      {
+        key: "browser",
+        status: "needs",
+        title: "Google Chrome isn't installed",
+        detail: [],
+        fix: `The runner installs it from Google when an agent first opens its browser, or install it from ${CHROME_DOWNLOAD_URL}`,
+      },
+    ];
+  }
+  return [
+    {
+      key: "browser",
+      status: "needs",
+      title: "Google Chrome isn't installed, so agents have no browser here",
+      detail: [],
+      fix: "Install it (Debian or Ubuntu):",
+      command: CHROME_LINUX_COMMAND,
+    },
+  ];
+}
+
 /** What a wait for each reason waits for ("Waiting for Developer Mode on Sam's iPhone 16"). */
 const WAIT_FOR: Partial<Record<NonNullable<RunnerPhone["reason"]>, (phone: string) => string>> = {
   unauthorized: (phone) => `USB debugging to be allowed on ${phone}`,
@@ -255,7 +294,7 @@ export async function runDoctor(o: DoctorOptions): Promise<number> {
   if (!o.json) term.intro(`check this ${deviceWord(sources.platform)}`, false);
   const [apps, toolchains, firstPhones] = await Promise.all([sources.apps(), sources.toolchains(), sources.phones()]);
   let phones = firstPhones;
-  const fixed = [...appChecks(apps), ...toolchainChecks(toolchains, sources.platform)];
+  const fixed = [...chromeCheck(sources), ...appChecks(apps), ...toolchainChecks(toolchains, sources.platform)];
   // What a wait looks at again: the connections and the phones.
   let live = [...connectionChecks(sources), ...phoneChecks(phones)];
   const all = () => [
@@ -354,6 +393,10 @@ export function localSources(home: string): DoctorSources {
     user: os.userInfo().username,
     connections: () => connections(home),
     linger: () => userUnitLinger(),
+    chrome: () => {
+      const exe = findChrome();
+      return exe ? { version: chromeVersion(exe) } : null;
+    },
     apps: async () => (await detectExecutors()).found,
     toolchains: () => probeToolchains(),
     phones: async () => {

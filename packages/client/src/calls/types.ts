@@ -37,6 +37,13 @@ export interface CallParticipant extends CallMediaState {
    * (`callOffices`); null keeps its own room. Absent from an older server: none.
    */
   office?: string | null;
+  /**
+   * Agents only: someone asked for its screen, so it goes before one its work opened by itself. Absent from an older
+   * server.
+   */
+  screenAsked?: boolean;
+  /** Agents only: the person in control of its computer from this call (null: nobody). Absent from an older server. */
+  controlledBy?: string | null;
 }
 
 /** An agent's live file on the call's stage: everyone in the call sees it there, following the agent. */
@@ -59,6 +66,8 @@ export interface CallView {
   work?: CallWork | null;
   /** The call's recording going on now (absent from a server from before: none). */
   recording?: CallViewRecording | null;
+  /** The call is this outside meeting (`CallMeetingCard`): people only watch it. Null, or absent from an older server: none. */
+  meetingId?: string | null;
 }
 
 /** Someone in a live call (`GET …/calls/presence`): `channelId` only for a channel I read or may join, never a DM. */
@@ -104,7 +113,7 @@ export interface CallMediaList {
   version: number;
   members: string[];
   tracks: CallTrack[];
-  /** Each one's marks (a raised hand, an agent quieted, on its screen or camera), read with `marksOf`. */
+  /** Each one's marks (a raised hand, a weak connection, an agent quieted, on its screen or camera), read with `marksOf`. */
   marks?: Record<string, Partial<CallMarks>>;
 }
 
@@ -130,6 +139,8 @@ export type MediaRequest =
       screen: boolean;
       /** My raised hand (when it went up, ms), null while down. */
       hand?: number | null;
+      /** My connection has been poor for a while: everyone sees it by my name. */
+      weak?: boolean;
     }
   /** Turns an agent's camera on or off for everyone in the call. */
   | { op: "agent_camera"; sessionId: string; agentId: string; on: boolean }
@@ -191,6 +202,8 @@ export interface CallTranscriptItem {
   endMs: number;
   text: string;
   lang: string | null;
+  /** `cut`: a line cut short by someone talking (`text` is what played); `hand`, `hand_down`: a hand, no words. */
+  mark?: "cut" | "hand" | "hand_down" | null;
 }
 
 export interface CallRecapOwner {
@@ -223,9 +236,95 @@ export interface CallRecapCard {
   state: CallRecapState;
   /** The call's recordings, each its own card in the conversation (absent from a server from before). */
   recordings?: { recordingId: string; messageId: string; artifactId: string | null; durationMs: number | null }[];
+  /** Of a meeting held elsewhere, with people from outside. */
+  outside?: boolean;
 }
 
 export type CallRecapState = "writing" | "posted" | "tasks_made" | "failed";
+
+export type MeetingPlatform = "meet" | "teams";
+/** Lodi is on the way, asks its host to be let in, is in the meeting, or is out of it (`reason`). */
+export const MEETING_STATES = ["starting", "waiting", "in", "ended"] as const;
+export type MeetingState = (typeof MEETING_STATES)[number];
+/** Why Lodi is out of a meeting. Mirrors `MeetingReason` in packages/db/src/schema/call-meetings.ts. */
+export const MEETING_REASONS = [
+  "not_admitted",
+  "refused_by_host",
+  "refused_by_platform",
+  "sign_in_needed",
+  "check_needed",
+  "bots_blocked",
+  "removed",
+  "meeting_ended",
+  "asked_to_leave",
+  "alone",
+  "quiet",
+  "time_limit",
+  "lost",
+  "page_changed",
+  "left",
+] as const;
+export type MeetingReason = (typeof MEETING_REASONS)[number];
+
+/** Lodi in a meeting held elsewhere: `meta.callMeeting` of its card's message, and what the meetings routes answer. */
+export interface CallMeetingCard {
+  v: 1;
+  meetingId: string;
+  callId: string;
+  /** Lodi, as an agent of this workspace. */
+  agentId: string;
+  /** Who sent Lodi there; null: gone since. */
+  byUserId: string | null;
+  platform: MeetingPlatform;
+  state: MeetingState;
+  /** Why it ended; null until then, or for a reason newer than this build. */
+  reason: MeetingReason | null;
+  /** What people in the meeting see now: a file, or an agent's screen (`id` is that agent's). */
+  shown: { kind: "file" | "screen"; id: string } | null;
+  /** What people there asked aloud that waits for `byUserId`'s yes or no (`decideMeetingAsk`), oldest first. */
+  asks: { id: string; text: string; at: string }[];
+  startedAt: string;
+  /** When `state` last changed: a wait's clock starts here. */
+  stateAt: string;
+  /** When Lodi got in: the meeting's clock starts here. */
+  joinedAt: string | null;
+  endedAt: string | null;
+  /** Until when `byUserId` may ask again with one press (`meetingAgain`); null: this end offers no such thing. */
+  againUntil: string | null;
+}
+
+/**
+ * An invitation's life: it waits for an answer, Lodi goes, the person said no, skipped this date, its link or organizer
+ * changed (a new card asks), it was called off, Lodi couldn't go (`error`), or it is over.
+ */
+export const MEETING_INVITE_STATES = ["asked", "going", "no", "skipped", "changed", "off", "failed", "past"] as const;
+export type MeetingInviteState = (typeof MEETING_INVITE_STATES)[number];
+
+/** Lodi put on someone's calendar event: `meta.meetingInvite` of its message, and what the invitation's routes answer. */
+export interface MeetingInviteCard {
+  inviteId: string;
+  platform: MeetingPlatform;
+  /** The event's, written by whoever made it: only ever shown as plain text. "" when it has none. */
+  title: string;
+  startsAt: string;
+  endsAt: string | null;
+  repeats: boolean;
+  /** Who this person is at the meeting. */
+  role: "organizer" | "guest";
+  /** The organizer's address, for a guest. */
+  organizer: string | null;
+  state: MeetingInviteState;
+  /** What makes Lodi go: this meeting's yes, or the person's standing one. */
+  by: "yes" | "always" | null;
+  /** The line said just before the start, rather than the question. */
+  soon: boolean;
+  /** Lodi was already sent to this date's meeting: that meeting's own card has what may still be done. */
+  joined: boolean;
+  /** Why Lodi couldn't, when `failed`. */
+  error: { code: string; params?: Record<string, unknown> } | null;
+}
+
+export type MeetingInviteAnswer = "yes" | "no" | "always" | "undo" | "skip" | "ask_first";
 
 /** A recording's life: the recorder is starting, it records, the file is being saved, saved, or it failed. */
 export type CallRecordingState = "starting" | "recording" | "processing" | "ready" | "failed";
@@ -312,6 +411,20 @@ export interface RecorderSession {
   join: CallJoin;
 }
 
+/** An agent as people in an outside meeting see it. */
+export type MeetingAgent = Pick<RecorderAgent, "id" | "name" | "appearance">;
+
+/** What an outside meeting's page loads (`GET /api/meeting/v1/session`), with its meeting's token. */
+export interface MeetingSession {
+  orgId: string;
+  /** Who the page is in the call's media: it sends the meeting's sound and hears agents. */
+  identity: string;
+  meeting: CallMeetingCard;
+  locale: string;
+  agent: MeetingAgent & { camera: { scene: string } };
+  join: CallJoin;
+}
+
 /** Channel events about the channel's call. */
 export const CALL_CHANNEL_EVENTS = ["call.started", "call.updated", "call.ended"] as const;
 /** User events: a call rings me, or stopped ringing me. */
@@ -323,12 +436,26 @@ export const CALL_RECAP_UPDATED = "call_recap.updated";
 export const CALL_RECORDING = "call.recording";
 /** Channel event: a recording card's message changed (`{ messageId, recording }`). */
 export const CALL_RECORDING_UPDATED = "call_recording.updated";
+/** Channel event: an outside meeting's card changed (`{ messageId, meeting }`). */
+export const CALL_MEETING_UPDATED = "call_meeting.updated";
+/** Channel event: a meeting invitation's card changed (`{ messageId, invite }`). */
+export const MEETING_INVITE_UPDATED = "meeting_invite.updated";
 /** Org broadcast, id-free: some call started, changed or ended (the sidebar's rosters ask again). */
 export const CALLS_CHANGED = "calls.changed";
 
 /** User events for a call I am in: its media list changed; agents' faces, captions and activity. */
 export const CALL_MEDIA = "call.media";
 export const CALL_ROOM = "call.room";
+/** User event while I watch an agent's computer in a call: the pointer of the person in control of it. */
+export const CALL_DESKTOP_POINTER = "call.desktop.pointer";
+
+/** Where the person in control of an agent's computer points, as shares (0 to 1) of its screen. */
+export interface CallPointer {
+  userId: string;
+  x: number;
+  y: number;
+  act: "move" | "click";
+}
 
 /** `call.ringing`: who calls me, from which conversation. */
 export interface CallRinging {

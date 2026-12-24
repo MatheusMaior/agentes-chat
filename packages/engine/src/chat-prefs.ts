@@ -46,6 +46,11 @@ export interface ChatPrefs {
    * here because it is theirs alone, per workspace, on every device.
    */
   feedbackAuto?: boolean;
+  /**
+   * "Ask me next time" on a receipt of an approval done without asking (`selfApprovers`): an agent that never asks
+   * still opens a card for an approval its own rules send to this person.
+   */
+  approvalCards?: boolean;
   /** The background behind every conversation; absent: none. */
   wallpaper?: Wallpaper;
   /** A conversation's own background, by channel id (`saveConversationWallpaper`); absent: as the others. */
@@ -148,6 +153,7 @@ export function chatPrefsOf(stored: unknown): ChatPrefs {
     fullMessages: typeof o.fullMessages === "boolean" ? o.fullMessages : undefined,
     dockRequests: typeof o.dockRequests === "boolean" ? o.dockRequests : undefined,
     feedbackAuto: typeof o.feedbackAuto === "boolean" ? o.feedbackAuto : undefined,
+    approvalCards: typeof o.approvalCards === "boolean" ? o.approvalCards : undefined,
     wallpaper: wallpaperOf(o.wallpaper),
     wallpapers: wallpapersOf(o.wallpapers),
     wikiView: oneOf(WIKI_VIEWS, o.wikiView),

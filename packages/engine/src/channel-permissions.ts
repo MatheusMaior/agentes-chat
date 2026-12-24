@@ -80,7 +80,8 @@ export async function setChannelOverride(
   const allow = [...new Set(input.allow)];
   const deny = [...new Set(input.deny)];
   if (![...allow, ...deny].every(isChannelKey)) throw new ValidationError("Unknown permission");
-  if (allow.some((k) => deny.includes(k))) throw new ValidationError("A permission is either allowed or denied");
+  if (allow.some((k) => deny.includes(k)))
+    throw new ValidationError("A permission is either allowed or denied", "channel.permission_both");
   const { target } = input;
   const owner = membership.role === "owner";
   if (target.type === "role") {
@@ -88,13 +89,14 @@ export async function setChannelOverride(
       .select({ kind: orgRoles.kind, position: orgRoles.position })
       .from(orgRoles)
       .where(and(eq(orgRoles.orgId, orgId), eq(orgRoles.id, target.id)));
-    if (!role) throw new ValidationError("That role is not one of the workspace's");
+    if (!role) throw new ValidationError("That role is not one of the workspace's", "channel.roles_unknown");
     if (role.kind === "custom" && !outranks(membership, role.position)) {
       throw forbidden("You only change roles below your own");
     }
   } else {
     const person = await getMembership(db, target.id, orgId);
-    if (!person) throw new ValidationError("That person is not a member of this organization");
+    if (!person)
+      throw new ValidationError("That person is not a member of this organization", "channel.person_unknown");
     if (!owner && (target.id === actorId || person.role === "owner" || !outranks(membership, person.rank))) {
       throw forbidden("You only change people below you");
     }
@@ -134,7 +136,9 @@ export async function setChannelOverride(
       .from(overrides)
       .where(eq(overrides.channelId, channelId));
     if ((count?.n ?? 0) >= CHANNEL_OVERRIDES_MAX) {
-      throw new ValidationError(`At most ${CHANNEL_OVERRIDES_MAX} exceptions per channel`);
+      throw new ValidationError(`At most ${CHANNEL_OVERRIDES_MAX} exceptions per channel`, "channel.overrides_max", {
+        max: CHANNEL_OVERRIDES_MAX,
+      });
     }
     [row] = await db
       .insert(overrides)

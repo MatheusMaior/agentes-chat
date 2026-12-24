@@ -87,7 +87,7 @@
 
 /* ── Covers: a live file drawn small (the Drive's cards and rows, the cards in messages) ─────────────────────────── */
 
-/* The cover fills its box (`.drive-pv`, `.artifact-tile__cover`) and sizes what it draws by its own width. */
+/* The cover fills its box (`.drive-pv`) and sizes what it draws by its own width. */
 .lf-cover {
   position: absolute;
   inset: 0;
@@ -193,6 +193,11 @@
   bottom: var(--space-2);
   z-index: var(--z-raised);
   pointer-events: none;
+}
+/* In a line of text (a message's file row): beside the words, ringed in the row's face. */
+.lf-here--inline {
+  --stack-ring: var(--row-face);
+  position: static;
 }
 
 /* ── Uploaded Office files in the viewer (ADR 0198) ─────────────────────────────────────────────────────────────── */

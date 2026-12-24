@@ -38,6 +38,7 @@ import {
   restatesReaction,
   SHUTDOWN_REASON,
 } from "../src";
+import { noteModelRefusal } from "../src/brains/failure-causes";
 import { type Fixture, setup } from "./fixtures";
 import { pairMachine } from "./machine-fixtures";
 
@@ -913,6 +914,25 @@ test("brain.warm: a locked-down turn (the right hand's) warms with its turn's ow
   expect(run?.op).toBe("brain.turn");
   expect(launch(warm)).toEqual(launch(run));
   expect(launch(warm)).toMatchObject({ permissions: { mode: "chat" }, personalMcp: false, codeSession: undefined });
+});
+
+test("brain.warm: a model its sign-in refused lately is left out, as on the turn", async () => {
+  const pubsub = createMemoryPubSub();
+  const { hub, calls } = fakeHub(pubsub, { status: status({ protocol: BRAIN_WARM_PROTOCOL }) });
+  const brain = createClaudeCodeBrain({
+    hub,
+    pubsub,
+    agentScope: async (t) => ({ id: t.agentId, handle: "dev" }),
+    finalGraceMs: 20,
+  });
+  const asked = turn({ model: "claude-refused-1" });
+  const refusal = { type: "error", code: "claude_failed", message: "", retryable: false, cause: "model_unavailable" };
+  noteModelRefusal("claude_code", asked, refusal as BrainEvent);
+  await brain.warm?.(asked);
+  await collect(brain.run(asked, io()));
+  const [warm, run] = calls.map((c) => c.request as Record<string, unknown>);
+  expect([warm?.op, run?.op]).toEqual(["brain.warm", "brain.turn"]);
+  expect([warm?.model, run?.model]).toEqual([undefined, undefined]);
 });
 
 test("the owner's picked MCP servers ride on a work turn and its warm start, on a locked one from protocol 102, never on a plan one", async () => {

@@ -33,6 +33,29 @@ export function habitShown(
   return script || toggle ? { script, toggle, allowed } : null;
 }
 
+/** Actions on a run history's habit. A missing summary means the person cannot read its instructions. */
+export function scriptChoices(r: Pick<Routine, "script" | "scriptsAllowed" | "scriptable" | "canManage">) {
+  const shown = habitShown(r);
+  if (!shown) return null;
+  const { script } = shown;
+  const live = script && script.status !== "retired";
+  return {
+    ...shown,
+    read: Boolean(live && script.summary !== null),
+    back: live && r.canManage ? (script.status === "shadow" ? "stopTest" : "undo") : null,
+  } as const;
+}
+
+/** The switch shows just the current state. The run history carries the full record. */
+export function habitStatus(t: TFunction, script: RoutineScript | null, agent: string, locale: string) {
+  if (!script) return t("routines.script.allowShort", { name: agent });
+  if (script.status === "active")
+    return t("routines.script.activeLineSince", {
+      date: formatShortDate(locale, script.promotedAt ?? script.createdAt),
+    });
+  return routineScriptWords(t, script, agent, locale).title;
+}
+
 /** The active line by what it did so far: no zero is said ("passou 0 a Clara"). */
 const activeLineKey = (s: Pick<RoutineScript, "finished" | "escalated">) =>
   s.finished > 0

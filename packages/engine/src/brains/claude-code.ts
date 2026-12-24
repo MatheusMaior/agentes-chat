@@ -573,17 +573,18 @@ export function createClaudeCodeBrain(deps: ClaudeCodeBrainDeps): Brain {
   return {
     kind: "claude_code",
     // The launch the turn below sends (its folder before `prepare` moves it to a checkout), without its words.
-    async warm(turn: BrainTurn) {
+    async warm(asked: BrainTurn) {
+      const turn = skipRefusedModel("claude_code", asked);
       const session = turn.session;
       if (!session || deps.keepAlive === false) return false;
       const status = await deps.hub.status(session.machineId).catch(() => null);
       if (!status || status.protocol < BRAIN_WARM_PROTOCOL || claudeCodeAvailability(status, turn.account))
         return false;
       try {
-        const [agent, asked] = await Promise.all([deps.agentScope(turn), deps.permissions?.(turn)]);
+        const [agent, allowed] = await Promise.all([deps.agentScope(turn), deps.permissions?.(turn)]);
         // Locked down as its turn is (ADR 0137 §4), the same launch, so the turn takes this process. Every runner that
         // warms (`BRAIN_WARM_PROTOCOL`) locks the CLI down.
-        const held = heldPermissions(askingPermissions(asked, true), status.protocol);
+        const held = heldPermissions(askingPermissions(allowed, true), status.protocol);
         const { permissions } = held;
         const own: Pick<BrainTurnRequest, "personalMcp" | "localMcp"> | null = !held.ownMcp
           ? {}
@@ -699,6 +700,7 @@ export function createClaudeCodeBrain(deps: ClaudeCodeBrainDeps): Brain {
           ...accountFields(status?.protocol, turn),
           ...contextFields(status?.protocol, turn, "claude_code"),
           ...(turn.personWaiting ? { personWaiting: true } : {}),
+          ...(turn.inCall ? { inCall: true } : {}),
           ...(turn.timeZone ? { timeZone: turn.timeZone } : {}),
           // Each answer the turn finishes before it goes on is its own message (ADR 0112).
           answers: "each",

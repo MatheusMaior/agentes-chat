@@ -7,9 +7,9 @@ export interface ProviderLogoProps {
   id: string;
   /**
    * `xs`: the bare mark beside text; `chip`: a 20 px tile, for `ProviderStack`; `sm`: a 30 px tile beside menu
-   * options; `tile`: 48 px, for list rows.
+   * options, `md`: matches a 36 px avatar in a two-line row, `tile`: 48 px for large list rows.
    */
-  size?: "xs" | "chip" | "sm" | "tile";
+  size?: "xs" | "chip" | "sm" | "md" | "tile";
   /** Can't be used now (not installed, signed out, computer offline): dimmed, in its own colors. */
   off?: boolean;
   /** Accessible name. Without it the logo is decorative: the text next to it names the provider. */
@@ -18,7 +18,7 @@ export interface ProviderLogoProps {
 }
 
 /** An image mark's size in each tile: `components.css` gives a path mark's `svg` the same. */
-const IMAGE_PX = { xs: 14, chip: 12, sm: 16, tile: 26 } as const;
+const IMAGE_PX = { xs: 14, chip: 12, sm: 16, md: 20, tile: 26 } as const;
 
 /**
  * A provider's official mark (`brand/marks.ts`) on a tile tinted with its color; one-color marks follow the

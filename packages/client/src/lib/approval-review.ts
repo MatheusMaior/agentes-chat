@@ -1,3 +1,4 @@
+import { codingToolBaseName } from "@agenteschat/providers/coding";
 import { DRIVE_LINK_DEFAULT_MINUTES } from "@agenteschat/tokens/files";
 import type { TFunction } from "i18next";
 import type { Approval, RunStep } from "../api/types";
@@ -106,7 +107,9 @@ export function stepsAround(
  * Where a request acts, for the line under its title: the repository ("acme/loja"), the channel ("#infra") or the
  * path, without the number the title already says; null when its values don't say.
  */
-export function approvalPlace(a: Pick<Approval, "params">): string | null {
+export function approvalPlace(a: Pick<Approval, "params" | "tool" | "detail">): string | null {
+  // The server names the repository and destination folder without showing the computer's full path.
+  if (codingToolBaseName(a.tool) === "import_coding_project") return str(a.detail);
   const p = a.params ?? {};
   const owner = str(p.owner) ?? str(p.org);
   const repo = str(p.repo) ?? str(p.repository);
@@ -153,20 +156,34 @@ export function approvalDetail(
   approval: Pick<Approval, "detail" | "tool" | "params" | "connector" | "email">,
   { title = "", service = "", t }: { title?: string; service?: string; t?: TFunction } = {},
 ): string {
+  if (t && approval.tool === "request_permission") {
+    const permission = approval.params?.permission;
+    if (typeof permission === "string" && permission.startsWith("personal-browser:"))
+      return t("approval.personalBrowserLasts");
+    return typeof permission === "string" && permission.startsWith("connector:")
+      ? t("approval.connectorPermission")
+      : t("approval.permissionLasts");
+  }
   if (t && approval.tool === "request_public_link") {
     const s = approval.params?.snapshot as Record<string, unknown> | undefined;
     const name = s?.name ?? s?.title;
     if (typeof name === "string" && typeof s?.count === "number") {
       // Older pending requests had no lifetime in their snapshot and defaulted to 60 minutes.
       const minutes = s.minutes ?? approval.params.minutes ?? 60;
+      // One file: its name already says what is included.
+      const one = s.count === 1;
       const words =
         minutes === "never" || minutes === DRIVE_LINK_DEFAULT_MINUTES
-          ? t("publicLink.permissionPeriod", {
+          ? t(one ? "publicLink.permissionPeriodOne" : "publicLink.permissionPeriod", {
               name,
               total: s.count,
               duration: t(minutes === "never" ? "publicLink.never" : "publicLink.day"),
             })
-          : t("publicLink.permission", { name, total: s.count, minutes: Number(minutes) });
+          : t(one ? "publicLink.permissionOne" : "publicLink.permission", {
+              name,
+              total: s.count,
+              minutes: Number(minutes),
+            });
       return s.replaces ? `${words}. ${t("publicLink.replace")}` : words;
     }
   }

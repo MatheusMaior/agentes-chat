@@ -48,6 +48,19 @@ test("two failures keep an observation; three clear it, a new route restores it"
   seen.reset();
   expect(seen.current).toBeNull();
 });
+test("an address is steady once two lookups in a row repeat it, until one fails, differs or the route is in doubt", () => {
+  const seen = new EgressObservation();
+  const look = (ip: string | null) => {
+    seen.record(ip && { ip });
+    return seen.steady;
+  };
+  expect([look("8.8.8.8"), look("8.8.8.8"), look("8.8.8.8")]).toEqual([false, false, true]);
+  expect([look(null), look("8.8.8.8"), look("8.8.8.8")]).toEqual([false, false, true]);
+  expect([look("1.1.1.1"), look("1.1.1.1"), look("1.1.1.1")]).toEqual([false, false, true]);
+  seen.doubt();
+  expect(seen.current).toEqual({ ip: "1.1.1.1" });
+  expect([look("1.1.1.1"), look("1.1.1.1")]).toEqual([false, true]);
+});
 test("single-user probe sends no machine token and never follows a redirect", async () => {
   let init: RequestInit | undefined;
   const get = (async (url: URL, opts: RequestInit) => {

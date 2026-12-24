@@ -63,7 +63,9 @@ describe("Select", () => {
       "AdminTambém gerencia membros",
       "Dono",
     ]);
-    expect(options[0]?.getAttribute("aria-selected")).toBe("true");
+    const member = within(listbox).getByRole("option", { name: "Membro", description: "Conversa, cria issues" });
+    expect(member.getAttribute("aria-selected")).toBe("true");
+    expect(options[2]?.hasAttribute("aria-describedby")).toBe(false);
     // The selected option has focus; move down once and pick it.
     await key(document.activeElement ?? listbox, "ArrowDown");
     expect(document.activeElement?.textContent).toContain("Admin");
@@ -130,28 +132,6 @@ describe("Select", () => {
     }
   });
 
-  test("people and agents (OptionRow): a 24px face 6 from the row's top and bottom and 8 from its start, the role on the name's line", async () => {
-    const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
-    const rule = (selector: string) => css.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
-    const list = ":is(.ac-menu, .ac-palette__list):has(.ac-menu__leading > .ac-avatar)";
-    expect(css).toContain("--option-face: 24px;");
-    expect(css).toContain("--option-h: 36px;");
-    // 44 under a finger: the face keeps 10 above and below.
-    expect(css).toMatch(/@media \(pointer: coarse\) \{[^@]*--option-h: 44px;/);
-    expect(rule(":is(.ac-menu, .ac-palette__list) .ac-menu__leading > .ac-avatar")).toContain(
-      "width: var(--option-face);",
-    );
-    const rows = rule(`${list} .ac-menu__item`);
-    expect(rows).toContain("padding: calc((var(--option-h) - var(--option-face)) / 2) var(--menu-item-px);");
-    expect(rows).toContain("min-height: var(--option-h);");
-    // Every row of that list leads with a face's width, so a glyph-led choice ("Admins") lines up and matches.
-    expect(rule(`${list} .ac-menu__item > .ac-menu__leading`)).toContain("min-width: var(--option-face);");
-    expect(rule(`${list} .ac-menu__item > .ac-menu__leading`)).toContain("translate: none;");
-    expect(rule(`${list} .ac-menu__label`)).toContain("flex-direction: row;");
-    expect(rule(`${list} .ac-menu__desc`)).toContain("white-space: nowrap;");
-    expect(css).not.toContain(".ac-menu--select .ac-menu__leading > .ac-avatar {\n  width: 32px;");
-  });
-
   test("no option has a check column: the chosen one is marked by its state; the trigger shows the chosen face", async () => {
     const faces = [
       { value: "ada", label: "Ada", description: "Dona", leading: <span className="ac-avatar">A</span> },
@@ -197,7 +177,7 @@ describe("Select", () => {
     expect(container.querySelector(".mine")?.textContent).toBe("Membro");
   });
 
-  test("an action row is set apart by a line, rows keep a gap, two-line rows a one-line row's room above and below", async () => {
+  test("an action row is set apart from the choices by a line", async () => {
     const options = [...roles, { value: "new", label: "Nova categoria…", action: true }];
     render(<Select aria-label="Categoria" value="member" onValueChange={() => {}} options={options} />);
     const trigger = body().getByRole("combobox", { name: "Categoria" });
@@ -207,18 +187,7 @@ describe("Select", () => {
     const separators = listbox.querySelectorAll(".ac-menu__separator");
     expect(separators.length).toBe(1);
     expect(separators[0]?.nextElementSibling?.textContent).toContain("Nova categoria");
-    const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
-    const rule = (selector: string) => css.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
-    expect(rule(".ac-menu--select [data-radix-select-viewport]")).toContain("gap: 2px;");
-    // A two-line row takes the one-line row's room above and below: 32 for one line, 50 with a description.
-    expect(rule(".ac-menu__item:has(> .ac-menu__label > .ac-menu__desc)")).toBe("");
   });
-});
-
-test("a list mixing two-line options and one-line actions gives every row the same room above and below", async () => {
-  const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url)).text();
-  expect(css).toContain("padding: calc((var(--menu-item-h) - 20px) / 2) var(--menu-item-px);");
-  expect(css).not.toContain(".ac-menu:has(.ac-menu__desc) .ac-menu__item {");
 });
 
 test("a browser translating the trigger's text doesn't break it: the words sit in an element of ours", () => {

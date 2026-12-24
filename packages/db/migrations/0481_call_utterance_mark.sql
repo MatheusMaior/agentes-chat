@@ -1,0 +1,1 @@
+ALTER TABLE "call_utterances" ADD COLUMN "mark" text;

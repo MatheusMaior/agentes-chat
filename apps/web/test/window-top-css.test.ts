@@ -1,6 +1,11 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
-import { atRule, declarations, topLevel } from "./built-css";
+import { applyStyles, setupDom, styleOf } from "@agenteschat/ui/testing";
+import { appCss } from "./app-css";
+import { atRule, declarations, rules, topLevel } from "./built-css";
+import { cssText, files } from "./ratchet";
+
+setupDom();
 
 const SRC = join(import.meta.dir, "../src");
 const KIT = join(import.meta.dir, "../../../packages/ui/src/styles");
@@ -22,60 +27,94 @@ test("one token for the room the Mac app's window buttons take: 0 in a browser, 
   expect(value(desktop, ":fullscreen", "--window-top")).toEqual(["0px"]);
 });
 
-test("a dialog and a details dialog centre in the room under the buttons and never reach behind them", async () => {
-  const css = topLevel(await kit("components.css"));
-  for (const selector of [".ac-dialog", ".ac-details"]) {
-    expect(value(css, selector, "top")).toEqual(["calc(50% + var(--window-top) / 2)"]);
-    expect(value(css, selector, "max-height")).toEqual([
-      "calc(100vh - 48px - var(--window-top))",
-      "calc(100dvh - 48px - var(--window-top))",
-    ]);
-  }
-  expect(value(css, ".ac-details--fill", "height")).toEqual([
-    "calc(100vh - 48px - var(--window-top))",
-    "calc(100dvh - 48px - var(--window-top))",
-  ]);
-  // A window narrow enough for the phone's sheets (zoomed in with ⌘+): their heads start under the buttons too.
-  const phone = atRule(await kit("components.css"), "@media (max-width: 640px)");
-  expect(value(phone, ".ac-details", "padding-top")).toEqual([
-    "calc(env(safe-area-inset-top, 0px) + var(--window-top))",
-  ]);
-  expect(value(phone, ".ac-dialog", "max-height").at(-1)).toBe(
-    "calc(100dvh - 12px - env(safe-area-inset-top, 0px) - var(--window-top))",
+/** What is fixed to the window and may lie under its buttons, and why. */
+const UNDER_THE_BUTTONS = new Set([
+  ".ac-winbtns", // the buttons themselves
+  ".titlebar-strip", // what drags the window
+  ".reconnect-pill", // in the title bar's middle, between the two sides' buttons
+  ".sky-boot", // the start's picture, nothing to press
+  ".ac-tip", // its place is set in script
+  ".call-mini--window", // a window of its own, which the call fills
+  ".wb-ghost", // follow the pointer in a drag
+  ".issue-ghost",
+  ".lodi-cursor", // let every press through
+  ".wiki-dropzone",
+  ".drive-dropzone",
+]);
+/** A selector's last compound's classes, what `:not(…)` and the like name left out. */
+const own = (selector: string) =>
+  selector
+    .replace(/:[\w-]+\((?:[^()]|\([^()]*\))*\)/g, "")
+    .split(/[\s>+~]/)
+    .at(-1)
+    ?.match(/\.[\w-]+/g) ?? [];
+/** A pseudo-element of a fixed box is laid out in that box, not in the window. */
+const isBox = (selector: string) => !/:(before|after)$/.test(selector);
+
+test("whatever is fixed to the window starts under the window's buttons and never reaches behind them", () => {
+  const all = [...files("packages/ui/src/styles/*.css"), ...files("apps/web/src/**/*.css")].flatMap((file) =>
+    rules(cssText(file)).map((r) => ({ file, ...r })),
   );
+  const fixed = new Set(
+    all
+      .filter((r) => r.declarations.some(([p, v]) => p === "position" && v === "fixed"))
+      .flatMap((r) => r.selectors.filter(isBox).flatMap(own))
+      // States and scrims: a state is some other class's, and a scrim is there to cover the whole window.
+      .filter((c) => !c.startsWith(".is-") && !c.endsWith("__scrim")),
+  );
+  for (const c of [".ac-dialog", ".ac-details", ".thread-panel"]) expect(fixed).toContain(c);
+  // The shell's own top (the app's bar), the bar's height and the island's top hold the same room.
+  const clear = /--(window-top|shell-top|ni-top|titlebar-h)\b/;
+  const pads = (r: { declarations: (readonly [string, string])[] }) =>
+    r.declarations.some(([p, v]) => /^padding(-top)?$/.test(p) && clear.test(v));
+  /** Another rule leaves the room inside the same box, in one of its states (`:not(.is-full)`) or of the window's. */
+  const padded = (selector: string) =>
+    all.some((r) => pads(r) && r.selectors.some((s) => s.startsWith(`${selector}:`) || s.endsWith(` ${selector}`)));
+  const behind = all.flatMap((r) => {
+    const { file, selectors, declarations } = r;
+    const said = (property: string) => declarations.findLast(([p]) => p === property)?.[1];
+    if ((said("position") ?? "fixed") !== "fixed" || pads(r)) return [];
+    return selectors
+      .filter(
+        (s) =>
+          isBox(s) &&
+          own(s).some((c) => fixed.has(c.replace(/--.*/, ""))) &&
+          !own(s).some((c) => UNDER_THE_BUTTONS.has(c)),
+      )
+      .filter((s) => !padded(s))
+      .flatMap((s) =>
+        declarations
+          .filter(([p, v]) => {
+            if (clear.test(v)) return false;
+            // Hung from the window's top, or centred on the whole window's middle.
+            if (/^(top|inset|inset-block|inset-block-start)$/.test(p)) return /^(0|\d+px|50%|var|calc|max)/.test(v);
+            // As tall as the window. A box hung lower down (`12vh`) counts from there, and the kit's cap holds a height
+            // that doesn't lift it.
+            return (
+              /^(calc\()?100d?vh/.test(v) &&
+              !/^\d+vh$/.test(said("top") ?? "") &&
+              (p === "max-height" || (p === "height" && said("max-height") === "none"))
+            );
+          })
+          .map(([p, v]) => `${file}: ${s} { ${p}: ${v} }`),
+      );
+  });
+  expect(behind).toEqual([]);
 });
 
-test("the file viewer near the window's edges starts under the buttons, not with its head behind them", async () => {
-  const wide = atRule(await web("layout.css"), "@media (min-width: 641px)");
-  expect(value(wide, ".ac-details.artifact-sheet--image", "height")).toEqual([
-    "calc(100vh - 32px - var(--window-top))",
-    "calc(100dvh - 32px - var(--window-top))",
-  ]);
-});
-
-test("every overlay that reaches the window's top starts under the buttons", async () => {
-  const at = async (file: string, selector: string, property: string, media?: string) => {
-    const css = await web(file);
-    return value(media ? atRule(css, media) : topLevel(css), selector, property);
-  };
-  expect(await at("components/browser/browser.css", ".brw-ac.is-full", "inset")).toEqual(["var(--window-top) 0 0"]);
-  // The computer's full screen too: the app's window under its title bar, never the display (ADR 0058 §19).
-  expect(await at("components/computer/computer.css", ".ac-dialog.cmp-dialog.is-full", "inset")).toEqual([
-    "var(--window-top) 0 0",
-  ]);
-  expect(await at("components/code/code.css", ".code-sstage.is-full", "inset")).toEqual(["var(--window-top) 0 0"]);
-  expect(await at("components/live/slides/slides.css", ".sl-present", "inset")).toEqual(["var(--window-top) 0 0"]);
-  expect(await at("components/members/members.css", ".members-sheet", "top")).toEqual(["var(--window-top)"]);
-  expect(await at("components/threads/threads.css", ".thread-panel", "top")).toEqual([
-    "calc(var(--shell-top, 0px) + var(--sheet-top))",
-  ]);
-  expect(await at("components/threads/threads.css", ".thread-panel", "inset", "@media (max-width: 860px)")).toEqual([
-    "var(--window-top) 0 0",
-  ]);
-  expect(await at("pages/wiki.css", ".wiki-nav", "top", "@media (max-width: 900px)")).toEqual(["var(--window-top)"]);
-  expect(await at("components/channel-header.css", ".search-sheet", "inset", "@media (max-width: 760px)")).toEqual([
-    "var(--window-top) 0 0",
-  ]);
+test("the app's bar moves the floating panels down by its own height", async () => {
+  const unstyle = applyStyles(await appCss("desktop.css", "components/threads/threads.css"));
+  const panel = document.createElement("aside");
+  panel.className = "thread-panel";
+  document.body.append(panel);
+  const bar = () => styleOf(document.documentElement, "--titlebar-h");
+  expect(bar()).toContain("48px");
+  expect(styleOf(panel, "top")).not.toContain(bar());
+  document.documentElement.dataset.desktop = "mac";
+  expect(styleOf(panel, "top")).toContain(bar());
+  delete document.documentElement.dataset.desktop;
+  panel.remove();
+  unstyle();
 });
 
 test("sign-in: the logo, the language and the column start under a Mac window's buttons, never under its drag strip", async () => {
@@ -95,56 +134,4 @@ test("sign-in: the logo, the language and the column start under a Mac window's 
   for (const top of tops) expect(top).toContain("--window-top");
   // The token is 0 on Windows, Linux and in full screen: nothing in the app's sheet moves the logo alone.
   expect(declarations(topLevel(await web("desktop.css")), "html[data-desktop] .auth__logo")).toEqual([]);
-});
-
-test("in the app, the sidebar's workspace header and the work's sheet start on one line under the title bar", async () => {
-  const wide = atRule(await web("desktop.css"), "@media (min-width: 761px)");
-  const top = (selector: string) => value(wide, selector, "padding-top");
-  expect(value(wide, "html[data-desktop]", "--sheet-top")).toEqual(["0px"]);
-  // The same on every system: Windows and Linux draw the app's bar too, under their own.
-  expect(top("html[data-desktop] .shell .sidebar")).toEqual(["0"]);
-  expect(top("html[data-desktop] .shell .sidebar :is(.sidebar__col, .sidebar__main)")).toEqual(["0"]);
-});
-
-test("the sheet and every panel beside it or over it start on one top line, in a browser and under the app's bar", async () => {
-  const layout = topLevel(await web("layout.css"));
-  expect(value(layout, ":root", "--sheet-top")).toEqual(["8px"]);
-  expect(value(layout, ".shell__work", "padding")).toEqual(["var(--sheet-top) 8px 8px 0"]);
-  // A file's docked conversation and its size handle, hung from the work area.
-  expect(value(topLevel(await web("components/live/live.css")), ".thread-panel.lf-talk", "top")).toEqual([
-    "var(--sheet-top)",
-  ]);
-  expect(value(topLevel(await web("components/live/talk-grip.css")), ".lf-talk-grip", "top")).toEqual([
-    "var(--sheet-top)",
-  ]);
-  // A floating panel is fixed to the window: the shell's own top (the app's bar, on every system) comes first.
-  const threads = topLevel(await web("components/threads/threads.css"));
-  expect(value(threads, ".thread-panel", "top")).toEqual(["calc(var(--shell-top, 0px) + var(--sheet-top))"]);
-  for (const edge of ["right", "bottom"]) expect(value(threads, ".thread-panel", edge)).toEqual(["var(--space-2)"]);
-  expect(value(topLevel(await web("desktop.css")), "html[data-desktop]", "--shell-top")).toEqual(["var(--titlebar-h)"]);
-});
-
-test("in the app, the sidebar's sky runs on from the bar's with no seam under the window's buttons", async () => {
-  const desktop = await web("desktop.css");
-  const wide = atRule(desktop, "@media (min-width: 761px)");
-  const layout = topLevel(await web("layout.css"));
-  const side = "html[data-desktop] .shell .workspace-sky--side";
-  // It starts where the bar's ends and fades out past the workspace's name.
-  expect(value(wide, side, "top")).toEqual(["0"]);
-  expect(value(wide, `${side}>.ac-sky`, "mask-image")).toEqual(["linear-gradient(to bottom, #000, transparent)"]);
-  // A team's sidebar: over the tool column too, as wide as the bar's, and the column has no hairline.
-  const [width = ""] = value(layout, ".sidebar__col", "width");
-  const [offset] = value(layout, ".workspace-sky--side", "left");
-  expect(width).toBeTruthy();
-  expect(offset).toBeTruthy();
-  expect(value(wide, 'html[data-desktop] .shell .sidebar[data-layout="column"] .workspace-sky--side', "left")).toEqual([
-    `calc(${offset} - ${width})`,
-  ]);
-  const rail = '.titlebar[data-layout="column"] .workspace-sky--bar.workspace-sky--rail';
-  expect(value(topLevel(desktop), rail, "width").at(-1)).toContain(width);
-  const col = 'html[data-desktop] .shell .sidebar[data-layout="column"]>.sidebar__col';
-  expect(value(wide, col, "border-right")).toEqual(["0"]);
-  expect(value(wide, col, "z-index")).toEqual(["2"]);
-  // The web keeps its sidebar as it was.
-  expect(value(layout, ".sidebar__col", "border-right")).toEqual(["1px solid var(--line)"]);
 });

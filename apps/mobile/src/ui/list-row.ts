@@ -8,6 +8,20 @@ import type { OS } from "./type-scale";
  * the dot and the chevron with it.
  */
 
+/** A list, its loading rows and its footer all share the same text edge. */
+export const SIDE = 16;
+export const GAP = 12;
+function rowSize(avatar: number, minHeight: number, paddingVertical: number) {
+  return {
+    avatar,
+    inset: SIDE + avatar + GAP,
+    row: { minHeight, paddingVertical },
+    portrait: { width: avatar, height: avatar, borderRadius: Math.round(avatar * 0.3) },
+  };
+}
+export const LIST_ROW = rowSize(40, 72, 12);
+export const ROOMY_ROW = rowSize(44, 80, 16);
+
 /** A line of words as `textLineOf` gives it: its height and where the eye reads it, from its top. */
 export interface LineBox {
   height: number;
@@ -85,3 +99,19 @@ export function listRowPlaces(lead: number, text: number, band: number) {
   const column = Math.min(line, band);
   return { lead: (column - lead) / 2, words: (line - text) / 2, end: column / 2 };
 }
+
+/**
+ * A grouped row's word button (`GroupedRow`'s `action`) leaves the words' side once it squeezes the label or the small
+ * line past two lines: it goes under them, at their start, and they have the row's width. `words` is what the lines were
+ * counted on (the row's words and width), and the button stays there while they are the same: with the width back they
+ * take fewer lines, which would call it beside them again. Null: beside them.
+ */
+export const buttonUnder = (was: string | null, words: string, lines: number) =>
+  was === words || lines > 2 ? words : null;
+
+/**
+ * A grouped row's name asked whole (`wholeValue`) leaves the row's end for the line under the label once it takes more
+ * than one line there, and stays there while the words and the width it was counted on (`words`) are the same.
+ */
+export const valueUnder = (was: string | null, words: string, lines: number) =>
+  was === words || lines > 1 ? words : null;

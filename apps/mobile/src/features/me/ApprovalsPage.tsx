@@ -20,11 +20,10 @@ import { Page } from "./parts";
 const NOBODY = "\u0000nobody";
 
 /**
- * Perfil › Aprovações (ADR 0139), the web's Configurações › Você › Aprovações: who approves for me (one person or
- * no one), when (only while my status says out, or always), until when and whether risky actions are in, each saved
- * as it is tapped; then whom I approve for, each with Não quero cobrir. In a personal workspace it is listed in
- * Settings › Advanced (ADR 0159 §3), and alone there the cover part waits until someone joins or one is set. What the
- * right hand does without asking is on its own settings, a row away.
+ * Configurações › Avançado › Aprovações (ADR 0139), as the web's: who approves for me (one person or no one), when
+ * (only while my status says out, or always), until when and whether risky actions are in, each saved as it is tapped;
+ * then whom I approve for, each with Não quero cobrir. Alone in a personal workspace, the cover part waits until
+ * someone joins or one is set. What the right hand does without asking is on its own settings, a row away.
  */
 export function ApprovalsPage() {
   const { t, i18n } = useTranslation();

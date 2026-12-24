@@ -100,6 +100,9 @@ const Notification = z
         .object({ done: z.number().int(), total: z.number().int(), failedAt: z.number().int().optional() })
         .optional(),
       suggestions: z.array(z.string()).optional(),
+      context: z.string().optional().openapi({
+        description: "`agent_question`: the message its run posted just before asking (markdown), what it refers to.",
+      }),
       expiresAt: z.string().optional(),
       round: z.number().int().optional(),
       rounds: z.number().int().optional(),

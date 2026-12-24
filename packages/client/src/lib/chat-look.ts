@@ -53,6 +53,8 @@ export interface ChatPrefs {
   dockRequests?: boolean;
   /** "Always send": a report an agent offers about the app goes with its reply, without asking me. */
   feedbackAuto?: boolean;
+  /** "Ask me next time": an agent that never asks still brings me, as a card, an approval its own rules send to me. */
+  approvalCards?: boolean;
   /** The background behind every conversation (`./wallpaper.ts`); absent: none. */
   wallpaper?: Wallpaper;
   /** A conversation's own background, by channel id, over the two above; absent: as the others. */
@@ -141,9 +143,11 @@ export function firstUnreadId(
 
 /**
  * A conversation opened with something unread and nothing new at its end: the unread is a reply in a thread, which
- * the conversation shows as one line under the thread's root, maybe far above. The root to bring into view: the
- * thread whose last reply (not mine) is the latest after `lastReadAt`. Null: something new is in the conversation
- * itself (`messages`, its own, no replies), or no thread has a reply since.
+ * the conversation shows as one line under the thread's root. The root to bring into view: the thread whose last
+ * reply (not mine) is the latest after `lastReadAt`, among the roots in `messages` (the latest page, its own rows,
+ * no replies). Null: something new is in the conversation itself, no thread has a reply since, or its root is older
+ * than the latest page: a reply in a weeks-old thread would land the person on a message read long ago, so the
+ * conversation opens at its end and the thread's line and the Threads mark carry the unread.
  */
 export function unreadThreadRootId(
   messages: readonly Pick<Message, "id" | "author" | "createdAt">[],
@@ -153,10 +157,11 @@ export function unreadThreadRootId(
 ): string | null {
   if (firstUnreadId(messages, lastReadAt, meId)) return null;
   const after = lastReadAt ? Date.parse(lastReadAt) : -Infinity;
+  const drawn = new Set(messages.map((m) => m.id));
   let found: { id: string; at: number } | null = null;
   for (const x of threads) {
     const last = x.lastMessage;
-    if (!last || (last.author.type === "person" && last.author.id === meId)) continue;
+    if (!last || !drawn.has(x.id) || (last.author.type === "person" && last.author.id === meId)) continue;
     const at = Date.parse(last.createdAt);
     if (at > after && (!found || at > found.at)) found = { id: x.id, at };
   }

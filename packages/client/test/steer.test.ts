@@ -327,6 +327,15 @@ describe("the live work: what it read, when it read it", () => {
     expect(s.runs.r1?.status).toBe("running");
   });
 
+  test("a background run hydrated from the active-runs list stays out when its later events carry no mark", () => {
+    let s = reconcileRuns(emptyStreams, "c1", [
+      { runId: "bg", agentId: "ada", channelId: "c1", threadId: "m1", status: "running", background: true },
+    ]);
+    s = applyChannelEvent(s, { type: "agent.typing", ...base, runId: "bg" } as Ev);
+    s = applyChannelEvent(s, { type: "agent.step", ...base, runId: "bg", tool: "browser_open" } as Ev);
+    expect(Object.keys(s.runs)).toEqual([]);
+  });
+
   test("a fast reply while it works (meta.talker) doesn't end the task's row", () => {
     let s = run([delta(0, 1, "Trabalhando")]);
     const message = {

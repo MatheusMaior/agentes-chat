@@ -3,13 +3,14 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import { readFileSync } from "node:fs";
 import type { SecretBox, SecretRequest, SecretRequestSaved, SecretTarget } from "@agenteschat/client";
 import { ApiError } from "@agenteschat/client";
 import { secretAad } from "@agenteschat/client/lib/secret-box";
+import { applyStyles, styleOf } from "@agenteschat/ui/testing";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 // The computer's side, from the server code: what the card seals must open there.
 import { generateSecretKeyPair, openSecret } from "../../../packages/adapters/src/secret-box";
+import { appCss } from "./app-css";
 import { ADA_ID, createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
 import { afterSealing, renderApp, screen, settle } from "./render";
 
@@ -253,14 +254,39 @@ describe("secret requests (ADR 0027)", () => {
     );
   });
 
-  test("what the card says isn't cut: its title, where it goes and its ended line wrap", () => {
-    const css = readFileSync(new URL("../src/components/request-card.css", import.meta.url), "utf8");
-    for (const selector of [".rq__wt b,\n.rq__wt small", ".rq-done__text", ".rq__result-line"]) {
-      const rule = css.slice(css.indexOf(`${selector} {`), css.indexOf("}", css.indexOf(`${selector} {`)));
-      expect(rule).toContain("overflow-wrap: anywhere");
-      expect(rule).not.toContain("ellipsis");
-      expect(rule).not.toContain("nowrap");
-    }
+  test("what the card says isn't cut: its title, where it goes and its ended line wrap", async () => {
+    const css = await appCss("components/request-card.css");
+    /** Its words break anywhere, and nothing from them up to the card keeps them on one line or ends them in "…". */
+    const wraps = (words: string) => {
+      const card = screen().getByRole("group", { name: "Pedido de segredo de Ada" });
+      const holders = [...card.querySelectorAll("*")].filter((el) => el.textContent?.includes(words));
+      expect([words, holders.length > 0]).toEqual([words, true]);
+      const undo = applyStyles(css, { width: 390 });
+      try {
+        const each = (property: string) => holders.map((el) => styleOf(el, property));
+        expect([words, each("overflow-wrap").findLast(Boolean)]).toEqual([
+          words,
+          expect.stringMatching(/^(anywhere|break-word)$/),
+        ]);
+        for (const space of ["nowrap", "pre"]) expect(each("white-space")).not.toContain(space);
+        expect(each("text-overflow")).not.toContain("ellipsis");
+      } finally {
+        undo();
+      }
+    };
+    const pair = await generateSecretKeyPair();
+    const site = `https://${"painel-".repeat(20)}loja.example.com`;
+    const label = "SenhaDoPainelDaLoja".repeat(6);
+    await withRequest("u-walter", pair.publicKey, { kind: "site", site }, "SHOP", undefined, { site, label });
+    wraps(label);
+    wraps(site.replace("https://", ""));
+    cleanup();
+    await withRequest("u-walter", pair.publicKey, { kind: "env" }, "NPM_TOKEN", undefined, {
+      status: "canceled",
+      endReason: "run_stopped",
+      publicKey: null,
+    });
+    wraps("A tarefa de Ada parou antes da resposta.");
   });
 
   test("an event ends it where it stands, with no click: the reason, and nothing left to fill in", async () => {

@@ -2,16 +2,19 @@
  * Preferências > Ferramentas, under the tools card: one "Contas"
  * card per CLI found on this Mac. "Conta deste Mac" is the sign-in already in the CLI (not removable
  * here); each added account has its email, plan and "Remover"; "Adicionar conta" opens the CLI's own
- * sign-in in the browser and waits. Accounts belong to one organization's home, so with several
+ * sign-in in the browser and waits, Claude's for the code its page shows, pasted here. Accounts belong to one organization's home, so with several
  * organizations a switch picks which one (as Pastas). A runner from before accounts hides the cards.
  */
 import type { AccountKind, RunnerAccountInfo } from "@agenteschat/adapters/machine-protocol";
 import type { ControlStatus } from "@agenteschat/adapters/runner-control";
+import { isEmailVerificationCode, isSignInCode } from "@agenteschat/client/lib/machines";
 import {
   Button,
   Dialog,
   DialogBody,
   DialogFooter,
+  Field,
+  Input,
   MenuItem,
   MoreMenu,
   PixelSpinner,
@@ -24,6 +27,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useHost, useStore } from "../../app";
 import {
+  type AccountLogin,
   type AccountsRequest,
   accountsOf,
   isUnsupported,
@@ -261,30 +265,59 @@ function AddAccountDialog({
   const server = homeServer(home);
   const orgId = home.status?.org?.id;
   const agentsUrl = server && orgId ? agentsPageUrl(server, orgId) : null;
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const host = useHost();
   const store = useStore();
   const toast = useToast();
   const [view, setView] = useState<LoginView>({ phase: "starting" });
   const [attempt, setAttempt] = useState(0);
+  const [code, setCode] = useState("");
+  const [sending, setSending] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [sendFailed, setSendFailed] = useState(false);
+  const running = useRef<AccountLogin | null>(null);
   const k = KINDS[kind];
+  const computer = String(i18n.options.interpolation?.defaultVariables?.device ?? "");
 
   // A new sign-in per attempt ("Tentar de novo"); closing the dialog cancels the one waiting.
   // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` starts a new sign-in on purpose.
   useEffect(() => {
     const request: AccountsRequest = (req) => store.request(homeId, req);
+    setCode("");
+    setSent(false);
+    setSendFailed(false);
     const login = startAccountLogin({
       request,
       kind,
       onChange: (next) => {
         setView(next);
         if (next.phase === "done") onAdded();
+        // The CLI runs with no browser of its own: its page opens here, once.
+        if (next.phase === "waiting") void host.openExternal(next.url).catch(() => {});
       },
     });
-    return () => login.cancel();
+    running.current = login;
+    return () => {
+      running.current = null;
+      login.cancel();
+    };
   }, [store, homeId, kind, attempt]);
 
-  /** The runner already opened the browser; this opens it again, or copies the link if the app can't. */
+  const send = async (value = code) => {
+    const text = value.trim();
+    if (!text || sending || !running.current) return;
+    setSending(true);
+    setSendFailed(false);
+    try {
+      await running.current.sendCode(text);
+      setSent(true);
+    } catch {
+      setSendFailed(true);
+    }
+    setSending(false);
+  };
+
+  /** The app opened the page when the sign-in began; this opens it again, or copies the link if the app can't. */
   const openLink = async (url: string) => {
     try {
       await host.openExternal(url);
@@ -367,6 +400,11 @@ function AddAccountDialog({
   }
 
   const waiting = view.phase === "waiting" ? view : null;
+  // Claude Code waits for the code Claude's page shows once the person signs in: pasted here, it goes to the CLI.
+  const takesCode = kind === "claude_code" && waiting !== null && !sent;
+  const key = code.trim();
+  const codeOk = key.length > 0 && !isEmailVerificationCode(key);
+  const notCode = key.length > 0 && waiting !== null && !isSignInCode(key, waiting.url);
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()} title={t(k.signIn)} size="sm">
       <DialogBody>
@@ -376,10 +414,55 @@ function AddAccountDialog({
             <p className="dk-help">{t("desktop.prefs.accounts.codeHint")}</p>
           </div>
         )}
+        {takesCode && (
+          <form
+            id={CODE_FORM}
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (codeOk) void send();
+            }}
+          >
+            <Field
+              label={t("agentPage.work.brain.add.stepTwo")}
+              error={
+                sendFailed
+                  ? t("agentPage.work.brain.add.sendFailed")
+                  : notCode
+                    ? t(
+                        isEmailVerificationCode(key)
+                          ? "agentPage.work.brain.add.notCodeEmail"
+                          : "agentPage.work.brain.add.notCode",
+                      )
+                    : undefined
+              }
+            >
+              <Input
+                autoFocus
+                value={code}
+                maxLength={2000}
+                autoComplete="off"
+                spellCheck={false}
+                placeholder={t("agentPage.work.brain.add.codeLabel")}
+                disabled={sending}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setCode(next);
+                  setSendFailed(false);
+                  // Claude's own code (it ends with this sign-in's state) goes by itself, as on the web.
+                  if (waiting && isSignInCode(next, waiting.url)) void send(next);
+                }}
+              />
+            </Field>
+          </form>
+        )}
         <p className="dk-waitline dk-acct-wait">
           <PixelSpinner size={14} color="sky" />
           <span className="dk-shimmer">
-            {waiting ? t("desktop.prefs.accounts.waiting") : t("desktop.prefs.accounts.opening")}
+            {sent
+              ? t("agentPage.work.brain.add.sent", { computer })
+              : waiting
+                ? t("desktop.prefs.accounts.waiting")
+                : t("desktop.prefs.accounts.opening")}
           </span>
         </p>
       </DialogBody>
@@ -397,10 +480,17 @@ function AddAccountDialog({
         }
       >
         <Button onClick={onClose}>{t("desktop.common.cancel")}</Button>
+        {takesCode && (
+          <Button type="submit" form={CODE_FORM} variant="primary" loading={sending} disabled={!codeOk || sending}>
+            {t("agentPage.work.brain.add.send", { computer })}
+          </Button>
+        )}
       </DialogFooter>
     </Dialog>
   );
 }
+
+const CODE_FORM = "dk-acct-code-form";
 
 /** Codex's one-time code (`ABCD-EFGHI`) big, in Doto. */
 function AccountCode({ code }: { code: string }) {

@@ -58,7 +58,9 @@ import {
   type Database,
   type DatabaseHandle,
   ensureMessagePartitions,
+  eq,
   MigrationMismatchError,
+  schema,
 } from "@agenteschat/db";
 import {
   APP_JOB_KINDS,
@@ -110,18 +112,18 @@ import {
   setRestrictionNotices,
   setServerLending,
   setServerStartedAt,
-  setSurface,
+  setSurfaces,
   setWakeAtRunStart,
   setWorkspaceComputers,
   shareCacheInvalidations,
-  surfaceFromConfig,
   surfaceRoomFiles,
+  surfacesFromConfig,
   vapidKeys,
   vapidSubject,
   widenDmHowTos,
 } from "@agenteschat/engine";
 import { type AgentesModule, type Edition, type ModuleContext, resolveAdapters } from "@agenteschat/modules";
-import { createModelProviders, enableOpenRouterModels } from "@agenteschat/providers";
+import { createModelProviders, enableModelFeeds, enableOpenRouterModels } from "@agenteschat/providers";
 import { DRIVE_FILE_BYTES } from "@agenteschat/tokens/files";
 import { createApp } from "./app";
 import { approvalWording } from "./approval-words";
@@ -154,6 +156,8 @@ import { type BootTask, startWorkers } from "./workers";
 
 /** On SIGTERM, how long runs in progress get to finish before they are handed to the next instance. */
 const RUN_DRAIN_MS = 20_000;
+/** The same in the desktop app: no other instance serves meanwhile, and the person waits for the app to reopen. */
+const DESKTOP_RUN_DRAIN_MS = 2_000;
 /** How long the other jobs running here get at least (as long as the runs take, if longer) before they go back. */
 const JOB_DRAIN_MS = 5_000;
 
@@ -189,7 +193,7 @@ export function applyBootSwitches(config: Config) {
   setMessageLinkBase(config.PUBLIC_URL);
   // The operator API's events feed records only while that API is on (ADR 0056).
   enableOperatorEvents(Boolean(config.OPERATOR_API_TOKEN));
-  setSurface(surfaceFromConfig(config));
+  setSurfaces(surfacesFromConfig(config).map((s) => s.surface));
   // What the server itself says of an approval (a push, an outside chat surface) reads as the apps' cards do.
   setApprovalWording(approvalWording);
   // Where each workspace gets its own computer, the computers people bring are targets, never agents' homes.
@@ -495,6 +499,8 @@ async function boot(
   shareCacheInvalidations(adapters.pubsub);
   // OpenRouter's public model list (ADR 0087): read only while a workspace has an OpenRouter key.
   enableOpenRouterModels(fetch);
+  // Public model price lists (`MODEL_FEEDS`): a new model runs on the platform key once its prices agree.
+  enableModelFeeds(config.MODEL_FEEDS === "on" ? fetch : null);
   // Each workspace key's own model list (openai, anthropic, gemini, deepseek, moonshot), read at most hourly per key.
   enableModelListing({ keyWrappers: () => [adapters.keyWrapper], fetch, endpointFetch });
   applyBootSwitches(config);
@@ -537,7 +543,18 @@ async function boot(
     onTiming: (name, ms, attrs) => log.info("latency", { metric: name, ms, ...attrs }),
     onRunProfile: (p) => {
       log.debug("run profile", { ...p });
-      void reportRunProfile(errors, p, async (id) => (await engine.machineHub.status(id))?.protocol).catch(() => {});
+      void reportRunProfile(
+        errors,
+        p,
+        async (id) => (await engine.machineHub.status(id))?.protocol,
+        async (runId) =>
+          (
+            await database.db
+              .select({ cli: schema.agentRuns.cli })
+              .from(schema.agentRuns)
+              .where(eq(schema.agentRuns.id, runId))
+          )[0]?.cli,
+      ).catch(() => {});
     },
     emailArt,
     log,
@@ -645,8 +662,9 @@ async function boot(
       },
     },
     // Search's stored folded words for rows from before migration 0443. Last: on a big database it takes a while.
+    // Numbered: under its first name it could be recorded as done with rows left.
     {
-      name: "search-fold-tsv",
+      name: "search-fold-tsv-2",
       once: true,
       run: async () => {
         const filled = await backfillFoldedSearch(database.db);
@@ -722,6 +740,7 @@ async function boot(
     browserLive: engine.browserLive,
     desktops: engine.desktops,
     machines: engine.machineHub,
+    cliReleases: config.CLI_RELEASES,
     plugins: {
       db: database.db,
       pubsub: adapters.pubsub,
@@ -927,7 +946,7 @@ async function boot(
   if (operator && config.OPERATOR_API_TOKEN) {
     log.info("operator API listening", { url: `http://${config.HOST}:${operator.port}${OPERATOR_API_PREFIX}` });
   }
-  if (operator && config.SURFACE_BRIDGE_TOKEN) {
+  if (operator && surfacesFromConfig(config).length > 0) {
     log.info("chat surface bridge listening", { url: `http://${config.HOST}:${operator.port}${SURFACE_PREFIX}` });
   }
   if (engine.sessions) log.info("session screening on: screens are read while people are in control (ADR 0076)");
@@ -960,12 +979,14 @@ async function boot(
     // People's live files open again on the next instance; what their apps sent that isn't stored yet goes again from
     // their state vectors there. The documents stay here for the agents' tools in the runs still finishing.
     liveSockets.stop();
-    // Runs in progress get up to 20 s to finish; the rest are checkpointed and resume on the next instance. The other
+    // Runs in progress get up to 20 s to finish (`SHUTDOWN_RUN_DRAIN_MS`); the rest are checkpointed and resume on the next instance. The other
     // jobs running here get as long, 5 s at least, then go back to the queue, due at once, instead of waiting out
     // their lease. A task's call cut by the stop is sent again to the next instance, which answers it from what is
     // stored: the calls still running here get as long too, 5 s at least, to store their answers. All at once, so the
     // whole stop fits the container's stop grace (40 s in docker-compose.yml).
-    const runs = drainLocalRuns(RUN_DRAIN_MS);
+    const runs = drainLocalRuns(
+      config.SHUTDOWN_RUN_DRAIN_MS ?? (config.INSTALL_MODE === "desktop" ? DESKTOP_RUN_DRAIN_MS : RUN_DRAIN_MS),
+    );
     const [interrupted, handed] = await Promise.all([
       runs,
       workers.drain(Promise.all([runs, Bun.sleep(JOB_DRAIN_MS)])).catch((error: unknown) => {
@@ -1012,9 +1033,15 @@ async function boot(
 }
 
 /**
+ * The exit code when the database's migrations don't match this build (another build, or another app on the same
+ * data folder, migrated it): the desktop app reads it to offer a new folder instead of starting again.
+ */
+export const MIGRATION_MISMATCH_EXIT = 6;
+
+/**
  * The database steps of boot, shared with `main.ts migrate`: pending
  * migrations (unless `migrate` is false), then the upcoming `messages`
- * partitions. Exits 1 when the database's migrations don't match this build.
+ * partitions. Exits `MIGRATION_MISMATCH_EXIT` when the database's migrations don't match this build.
  */
 export async function prepareDatabase(database: DatabaseHandle, log: Logger, migrate = true) {
   if (migrate) {
@@ -1029,7 +1056,7 @@ export async function prepareDatabase(database: DatabaseHandle, log: Logger, mig
           error,
         });
         await log.flush(EXIT_FLUSH_MS);
-        process.exit(1);
+        process.exit(MIGRATION_MISMATCH_EXIT);
       }
       throw error;
     }

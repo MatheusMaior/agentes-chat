@@ -312,8 +312,10 @@ export function planUsageRoutes(deps: AppDeps) {
     }),
     async (c) => {
       const { period, account } = c.req.valid("query");
+      const { orgId } = c.req.valid("param");
+      const gateway = deps.extras?.context?.gateway;
       return c.json(
-        await orgUsageOverview(db, c.get("user").id, c.req.valid("param").orgId, period, undefined, account ?? null),
+        await orgUsageOverview(db, c.get("user").id, orgId, period, undefined, account ?? null, gateway),
         200,
       );
     },

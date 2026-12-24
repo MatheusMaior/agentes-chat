@@ -38,41 +38,6 @@ describe("buttons and kbd", () => {
     expect(b.querySelector(".ac-btn__kbd")?.getAttribute("aria-hidden")).toBe("true");
   });
 
-  test("no keyboard hints on a touch screen or at phone width, wherever the kit draws one", async () => {
-    const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
-    const narrow = css.split("\n@media (max-width: 760px), (pointer: coarse) {")[1]?.split("\n}")[0] ?? "";
-    const hidden = narrow.split("{").at(-2)?.split("}").at(-1) ?? "";
-    for (const hint of [
-      ".ac-btn__kbd",
-      ".ac-btn > .ac-kbd",
-      ".ac-composer__send-text .ac-kbd",
-      ".ac-searchfield__hint",
-      ".ac-palette .ac-kbd",
-    ])
-      expect(hidden).toContain(hint);
-    expect(narrow).toMatch(/\.ac-palette \.ac-kbd \{\s*display: none;/);
-  });
-
-  test("a Button that toggles stays pushed in while on (aria-pressed), hovered or not; a ghost one keeps its plate, a main or tinted one its own face", async () => {
-    render(<Button aria-pressed>Teclado</Button>);
-    expect(body().getByRole("button", { name: "Teclado" }).getAttribute("aria-pressed")).toBe("true");
-    const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
-    const rule = (selector: string) =>
-      new RegExp(`(^|\\n)${selector.replace(/[.[\]()"=]/g, "\\$&")} \\{([^}]*)\\}`).exec(css)?.[2] ?? "";
-    // The well is the plain faces': under the pointer a main action's face came back beneath the well's ink, one tone
-    // on the other. `:where` keeps the rule at the hover's weight.
-    const well = '.ac-btn[aria-pressed="true"]:where(:not(.ac-btn--primary, .ac-btn--tint))';
-    const pressed = rule(well);
-    expect(pressed).toContain("background: var(--sunken)");
-    expect(pressed).toContain("color: var(--ink)");
-    expect(pressed).toContain("inset 0 0 0 1px var(--line)");
-    expect(rule('.ac-btn--ghost[aria-pressed="true"]')).toContain("background: var(--plate)");
-    // At the hover's weight, after it, so a pressed button stays pushed in under the pointer; before the focus ring.
-    const at = (selector: string) => css.lastIndexOf(`\n${selector} {`);
-    expect(at(".ac-btn:hover")).toBeLessThan(at(well));
-    expect(at(well)).toBeLessThan(at("html:not([data-pointer]) .ac-btn:focus-visible"));
-  });
-
   test("Kbd is a <kbd>", () => {
     const { container } = render(<Kbd>esc</Kbd>);
     expect(container.querySelector("kbd.ac-kbd")?.textContent).toBe("esc");
@@ -118,58 +83,6 @@ describe("buttons and kbd", () => {
       for (const menu of ["raised", "raised-2"].map(v))
         expect(contrastRatio(v("muted"), mix(menu, v("muted"), 0.16))).toBeGreaterThanOrEqual(4.5);
     }
-  });
-
-  test("off, a button is a faint plate over what it sits on, so its shape shows on the dark page too", async () => {
-    const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
-    const off = css.split('\n.ac-btn:disabled,\n.ac-btn[aria-disabled="true"] {').at(-1)?.split("}")[0] ?? "";
-    expect(off).toContain("background: var(--plate)");
-    expect(off).not.toContain("var(--sunken)");
-  });
-
-  test("a chosen option is pressed the same in both themes and never moves, so a row of options keeps its words on one line", async () => {
-    const tokens = await Bun.file(new URL("../src/styles/tokens.css", import.meta.url).pathname).text();
-    const blocks = [...tokens.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^}]*)\}/g)].map(
-      ([, selector, rule]) => ({
-        selector: (selector ?? "").trim().replace(/\s+/g, " "),
-        vars: new Map(
-          [...(rule ?? "").matchAll(/--([\w-]+)\s*:\s*([^;]+);/g)].map(([, name, value]) => [
-            name ?? "",
-            (value ?? "").trim(),
-          ]),
-        ),
-      }),
-    );
-    type Vars = Map<string, string>;
-    const chosen = (vars: Vars) => [...vars.keys()].filter((name) => name.startsWith("chosen-"));
-    // One recipe, in the block both themes share, and each theme gives it its face and its shadow.
-    const defining = blocks.filter((b) => chosen(b.vars).length > 0);
-    expect(defining.map((b) => [b.selector, chosen(b.vars)])).toEqual([
-      [':root, [data-theme="light"]', ["chosen-bg", "chosen-press"]],
-      ['[data-theme="dark"]', ["chosen-bg", "chosen-press"]],
-      [":root, [data-theme]", ["chosen-shadow", "chosen-lift"]],
-    ]);
-    const [light, dark, shared] = defining.map((b) => b.vars) as [Vars, Vars, Vars];
-    expect(light.get("chosen-bg")).toBe("var(--sunken)");
-    expect(light.get("chosen-press")).toBe(
-      "inset 0 2px 5px rgba(0, 0, 0, 0.16), inset 0 1px 1.5px rgba(0, 0, 0, 0.12)",
-    );
-    // A black press shows only on a face it can darken: dark's sits lighter than a card, as light as the faint words
-    // on a chosen option allow, as light's face does. Its shadow is light's, deeper.
-    const level = (hex = "") => Number.parseInt(hex.slice(1, 3), 16);
-    expect(level(dark.get("chosen-bg"))).toBeGreaterThan(level(dark.get("raised")));
-    for (const [theme, face] of [
-      [light, light.get("sunken")],
-      [dark, dark.get("chosen-bg")],
-    ] as const)
-      expect(contrastRatio(theme.get("faint") ?? "", face ?? "")).toBeGreaterThanOrEqual(4.5);
-    const shape = (press = "") => press.replace(/rgba\([^)]*\)/g, "");
-    expect(shape(dark.get("chosen-press"))).toBe(shape(light.get("chosen-press")));
-    const alphas = (press = "") => [...press.matchAll(/rgba\(0, 0, 0, ([\d.]+)\)/g)].map(([, a]) => Number(a));
-    const lightAlphas = alphas(light.get("chosen-press"));
-    expect(alphas(dark.get("chosen-press")).map((a, i) => a >= 3 * (lightAlphas[i] ?? 1))).toEqual([true, true]);
-    expect(shared.get("chosen-shadow")).toBe("var(--chosen-press), inset 0 0 0 1px var(--line)");
-    expect(shared.get("chosen-lift")).toBe("none");
   });
 });
 
@@ -337,45 +250,6 @@ describe("list toolbars", () => {
     await act(async () => fireEvent.click(mine));
     expect(mine.getAttribute("aria-pressed")).toBe("true");
     expect(container.querySelector(".ac-toolbar__actions")?.textContent).toBe("Novo");
-  });
-
-  test("one shape: ruler controls on the field surface; pressed and set chips are filled neutral; phones scroll the filters", async () => {
-    const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
-    const rule = (selector: string) =>
-      new RegExp(`(^|\\n)${selector.replace(/[.[\]()"=]/g, "\\$&")} \\{([^}]*)\\}`).exec(css)?.[2] ?? "";
-    expect(rule(".ac-searchfield")).toContain("border-radius: var(--tool-r, var(--control-r-md))");
-    expect(rule(".ac-filtertoggle")).toContain("border-radius: var(--tool-r, var(--control-r-sm))");
-    expect(rule(".ac-filter")).toContain("border-radius: var(--tool-r, var(--control-r-sm))");
-    expect(rule(".ac-searchfield")).toContain("background: var(--field-bg)");
-    expect(rule(".ac-filtertoggle")).toContain("background: var(--field-bg)");
-    expect(rule('.ac-filtertoggle[aria-pressed="true"]')).toContain("background: var(--ink)");
-    expect(rule(".ac-filter--active")).toContain("background: var(--ink)");
-    // A phone's toolbar: the search fills its row beside the actions, the filters under them scroll sideways.
-    expect(css).toMatch(/\.ac-toolbar > \.ac-toolbar__search \{\s*flex: 1 1 0;/);
-    expect(css).toMatch(
-      /\.ac-toolbar__filters \{\s*max-width: calc\(100% \+ 2 \* var\(--bleed\)\);[^}]*overflow-x: auto;/,
-    );
-  });
-
-  test("one height: the search, the toggles and the chips all read --tool-h, so a row lines up", async () => {
-    const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
-    const rule = (selector: string) =>
-      new RegExp(`(^|\\n)${selector.replace(/[.[\]()"=]/g, "\\$&")} \\{([^}]*)\\}`).exec(css)?.[2] ?? "";
-    // A search on its own is a default field (40); filters default to the compact step (32).
-    expect(rule(".ac-searchfield")).toContain("height: var(--tool-h, var(--control-h-md))");
-    for (const sel of [".ac-filtertoggle", ".ac-filter"]) {
-      expect(rule(sel)).toContain("height: var(--tool-h, var(--control-h-sm))");
-    }
-    // A list's row is compact: everything in a Toolbar reads the row's step.
-    expect(rule(".ac-toolbar")).toContain("--tool-h: var(--control-h-sm)");
-    expect(rule(".ac-toolbar--sm")).toContain("--tool-h: var(--control-h-sm)");
-    expect(rule(".ac-searchfield--sm")).toContain("--tool-h: var(--control-h-sm)");
-    expect(rule(".ac-toolbar .ac-seg")).toContain("--seg-h: var(--tool-h)");
-    expect(rule(".ac-toolbar .ac-btn")).toContain("height: var(--tool-h)");
-    // Touch grows the whole row together, never one control alone.
-    expect(css).toMatch(
-      /@media \(pointer: coarse\) \{\s*\.ac-toolbar,\s*\.ac-searchfield,\s*\.ac-filtertoggle,\s*\.ac-filter \{\s*--tool-h: var\(--control-h-md\);/,
-    );
   });
 });
 
@@ -732,14 +606,5 @@ describe("reduced motion (2026-10 block)", () => {
     expect(block).toContain("backdrop-filter");
     // Glass has a solid fallback first.
     expect(block.indexOf("var(--glass-solid)")).toBeLessThan(block.indexOf("backdrop-filter: blur"));
-  });
-
-  test("only toasts and bars take the glass: menus, ⓘ bubbles, note tips and the palette stay solid", async () => {
-    const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
-    const at = css.indexOf("@supports ((-webkit-backdrop-filter: blur(1px))");
-    const selectors = css.slice(css.indexOf("{", at) + 1, css.indexOf("{", css.indexOf("{", at) + 1));
-    expect(selectors.replace(/\s+/g, " ").trim()).toBe(
-      ".ac-toast, :where(.ac-glass):not(.ac-hint__bubble, .ac-msg__note-tip, .ac-palette)",
-    );
   });
 });

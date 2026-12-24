@@ -400,7 +400,7 @@ describe("the person's access, and the connection's", () => {
       key.startsWith("mcp:wiki:") ? { allowed: false, remaining: 0, resetAt: new Date() } : real(key, rule);
     const res = await callTool(t, token, "create_wiki_page", { title: "Excesso", body: "x" });
     expect(res.isError).toBe(true);
-    expect(text(res)).toContain("Too many wiki changes from apps.");
+    expect(text(res)).toContain("Too many wiki changes from apps: at most 60 in 1 min.");
     expect(await t.db.select().from(schema.wikiPages).where(eq(schema.wikiPages.title, "Excesso"))).toHaveLength(0);
   });
 });

@@ -3,10 +3,21 @@
  * are the design system's (`@agenteschat/ui`, styles/widgets.css).
  */
 
+/* Personal to this widget, both in its panel and in the editor. */
+.wd-mode {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
 /* ── The side panel: from the right edge, the page still in view ───────── */
 @media (min-width: 641px) {
   .ac-dialog.wd {
-    top: 12px;
+    top: calc(12px + var(--window-top));
     right: 12px;
     bottom: 12px;
     left: auto;
@@ -33,7 +44,7 @@
   flex: 1 1 auto;
   gap: 20px;
 }
-/* Its title renamed in place: a soft plate under the pointer; the pencil among the head's actions, shown on hover. */
+/* The title is also a shortcut to renaming in place. */
 .wd__title {
   margin: 0 -6px;
   padding: 2px 6px;
@@ -52,31 +63,9 @@
   padding: 2px 6px;
   border-radius: var(--radius-sm);
 }
-.wd .wd__pen {
-  opacity: 0;
-  transition: opacity 0.15s;
-}
-.wd .ac-dialog__head:hover .wd__pen,
-.wd .wd__pen:focus-visible {
-  opacity: 1;
-}
-@media (hover: none) {
-  .wd .wd__pen {
-    opacity: 1;
-  }
-}
 /* The widget, big: its head is the panel's. */
 .wd__big {
   flex: none;
-  min-height: 0;
-  box-shadow: inset 0 0 0 1px var(--line);
-  background: none;
-}
-.wd__big .wg__head {
-  display: none;
-}
-.wd__big .wg__body {
-  padding: 14px 16px 10px;
 }
 .wd__sec h3 {
   margin: 0 0 8px;
@@ -103,18 +92,40 @@
   font-size: 14px;
   line-height: 20px;
 }
-.wd__row > .ac-icon {
+/* Let the schedule or source use the width below its label and control. The icon lines up with the first
+   line of the label even when the source or alert wraps. */
+.wd__rows:not(.wd__hist) .wd__row {
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+}
+.wd__key {
+  display: flex;
+  flex: 1 1 13ch;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.wd__mark {
+  display: grid;
+  place-items: center;
   flex: none;
+  height: 20px;
   color: var(--ink2);
+}
+@supports (top: 1lh) {
+  .wd__mark {
+    height: 1lh;
+  }
 }
 .wd__grow {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.wd__grow small {
-  display: block;
-  font-size: 12.5px;
+.wd__hint {
+  flex: 1 1 100%;
+  padding-inline-start: var(--space-6);
+  overflow-wrap: anywhere;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--muted);
 }
@@ -220,4 +231,59 @@
 .wpin__keep-text small {
   font-size: 12.5px;
   color: var(--muted);
+}
+
+/* The widgets an agent made, in its reply (ADR 0324 §6): side by side while they fit, as a message's cards. */
+.reply-widgets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-3);
+  max-width: var(--msg-card-w);
+}
+.reply-widgets__wait {
+  width: 100%;
+}
+/* A narrow widget's placeholder, as wide as its card (`.wg--reply[data-w="2"]`), so two still sit side by side. */
+.reply-widgets__wait--narrow {
+  width: 240px;
+}
+
+/* The preview and its board footprint sit together, above the other settings on narrow screens. */
+.wd-edit {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  gap: var(--space-6);
+}
+.wd-edit__column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--form-gap);
+  min-width: 0;
+}
+.wd-edit__preview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  position: relative;
+  min-height: 14rem;
+  border-radius: var(--radius-section) var(--radius-section) var(--radius-section) var(--radius-xs);
+}
+.wd-edit__preview[data-board] {
+  overflow: hidden;
+  background-color: var(--plate-soft);
+  background-image: radial-gradient(var(--line) 1px, transparent 1px);
+  background-size: var(--space-3) var(--space-3);
+}
+.wd-edit__preview[data-board] > .wg {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+}
+.wd-edit__sizes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+.wd-edit__size {
+  padding-inline: var(--space-1);
 }

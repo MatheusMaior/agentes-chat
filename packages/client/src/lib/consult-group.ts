@@ -254,23 +254,37 @@ export function workPairItem(w: WorkView): ConsultPairItem | null {
 
 const CLOSED_STATUSES: ReadonlySet<string> = new Set(["answered", "expired", "failed"]);
 
+/** Where an agent's @mention that woke another was written: its line opens it there. */
+export interface TalkMention {
+  channelId: string;
+  threadId: string | null;
+  messageId: string;
+}
+
 /**
  * Another agent's request in the DM of the agent it went to (a `hand_off` notice, packages/engine/src/consultations.ts
  * `traceHandOff`): the agent that asked, the channel where the person asked it (none for a DM), and the pair row it
- * draws there, which opens the exchange. Null for any other message.
+ * draws there, which opens the exchange. `mention`: it was an @mention in a channel (`traceMention`), opened where it
+ * was written; its item's id is no consultation's. Null for any other message.
  */
 export function handOffOf(
   meta: Record<string, unknown> | undefined,
-): { askerId: string; askedIn: string | null; item: ConsultPairItem } | null {
+): { askerId: string; askedIn: string | null; item: ConsultPairItem; mention: TalkMention | null } | null {
   const notice = noticeOf(meta);
   const r = notice?.kind === "hand_off" ? notice.refs : null;
-  if (!r?.consultationId || !r.askerAgentId || !r.agentId) return null;
+  const mention =
+    r?.mention && r.mentionIn
+      ? { channelId: r.mentionIn, threadId: r.mentionThread ?? null, messageId: r.mention }
+      : null;
+  const id = r?.consultationId ?? (mention ? `mention:${mention.messageId}` : null);
+  if (!id || !r?.askerAgentId || !r.agentId) return null;
   const status = r.status && CLOSED_STATUSES.has(r.status) ? (r.status as ConsultPairItem["status"]) : "open";
   return {
     askerId: r.askerAgentId,
     askedIn: r.askedIn ?? null,
+    mention,
     item: {
-      id: r.consultationId,
+      id,
       kind: r.kind === "note" ? "note" : "question",
       consultedAgentId: r.agentId,
       status,

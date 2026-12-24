@@ -17,12 +17,14 @@ name: Browser extension
 #
 # The Chrome Web Store (developer.chrome.com/docs/webstore/using-api, API v2): its API can't create an item, so the
 # first version goes up by hand in the Developer Dashboard; after that, set
-#   variables  CWS_PUBLISHER_ID  Developer Dashboard → Publisher → Settings
-#              CWS_EXTENSION_ID  the item's 32-letter id (its Package tab)
-#   secret     CWS_SERVICE_ACCOUNT_JSON  in the `chrome-web-store` environment (deployments from main only): a JSON key
-#              of a Google Cloud service account, in a project with the Chrome Web Store API on, whose email is
-#              added under Account in the Developer Dashboard (one service account per publisher).
-# Without the variables the store job only warns; the GitHub Release is made either way.
+# these in the `chrome-web-store` environment (deployments from main only):
+#   secret     CWS_PUBLISHER_ID  Developer Dashboard → Publisher → Settings. A secret, not a variable: the log prints
+#              a step's env, variables included, and this repository's logs are public; only secrets are masked.
+#   secret     CWS_SERVICE_ACCOUNT_JSON  a JSON key of a Google Cloud service account, in a project with the Chrome
+#              Web Store API on, whose email is added under Account in the Developer Dashboard (one service account
+#              per publisher).
+#   variable   CWS_EXTENSION_ID  the item's 32-letter id (its Package tab; public on the store listing anyway)
+# Without CWS_PUBLISHER_ID or CWS_EXTENSION_ID the store job only warns; the GitHub Release is made either way.
 on:
   workflow_dispatch:
     inputs:
@@ -241,7 +243,7 @@ jobs:
         shell: bash
         env:
           VERSION: ${{ needs.version.outputs.version }}
-          PUBLISHER: ${{ vars.CWS_PUBLISHER_ID }}
+          PUBLISHER: ${{ secrets.CWS_PUBLISHER_ID }}
           ITEM: ${{ vars.CWS_EXTENSION_ID }}
           SERVICE_ACCOUNT: ${{ secrets.CWS_SERVICE_ACCOUNT_JSON }}
         run: |
@@ -254,7 +256,6 @@ jobs:
             echo "::error::The CWS_SERVICE_ACCOUNT_JSON secret is missing from the chrome-web-store environment"
             exit 1
           fi
-          echo "::add-mask::$PUBLISHER"
           ITEM_URL="https://chromewebstore.googleapis.com/v2/publishers/$PUBLISHER/items/$ITEM"
           UPLOAD_URL="https://chromewebstore.googleapis.com/upload/v2/publishers/$PUBLISHER/items/$ITEM:upload"
 

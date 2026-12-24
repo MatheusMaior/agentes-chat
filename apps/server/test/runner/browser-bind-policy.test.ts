@@ -7,7 +7,9 @@ import {
   type BindPolicyOptions,
   conflictingBrowserPorts,
   ensureBrowserBindPolicy,
+  ensureBrowserBindPolicyAsync,
   prepareAgents,
+  prepareAgentsInBackground,
   rootDecoys,
 } from "../../runner/browser-bind-policy";
 import type { RunCommand } from "../../runner/service";
@@ -69,7 +71,7 @@ test("the slice, the guard's map, a band-only deny, then the probe as every agen
   const pc = computer({
     ss: () =>
       "LISTEN 0 0 127.0.0.1:10000 0.0.0.0:* uid:20000 ino:1 sk:0\n" +
-      "LISTEN 0 0 127.0.0.1:3000 0.0.0.0:* uid:20005 ino:2 sk:0",
+      "LISTEN 0 0 127.0.0.1:3001 0.0.0.0:* uid:20005 ino:2 sk:0",
   });
   ensureBrowserBindPolicy(user, runner, pc.opts);
   expect(pc.order).toEqual([
@@ -109,8 +111,8 @@ test("the slice, the guard's map, a band-only deny, then the probe as every agen
       "11999",
       "10002",
       "10003",
-      "3001",
-      "12000",
+      "3002",
+      "12001",
       "10000-11999",
       "41000",
       "41001",
@@ -127,8 +129,8 @@ test("the default range: the whole of 10000-29999 is the band", () => {
     "29999",
     "10002",
     "10003",
-    "3000",
-    "30000",
+    "3001",
+    "30001",
     "10000-29999",
     "41000",
     "41001",
@@ -143,8 +145,8 @@ test("its own port a browser already holds is skipped in the probe", () => {
     "11999",
     "0",
     "10003",
-    "3000",
-    "12000",
+    "3001",
+    "12001",
     "10000-11999",
     "41000",
     "41001",
@@ -264,6 +266,103 @@ test("at the runner's start, slices still under an earlier policy: systemd re-ex
   );
   expect(stuck.order.filter((step) => step === "systemctl daemon-reexec")).toHaveLength(1);
   expect(stuckLogs.at(-1)).toStartWith("couldn't prepare ag-000020001: Agent 20001's isolation doesn't hold");
+});
+
+test("in the background: the same commands, each agent probing its own free ports beside the others", async () => {
+  const sync = computer();
+  ensureBrowserBindPolicy(user, runner, sync.opts);
+  const background = computer();
+  await ensureBrowserBindPolicyAsync(user, runner, background.opts);
+  expect(background.calls).toEqual(sync.calls);
+  expect(background.decoys).toEqual({ opened: 1, closed: 1 });
+  const next = computer();
+  await ensureBrowserBindPolicyAsync({ id: "agent-2", user: "ag-b2c3d4e5", uid: 20002 }, runner, next.opts);
+  // Below and above the band: 3001 and 12001 for 20001, 3002 and 12002 for 20002.
+  expect(next.calls[4]?.args.slice(-5, -3)).toEqual(["3002", "12002"]);
+});
+
+test("in the background: stale slices share one re-execution, and only those agents wait for it", async () => {
+  const stale = new Set([20001]);
+  const pc = computer({ probeCode: (uid) => (stale.has(uid) ? 3 : 0) });
+  const run = pc.opts.run as RunCommand;
+  const opts: BindPolicyOptions = {
+    ...pc.opts,
+    run: (file, args) => {
+      const r = run(file, args);
+      if (args[0] === "daemon-reexec") stale.clear();
+      return r;
+    },
+  };
+  const users = [20001, 20002, 20003].map((uid) => ({ id: `agent-${uid}`, user: `ag-0000${uid}`, uid }));
+  const logs: string[] = [];
+  const prepared: number[] = [];
+  // The first pass can't end, nor the re-execution start, before the test lets 20003's check go on.
+  const third = Promise.withResolvers<void>();
+  const ready = prepareAgentsInBackground(
+    users,
+    async (u) => {
+      if (u.uid === 20003) await third.promise;
+      await ensureBrowserBindPolicyAsync(u, runner, opts);
+      prepared.push(u.uid);
+    },
+    opts,
+    (line) => logs.push(line),
+    { limit: 2 },
+  );
+  await ready("agent-20002");
+  expect(prepared).toEqual([20002]);
+  expect(pc.order).not.toContain("systemctl daemon-reexec");
+  third.resolve();
+  await ready("agent-20001");
+  expect(prepared).toEqual([20002, 20003, 20001]);
+  expect(pc.order.filter((step) => step === "systemctl daemon-reexec")).toHaveLength(1);
+  expect(logs).toEqual(["systemd still enforces an earlier bind policy for ag-000020001: re-executing it"]);
+  // An agent not listed at the start waits for nothing.
+  await ready("agent-new");
+});
+
+test("in the background: a check past its deadline is stopped, its lane goes on, and its agent is left for the sync check", async () => {
+  const users = [20001, 20002].map((uid) => ({ id: `agent-${uid}`, user: `ag-0000${uid}`, uid }));
+  const logs: string[] = [];
+  const stopped: AbortSignal[] = [];
+  const ready = prepareAgentsInBackground(
+    users,
+    async (u, signal) => {
+      if (u.uid === 20002) return;
+      stopped.push(signal);
+      await new Promise(() => {});
+    },
+    { uidRange: [20000, 20999] },
+    (line) => logs.push(line),
+    { limit: 1, deadlineMs: 20 },
+  );
+  await ready("agent-20001");
+  expect(stopped[0]?.aborted).toBe(true);
+  expect(logs).toEqual(["couldn't prepare ag-000020001: no answer in 0.02 s"]);
+  await ready("agent-20002");
+});
+
+test("in the background: the session's end stops the running checks and starts no other", async () => {
+  const users = [20001, 20002, 20003].map((uid) => ({ id: `agent-${uid}`, user: `ag-0000${uid}`, uid }));
+  const started: AbortSignal[] = [];
+  const session = new AbortController();
+  const logs: string[] = [];
+  const ready = prepareAgentsInBackground(
+    users,
+    async (_u, signal) => {
+      started.push(signal);
+      await new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
+    },
+    { uidRange: [20000, 20999] },
+    (line) => logs.push(line),
+    { limit: 2, signal: session.signal },
+  );
+  expect(started).toHaveLength(2);
+  session.abort();
+  await Promise.all(users.map((u) => ready(u.id)));
+  expect(started.map((s) => s.aborted)).toEqual([true, true]);
+  expect(started).toHaveLength(2);
+  expect(logs).toEqual([]);
 });
 
 test("the probe's /tmp must be the agent's own folder", () => {

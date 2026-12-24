@@ -21,9 +21,6 @@ export interface VideoMoment {
   playing: boolean;
 }
 
-/** What a tap on the picture does. */
-export type VideoTap = "show" | "hide" | "play" | "pause" | "replay";
-
 /** The controls rest out of sight this long after the last touch, while it plays. */
 export const BAR_REST_MS = 3000;
 /** A tile left at its end lets its player go after this long: its still and its play key come back. */
@@ -40,14 +37,10 @@ export const END_SLACK_S = 0.5;
 export const SCRUB_TELL_MS = 120;
 
 /**
- * The viewer's whole page toggles the bars just as a photo does. Playback has its own button, so a tap to clear
- * the picture never pauses it or restarts a stopped video. A message's tile still plays in place on a tap.
+ * The viewer's whole page toggles the bars just as a photo does. Playback has its own button, so a tap to clear the
+ * picture never pauses it or restarts a stopped video. With a screen reader on, the bars stay.
  */
-export function videoTap(variant: VideoVariant, phase: VideoPhase, shown: boolean, reader: boolean): VideoTap {
-  if (variant === "viewer") return shown && !reader ? "hide" : "show";
-  if (phase === "playing") return shown ? "pause" : "show";
-  return phase === "ended" ? "replay" : "play";
-}
+export const videoTap = (shown: boolean, reader: boolean): "show" | "hide" => (shown && !reader ? "hide" : "show");
 
 /**
  * Whether the controls may rest out of sight: only while it plays, never while a finger is on the timeline, and never
@@ -64,6 +57,15 @@ export function phaseOnPlaying(playing: boolean, before: VideoPhase): VideoPhase
   if (playing) return "playing";
   return before === "ended" || before === "idle" ? before : "paused";
 }
+
+/**
+ * A tile's system full screen: closed, open, or closing while the app may not read as in front again yet (Android opens
+ * it as an activity of its own, and its close and the app's return come in either order).
+ */
+export type TileFull = "no" | "in" | "leaving";
+
+/** Whether a tile lets its player go: its screen lost focus or the app went to the back, never under its full screen. */
+export const tileAway = (full: TileFull, focused: boolean, active: boolean) => full === "no" && (!focused || !active);
 
 /** The first phase: a video handed over paused at a moment waits there, anything else starts new. */
 export const firstPhase = (startAt: number, autoPlay: boolean): VideoPhase =>

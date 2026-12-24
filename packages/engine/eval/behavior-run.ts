@@ -72,7 +72,6 @@ import {
   type ReplyRef,
   type RoutineBrief,
   startRoutineRun,
-  stretchCardOf,
   type ToolGateway,
   type ToolSource,
   withJudgeFallback,
@@ -330,7 +329,6 @@ export interface RunOptions {
   apiKey: string;
   /** The real Anthropic provider, or the fake one in tests. */
   provider: ModelProvider;
-  maxToolTurns: number;
   /** Overrides every case's agent model. */
   agentModel?: string;
   /** TypeSafe key: the addressee classification uses Jev like production (the cheap model only without it). */
@@ -368,7 +366,7 @@ function inLanguage(
 
 /** Runs one case through the engine on a fresh in-memory database. */
 export async function runCase(c: BehaviorCase, options: RunOptions): Promise<CaseRun> {
-  const { apiKey, maxToolTurns } = options;
+  const { apiKey } = options;
   const { db, close } = await createTestDatabase();
   try {
     const keyWrapper = createLocalKeyWrapper(crypto.randomUUID().repeat(2));
@@ -530,9 +528,8 @@ export async function runCase(c: BehaviorCase, options: RunOptions): Promise<Cas
       pubsub,
       maxOutputTokens: 16_000,
       contextMessages: 30,
-      // Production's depth backstop (`AGENT_MAX_HOPS`): the stretch limits bound agents that run on their own.
+      // Production's depth backstop (`AGENT_MAX_HOPS`).
       maxHops: 100,
-      maxToolTurns,
       tools,
       context,
       search,
@@ -1079,7 +1076,7 @@ export async function runCase(c: BehaviorCase, options: RunOptions): Promise<Cas
     // What the person reads as an agent's message: not a notice, a stretch's card or the line before slow work
     // (ADR 0207), which only starts a reply.
     const agentMessage = (m: (typeof here)[number]) =>
-      m.authorType === "agent" && !notice(m) && !stretchCardOf(m.meta) && !m.meta.sayNow && !returnedToRequest(m);
+      m.authorType === "agent" && !notice(m) && !m.meta.sayNow && !returnedToRequest(m);
     // Each line before slow work, and how long the person waited for it and for the reply after it.
     const saidNow = said.map((line) => {
       const from = startOf(line.runId);

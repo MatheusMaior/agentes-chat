@@ -1,3 +1,4 @@
+import { clockHour } from "@agenteschat/client/lib/format";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type LayoutChangeEvent, Platform, StyleSheet, useWindowDimensions, View } from "react-native";
@@ -235,7 +236,7 @@ function sampleTimes(locale: string, yesterday: string): Times {
     const d = new Date();
     d.setHours(h, m, 0, 0);
     try {
-      return new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" }).format(d);
+      return new Intl.DateTimeFormat(locale, { hour: clockHour(locale), minute: "2-digit" }).format(d);
     } catch {
       return `${h}:${String(m).padStart(2, "0")}`;
     }

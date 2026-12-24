@@ -10,6 +10,11 @@ export const words: EmailWords = {
   sentBy: (host) =>
     host ? atHost("Enviado por el servidor de agentes.chat", "en", host) : "Enviado por agentes.chat.",
   fallback: "¿El botón no funciona? Copia esta dirección en tu navegador:",
+  help: {
+    replyOrApp: ["¿Dudas? Responde a este correo o usa ", { b: "Contáctanos" }, " en la app."],
+    app: ["¿Dudas? Usa ", { b: "Contáctanos" }, " en la app."],
+    write: (email) => ["¿Dudas? Escribe a ", { mail: email }, "."],
+  },
   role: { owner: "propietario", member: "miembro" },
   anAgent: "Un agente",
   someone: "Alguien",

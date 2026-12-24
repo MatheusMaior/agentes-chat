@@ -21,6 +21,24 @@ export interface RateLimiter {
 /** Seconds until a rate limit's window opens again, at least 1. */
 export const retryInSeconds = (resetAt: Date) => Math.max(1, Math.ceil((resetAt.getTime() - Date.now()) / 1000));
 
+/**
+ * What a refusal past `rule` tells the caller, so it can wait the right time: which limit (`words`, as "120 in 1
+ * min") and when its window opens again.
+ */
+export function limitHit(rule: { limit: number; windowMs: number }, resetAt: Date) {
+  const retryAfter = retryInSeconds(resetAt);
+  return {
+    retryAfter,
+    words: `${rule.limit} in ${rule.windowMs / 60_000} min`,
+    data: {
+      retry_after: retryAfter,
+      limit: rule.limit,
+      window_seconds: rule.windowMs / 1000,
+      resets_at: resetAt.toISOString(),
+    },
+  };
+}
+
 /** Past this many keys, the in-memory limiter sweeps its ended windows, at most every `SWEEP_EVERY_MS`. */
 const SWEEP_PAST = 50_000;
 const SWEEP_EVERY_MS = 30_000;

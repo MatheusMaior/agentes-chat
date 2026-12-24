@@ -18,6 +18,7 @@ import { invalidateOrg } from "./cache";
 import { ForbiddenError } from "./errors";
 import { publishAgentsChanged, publishChannelsChanged, publishListChanged, publishOrgEvent } from "./events";
 import { transcriptKey } from "./file-reader";
+import { abortParts, openUploads } from "./file-uploads";
 import { publishMachineAgentsChanged } from "./machines";
 import { lockOrgMembers } from "./organizations";
 import { enqueue } from "./outbox";
@@ -43,7 +44,7 @@ const KEPT_COLUMNS = { ...STANDING_COLUMNS, deletionHoldAt: organizations.deleti
 /**
  * Tenant tables a reset leaves as they are: the workspace's settings, its people and how they join (and the apps they
  * have open), their own settings there, AI accounts and what their keys' models may write, computers, connectors, the
- * Vault (people's own logins among them) and storage, usage and the audit. `blobs` is a storage: the
+ * Vault (people's own logins among them) and storage, usage and the audit. `blobs` (with `blob_parts`) is a storage: the
  * erased files' bytes leave it through their store. `outbox` keeps only the jobs of `RESET_KEEPS_JOBS`, and
  * `outbox_dedupe` every key, as the outbox's finished rows do.
  */
@@ -100,6 +101,7 @@ export const RESET_KEEPS = [
   "integration_apps",
   "oauth_app_requests",
   "blobs",
+  "blob_parts",
   "usage_records",
   "connector_usage_days",
   "composio_usage",
@@ -179,9 +181,11 @@ export const RESET_ERASES = [
   "browser_profiles",
   "budget_reservations",
   "captcha_attempts",
+  "captcha_outcome_days",
   "calendar_attendees",
   "calendar_events",
   "calendar_proposals",
+  "call_meetings",
   "call_participants",
   "call_recordings",
   "call_utterances",
@@ -190,6 +194,8 @@ export const RESET_ERASES = [
   "channel_permission_overrides",
   "channel_reads",
   "code_sessions",
+  "coding_destinations",
+  "coding_tasks",
   "messages",
   "channels",
   "choice_answers",
@@ -208,6 +214,7 @@ export const RESET_ERASES = [
   "drive_public_items",
   "drive_public_links",
   "drive_folders",
+  "file_uploads",
   "first_agent_proposals",
   "first_deliveries",
   "github_items",
@@ -232,6 +239,7 @@ export const RESET_ERASES = [
   "mail_seen",
   "mail_sends",
   "mail_watches",
+  "meeting_invites",
   "message_client_ids",
   "message_pins",
   "message_reactions",
@@ -293,6 +301,7 @@ export const RESET_STORED_FILES = [
   "voice_clips",
   "skill_files",
   "machine_file_pulls",
+  "file_uploads",
 ] as const;
 
 /** Messages deleted per statement before the reset's transaction. */
@@ -373,6 +382,7 @@ export async function resetWorkspace(deps: ResetDeps, orgId: string, { messageBa
   for (const agent of live) await eraseAgent(deps, actorId, orgId, agent.id);
 
   const files = deps.blobs ? await storedFiles(db, orgId) : [];
+  const uploads = deps.blobs ? await openUploads(db, orgId) : [];
   const profiles = await db
     .select({ id: schema.browserProfiles.id, machineId: schema.browserProfiles.machineId })
     .from(schema.browserProfiles)
@@ -451,6 +461,8 @@ export async function resetWorkspace(deps: ResetDeps, orgId: string, { messageBa
     const store = await deps.blobs?.forConfig(orgId, file.storageConfigId).catch(() => null);
     await store?.delete(file.blobKey).catch(() => undefined);
   }
+  // An upload under way has no file yet, only the parts that arrived.
+  for (const upload of uploads) if (deps.blobs) await abortParts(deps.blobs, upload).catch(() => undefined);
   for (const profile of profiles) {
     await deps.hub
       ?.call(profile.machineId, { op: "browser.profile.delete", profile: { id: profile.id } }, { timeoutMs: 30_000 })

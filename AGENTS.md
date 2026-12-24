@@ -15,6 +15,14 @@ Run lint, typecheck, the tests you touched and boundaries before calling work do
 fakes: no Docker, no local Postgres, no `.env`, no network. Run one test file at a time (`bun test path/to/x.test.ts`);
 CI runs the whole suite and is the verdict.
 
+A test earns its place by failing on a mistake a person would suffer from. Write none that:
+
+- checks that something you removed is still gone: delete its old tests instead (an absence under a condition, such as
+  a button a member without the right isn't offered, is behaviour: test it);
+- quotes the code: a line of source, a prop, a class or a stylesheet's value (counters `phone-source-reads` and
+  `css-value-pins`, `apps/web/test/text-pin-ratchet.test.ts`);
+- repeats a constant, what the types already prove, or another test.
+
 ## Where the rest is
 
 - The non-negotiables (one required dependency, the edition boundary, `org_id` everywhere, the Model Gateway, env vars,
@@ -34,7 +42,7 @@ check that enforces them:
   `scripts/ui-check.ts` (what a change adds against the rules).
 - `apps/mobile/AGENTS.md`: the phone app and its own kit (`apps/mobile/src/ui`).
 - `apps/desktop/AGENTS.md`: the desktop app's windows and the engines they render on.
-- `tools/catalog/README.md`: the catalog of every kit part in each of its states, and the pictures CI takes of it.
+- `tools/catalog/README.md`: the catalog of every kit part and screen in each of its states.
 
 A web change has a phone twin and the other way round: change both, or say why in the pull request
 (`.github/PULL_REQUEST_TEMPLATE.md`).

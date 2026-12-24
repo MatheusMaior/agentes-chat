@@ -192,3 +192,8 @@ showed only the phone's QR code.
   that says `locale` and only as one of the app's languages (`APP_LOCALES` in `main_window.rs`); the popover keeps it
   for every window (`agentes.desktop.siteLocale`), and each window follows it while no language is picked in the app's
   settings (`systemLocale`: the pick, else the site's, else the system's).
+
+## Addendum 2026-12-22: Accessibility in Prepare
+
+- Prepare asks four things: notifications, Screen Recording, Full Disk Access and Accessibility (for the person's apps, ADR 0258). Accessibility is read without a prompt (`accessibility_access`, `AXIsProcessTrusted`) and, like Full Disk Access, its Allow opens its System Settings pane; it applies without Quit & Reopen. It isn't one of the essentials Overview watches.
+- The pairing card names five things agents get: their own browser (and that the person can connect their own Chrome in Devices), the person's apps, commands and coding tools, folders with the person's OK, and opening at login.

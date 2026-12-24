@@ -1,6 +1,7 @@
 # 0153. Agent browsers on Linux ARM run Chromium; the self-host setup's simple mode and requirements
 
-- Status: Accepted. Amended 2026-12-18 in §7 for Linux setup and repair.
+- Status: Accepted. Amended 2026-12-18 in §7 for Linux setup and repair. §1, §2 and the Chromium install steps superseded
+  by ADR 0133's addendum of 2026-12-22: Google now makes Chrome for Linux on arm64, and agents run it there too.
 - Date: 2026-11-07
 - Amends: 0133 §1 ("One browser: Google Chrome stable, no fallback"), on Linux on ARM only; the self-host setup's
   agents' computer, which needed systemd's BPF_FRAMEWORK on Linux

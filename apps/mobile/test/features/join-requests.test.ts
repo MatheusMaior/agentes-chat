@@ -119,6 +119,7 @@ describe("Membros", () => {
       hoist: false,
       people: 1,
       editable: true,
+      givable: true,
     });
     const roles = [role("r2", "Financeiro", 1), role("r1", "Dev", 0), role("all", "Todos", 2, "everyone")];
     expect(roleLine(pt, { role: "owner", roleIds: ["r2", "r1"] }, roles)).toBe("Dono · Dev · Financeiro");

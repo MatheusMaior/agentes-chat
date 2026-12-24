@@ -2,7 +2,7 @@ import { type ApiClient, ApiError, type PackageCard, type PluginInstall, type Pl
 import { type FakeState, LODI_ID, seedDm, withRightHand } from "../../test/fake-api";
 import { lineOf } from "./open-page";
 
-/** The same installation offer and review data for the web catalog and native pictures. */
+/** An installation offer and its review data. */
 export const bundle: PackageCard = {
   kind: "agent_package",
   state: "pending",

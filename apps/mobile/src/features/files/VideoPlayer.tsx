@@ -1,7 +1,6 @@
 import { BoundedMap } from "@agenteschat/ui/bounded-map";
 import { useEventListener } from "expo";
 import { Image } from "expo-image";
-import { LinearGradient } from "expo-linear-gradient";
 import { useIsFocused } from "expo-router";
 import {
   createVideoPlayer,
@@ -24,7 +23,7 @@ import {
   AccessibilityInfo,
   ActivityIndicator,
   PixelRatio,
-  Pressable,
+  Platform,
   Text as RNText,
   StyleSheet,
   View,
@@ -42,7 +41,7 @@ import { BUBBLE_RADIUS } from "../shared/bubble-part";
 import { useColors } from "../shared/hooks";
 import { onVoiceStarts, stopPlayback } from "../voice/playback";
 import { type FileRef, stillAt, videoClock, videoHeight } from "./logic";
-import { ControlsFade, VideoBar } from "./VideoBar";
+import { VideoBar } from "./VideoBar";
 import {
   BAR_REST_MS,
   canSeek,
@@ -54,6 +53,8 @@ import {
   resumeAt,
   secondClock,
   TIME_EVERY_S,
+  type TileFull,
+  tileAway,
   type VideoMoment,
   type VideoPhase,
   type VideoVariant,
@@ -251,10 +252,7 @@ const GLIDE = { duration: TIME_EVERY_S * 1000, easing: Easing.linear };
 /** After a seek, reports from before it (still on their way) are let pass for this long, unless they are near it. */
 const SEEK_WAIT_MS = 1000;
 const SEEK_NEAR_S = 1;
-/** The shade behind a tile's controls, top to bottom: under the corner button, clear, then under the bar. */
-const TILE_SHADE = ["rgba(0,0,0,0.3)", "rgba(0,0,0,0)", "rgba(0,0,0,0)", "rgba(0,0,0,0.55)"] as const;
-const TILE_SHADE_STOPS = [0, 0.3, 0.5, 1] as const;
-/** A tile's controls and its corner button, in from its edges. */
+/** A tile's corner button, in from its edges. */
 const TILE_INSET = 8;
 /** The corner button's glass plate, across (44 to the finger). */
 const CORNER = 32;
@@ -290,8 +288,8 @@ const moments = new BoundedMap<string, VideoMoment>(24);
  * A video in a message, played in place as the web's tile is. At rest, its first frame in a picture's shape with a
  * play key and its length in a small badge (no name over it, as a picture has none), and in its corner the way to the
  * viewer (`Lightbox`), its cover growing out of the tile there. A tap plays it here: only then is a player mounted
- * (`LiveVideo`), from the link the tile holds while it has life ahead (else from a new one, read first), with our
- * controls over it, resting out of sight while it plays (a tap brings them back, the next one pauses). Its player goes
+ * (`LiveVideo`), from the link the tile holds while it has life ahead (else from a new one, read first), with the
+ * system's own controls (a tap shows them: play, timeline, time, sound, full screen). Its player goes
  * when another video or a voice message starts (`takeSeat`), its row leaves the list, its screen loses focus, the app
  * goes to the back, or its end is left a while: its still comes back, the moment kept. The corner hands that moment to
  * the viewer, which gives its own back as it closes, paused.
@@ -449,7 +447,6 @@ export function VideoPlayer({
             source={link}
             name={name}
             variant="tile"
-            onLongPress={onLongPress}
             startAt={resumeAt(moments.get(stillKey)?.time ?? 0, duration, false)}
             autoPlay
             poster={frame}
@@ -457,27 +454,11 @@ export function VideoPlayer({
             onMoment={keep}
             onRelease={release}
             barWidth={width - TILE_INSET * 2}
-            layout={(surface, controls, shown) => (
+            // Playing, the system's own controls take the tile (its full screen too): only Android's sound key is ours.
+            layout={(surface, controls) => (
               <>
                 {surface}
-                {/* Its bar and its corner come and go together, on a shade that keeps them readable over any video:
-                    dark under the bar, lighter under the corner, clear through the middle. */}
-                <ControlsFade visible={shown} style={StyleSheet.absoluteFill}>
-                  <LinearGradient
-                    pointerEvents="none"
-                    colors={TILE_SHADE}
-                    locations={TILE_SHADE_STOPS}
-                    style={StyleSheet.absoluteFill}
-                  />
-                </ControlsFade>
-                <ControlsFade visible={shown} style={styles.tileBar}>
-                  {controls}
-                </ControlsFade>
-                {corner ? (
-                  <ControlsFade visible={shown} style={styles.corner}>
-                    {corner}
-                  </ControlsFade>
-                ) : null}
+                {controls ? <View style={styles.corner}>{controls}</View> : null}
               </>
             )}
           />
@@ -540,11 +521,12 @@ interface LiveVideoProps {
   restTick?: number | undefined;
   /** A finger holds the timeline (the viewer's pages hold still meanwhile), or let it go. */
   onHold?: ((holding: boolean) => void) | undefined;
-  onLongPress?: (() => void) | undefined;
   /** The viewer's: where its page's tap on the picture lands. */
   tapRef?: MutableRefObject<(() => void) | null> | undefined;
   /** A tile's: its player goes (another video or a voice message started, its end was left, its screen or the app). */
   onRelease?: (() => void) | undefined;
+  /** A tile's: the system's full screen opened or closed. */
+  onFullscreen?: ((full: boolean) => void) | undefined;
   /** The controls' width before they are laid out. */
   barWidth: number;
   /**
@@ -555,11 +537,12 @@ interface LiveVideoProps {
 }
 
 /**
- * A live player with our controls, the web player's (`VideoPlayer` in `@agenteschat/ui`): idle, playing, paused or
- * ended, a tap on the picture as a touch does there (`videoTap`), the controls resting out of sight while it plays and
- * staying while it doesn't (`controlsRest`), the clock and the timeline from the player's reports (`timeUpdate`, every
- * `TIME_EVERY_S`), never the system's controls, full screen or Now Playing entry. Every call to the player is guarded:
- * it may have been released with its place. With a screen reader on, the controls stay and the phase is said.
+ * A live player. The viewer's has our controls, the web player's (`VideoPlayer` in `@agenteschat/ui`): idle, playing,
+ * paused or ended, a tap on the picture as a touch does there (`videoTap`), the controls resting out of sight while it
+ * plays and staying while it doesn't (`controlsRest`), the clock and the timeline from the player's reports
+ * (`timeUpdate`, every `TIME_EVERY_S`). A tile's has the system's own controls and full screen: in a message's small
+ * box ours left no room for sound or full screen. Neither has a Now Playing entry. Every call to the player is
+ * guarded: it may have been released with its place. With a screen reader on, the controls stay and the phase is said.
  */
 function LiveVideo({
   source,
@@ -576,9 +559,9 @@ function LiveVideo({
   onShown,
   restTick = 0,
   onHold,
-  onLongPress,
   tapRef,
   onRelease,
+  onFullscreen,
   barWidth,
   layout,
 }: LiveVideoProps) {
@@ -833,12 +816,8 @@ function LiveVideo({
     if (!now) wake();
   };
   const onPicture = () => {
-    const what = videoTap(variant, phaseNow.current, showingNow.current, reader);
-    if (what === "show") wake();
-    else if (what === "hide") setShowing(false);
-    else if (what === "pause") pause();
-    else if (what === "replay") replay();
-    else play();
+    if (videoTap(showingNow.current, reader) === "show") wake();
+    else setShowing(false);
   };
   // The viewer's page taps through one function that stays: a player that follows on the page takes it over.
   const pictureNow = useRef(onPicture);
@@ -861,12 +840,14 @@ function LiveVideo({
     seekTo.current(jumpTo);
   }, [jumpTo]);
 
-  // A tile left at its end lets its player go: its still and its play key come back.
+  // A tile left at its end lets its player go: its still and its play key come back. Never under the system's full
+  // screen: its player would go from under it, leaving a black screen with dead controls until it is closed.
+  const [full, setFull] = useState(false);
   useEffect(() => {
-    if (!tile || phase !== "ended") return;
+    if (!tile || phase !== "ended" || full) return;
     const timer = setTimeout(() => releaseTo.current?.(), ENDED_REST_MS);
     return () => clearTimeout(timer);
-  }, [tile, phase]);
+  }, [tile, phase, full]);
   // The cover never stays over a video that plays: it goes on the first frame, or a moment after playing starts (a
   // first frame the player never announced). A video that plays with no frame by then is reported.
   useEffect(() => {
@@ -904,19 +885,23 @@ function LiveVideo({
     <>
       <VideoView
         player={player}
-        nativeControls={false}
+        nativeControls={tile}
         contentFit="contain"
-        fullscreenOptions={{ enable: false }}
+        fullscreenOptions={{ enable: tile }}
         allowsPictureInPicture={false}
         surfaceType={SURFACE}
         accessibilityLabel={name}
         style={StyleSheet.absoluteFill}
         onFirstFrameRender={() => setDrawn(true)}
+        onFullscreenEnter={() => {
+          setFull(true);
+          onFullscreen?.(true);
+        }}
+        onFullscreenExit={() => {
+          setFull(false);
+          onFullscreen?.(false);
+        }}
       />
-      {/* A tile's picture takes its own taps; the viewer's page takes them for it (`tapRef`), with its pull. */}
-      {tile ? (
-        <Pressable accessible={false} onPress={onPicture} onLongPress={onLongPress} style={StyleSheet.absoluteFill} />
-      ) : null}
       {drawn ? (
         buffering && phase === "playing" ? (
           <View style={styles.center} pointerEvents="none">
@@ -940,7 +925,24 @@ function LiveVideo({
       )}
     </>
   );
-  const controls = (
+  // iOS's own controls have a sound key; Android's have none, so a tile there gets ours in its corner.
+  const controls = tile ? (
+    Platform.OS === "android" ? (
+      <PressScale
+        to={0.9}
+        haptic={false}
+        onPress={flipSound}
+        accessibilityRole="button"
+        accessibilityLabel={muted ? t("mobile.files.video.unmute") : t("mobile.files.video.mute")}
+        hitSlop={(TOUCH - CORNER) / 2}
+        style={styles.cornerKey}
+      >
+        <Glass liquid interactive={false} intensity={70} style={[styles.cornerPlate, { borderColor: c.line2 }]}>
+          <Icon name={muted ? "mute" : "sound"} size={16} color={c.ink} filled />
+        </Glass>
+      </PressScale>
+    ) : null
+  ) : (
     <VideoBar
       variant={variant}
       width={barWidth}
@@ -964,11 +966,16 @@ function LiveVideo({
 function TileLive({ onRelease, ...props }: LiveVideoProps & { onRelease: () => void }) {
   const focused = useIsFocused();
   const active = useAppActive(INACTIVE_GRACE_MS);
-  const away = !focused || !active;
+  const [full, setFull] = useState<TileFull>("no");
+  useEffect(() => {
+    if (full === "leaving" && active) setFull("no");
+  }, [full, active]);
+  const away = tileAway(full, focused, active);
   useEffect(() => {
     if (away) onRelease();
   }, [away, onRelease]);
-  return <LiveVideo {...props} onRelease={onRelease} />;
+  const [onFullscreen] = useState(() => (now: boolean) => setFull(now ? "in" : "leaving"));
+  return <LiveVideo {...props} onRelease={onRelease} onFullscreen={onFullscreen} />;
 }
 
 /**
@@ -1063,8 +1070,7 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(0,0,0,0.6)",
   },
   lengthText: { color: "#fff", fontSize: 12, fontWeight: "600", fontVariant: ["tabular-nums"] },
-  // A playing tile's bar along its bottom, and its way to the viewer in its top corner (at rest too).
-  tileBar: { position: "absolute", left: TILE_INSET, right: TILE_INSET, bottom: TILE_INSET },
+  // At rest, its way to the viewer; playing on Android, its sound key.
   corner: { position: "absolute", top: TILE_INSET, right: TILE_INSET },
   cornerKey: { width: CORNER, height: CORNER, borderRadius: CORNER / 2 },
   cornerPlate: {

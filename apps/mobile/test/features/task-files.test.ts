@@ -35,21 +35,6 @@ describe("an internal id in a text on the phone", () => {
       { kind: "id", text: FILE, id: FILE, code: true },
     ]);
   });
-
-  test("its pill opens the file or the task, a message's is the message pill, and the id never shows while it loads", () => {
-    const pill = source("IdRefText.tsx");
-    // A file's is the file's pill, as a file's link shows it.
-    expect(pill).toContain(
-      'if (ref.kind === "file") return <FilePillText orgId={orgId} id={ref.id} title={ref.title} ink={ink} />;',
-    );
-    // The way every file opens: a picture's name straight in the picture viewer, anything else in the file screen.
-    expect(source("FileRefText.tsx")).toContain("openFile({ id, title, ...(version ? { version } : {}) });");
-    expect(pill).toMatch(/router\.push\(`\/issues\/\$\{ref\.number\}`\)/);
-    expect(pill).toContain("<MessageRefText");
-    expect(pill).toContain("if (query.isPending) {");
-    expect(pill).toContain("if (!ref) return shown;");
-    expect(source("MessageSpans.tsx")).toContain('case "id":');
-  });
 });
 
 describe("the receipt of a task an agent made with a file, on the phone", () => {

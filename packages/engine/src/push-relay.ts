@@ -40,6 +40,8 @@ export const PUSH_RELAY_LIMITS = {
   dataBytes: 2048,
   /** Title, text and data together, in bytes: FCM and APNs take 4 KB for the whole message, their own fields included. */
   totalBytes: 3584,
+  /** How long a message may be kept for a phone that is away: a day, as one that doesn't say is. */
+  ttlSeconds: 86_400,
   /** Messages per installation per hour. */
   perInstance: { limit: 3000, windowMs: 3600_000 },
   /** Messages to one phone per hour, from every installation together. */
@@ -170,6 +172,13 @@ function relayMessage(input: unknown, index: number): PushMessage {
     throw bad("priority must be default or high");
   }
   if (m.ring !== undefined && typeof m.ring !== "boolean") throw bad("ring must be true or false");
+  const ttl = m.ttlSeconds;
+  if (
+    ttl !== undefined &&
+    !(Number.isInteger(ttl) && Number(ttl) >= 1 && Number(ttl) <= PUSH_RELAY_LIMITS.ttlSeconds)
+  ) {
+    throw bad(`ttlSeconds must be a whole number from 1 to ${PUSH_RELAY_LIMITS.ttlSeconds}`);
+  }
   // Who it is from (ADR 0071, addendum of 2026-12-10): a face is never worth the push, so one that doesn't check out or
   // doesn't fit in what is left of the message is dropped, and the push goes with the app's icon.
   const from = m.from === undefined ? null : pushFromOf(m.from);
@@ -184,6 +193,7 @@ function relayMessage(input: unknown, index: number): PushMessage {
     body,
     data: data as Record<string, unknown>,
     ...(m.priority ? { priority: m.priority as "default" | "high" } : {}),
+    ...(ttl ? { ttlSeconds: Number(ttl) } : {}),
     ...(from && fits ? { from } : {}),
   };
   // A call that rings goes on Android's calls channel (ADR 0298); an iPhone's ring is its category's buttons.

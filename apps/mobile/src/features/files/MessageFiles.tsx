@@ -7,34 +7,30 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActivityIndicator, Text as RNText, StyleSheet, View } from "react-native";
 import Animated from "react-native-reanimated";
-import { Button, CHROME_MAX_SCALE, Icon, MESSAGE_CARD_X, PressScale, Text } from "@/ui";
+import { CHROME_MAX_SCALE, Icon, PressScale, Text } from "@/ui";
 import { router } from "@/ui/navigation";
 import { ChoicesCard } from "../blocks/ChoicesCard";
 import { LiveBlockCard } from "../blocks/LiveBlock";
 import { PollCard } from "../blocks/PollCard";
 import { FileCommentsLink } from "../chat/cards";
 import { type HeldAlbum, useHoldParts } from "../chat/hold/store";
-import { useCardPlace, useCardWell, useKeptWidth, useMessageCardCorners, useMessageCardFrame } from "../chat/look";
+import { useCardPlace, useKeptWidth, useMessageCardCorners } from "../chat/look";
 import { lightboxKey, MediaFrom, openMedia, useMediaFrom } from "../lightbox/open";
 import { useLightboxTile } from "../lightbox/store";
-import { LiveFileCard } from "../live-files/LiveFileCard";
 import { opensLive } from "../live-files/routes";
 import { BUBBLE_RADIUS, bubbleCorners } from "../shared/bubble-part";
 import { useColors, useOrgId } from "../shared/hooks";
-import { AttachmentTile, FileBubble } from "./AttachmentTile";
 import { keepAlbumMessage } from "./album-messages";
 import { FileHold } from "./FileHold";
+import { FileList, FileRow } from "./FileRow";
 import { FileVoice } from "./FileVoice";
+import { fileRowOf } from "./file-row";
 import { isLocalMedia, type LocalFile, localRatio } from "./local-files";
 import {
   albumRoute,
-  extensionOf,
-  extLabel,
   type FileInfo,
   type FileRef,
-  fileFacts,
   fileInfo,
-  isLocalPdf,
   isMediaFile,
   MIN_PHOTO_RATIO,
   mediaViewOf,
@@ -45,7 +41,6 @@ import {
 } from "./logic";
 import { MediaMosaic } from "./MediaMosaic";
 import { openFile, useOpenFile } from "./open";
-import { LocalPdfPage } from "./pdf-preview";
 import { pictureFade, pictureKey, useArtifacts, useRemoteFile, useTilePicture } from "./source";
 import { useStill, VideoFirstFrame, VideoPlayer } from "./VideoPlayer";
 
@@ -86,7 +81,7 @@ export function MessageFiles({
   /** The message they came on: the album's screen shows its words and answers it. */
   message?: Message | undefined;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const bubbled = useCardPlace() === "bubbles";
   const orgId = useOrgId();
   const openOne = useOpenFile();
@@ -109,19 +104,19 @@ export function MessageFiles({
   const tiles: { file: MessageFile; detail: ArtifactDetail | undefined; video: boolean }[] = [];
   // What lives in the conversation isn't a file: the thing itself (ADR 0113).
   const blocks: ArtifactDetail[] = [];
-  // A live file is its own card: a preview of it as it is now, opening its screen (ADR 0196 §9).
-  const liveFiles: ArtifactDetail[] = [];
   const sounds: { file: MessageFile; detail: ArtifactDetail | undefined }[] = [];
-  const others: { file: MessageFile; detail: ArtifactDetail | undefined; failed: boolean }[] = [];
-  live.forEach((file, i) => {
-    const q = queries[i];
+  // Every other file is a row of the message's list, what is gone too, in the message's order.
+  const rows: { file: MessageFile; detail?: ArtifactDetail | undefined; failed?: boolean }[] = [];
+  const asked = new Map(live.map((file, i) => [file, queries[i]]));
+  (album ? [...files, ...all.filter((f) => f.deleted && !files.includes(f))] : files).forEach((file) => {
+    if (file.deleted) {
+      rows.push({ file });
+      return;
+    }
+    const q = asked.get(file);
     const detail = q?.data;
     if (detail?.kind === "block" || detail?.kind === "poll" || detail?.kind === "choices") {
       blocks.push(detail);
-      return;
-    }
-    if (detail && opensLive(detail.kind)) {
-      liveFiles.push(detail);
       return;
     }
     const visual = mediaViewOf({ ...file, detail });
@@ -130,9 +125,8 @@ export function MessageFiles({
       : !q?.isError && previewKindOfName(file.title) === "audio";
     if (visual) tiles.push({ file, detail, video: visual === "video" });
     else if (isAudio) sounds.push({ file, detail });
-    else others.push({ file, detail, failed: Boolean(q?.isError) });
+    else rows.push({ file, detail, failed: Boolean(q?.isError) });
   });
-  const removed = (album ? all : files).filter((f) => f.deleted);
   const blockWidth = Math.min(width || MAX_WIDTH, MAX_WIDTH);
   const folded = album && !whole ? album.media.slice(album.tiles.length) : [];
   const media: FileRef[] = [
@@ -200,7 +194,7 @@ export function MessageFiles({
   const caption = captioned ? align : undefined;
   // The pictures, videos, PDFs and pages here that have comments (ADR 0208), in the message's order: each gets its
   // line.
-  const commented = [...tiles, ...others].flatMap(({ file, detail }) => {
+  const commented = [...tiles, ...rows].flatMap(({ file, detail }) => {
     const kind = mediaKindOfArtifact(detail);
     const talk = detail?.conversation;
     return detail && kind && talk && talk.count > 0 ? [{ file, detail, kind, talk }] : [];
@@ -265,28 +259,29 @@ export function MessageFiles({
             <LiveBlockCard key={b.id} id={b.id} version={b.shownVersion} />
           ),
         )}
-        {liveFiles.map((d) => (
-          <FileHold key={d.id} file={d} detail={d}>
-            {(onHold) => <LiveFileCard detail={d} width={blockWidth} onHold={onHold} />}
-          </FileHold>
-        ))}
-        {others.map(({ file, detail, failed }) => (
-          <View key={file.id} style={[{ width: blockWidth }, align === "end" && styles.end]}>
-            <FileHold file={file} detail={detail} onOpen={() => openFile({ ...file, detail }, media)}>
-              {(onHold) => (
-                <AttachmentTile
-                  file={file}
-                  detail={detail}
-                  failed={failed}
-                  width={blockWidth}
-                  single={files.length === 1}
-                  siblings={media}
-                  onHold={onHold}
-                />
-              )}
-            </FileHold>
-          </View>
-        ))}
+        {rows.length > 0 || hidden > 0 ? (
+          <FileList width={blockWidth}>
+            {rows.map(({ file, detail, failed }) =>
+              file.deleted ? (
+                <FileRow key={file.id} name={t("mobile.chat.fileDeleted")} icon="trash" quiet />
+              ) : (
+                <FileHold key={file.id} file={file} detail={detail} onOpen={() => openFile({ ...file, detail }, media)}>
+                  {(onHold) => (
+                    <FileRow
+                      {...fileRowOf(t, i18n.language || "en", file, detail, failed)}
+                      liveId={detail && opensLive(detail.kind) ? detail.id : undefined}
+                      onPress={() => openFile({ ...file, detail }, media)}
+                      onHold={onHold}
+                    />
+                  )}
+                </FileHold>
+              ),
+            )}
+            {hidden > 0 ? (
+              <FileRow name={t("artifacts.moreFiles", { count: hidden })} icon="list" onPress={openRest} />
+            ) : null}
+          </FileList>
+        ) : null}
         {commented.map(({ file, detail, kind, talk }) => (
           <FileCommentsLink
             key={`talk:${file.id}`}
@@ -301,14 +296,6 @@ export function MessageFiles({
             }
           />
         ))}
-        {removed.map((file) => (
-          <RemovedCard key={file.id} />
-        ))}
-        {hidden > 0 ? (
-          <View style={{ width: blockWidth }}>
-            <Button variant="secondary" wide label={t("artifacts.moreFiles", { count: hidden })} onPress={openRest} />
-          </View>
-        ) : null}
       </View>
     </MediaFrom.Provider>
   );
@@ -316,7 +303,7 @@ export function MessageFiles({
 
 /**
  * An audio file on a message plays in place, in the voice-message player, with its name under it, which opens it. One
- * this phone can't play is its file's card.
+ * this phone can't play is its file's row.
  */
 function InlineAudio({
   file,
@@ -339,18 +326,7 @@ function InlineAudio({
         id={file.id}
         name={title}
         wave={detail?.content.kind === "file" ? detail.content.wave : undefined}
-        fallback={
-          <AttachmentTile
-            file={file}
-            detail={detail}
-            failed={false}
-            picture={false}
-            width={width}
-            single
-            siblings={[]}
-            onHold={onHold}
-          />
-        }
+        fallback={<LoneFile file={file} detail={detail} width={width} onHold={onHold} />}
       />
       <PressScale
         haptic={false}
@@ -365,6 +341,32 @@ function InlineAudio({
         </Text>
       </PressScale>
     </View>
+  );
+}
+
+/** A sound or a video this phone can't play: its file, as any other. */
+function LoneFile({
+  file,
+  detail,
+  width,
+  siblings,
+  onHold,
+}: {
+  file: MessageFile;
+  detail: ArtifactDetail | undefined;
+  width: number;
+  siblings?: readonly FileRef[];
+  onHold: (() => void) | undefined;
+}) {
+  const { t, i18n } = useTranslation();
+  return (
+    <FileList width={width}>
+      <FileRow
+        {...fileRowOf(t, i18n.language || "en", file, detail)}
+        onPress={() => openFile({ ...file, detail }, siblings)}
+        onHold={onHold}
+      />
+    </FileList>
   );
 }
 
@@ -573,12 +575,16 @@ function InlineVideo({
   const c = useColors();
   const link = useRemoteFile(orgId, file.id, undefined, { once: true });
   const [failed, setFailed] = useState(false);
-  // Its own shape from the first frame when the server read its size (its file's details, else its ref).
+  const source = useMemo(() => (link.data ? { uri: link.data.uri, headers: link.data.headers } : null), [link.data]);
+  // Its own shape: the size the server read (its file's details, else its ref), else its still's once read (a WebM, an
+  // older file), never a 16:9 box around a portrait video.
+  const still = useStill(pictureKey(file.id), source);
   const box = videoBox(
     width,
-    pictureRatio(detail?.content.kind === "file" ? detail.content : null) ?? pictureRatio(file),
+    pictureRatio(detail?.content.kind === "file" ? detail.content : null) ??
+      pictureRatio(file) ??
+      pictureRatio(still?.frame),
   );
-  const source = useMemo(() => (link.data ? { uri: link.data.uri, headers: link.data.headers } : null), [link.data]);
   const refetch = link.refetch;
   const renewLink = useCallback(async () => {
     const read = await refetch();
@@ -586,7 +592,7 @@ function InlineVideo({
   }, [refetch]);
   // A link that couldn't be read at all; a new one that failed keeps the one it has (a tap tries again).
   if (failed || (link.isError && !link.data))
-    return <AttachmentTile file={file} detail={detail} width={width} single siblings={siblings} onHold={onHold} />;
+    return <LoneFile file={file} detail={detail} width={width} siblings={siblings} onHold={onHold} />;
   const info = detail ? fileInfo(detail) : null;
   return (
     <View>
@@ -614,7 +620,7 @@ function InlineVideo({
 
 /**
  * My files on a message I just sent, drawn from the phone while they upload (`meta.localFiles`), in the shapes the sent
- * ones take (a photo or video, an album or a file card): the message is in the
+ * ones take (a photo or video, an album, the files' list): the message is in the
  * conversation the moment I send and the field is free. Sending, each dims under a spinner; when they're up, the
  * message goes with them and the server's copy takes its place.
  */
@@ -632,10 +638,12 @@ export function LocalFiles({
   const [width, onWidth] = useKeptWidth(`files:${align}`);
   const blockWidth = Math.min(width || MAX_WIDTH, MAX_WIDTH);
   // Laid out as `MessageFiles` lays out the sent ones, so nothing moves when the server's copy takes the place.
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const album = messageAlbum(files, isLocalMedia);
-  const others = album?.rows ?? files.filter((f) => !isLocalMedia(f));
   const lone = files.find(isLocalMedia);
+  const shown = files.slice(0, filesShown(files.length));
+  const rows = album?.rows ?? shown.filter((f) => !isLocalMedia(f));
+  const hidden = album ? album.moreFiles : files.length - shown.length;
   return (
     <View onLayout={onWidth} style={[styles.wrap, align === "end" && styles.end]}>
       {album ? (
@@ -666,15 +674,17 @@ export function LocalFiles({
           caption={captioned ? align : undefined}
         />
       ) : null}
-      {others.map((f) => (
-        <View key={f.uri} style={[{ width: blockWidth }, align === "end" && styles.end]}>
-          <LocalFileCard file={f} sending={sending} />
-        </View>
-      ))}
-      {album && album.moreFiles > 0 ? (
-        <Text variant="footnote" tone="muted">
-          {t("artifacts.moreFiles", { count: album.moreFiles })}
-        </Text>
+      {rows.length > 0 || hidden > 0 ? (
+        <FileList width={blockWidth}>
+          {rows.map((f) => (
+            <FileRow
+              key={f.uri}
+              {...fileRowOf(t, i18n.language || "en", { title: f.name, name: f.name, size: f.size }, undefined)}
+              sending={sending}
+            />
+          ))}
+          {hidden > 0 ? <FileRow name={t("artifacts.moreFiles", { count: hidden })} icon="list" /> : null}
+        </FileList>
       ) : null}
     </View>
   );
@@ -730,41 +740,6 @@ function LocalMedia({
   );
 }
 
-function LocalFileCard({ file, sending }: { file: LocalFile; sending: boolean }) {
-  const { i18n } = useTranslation();
-  const c = useColors();
-  const frame = useMessageCardFrame();
-  if (frame.bubble) {
-    return (
-      <FileBubble name={file.name} meta={fileFacts(file.name, file.size, i18n.language || "en")} sending={sending} />
-    );
-  }
-  return (
-    <View style={[styles.card, frame.style]} accessible accessibilityLabel={file.name}>
-      {isLocalPdf(file) ? (
-        // A PDF on its way shows its first page already, read from the phone's own file, as it did in the composer.
-        <View style={styles.page}>
-          <FileTile ext={extLabel(extensionOf(file.name))} />
-          <LocalPdfPage uri={file.uri} />
-        </View>
-      ) : (
-        <FileTile ext={extLabel(extensionOf(file.name))} />
-      )}
-      <View style={styles.grow}>
-        <Text variant="cardTitle" numberOfLines={2}>
-          {file.name}
-        </Text>
-        {file.size !== undefined ? (
-          <Text variant="footnote" tone="faint">
-            {formatBytes(i18n.language || "en", file.size)}
-          </Text>
-        ) : null}
-      </View>
-      {sending ? <ActivityIndicator color={c.faint} /> : null}
-    </View>
-  );
-}
-
 /** The type and size line: "Documento · 4 KB". */
 export function useFileLine() {
   const { t, i18n } = useTranslation();
@@ -777,47 +752,6 @@ export function useFileLine() {
     ]
       .map(keepWhole)
       .join(" · ");
-}
-
-/**
- * The file type's tile: the extension in capitals on a folded page (or the file icon without one), on its card's well
- * (the page's color on a message's card, the quiet sunken fill elsewhere).
- */
-export function FileTile({ ext }: { ext: string }) {
-  const c = useColors();
-  const well = useCardWell();
-  return (
-    <View
-      style={[styles.tile, { backgroundColor: well }]}
-      accessible={false}
-      importantForAccessibility="no-hide-descendants"
-    >
-      <View style={[styles.fold, { backgroundColor: c.line2, borderColor: c.bg }]} />
-      {ext ? (
-        <Text variant="caption" tone="muted" style={styles.ext} numberOfLines={1}>
-          {ext}
-        </Text>
-      ) : (
-        <Icon name="file" size={19} color={c.muted} />
-      )}
-    </View>
-  );
-}
-
-function RemovedCard() {
-  const { t } = useTranslation();
-  const c = useColors();
-  const frame = useMessageCardFrame();
-  return (
-    <View style={[styles.card, frame.style]}>
-      <View style={[styles.tile, { backgroundColor: frame.well }]}>
-        <Icon name="file" size={20} color={c.faint} />
-      </View>
-      <Text variant="small" tone="faint" style={styles.grow}>
-        {t("mobile.chat.fileDeleted")}
-      </Text>
-    </View>
-  );
 }
 
 const styles = StyleSheet.create({
@@ -852,29 +786,4 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(0,0,0,0.6)",
   },
   lengthText: { color: "#fff", fontSize: 12, fontWeight: "600", fontVariant: ["tabular-nums"] },
-  card: {
-    maxWidth: MAX_WIDTH,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    paddingHorizontal: MESSAGE_CARD_X,
-    paddingVertical: 10,
-    // As the pictures' beside it.
-    borderRadius: 14,
-  },
-  tile: { width: 40, height: 48, borderRadius: 8, alignItems: "center", justifyContent: "center", overflow: "hidden" },
-  // A PDF's first page in the tile's own box.
-  page: { width: 40, height: 48, borderRadius: 8, overflow: "hidden" },
-  fold: {
-    position: "absolute",
-    top: -1,
-    right: -1,
-    width: 13,
-    height: 13,
-    borderBottomLeftRadius: 3,
-    borderLeftWidth: 1,
-    borderBottomWidth: 1,
-  },
-  ext: { fontSize: 10, fontWeight: "700", letterSpacing: 0.4 },
-  grow: { flex: 1, minWidth: 0 },
 });

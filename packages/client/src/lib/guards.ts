@@ -30,10 +30,18 @@ export function safeRedirect(value: unknown): string | undefined {
 
 /** `value` when it is an http(s) address, the only links the apps open from data agents or people wrote. */
 export function webUrl(value: unknown): string | undefined {
+  return protocolOf(value, ["https:", "http:"]);
+}
+
+/** `value` when it is an https address: a surface's post or profile link (ADR 0322) is https only. */
+export function httpsUrl(value: unknown): string | undefined {
+  return protocolOf(value, ["https:"]);
+}
+
+function protocolOf(value: unknown, allowed: string[]): string | undefined {
   if (typeof value !== "string") return undefined;
   try {
-    const { protocol } = new URL(value);
-    return protocol === "https:" || protocol === "http:" ? value : undefined;
+    return allowed.includes(new URL(value).protocol) ? value : undefined;
   } catch {
     return undefined;
   }

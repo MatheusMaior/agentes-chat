@@ -224,6 +224,10 @@ expo-router puts it.
     link. expo-router follows the URL itself, as a link from outside: it goes back down to a screen already open on
     its way (a tab's root opens under the sheet at once), and a conversation still takes the place of a conversation
     in front under the sheet, as it does with no sheet up.
+    With something not saved on screen, the app's router follows it after all: that one action would take the sheet, and
+    what was written in it, without a question. A notification or a link to another workspace or server asks first too
+    (`leaveWorkspace`): each screen with something not saved once, and the workspace changes only when all of them go.
+    A screen that is sending has nothing to ask: what was tapped opens once it went through (`useHoldWhileBusy`).
 - **Hidden tab roots.** Docked, the system's hidden tab bar still holds the five stacks, but the sections' tabs never
   show. A section's root that comes into focus all the same (a link opened before the app knew, a notification, a
   navigation that went around the app's router) lands on Chats and opens its sheet over it with the root's params,

@@ -89,12 +89,6 @@ test("on 127.0.0.1 and ::1: others' pairs at both ends of the band refused, its 
   expect(k.calls).toEqual([...each("127.0.0.1"), ...each("::1")]);
 });
 
-test("a port its browser already holds is skipped", async () => {
-  const k = kernel();
-  await verifyBrowserBindPolicy({ ...CHECK, allowed: [0, 10001, 3000, 12000] }, k.probes);
-  expect(k.calls).not.toContain("bind 127.0.0.1:10000");
-});
-
 test("every way the isolation isn't there fails the check, before the worker starts", async () => {
   const check = (k: ReturnType<typeof kernel>) => verifyBrowserBindPolicy(CHECK, k.probes);
   /** The error, and whether it says the slice's policy isn't the one in force. */

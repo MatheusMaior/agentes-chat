@@ -89,17 +89,17 @@ describe("a workspace's limits (ADR 0079)", () => {
     expect(one.textContent).not.toContain("paga");
   });
 
-  test("a full workspace: inviting waits; no one pays, so owners chat with us; they pay, so they upgrade; without a billing service, who to ask", async () => {
+  test("a full workspace: inviting waits; no one pays, so owners contact us; they pay, so they upgrade; without a billing service, who to ask", async () => {
     const { billingLinks, router } = await go("settings/members", { members: { used: 2, limit: 2, payer: null } });
     const invite = await inviteDialog();
     expect(invite().textContent).toContain("Este workspace está com 2 de 2 pessoas.");
     expect(invite().textContent).toContain(
-      "O plano deste workspace foi liberado pelo time da agentes.chat. Para trazer mais gente, fale com a gente.",
+      "O plano deste workspace foi liberado pelo time da agentes.chat. Para trazer mais gente, fale conosco.",
     );
     expect(sendButton(invite()).hasAttribute("disabled")).toBe(true);
     expect(within(invite()).queryByRole("button", { name: "Aumentar o plano" })).toBeNull();
     // The chat opens beside the page, and the dialog steps out of its way.
-    await click(within(invite()).getByRole("button", { name: "Fale com a gente" }));
+    await click(within(invite()).getByRole("button", { name: "Fale conosco" }));
     await settle(4);
     expect(screen().queryByRole("dialog", { name: "Convidar para a Acme" })).toBeNull();
     expect((router.state.location.search as Record<string, unknown>).support).toBe("chat");
@@ -119,7 +119,7 @@ describe("a workspace's limits (ADR 0079)", () => {
     const plain = await inviteDialog();
     expect(plain().textContent).toContain("Neste workspace cabe 1 pessoa.");
     expect(plain().textContent).toContain("Peça a quem administra o workspace para abrir espaço.");
-    expect(within(plain()).queryByRole("button", { name: "Fale com a gente" })).toBeNull();
+    expect(within(plain()).queryByRole("button", { name: "Fale conosco" })).toBeNull();
     expect(within(plain()).queryByRole("button", { name: "Aumentar o plano" })).toBeNull();
     cleanup();
 
@@ -176,13 +176,13 @@ describe("a workspace's limits (ADR 0079)", () => {
     // No one pays: a plan the agentes.chat team set up, so the way is to ask us, in the chat.
     const none = await open({ used: 1, limit: 1, payer: null });
     expect(document.body.textContent).toContain(
-      "Neste workspace cabe 1 pessoa.O plano deste workspace foi liberado pelo time da agentes.chat. Para trazer mais gente, fale com a gente.",
+      "Neste workspace cabe 1 pessoa.O plano deste workspace foi liberado pelo time da agentes.chat. Para trazer mais gente, fale conosco.",
     );
     expect(none.approve.hasAttribute("disabled")).toBe(true);
     expect(none.approve.getAttribute("aria-description")).toBe("Para aprovar, peça mais vagas para a gente.");
     expect(none.row.textContent).toContain("Para aprovar, peça mais vagas para a gente.");
     expect(screen().queryByRole("button", { name: "Aumentar o plano" })).toBeNull();
-    await click(within(none.row).getByRole("button", { name: "Fale com a gente" }));
+    await click(within(none.row).getByRole("button", { name: "Fale conosco" }));
     await settle(4);
     expect((none.router.state.location.search as Record<string, unknown>).support).toBe("chat");
     expect(none.state.calls.some((c) => c.method === "orgs.billingLink")).toBe(false);
@@ -201,7 +201,7 @@ describe("a workspace's limits (ADR 0079)", () => {
     const other = await open({ used: 10, limit: 10, payer: { you: false, name: "Bia" } });
     expect(other.approve.getAttribute("aria-description")).toBe("Para aprovar, peça a Bia, que paga este workspace.");
     expect(screen().queryByRole("button", { name: "Aumentar o plano" })).toBeNull();
-    expect(within(other.row).queryByRole("button", { name: "Fale com a gente" })).toBeNull();
+    expect(within(other.row).queryByRole("button", { name: "Fale conosco" })).toBeNull();
     cleanup();
     const unseen = await open({ used: 10, limit: 10, payer: { you: false, name: null } });
     expect(unseen.row.textContent).toContain("Para aprovar, peça a quem paga este workspace.");
@@ -210,7 +210,7 @@ describe("a workspace's limits (ADR 0079)", () => {
     const plain = await open({ used: 1, limit: 1 }, false);
     expect(plain.row.textContent).toContain("Para aprovar, peça a quem administra o workspace para abrir espaço.");
     expect(within(plain.row).queryByRole("button", { name: "Aumentar o plano" })).toBeNull();
-    expect(within(plain.row).queryByRole("button", { name: "Fale com a gente" })).toBeNull();
+    expect(within(plain.row).queryByRole("button", { name: "Fale conosco" })).toBeNull();
     cleanup();
     // Room left: nothing said, Aprovar on.
     const room = await open({ used: 1, limit: 10 });

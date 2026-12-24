@@ -338,6 +338,7 @@ export function useNotNow(h: BrowserHandoff | null, onDone?: () => void) {
         intro={t(`mobile.browser.failed.intro${g}`, { name })}
         placeholder={t("mobile.browser.failed.placeholder")}
         submitLabel={t("mobile.browser.failed.send")}
+        keep={`handoff-failed:${h.id}`}
         allowEmpty
         limit={NOTE_LIMIT}
         onSubmit={async (text) => {
@@ -347,7 +348,9 @@ export function useNotNow(h: BrowserHandoff | null, onDone?: () => void) {
             onDone?.();
           } catch (err) {
             // It ended meanwhile: the card settles on its own (`useBrowserHandoffMutations`), with nothing to tell.
-            if ((err as { code?: string }).code !== HANDOFF_OVER) toast({ title: t("mobile.app.failed"), icon: "x" });
+            if ((err as { code?: string }).code === HANDOFF_OVER) return;
+            toast({ title: t("mobile.app.failed"), icon: "x" });
+            return false;
           }
         }}
       />,

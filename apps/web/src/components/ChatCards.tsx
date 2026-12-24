@@ -417,6 +417,7 @@ function WordsQuestionCard({ question, asker, why }: { question: AgentQuestion; 
       })}
       lead={current.text}
       answer={how}
+      receipt={how?.text}
       body={
         reason || (mine && choices.length > 0) || (mine && field) || errorLine ? (
           <>

@@ -25,7 +25,8 @@ import { announceCodeSessionById } from "./code-session-events";
 import { tellBorrowersOnly } from "./egress-share";
 import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { publishOrgEvent } from "./events";
-import type { MachineCaller, MachineHub } from "./machine-hub";
+import { type MachineCaller, type MachineHub, requireAwakeForPerson } from "./machine-hub";
+import { knownModel } from "./machine-names";
 import {
   borrowsInternet,
   cleanMachineName,
@@ -134,6 +135,9 @@ export interface ComputerDevice {
   cores: number | null;
   /** The system and its version (`macOS 26.1`); null: an older runner, or the workspace's own computer. */
   system: string | null;
+  /** Its model (`Mac mini`) and kind of box, which the apps draw it by; null: unknown, or the workspace's own. */
+  model: string | null;
+  formFactor: "laptop" | "desktop" | "server" | null;
   memoryGb: number | null;
   ownerUserId: string | null;
   belongsToWorkspace: boolean;
@@ -175,6 +179,8 @@ export interface ComputerDevice {
   opensXcode: boolean;
   lastSeenAt: string | null;
   mayUse: boolean;
+  /** Commands are enabled and the viewer has ongoing access. A one-time grant only affects mayUse. */
+  commandsAllowed?: boolean;
   mayManage: boolean;
   phones: PhoneDevice[];
 }
@@ -577,8 +583,7 @@ export async function listDevices(
     const managed = m.kind === "managed";
     const online = machineOnline(m, now);
     const rule = machineRule(m);
-    const mayUse =
-      audienceAllows(rule.audience, rule.ownerUserId, person, rule.belongsToWorkspace) || grantedMachines.has(m.id);
+    const ongoing = audienceAllows(rule.audience, rule.ownerUserId, person, rule.belongsToWorkspace);
     return {
       id: m.id,
       machineKind: m.kind,
@@ -591,6 +596,8 @@ export async function listDevices(
       cpuModel: m.size?.cpuModel ?? null,
       cores: m.size?.cores ?? null,
       system: managed ? null : (m.size?.system ?? null),
+      model: managed ? null : knownModel({ hostname: m.hostname, model: m.size?.model }) || null,
+      formFactor: managed ? null : (m.size?.formFactor ?? null),
       memoryGb: m.size?.memoryGb ?? null,
       ownerUserId: m.pairedByUserId,
       belongsToWorkspace: m.belongsToWorkspace,
@@ -616,7 +623,8 @@ export async function listDevices(
       permissions: online ? parsePermissionNeeds(m.executors?.permissions) : [],
       opensXcode: !managed && m.os === "darwin" && m.protocol >= IPHONE_DEV_MODE_PROTOCOL,
       lastSeenAt: iso(m.lastSeenAt),
-      mayUse,
+      mayUse: ongoing || grantedMachines.has(m.id),
+      commandsAllowed: ongoing && (m.access?.tools.commands ?? m.execAllowed),
       mayManage: !managed && mayManageDevice(membership, viewerUserId, m.pairedByUserId),
       phones: phones
         .filter((p) => p.machineId === m.id)
@@ -864,9 +872,8 @@ export async function updateComputerDevice(
         "machine.outdated",
       );
     }
-    if (!deps.hub || !(await deps.hub.status(machine.id))?.online) {
-      throw new MachineOfflineError(machine.name, machine.kind);
-    }
+    if (!deps.hub) throw new MachineOfflineError(machine.name, machine.kind);
+    await requireAwakeForPerson(deps.hub, machine);
     const { maxTasks, room } = await deps.hub.call(machine.id, {
       op: "limits.set",
       ...(input.maxTasks !== undefined ? { maxTasks: input.maxTasks } : {}),
@@ -913,11 +920,14 @@ export async function updateComputerDevice(
     await deps.hub?.call(machine.id, { op: "egress.proxy", on: borrows }, { timeoutMs: 5_000 }).catch(() => undefined);
   }
   // The workspace's borrowing computers hear at once whether nothing of theirs goes the usual way now, without the
-  // answer waiting for them (one that misses it hears it in its next `welcome`).
+  // answer waiting for them (one that misses it hears it in its next `welcome`). Lending turned on or off, or
+  // this computer picked to carry (`egressShareAt`), is told too: they look up their address again then.
+  const rerouted =
+    set.egressShareAt !== undefined ||
+    (set.egressOnly ?? machine.egressOnly) !== machine.egressOnly ||
+    (set.egressShare ?? machine.egressShare) !== machine.egressShare;
   const told =
-    (set.egressOnly ?? machine.egressOnly) !== machine.egressOnly && deps.hub
-      ? tellBorrowersOnly({ db: deps.db, hub: deps.hub }, orgId).catch(() => undefined)
-      : undefined;
+    rerouted && deps.hub ? tellBorrowersOnly({ db: deps.db, hub: deps.hub }, orgId).catch(() => undefined) : undefined;
   if (input.shareInternet === false)
     await resolveNotifications(deps, orgId, { groupKey: internetSharedGroup(machine.id) });
   // Runs waiting on this computer's internet (`lent_*`) go the usual way now: they go on at once, not when it is back.

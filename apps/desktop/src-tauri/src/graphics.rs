@@ -548,6 +548,18 @@ mod tests {
         assert_eq!(config["identifier"], IDENTIFIER);
     }
 
+    #[test]
+    fn the_popover_keeps_its_timers_running_while_hidden() {
+        let config: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let popover = config["app"]["windows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|window| window["label"] == "popover")
+            .unwrap();
+        assert_eq!(popover["backgroundThrottling"], "disabled");
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn the_details_line_names_no_home_folder_or_host() {

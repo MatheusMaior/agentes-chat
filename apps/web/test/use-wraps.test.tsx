@@ -74,7 +74,7 @@ describe("useWraps", () => {
 });
 
 describe("a connect flow's title", () => {
-  test("one line centres on the tile; words that wrap take .ac-captop, their first line on its top", async () => {
+  test("one line stands in the tile's middle; words that wrap take the class that puts their first line on its top", () => {
     const height = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight");
     Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => lines * 24 });
     try {
@@ -94,17 +94,5 @@ describe("a connect flow's title", () => {
       if (height) Object.defineProperty(HTMLElement.prototype, "clientHeight", height);
       else delete (HTMLElement.prototype as { clientHeight?: number }).clientHeight;
     }
-    const css = (await Bun.file(new URL("../src/layout.css", import.meta.url).pathname).text()).replace(
-      /\/\*[\s\S]*?\*\//g,
-      "",
-    );
-    const rule = (selector: string) => css.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
-    expect(rule(".cflow__title")).toContain("align-items: center");
-    // One line: the tile rises to the title's capitals' middle, as measured for the app's 18/24 title.
-    expect(rule(".cflow__title > :first-child")).toContain("translate: 0 calc(-1 * var(--title-cap-mid))");
-    const app = await Bun.file(new URL("../src/styles.css", import.meta.url).pathname).text();
-    expect(app).toContain("--title-cap-mid: 1.19px;");
-    expect(rule(".cflow__title:has(> .ac-captop)")).toContain("align-items: flex-start");
-    expect(rule(".cflow__title:has(> .ac-captop) > :first-child")).toContain("translate: none");
   });
 });

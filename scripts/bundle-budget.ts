@@ -46,9 +46,16 @@ export const BUDGET = {
    * webhook or an app's message started, and that refusal's reason; 383: an agent with no internet, its line, receipt,
    * inbox item and the computer's way back to its usual connection, ADR 0237; 385: voice calls, their ring, small
    * window, recap and settings card, ADR 0298; 389: 32 more one-click MCP servers with their asks, and the sign-in
-   * through the computer, ADR 0299).
+   * through the computer, ADR 0299). The 52 strings for widget looks and actions (ADR 0324) add 678 bytes to the
+   * largest compressed dictionary, Russian, bringing it to 390 KiB; 391: a model that reads images on an endpoint,
+   * and the tools left for search when an AI caps them, ADR 0146 and 0087, and five strings for allowing a switched-off
+   * capability or browser from the chat in one click and an OS permission allowed on the computer, ADR 0303, and a
+   * browser named for the computer it runs on, the list's "Other browsers" and each browser's count of agents; 392:
+   * the line under a reply that went ahead without asking, its Undo and the way back to cards, ADR 0173 (391.5); 395:
+   * an outside meeting's card with every way it can end, the page its guest films and the refusals to join one, ADR
+   * 0298.
    */
-  locale: 389,
+  locale: 395,
 } as const;
 
 const kib = (bytes: number) => Math.round(bytes / 1024);

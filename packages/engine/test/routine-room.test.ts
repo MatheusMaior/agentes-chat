@@ -321,7 +321,7 @@ test("a manual run of a paused routine is live: its report is delivered", async 
     handOff: true,
     reply: (req) => {
       if (!isRoutine(req)) return { chunks: ["Aviso dado."] };
-      if (seen(req).includes("Handed off")) return { chunks: ["ok"] };
+      if (seen(req).includes("Posted.")) return { chunks: ["ok"] };
       return { chunks: [], toolUses: [{ name: "hand_off", input: { message: "Achei 1 erro novo." } }] };
     },
   });

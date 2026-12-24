@@ -889,7 +889,7 @@ export const helpZhHans: Partial<Record<HelpSlug, HelpDocument>> = {
           {
             code: "docker compose stop agentes\ndocker compose exec -T postgres dropdb -U agentes --force agentes\ndocker compose exec -T postgres createdb -U agentes agentes\ndocker compose exec -T postgres pg_restore -U agentes -d agentes --exit-on-error < agentes.dump\ndocker compose start agentes",
           },
-          "恢复到做这份导出的版本，或者更新的版本。",
+          "恢复到做这份导出的版本，或者更新的版本。如需可恢复到任意时刻的连续备份（`BACKUP_MODE=pitr`，使用 WAL-G），请参阅下面的完整指南。",
         ],
       },
       {
@@ -1126,6 +1126,50 @@ export const helpZhHans: Partial<Record<HelpSlug, HelpDocument>> = {
               "从别的应用迁入智能体，或带走这个工作区：**设置\u00a0›\u00a0导入和导出**。",
             ],
           },
+        ],
+      },
+    ],
+  },
+  "right-hand": {
+    title: "Lodi，你的得力助手",
+    summary: "整个工作区共用的助手。谁和它说话，它就以那个人的权限为那个人做事。",
+    sections: [
+      {
+        id: "what",
+        heading: "Lodi 是什么",
+        blocks: [
+          "每个工作区都有 Lodi 这位得力助手。它和你一起设置智能体，回答关于工作区的问题，并替你完成工作。",
+          "每个人都有自己和 Lodi 的私人聊天。",
+        ],
+      },
+      {
+        id: "access",
+        heading: "它用谁的权限",
+        blocks: [
+          "Lodi 以和它说话的人的权限做事，绝不超出。你打不开的频道、应用或文件，Lodi 也不能替你打开。",
+          "它只记得你自己和它的聊天。别人告诉 Lodi 的事只属于那个人。",
+          "管理员给 Lodi 的应用和数据库，对所有和它说话的人都可用。",
+        ],
+      },
+      {
+        id: "channels",
+        heading: "在频道和通话中",
+        blocks: [
+          "Lodi 不会成为任何频道的成员，你也不需要添加它。在任何频道用 @ 提及它，它就会在那里回答，为提问的人做事。",
+          "你可以像邀请其他智能体一样邀请 Lodi 加入通话。",
+        ],
+      },
+      {
+        id: "ai",
+        heading: "它用哪个 AI 思考",
+        blocks: ["在你的聊天里，如果你连接了自己的 AI 套餐，Lodi 就用它思考；否则使用工作区的 AI。"],
+      },
+      {
+        id: "name",
+        heading: "它的名字",
+        blocks: [
+          "Lodi 的名字和 @ 保持不变，这样每个人在应用里和 WhatsApp 等已关联的聊天中都能用同样的方式找到它。之前已经改过名字的工作区会保留那个名字。",
+          "管理员可以在 Lodi 的页面上选择谁能使用它。",
         ],
       },
     ],

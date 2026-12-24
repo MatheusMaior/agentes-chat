@@ -1,5 +1,7 @@
 import type { PubSub } from "@agenteschat/adapters";
 import { and, type Database, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
+import { type SetupBefore, setupBefore } from "../agent-setup";
+import { type AiStatusDeps, shownAiState } from "../ai-status";
 import { ownsOrManagesAgent } from "../audience";
 import { recordAudit } from "../audit";
 import { caches } from "../cache";
@@ -23,8 +25,15 @@ const { agents, machineAccounts } = schema;
 /** At most this many agents in one call. */
 export const RELEASE_AGENTS_MAX = 200;
 
-/** Where an agent taken off an account thinks then: another account, its computer's own sign-in, or the API. */
-export type AccountReleaseTo = { kind: "account"; accountId: string; name: string } | { kind: "own" } | { kind: "api" };
+/**
+ * Where an agent taken off an account thinks then: another account, its computer's own sign-in, or the API. `none`:
+ * with nothing, that sign-in out or no key there (asked only where the caller has the AI's state, `ai`).
+ */
+export type AccountReleaseTo =
+  | { kind: "account"; accountId: string; name: string }
+  | { kind: "own" }
+  | { kind: "api" }
+  | { kind: "none" };
 
 export interface AccountReleaseResult {
   agentId: string;
@@ -33,6 +42,8 @@ export interface AccountReleaseResult {
   /** `not_allowed`: the caller neither manages the account nor owns or manages the agent. */
   reason?: "not_allowed" | "not_on_account";
   to?: AccountReleaseTo;
+  /** Moved (not a preview): what it thought with before, as a setup that puts it back (`applyAgentSetup`). */
+  before?: SetupBefore;
 }
 
 class PreviewOnly extends Error {}
@@ -42,7 +53,7 @@ class PreviewOnly extends Error {}
  * only the agents they own or manage. `preview`: what would happen, rolled back.
  */
 export async function releaseAccountAgents(
-  deps: { db: Database; pubsub?: PubSub },
+  deps: { db: Database; pubsub?: PubSub; ai?: Omit<AiStatusDeps, "db"> },
   userId: string,
   orgId: string,
   accountId: string,
@@ -105,9 +116,10 @@ export async function releaseAccountAgents(
           : a.brain === "model"
             ? { kind: "api" }
             : { kind: "own" };
-        results.set(a.id, { agentId: a.id, status: "moved", to });
-        if (input.preview) continue;
         const was = byId.get(a.id);
+        const before = was && !input.preview ? setupBefore(was, null) : null;
+        results.set(a.id, { agentId: a.id, status: "moved", to, ...(before ? { before } : {}) });
+        if (input.preview) continue;
         await recordAudit(tx, {
           orgId,
           actor: { type: "person", id: userId },
@@ -124,6 +136,17 @@ export async function releaseAccountAgents(
     });
   } catch (error) {
     if (!(error instanceof PreviewOnly)) throw error;
+  }
+  const { ai } = deps;
+  if (ai) {
+    await Promise.all(
+      [...results.values()].map(async (r) => {
+        const was = byId.get(r.agentId);
+        if (!was || !r.to || r.to.kind === "account") return;
+        const left = { ...was, brain: r.to.kind === "api" ? "model" : was.brain, brainAccountId: null };
+        if ((await shownAiState({ db: deps.db, ...ai }, left)).state === "no_ai") r.to = { kind: "none" };
+      }),
+    );
   }
   if (!input.preview && moved.length > 0) {
     forgetAgents(orgId, moved);

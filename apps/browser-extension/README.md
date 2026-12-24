@@ -10,23 +10,35 @@ Use a workspace running this version of the app and server. The server applies t
 startup. For a development instance, see [Run it for development](../../CONTRIBUTING.md#run-it-for-development).
 The browser needs to reach the app over HTTPS or on this computer via HTTP on `localhost` or `127.0.0.1`.
 
-1. In your desktop browser, open **Settings → Devices → Connect a device → Browser**.
-2. Select **Add to Chrome**. The extension's page in the
+It connects to agentes.chat Cloud and to a server of your own alike.
+
+1. In the app, open **Settings → Devices → Connect a device → Browser extension**. **Settings → agentes.chat apps**
+   and the command menu (search for "extension") lead there too.
+2. Check the agents allowed on this device. Your agents start with access on. Switch off any you don't want here. They
+   act only on your own requests in your direct conversation.
+   - In the desktop app, select **Continue in the browser**. A page of your server opens in your browser. You don't need
+     to be signed in there.
+   - In the browser itself, select **Connect**.
+3. Without the extension, the page offers **Add to Chrome**. The extension's page in the
    [Chrome Web Store](https://chromewebstore.google.com/detail/agenteschat/kbpkamjgahkhjnilkigfbcejngjomeid)
-   opens in a new tab. Add it to the browser there. Chrome, Edge, Brave and the other Chromium browsers install it
-   from the same page. Edge first asks you to allow extensions from other stores. The link stays available during
-   setup, including while you connect with a code. On your phone, use **Copy extension link** to open it on your
-   computer.
-3. Go back to the app and select **I’ve installed it**. Open **agentes.chat** from the extensions menu.
-   Check the workspace and address and choose **Connect**.
-4. In the app, choose the agents allowed on this device and save. Every agent starts with access off.
+   opens in a new tab. Chrome, Edge, Brave and the other Chromium browsers install it from the same page. Edge first
+   asks you to allow extensions from other stores. Go back to the first tab, which goes on by itself.
+4. The extension opens beside the page. Check the workspace and the address, and choose **Connect** there. The browser is
+   ready as it connects.
+
+You can also start from the extension: open it, say where you use agentes.chat (type your server's address if it is your
+own) and it takes you to step 2.
 
 The toolbar shortcut is **Ctrl+Shift+Y** (**Command+Shift+Y** on macOS) when the browser has it available.
 Pin the icon for quicker access. With no side panel available, the extension tries to open a separate window.
 
-If the extension cannot see the open Devices dialog, select **Use a code** in the app. If you see **Generate
-code**, use that instead. Paste the entire entry into the extension. A code lasts five minutes and works
-once. Keep it private. You can also pair this way from a different device if the browser can reach the address.
+To connect a browser on another computer, select **Use a code** in the app and paste the entire entry (your server's
+address and a one-time code) into the extension, under **I have a code**. A code lasts five minutes and works once. Keep
+it private. On your phone, the app makes the code, and **Copy extension link** sends the extension to your computer.
+The code in **Open on another device** is a different one: it signs you in to your account.
+
+After connecting from the desktop app, **Ask in the app** and **Manage access** open that app. Its page in the
+browser also offers the same place there.
 
 ## Ask the agent to open a site
 
@@ -43,7 +55,9 @@ extension and in the browser first.
 1. Open the page, invoke the extension there and select the agent if you allowed several. Check the site
    and choose **Share this tab**.
 2. Select **Ask in the app**. In your direct conversation, describe the task and mention your shared tab.
-3. Stay in the conversation or select **View tab** to watch. The agent can fill out forms and work through
+3. Stay in the conversation or select **View tab** to watch. The agent never brings a tab to the front or
+   focuses a window on its own, and tabs it opens stay in the background, so you keep working in yours. The
+   extension icon shows **...** while an agent acts. The agent can fill out forms and work through
    the steps without asking at each one. The cursor identifies the agent. If an action looks critical, review
    the control and site before allowing it once. Denying it stops the action.
 4. **Stop sharing** releases this tab. **Take over** on the page or **Pause** in the panel stops all
@@ -72,7 +86,7 @@ during installation or an update. Group names and colors follow the browser's ow
   needs access to `personal_browser` through its browser scope or a specific grant. Its site rules still apply.
   A group conversation or another workspace member cannot use the owner's browser.
 - A shared tab allows reading, scrolling, filling fields, clicking, pressing keys, selecting options, focusing,
-  navigating, capturing the visible area and closing the tab. When the agent's own click takes the tab to
+  navigating, capturing the visible area while the tab is in front and closing the tab. When the agent's own click takes the tab to
   another site its settings allow, the tab stays shared. When you go to another site, sharing ends. The usual
   agent approval settings and workspace restrictions still apply.
 - The extension can read and change every site from installation, so the browser shows that access. It acts

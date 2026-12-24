@@ -96,18 +96,47 @@ export function edgesOf(html: string) {
 }
 
 /**
- * Fewer screens that still show every parent and child pair: the tests pass through thousands of near copies of a page.
- * By name, a hash of the screen's shape, so the same screens always pick the same ones.
+ * Few screens that still show every parent and child pair (a greedy set cover): the tests pass through thousands of near
+ * copies of a page. Each pick is the screen with the most pairs none before it had, the first by name of those that tie:
+ * the name is a hash of the screen's shape, so the same screens always pick the same ones. Given back by name.
+ * The files are read off the thread that talks to the browsers, which start and test themselves meanwhile.
  * ponytail: a pair seen once counts as covered, so the same row under a longer title isn't laid out again. Measure every
  * screen if a wrap that needs a particular word count ever slips through.
  */
-export function coverage(names: string[], read: (name: string) => string) {
-  const known = new Set<string>();
-  return [...names].sort().filter((name) => {
-    const before = known.size;
-    for (const edge of edgesOf(read(name))) known.add(edge);
-    return known.size > before;
-  });
+export async function coverage(names: string[], read: (name: string) => string | Promise<string>) {
+  // Pairs by number: a run's screens hold millions of them, and a few thousand are different.
+  const pairs = new Map<string, number>();
+  const left = new Set<number>();
+  // The screens by how many pairs they had left when last counted. That only falls, so counting again from the top finds
+  // the most there is.
+  const byLeft: { name: string; edges: number[] }[][] = [];
+  const put = (name: string, edges: number[]) => {
+    byLeft[edges.length] ??= [];
+    byLeft[edges.length]?.push({ name, edges });
+  };
+  for (const name of names) {
+    const edges = [...edgesOf(await read(name))].map((edge) => {
+      const known = pairs.get(edge) ?? pairs.size;
+      pairs.set(edge, known);
+      left.add(known);
+      return known;
+    });
+    put(name, edges);
+  }
+  const picks: string[] = [];
+  for (let most = byLeft.length - 1; most > 0; most--) {
+    for (const { name, edges } of (byLeft[most] ?? []).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      const now = edges.filter((edge) => left.has(edge));
+      if (now.length < most) {
+        put(name, now);
+        continue;
+      }
+      picks.push(name);
+      for (const edge of now) left.delete(edge);
+    }
+    delete byLeft[most];
+  }
+  return picks.sort();
 }
 
 /** `--shard 2/4`: the second of four slices. None without the flag. */
@@ -121,8 +150,8 @@ export function parseShard(spec?: string): { index: number; count: number } | nu
 }
 
 /**
- * The screens one slice measures: every `count`-th from its own, so each slice gets as many as the others and its share
- * of the heavy ones (the names are hashes, in no order of size). Together the slices are the whole list, once.
+ * The screens one slice measures: every `count`-th from its own, so each slice gets as many as the others and, of a list
+ * in order of weight, its share of the heavy ones. Together the slices are the whole list, once.
  */
 export function sliceOf<T>(items: T[], shard: { index: number; count: number } | null) {
   return shard ? items.filter((_, i) => i % shard.count === shard.index - 1) : items;
@@ -202,9 +231,11 @@ export async function bundleCss(out: string, order: "app" | "reverse" = "app") {
 export function writeFrame(out: string, css: string, reverse: string) {
   for (const file of ["rules.js", "fixture-a.css", "fixture-b.css"]) copyFileSync(join(HERE, file), join(out, file));
   const links = (sheets: string[]) => sheets.map((href) => `<link rel="stylesheet" href="${href}">`).join("");
-  // Layout only: no motion mid-measure, and scrollbars don't take width differently per machine.
+  // Layout only: no motion mid-measure, scrollbars don't take width differently per machine, and nothing is painted (a
+  // clear page is measured the same). A long conversation's rows are all drawn: Chrome skips those off screen, at a
+  // placeholder's height, and laid them out again for each rule that asked where they are.
   const frame = (sheets: string[]) =>
-    `<!doctype html><html lang="pt-BR" data-theme="light" data-pointer><head><meta charset="utf-8">${links(sheets)}<style>*,*::before,*::after{animation:none!important;transition:none!important}</style><script src="rules.js"></script></head><body></body></html>`;
+    `<!doctype html><html lang="pt-BR" data-theme="light" data-pointer><head><meta charset="utf-8">${links(sheets)}<style>*,*::before,*::after{animation:none!important;transition:none!important}html{opacity:0!important}.ac-msg{content-visibility:visible!important}</style><script src="rules.js"></script></head><body></body></html>`;
   writeFileSync(join(out, "frame.html"), frame([css, "fixture-a.css", "fixture-b.css"]));
   writeFileSync(join(out, "frame-rev.html"), frame(["fixture-b.css", "fixture-a.css", reverse]));
   return { url: `file://${join(out, "frame.html")}`, reverse: `file://${join(out, "frame-rev.html")}` };
@@ -224,9 +255,10 @@ const POINTER = {
 
 /**
  * Headless Chrome with a mouse, or with a finger (`touch`): a phone's, whose tabs also turn touch emulation on for its
- * touch events and `navigator.maxTouchPoints`.
+ * touch events and `navigator.maxTouchPoints`. `wholeFrames`: see its switch; only pictures compared pixel by pixel
+ * need it.
  */
-export async function launch(bin: string, profile: string, touch = false) {
+export async function launch(bin: string, profile: string, touch = false, wholeFrames = true) {
   const chrome = Bun.spawn(
     [
       bin,
@@ -241,7 +273,9 @@ export async function launch(bin: string, profile: string, touch = false) {
       // Every frame rastered whole, on one thread, before it is shown (headless Chrome's deterministic switches).
       // Without them the anti-aliased pixels of a rounded corner or an icon's edge came out a level or two apart from
       // a fast take of a page to a take on a slowed CPU.
-      "--run-all-compositor-stages-before-draw",
+      // The first also takes the deadline off the wait of a window for its page's frame (Chromium's
+      // `GetDeadlineToSynchronizeSurfaces`): one that never comes leaves a screenshot unanswered for good.
+      ...(wholeFrames ? ["--run-all-compositor-stages-before-draw"] : []),
       "--disable-partial-raster",
       "--disable-checker-imaging",
       "--disable-threaded-animation",
@@ -299,7 +333,9 @@ export async function launch(bin: string, profile: string, touch = false) {
 type Send = Awaited<ReturnType<typeof launch>>["send"];
 
 export async function openTab(send: Send, url: string) {
-  const { targetId } = await send<{ targetId: string }>("Target.createTarget", { url: "about:blank" });
+  // In a window of its own: Chrome gives a tab behind another its processes' background priority, and macOS then lays
+  // it out about four times slower.
+  const { targetId } = await send<{ targetId: string }>("Target.createTarget", { url: "about:blank", newWindow: true });
   const { sessionId } = await send<{ sessionId: string }>("Target.attachToTarget", { targetId, flatten: true });
   // Each tab as the window's own: a page in a tab behind another matches no :focus, so `focusring` saw no ring.
   await send("Emulation.setFocusEmulationEnabled", { enabled: true }, sessionId);
@@ -313,16 +349,24 @@ export async function openTab(send: Send, url: string) {
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? "evaluate failed");
     return r.result.value;
   };
-  for (let i = 0; i < 200 && !(await run<boolean>("document.readyState === 'complete' && !!window.geometry")); i++) {
-    await Bun.sleep(50);
-  }
+  const ready = async () => {
+    for (let i = 0; i < 200 && !(await run<boolean>("document.readyState === 'complete' && !!window.geometry")); i++)
+      await Bun.sleep(50);
+  };
+  await ready();
   const resize = async (width: number, height = HEIGHT) => {
     await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false }, sessionId);
     // Below the desktop width a screen is on a phone, whose touch sizes the kit grows controls to. Turned off in this
     // live page, it leaves Chrome's own pointer, not `launch`'s mouse: on Linux's headless one, none and no hover.
     await send("Emulation.setTouchEmulationEnabled", { enabled: width < 640, maxTouchPoints: 1 }, sessionId);
   };
-  return { run, resize, send: (method: string, params: object = {}) => send(method, params, sessionId) };
+  /** The page anew, with `launch`'s own pointer, which `resize` took from it. */
+  const reload = async () => {
+    await run("delete window.geometry");
+    await send("Page.reload", {}, sessionId);
+    await ready();
+  };
+  return { run, resize, reload, send: (method: string, params: object = {}) => send(method, params, sessionId) };
 }
 
 /** What `rules.js` reports, each with a `bad-` offender and a `good-` twin in `fixture.html`. */
@@ -376,6 +420,7 @@ export const SELF_TESTED = [
   "toolheight",
   "factwrap",
   "undoinline",
+  "hintalone",
   "barend",
   "countfill",
   "iconmark",
@@ -398,6 +443,8 @@ export const SELF_TESTED = [
   "platein",
   "closebtn",
   "headplate",
+  "headmeet",
+  "sidehead",
   "headglyph",
   "cardbleed",
   "dialogshell",
@@ -415,15 +462,17 @@ export const SELF_TESTED = [
   "band",
   "optheight",
   "tilefill",
+  "tilerow",
+  "scrollthumb",
 ];
 
-/** Rules about a desktop layout only (panes floating beside the conversation, a toolbar's one row): a phone has none. */
-export const DESKTOP_ONLY = ["floating", "toolorder", "ghostedge"];
+/** Rules about a desktop layout only (panes beside the conversation, a toolbar's one row): a phone has none. */
+export const DESKTOP_ONLY = ["floating", "toolorder", "ghostedge", "headmeet"];
 /**
- * Rules about a phone's layout only (a lone main button as wide as its card, a notice's action under its words): a
- * desktop keeps its own width and puts the action beside one line of words.
+ * Rules about a phone's layout only (a lone main button as wide as its card, a notice's action under its words, details
+ * over the whole screen): a desktop keeps its own width, puts the action beside one line of words and docks the details.
  */
-export const PHONE_ONLY = ["loneprimary", "noticeact"];
+export const PHONE_ONLY = ["loneprimary", "noticeact", "sidehead"];
 
 type Tab = Awaited<ReturnType<typeof openTab>>;
 
@@ -433,7 +482,7 @@ async function findingsAt(tab: Tab, width: number) {
   const found = await tab.run<Finding[]>("geometry.detect()");
   if (!found.some((f) => f.rule === "sliver")) return found;
   await tab.resize(width, HEIGHT + TALLER);
-  return lasting(found, await tab.run<Finding[]>("geometry.detect()"), width);
+  return lasting(found, await tab.run<Finding[]>('geometry.detect(["sliver"])'), width);
 }
 
 /**
@@ -464,7 +513,8 @@ async function orderFindings(tab: Tab, reverse: Tab): Promise<Finding[]> {
 
 /**
  * Every rule fires on each of its fixture's offenders (`bad-<rule>`, `bad-<rule>--<case>`) and stays quiet on each
- * sound twin (`good-…`), and what opens from another layer is the topmost thing at its center (`geometry.layers`).
+ * sound twin (`good-…`), what opens from another layer is the topmost thing at its center (`geometry.layers`), and a
+ * focus ring too long for `focusring` stops the check.
  */
 async function selfTest(tab: Tab, reverse: Tab) {
   const fixture = readFileSync(join(HERE, "fixture.html"), "utf8");
@@ -496,6 +546,43 @@ async function selfTest(tab: Tab, reverse: Tab) {
       for (const layer of await t.run<string[]>("geometry.layers()"))
         wrong.push(`layers@${width} (${order} order): ${layer} opens under what opened it`);
   }
+  // A ring longer than the rule looks for room for stops the check, rather than be cut unseen on a control farther off.
+  const long = '<style>.fx-long:focus { outline: 40px solid }</style><button class="fx-long">Abrir</button>';
+  await tab.run(`geometry.load(${JSON.stringify(long)})`);
+  const stopped = await tab.run('geometry.detect(["focusring"])').then(
+    () => "",
+    (e: Error) => e.message,
+  );
+  if (!stopped.includes("RING_ROOM")) wrong.push("focusring let a ring longer than RING_ROOM through");
+  const far = '<div class="channel__messages"><div class="ac-msg" style="margin-top: 9000px"><p>Oi</p></div></div>';
+  await tab.run(`geometry.load(${JSON.stringify(far)})`);
+  if (!(await tab.run<boolean>('document.querySelector("p").checkVisibility({ contentVisibilityAuto: true })')))
+    wrong.push("a message far off the screen was not laid out");
+  // A conversation's thumb and those inside it are clear until the pointer or the focus is in it, and no message in it is
+  // given their color: one they inherit restyles every message on each Tab.
+  await tab.resize(WIDTHS[0] as number);
+  await tab.reload();
+  await tab.run(`geometry.load('<div class="channel__messages"><p>Oi</p><pre>oi</pre></div>')`);
+  const pointAt = (x: number, y: number) => tab.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+  const thumbs = async (when: string, clear: boolean) => {
+    const [message, ...colors] = await tab.run<string[]>(
+      `[getComputedStyle(document.querySelector("p")).getPropertyValue("--scroll-thumb"), ...["div", "pre"].map((el) => getComputedStyle(document.body.querySelector(el), "::-webkit-scrollbar-thumb").backgroundColor)]`,
+    );
+    if (message || colors.some((color) => (color === "rgba(0, 0, 0, 0)") !== clear))
+      wrong.push(`thumbs of a conversation and a box in it ${when}: ${colors.join(" and ")}, a message's "${message}"`);
+  };
+  await pointAt(-1, -1);
+  await thumbs("at rest", true);
+  await pointAt(20, 10);
+  await thumbs("under the pointer", false);
+  await pointAt(-1, -1);
+  await tab.run('document.querySelector("pre").tabIndex = 0');
+  await tab.run('document.querySelector("pre").focus()');
+  await thumbs("with the focus in it", false);
+  // The pointer stays where it is left: over the window, the screens after this one would be drawn hovered in this tab
+  // and not in its twin.
+  if (await tab.run<boolean>('document.documentElement.matches(":hover")'))
+    wrong.push("the pointer was left over the window");
   if (wrong.length) throw new Error(`Self-test: ${wrong.join(", ")}`);
 }
 
@@ -559,6 +646,10 @@ async function main() {
   if (shard && (flag("--update") || flag("--prune")))
     throw new Error("--update and --prune need every screen: run them without --shard");
 
+  const captured = readdirSync(dir).filter((f) => f.endsWith(".html"));
+  if (captured.length < MIN_STATES) throw new Error(`Only ${captured.length} screens captured: the capture broke`);
+  const picking = coverage(captured, (name) => Bun.file(join(dir, name)).text());
+
   const out = mkdtempSync(join(tmpdir(), "geometry-"));
   const browsers = await Promise.all(
     Array.from({ length: BROWSERS }, (_, i) => launch(findChrome(), join(out, `profile-${i}`))),
@@ -569,24 +660,43 @@ async function main() {
     const pairs = await Promise.all(
       browsers.map(async (b) => [await openTab(b.send, frames.url), await openTab(b.send, frames.reverse)] as const),
     );
-    await selfTest(...(pairs[0] as (typeof pairs)[number]));
+    // The first browser's work begins with it, while the others already lay screens out.
+    const tested = selfTest(...(pairs[0] as (typeof pairs)[number]));
+    // It may fail while the screens are still being picked: waited for below, it fails the run there.
+    tested.catch(() => {});
 
-    const captured = readdirSync(dir).filter((f) => f.endsWith(".html"));
-    if (captured.length < MIN_STATES) throw new Error(`Only ${captured.length} screens captured: the capture broke`);
     const read = (name: string) => readFileSync(join(dir, name), "utf8");
-    const queue = sliceOf(coverage(captured, read), shard);
+    const sizesOf = (html: string) => ["", ...(html.includes("ac-msg") ? textSizes : [])];
+    // The heaviest first, by its size and how often it is laid out: a slow screen left for last kept one browser going a
+    // minute after the others.
+    const weights = (await picking).map((name) => {
+      const html = read(name);
+      return { name, weight: html.length * sizesOf(html).length };
+    });
+    const queue = sliceOf(
+      weights.sort((a, b) => b.weight - a.weight).map(({ name }) => name),
+      shard,
+    );
     const measured = queue.length;
     const hits: Hit[] = [];
     await Promise.all(
-      pairs.map(async ([tab, reverse]) => {
-        for (let name = queue.pop(); name; name = queue.pop()) {
+      pairs.map(async ([tab, reverse], i) => {
+        if (i === 0) await tested;
+        for (let name = queue.shift(); name; name = queue.shift()) {
           const raw = read(name);
           const cut = raw.indexOf("-->");
           const { screen } = JSON.parse(raw.slice(4, cut)) as { screen: string };
           const load = `geometry.load(${JSON.stringify(raw.slice(cut + 4))})`;
-          await Promise.all([tab.run(load), reverse.run(load)]);
+          // At its first width and text size from the start: loaded as the last screen left the tab, it was laid out twice.
+          await Promise.all(
+            [tab, reverse].map(async (t) => {
+              await t.run("document.body.innerHTML = ''; delete document.documentElement.dataset.textSize");
+              await t.resize(WIDTHS[0] as number);
+              await t.run(load);
+            }),
+          );
           for (const width of WIDTHS) {
-            for (const size of ["", ...(raw.includes("ac-msg") ? textSizes : [])]) {
+            for (const size of sizesOf(raw)) {
               await tab.run(
                 size
                   ? `document.documentElement.dataset.textSize = ${JSON.stringify(size)}`
@@ -639,4 +749,8 @@ async function main() {
   }
 }
 
-if (import.meta.main) await main();
+if (import.meta.main) {
+  await main();
+  // On macOS a closed Chrome sometimes keeps the process waiting for minutes with nothing left to do.
+  process.exit();
+}

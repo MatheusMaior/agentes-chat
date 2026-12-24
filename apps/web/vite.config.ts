@@ -6,6 +6,7 @@ import babel from "@rolldown/plugin-babel";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
 import { defineConfig, normalizePath } from "vite";
+import { compileCache } from "./vite-compile-cache.ts";
 import { preloadLocale } from "./vite-locale-preload.ts";
 import { workspaceChunks } from "./vite-workspace-chunks.ts";
 
@@ -28,19 +29,23 @@ const segmenterRuntime = () => join(segmenterPackage, "wasm");
 /** Versioned: everything under /assets is cached for good. */
 const SEGMENTER_DIR = `assets/segmenter-${JSON.parse(readFileSync(join(segmenterPackage, "package.json"), "utf8")).version}`;
 
+// React Compiler: components and hooks are memoized at build time (what doesn't follow the rules of
+// React is left as written; `"use no memo"` opts a file out).
+const compiler = babel({ presets: [reactCompilerPreset()] });
+/** A folder of compiled files from an earlier build. CI's checks alone set it, never a build that ships. */
+const compiled = process.env.REACT_COMPILER_CACHE;
+
 // In development the web app runs on Vite (port 5173) and proxies /api,
 // including the WebSocket at /api/ws, to the server (port 3000). In
 // production the server serves the built files itself (WEB_DIR), so one
 // process serves the API, the WebSocket and the app.
-// React Compiler: components and hooks are memoized at build time (what doesn't follow the rules of
-// React is left as written; `"use no memo"` opts a file out).
 export default defineConfig({
   // The locale loader reads each JSON dictionary through its default export. Skip an extra export per section.
   json: { namedExports: false },
   plugins: [
     tanstackRouter({ target: "react", autoCodeSplitting: true }),
     react(),
-    babel({ presets: [reactCompilerPreset()] }),
+    compiled ? compileCache(compiler, compiled) : compiler,
     preloadLocale(),
     {
       name: "agentes-segmenter",

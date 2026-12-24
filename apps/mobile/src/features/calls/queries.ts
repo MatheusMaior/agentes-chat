@@ -15,6 +15,7 @@ export const callKeys = {
   call: (orgId: string, callId: string) => ["calls", orgId, "call", callId] as const,
   transcript: (orgId: string, callId: string) => ["calls", orgId, "transcript", callId] as const,
   voices: (orgId: string) => ["calls", orgId, "voices"] as const,
+  meetingWays: (orgId: string) => ["calls", orgId, "meeting-ways"] as const,
 };
 
 export function useCalls() {

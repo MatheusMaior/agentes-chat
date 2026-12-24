@@ -1,7 +1,7 @@
 //! A recording as mono f32 samples at its own rate (sherpa-onnx resamples), from what the apps and chat surfaces send:
 //! WebM/Opus (browsers), MP4/AAC (the phone, Safari), Ogg/Opus (WhatsApp, Telegram), WAV and MP3.
 
-use crate::webm;
+use crate::{mp4, webm};
 use std::io::Cursor;
 use symphonia::core::audio::SampleBuffer;
 use symphonia::core::codecs::{DecoderOptions, CODEC_TYPE_NULL, CODEC_TYPE_OPUS};
@@ -32,7 +32,9 @@ pub fn decode(data: &[u8], max_seconds: u32) -> Option<Samples> {
     if let Some(frames) = webm::opus_frames(data) {
         return opus(frames.into_iter(), max_seconds);
     }
-    let source = MediaSourceStream::new(Box::new(Cursor::new(data.to_vec())), Default::default());
+    let mut data = data.to_vec();
+    mp4::add_missing_sl_config(&mut data);
+    let source = MediaSourceStream::new(Box::new(Cursor::new(data)), Default::default());
     let probed = symphonia::default::get_probe()
         .format(
             &Hint::new(),
@@ -195,6 +197,19 @@ mod tests {
         let read = decode(&data, 305).expect("decoded");
         assert_eq!(read.rate, 48_000);
         assert!((read.seconds() - 1.0).abs() < 0.05);
+        assert!(read.samples.iter().any(|s| s.abs() > 0.1));
+    }
+
+    #[test]
+    fn reads_chromes_aac_mp4_without_an_sl_config() {
+        // A second of a 440 Hz tone, AAC-LC 48 kHz mono in fragmented MP4 from ffmpeg, its esds replaced by the one
+        // Chrome's MediaRecorder writes (no SLConfigDescriptor) and the boxes around it resized.
+        let data = include_bytes!("../testdata/chrome-aac.mp4");
+        let chrome = b"\0\0\0\x2desds\0\0\0\0\x03\x80\x80\x80\x1c\0\0\0\x04\x80\x80\x80\x14\x40\x15\0\0\0\0\0\0\0\0\0\0\0\x05\x80\x80\x80\x02\x11\x88";
+        assert!(data.windows(chrome.len()).any(|w| w == chrome));
+        let read = decode(data, 305).expect("decoded");
+        assert_eq!(read.rate, 48_000);
+        assert!((read.seconds() - 1.0).abs() < 0.1);
         assert!(read.samples.iter().any(|s| s.abs() > 0.1));
     }
 

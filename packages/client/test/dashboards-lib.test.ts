@@ -32,7 +32,10 @@ import {
   widgetFailureCause,
   widgetFailureKey,
   widgetFailureText,
+  widgetLastRunText,
   widgetNeedsAi,
+  widgetSettings,
+  widgetSettingsPatch,
   widgetSizeHint,
   widgetStepWords,
   widgetStoppedForAi,
@@ -95,6 +98,35 @@ const widget = (id: string, position: number, w: 2 | 4 | 8 = 2): Widget => ({
   lastCostUsd: null,
   createdAt: "2026-11-03T10:00:00.000Z",
   updatedAt: "2026-11-03T10:00:00.000Z",
+});
+
+describe("widget settings", () => {
+  const look = { ground: "sea", voice: "sans", texture: "plain" } as const;
+  const original = widgetSettings({ ...widget("Today", 7, 4), look });
+
+  test("a layout can change independently of size, colour and schedule", () => {
+    const score = { ...look, layout: "score" } as const;
+    expect(widgetSettingsPatch(original, { ...original, look: score })).toEqual({ look: score });
+    expect(widgetSettingsPatch(original, { ...original, look: { ...look, layout: "agent" } })).toEqual({});
+  });
+
+  test("an unchanged or restored look and title stay in the agent's hands", () => {
+    expect(widgetSettingsPatch(original, { ...original, title: " Today ", look: { ...look } })).toEqual({});
+    expect(widgetSettingsPatch(original, { ...original, schedule: "day" })).toEqual({ schedule: "day" });
+    const standard = widgetSettings(widget("Today", 2));
+    expect(standard.look).toBeNull();
+    expect(widgetSettingsPatch(standard, { ...standard, size: "8x4" })).toEqual({ size: "8x4" });
+  });
+
+  test("one edit can rename, resize, reschedule and explicitly go back to Standard", () => {
+    expect(original.size).toBe("4x2");
+    expect(widgetSettingsPatch(original, { title: " Week  ", size: "2x3", schedule: "manual", look: null })).toEqual({
+      title: "Week",
+      size: "2x3",
+      schedule: "manual",
+      look: null,
+    });
+  });
 });
 
 describe("dashboard groups", () => {
@@ -295,6 +327,17 @@ describe("board layout", () => {
 });
 
 describe("words", () => {
+  test("a slot that didn't redo the widget, in the routines' own words; an unknown code by its status", () => {
+    const en = i18next.createInstance();
+    void en.init({ lng: "en", fallbackLng: "en", resources, initAsync: false });
+    const at = "2026-12-01T10:00:00Z";
+    expect(widgetLastRunText(en.t, { status: "queued", code: null, at })).toBe("Queued");
+    expect(widgetLastRunText(en.t, { status: "skipped", code: "previous_running", at })).toBe(
+      "Skipped: the previous one was still running",
+    );
+    expect(widgetLastRunText(en.t, { status: "skipped", code: "some_new_code", at })).toBe("Didn't run");
+  });
+
   test("a failure code with its own words, or the general one", () => {
     expect(widgetFailureKey("no_update")).toBe("widgets.failure.no_update");
     expect(widgetFailureKey("budget_exceeded")).toBe("widgets.failure.budget_exceeded");

@@ -6,6 +6,7 @@ import {
   decideApproval,
   postPersonMessage,
   runAuthority,
+  type ToolSource,
   taskManager,
 } from "../../src";
 import { ALL_GITHUB_SCOPES, fakeGithub } from "../tool-fixtures";
@@ -46,7 +47,8 @@ scenario("S17", "an unkept promise gets one nudge; a turn that set up its waker 
   await w.settle();
   await w.advance(31);
   expect(await nudges(w, "promise")).toBe(1);
-  expect(w.judgedAs("follow_through")).toHaveLength(2);
+  // The turn beside its follow-up is read too, only for a result no call produced: no second nudge.
+  expect(w.judgedAs("follow_through")).toHaveLength(3);
   expect((await w.posts("otto")).at(-1)?.body).toContain("pronto");
   await assertInvariants(w);
 });
@@ -70,7 +72,7 @@ scenario("S18", "a blocker described, then asked when told: a question card the 
   await assertInvariants(w);
 });
 
-scenario("S31", "a run in circles ends as stuck with Continuar, and nothing continues it", async () => {
+scenario("S31", "a run in circles ends as stuck with a plain line, and nothing continues it", async () => {
   const w = await world({
     agents: ["otto"],
     judge: { stuck: 0.9, followThrough: () => "continue" },
@@ -81,7 +83,7 @@ scenario("S31", "a run in circles ends as stuck with Continuar, and nothing cont
   await w.settle();
   const [run] = await w.runs("otto");
   expect(run?.status).toBe("done");
-  expect((await w.posts("otto")).map((m) => m.meta.stepLimit)).toEqual([{ stuck: true }]);
+  expect((await w.posts("otto")).map((m) => [m.meta.bodyCode, m.meta.stepLimit])).toEqual([["stuck", undefined]]);
   expect(await nudges(w, "promise")).toBe(0);
   await assertInvariants(w);
 });
@@ -420,3 +422,150 @@ scenario("S70", "work in steps keeps going past two continues while each turn wo
   expect((await w.posts("otto")).at(-1)?.body).toBe("Criei as três issues: login, export e busca.");
   await assertInvariants(w);
 });
+
+// A run never ends on a blocker in prose: a next step of its own goes on, a step only a person can give becomes its
+// request, and its own return doesn't end work the person asked for that needs nothing from the wait.
+
+scenario("S71", "a give-up with no retry left becomes its ask: a question card, never a blocker in prose", async () => {
+  const w = await world({
+    agents: ["otto"],
+    judge: { followThrough: () => "untried" },
+    script: {
+      otto: [
+        { text: "Não consigo ler a pasta Contratos: o servidor de arquivos não me dá acesso a ela." },
+        { text: "Tentei de novo e continuo sem acesso à pasta Contratos." },
+        { text: "Pode liberar a pasta Contratos do servidor de arquivos para mim?" },
+      ],
+    },
+  });
+  await w.say("@otto lê a pasta Contratos e me faz um resumo");
+  await w.settle();
+  expect(await nudges(w, "untried")).toBe(1);
+  expect(await nudges(w, "ask")).toBe(1);
+  const [run] = await w.runs("otto");
+  expect(run?.status).toBe("waiting_input");
+  const [question] = await openQuestions(w);
+  expect(question?.text).toBe("Pode liberar a pasta Contratos do servidor de arquivos para mim?");
+  await assertInvariants(w);
+});
+
+scenario("S72", "a reply that names its own next step goes on and takes it", async () => {
+  const w = await world({
+    agents: ["otto"],
+    judge: { followThrough: (s) => (/próximo passo/.test(String(s.reply)) ? "continue" : "done") },
+    script: {
+      otto: [
+        { text: "Achei a causa: o export trava com 10 mil linhas. O próximo passo é abrir a issue com os detalhes." },
+        { calls: [{ name: "create_issue", input: { title: "Export trava com 10 mil linhas" } }] },
+        { text: "Abri a issue do export com os detalhes." },
+      ],
+    },
+  });
+  await w.grant("otto", ["issues:write"]);
+  await w.say("@otto descobre por que o export trava e registra");
+  await w.settle();
+  expect(await nudges(w, "promise")).toBe(1);
+  expect((await w.calls("otto")).map((c) => c.name)).toEqual(["create_issue"]);
+  expect((await w.posts("otto")).at(-1)?.body).toBe("Abri a issue do export com os detalhes.");
+  expect((await w.runs("otto")).map((r) => r.status)).toEqual(["done"]);
+  await assertInvariants(w);
+});
+
+/** The secure request for a key, recorded only (the real one pauses the run on its card). */
+const secretCards: Record<string, unknown>[] = [];
+const secretRequest: ToolSource = {
+  name: "secret-request",
+  tools: async () => [
+    {
+      name: "request_secret",
+      description: "Ask the person for a secret in a private card.",
+      scope: "",
+      inputSchema: {
+        type: "object",
+        properties: { name: { type: "string" }, purpose: { type: "string" } },
+        required: ["name", "purpose"],
+        additionalProperties: false,
+      },
+      execute: async (input) => {
+        secretCards.push(input);
+        return { content: "A secure card was sent; the key arrived." };
+      },
+    },
+  ],
+};
+
+scenario("S73", "a reply that needs the person's token becomes its secure card, never a chat ask", async () => {
+  secretCards.length = 0;
+  const w = await world({
+    agents: ["otto"],
+    setup: { toolSources: [secretRequest] },
+    judge: { followThrough: (s) => (/me manda/i.test(String(s.reply)) ? "secret" : "done") },
+    script: {
+      otto: [
+        { text: "Para publicar o relatório preciso do seu token da API de vendas. Me manda aqui?" },
+        { calls: [{ name: "request_secret", input: { name: "SALES_API_TOKEN", purpose: "Publicar o relatório" } }] },
+        { text: "Publiquei o relatório de vendas com o token que você enviou pelo cartão seguro." },
+      ],
+    },
+  });
+  await w.say("@otto publica o relatório de vendas de hoje");
+  await w.settle();
+  expect(await nudges(w, "secret")).toBe(1);
+  expect(secretCards).toEqual([{ name: "SALES_API_TOKEN", purpose: "Publicar o relatório" }]);
+  // The chat ask never went out, nor a question card.
+  expect((await w.posts("otto")).map((p) => p.body)).toEqual([
+    "Publiquei o relatório de vendas com o token que você enviou pelo cartão seguro.",
+  ]);
+  expect(await openQuestions(w)).toHaveLength(0);
+  await assertInvariants(w);
+});
+
+scenario(
+  "S74",
+  "told not to stop, a return that waits on something real leaves the rest of the work going on meanwhile",
+  async () => {
+    const w = await world({
+      agents: ["otto"],
+      judge: {
+        followThrough: () => "done",
+        meanwhile: (s) => (String(s.reply).includes("Leste") ? 0 : 0.9),
+      },
+      script: {
+        otto: [
+          {
+            calls: [
+              { name: "create_issue", input: { title: "Relatório Norte" } },
+              {
+                name: "follow_up",
+                input: { minutes: 15, note: "Montar o relatório Sul quando a exportação terminar.", about: "o Sul" },
+              },
+            ],
+          },
+          { text: "Fiz o relatório Norte. A exportação do Sul ainda está rodando no BI; volto quando terminar." },
+          { calls: [{ name: "create_issue", input: { title: "Relatório Leste" } }] },
+          { text: "Fiz também o relatório Leste. O Sul sai quando a exportação terminar." },
+          { calls: [{ name: "create_issue", input: { title: "Relatório Sul" } }] },
+          { text: "Fiz o relatório Sul: os três estão prontos." },
+        ],
+      },
+    });
+    await w.grant("otto", ["issues:write"]);
+    await w.say("@otto faz os relatórios Norte, Sul e Leste e não para até terminar");
+    await w.settle();
+    expect(await nudges(w, "meanwhile")).toBe(1);
+    expect((await w.calls("otto")).map((c) => c.name)).toEqual(["create_issue", "follow_up", "create_issue"]);
+    // Its reply waited for the rest of the work: one message for the run, with what the rest added, never one per turn.
+    expect((await w.posts("otto")).map((p) => p.body)).toEqual([
+      "Fiz o relatório Norte. A exportação do Sul ainda está rodando no BI; volto quando terminar.\n\nFiz também o relatório Leste. O Sul sai quando a exportação terminar.",
+    ]);
+    // The return still waits on the export: the person sees it, and it brings the agent back.
+    const [line] = (await w.db.select().from(schema.messages)).filter(
+      (m) => (m.meta.notice as { kind?: string } | undefined)?.kind === "follow_up",
+    );
+    expect(line?.meta.notice).toMatchObject({ refs: { state: "pending" } });
+    await w.advance(16);
+    expect(await w.runs("otto")).toHaveLength(2);
+    expect((await w.posts("otto")).at(-1)?.body).toBe("Fiz o relatório Sul: os três estão prontos.");
+    await assertInvariants(w);
+  },
+);

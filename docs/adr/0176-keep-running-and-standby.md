@@ -54,7 +54,7 @@ systemd-run --scope --unit=agentes-keep-<hold id> --slice=agents-<uid>.slice -- 
   the computer's own files through `/proc/<pid>/root`. The agent can't end the lock itself.
 - `<wait>` ends with what the hold binds to: the program's `/proc/<pid>/stat` gone, a zombie, or with another start
   time than when it was held (as root, `kill -0` would go on holding a pid used again by another process), looked at
-  once a second; its browser's slice (`agents-<uid>-browser.slice`) empty three looks in a row, two seconds apart (a
+  every five seconds; its browser's slice (`agents-<uid>-browser.slice`) empty two looks in a row, five seconds apart (a
   Chrome moving to the desktop isn't a close); or `sleep` for the time. The runner also ends a hold at its `until`.
   The program's name in its stat file is the agent's to choose, so root's shell cuts everything up to the last `) `,
   globs nothing, and runs its tools by absolute path.

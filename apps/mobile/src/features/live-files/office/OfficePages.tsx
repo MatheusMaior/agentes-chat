@@ -79,7 +79,15 @@ export function DeckPage({ detail }: { detail: ArtifactDetail }) {
             <Text variant="caption" tone="faint" style={styles.number}>
               {index + 1}
             </Text>
-            <SlideView theme={deck.theme} slide={item} width={slideWidth} deck={deck} picture={picture} mode="thumb" />
+            <SlideView
+              theme={deck.theme}
+              slide={item}
+              width={slideWidth}
+              deck={deck}
+              picture={picture}
+              mode="thumb"
+              spoken
+            />
           </View>
         )}
       />

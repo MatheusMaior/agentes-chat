@@ -54,8 +54,21 @@ export type AgentEditField = "name" | "role" | "instructions" | "look" | "consul
  * instructions. The agent's own person also its look and whether other agents may consult it (who talks to it is
  * theirs too, as on the web).
  */
-export function editableFields(viewer: { admin: boolean; editor?: boolean; owner: boolean }): Set<AgentEditField> {
-  if (viewer.admin) return new Set(["name", "role", "instructions", "look", "consultable"]);
+export function editableFields(viewer: {
+  admin: boolean;
+  editor?: boolean;
+  owner: boolean;
+  /** The right hand's name and @ are fixed (ADR 0137, addendum of 2026-12-21): nobody renames it. */
+  rightHand?: boolean;
+}): Set<AgentEditField> {
+  if (viewer.admin)
+    return new Set<AgentEditField>([
+      ...(viewer.rightHand ? [] : (["name"] as const)),
+      "role",
+      "instructions",
+      "look",
+      "consultable",
+    ]);
   const out = new Set<AgentEditField>();
   // Its owner always edits it, as the server's `editsAgent` says.
   if (viewer.editor || viewer.owner) {

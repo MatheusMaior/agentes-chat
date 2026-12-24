@@ -1,11 +1,12 @@
-import type { ArtifactRef } from "@agenteschat/client";
+import { type ArtifactRef, useMaxFileBytes } from "@agenteschat/client";
 import { withServerTries } from "@agenteschat/client/lib/errors";
 import {
+  byPercent,
   fileIcon,
   fitsUpload,
   formatBytes,
+  goesInParts,
   MAX_PREVIEW_BYTES,
-  MAX_UPLOAD_MB,
   previewKind,
   previewKindOfName,
 } from "@agenteschat/client/lib/files";
@@ -17,6 +18,7 @@ import { objectUrls } from "@/components/artifacts/FileView";
 import { PdfCover } from "@/components/artifacts/PdfCover";
 import { useUploadFailed } from "@/components/Limits";
 import { useOrg } from "@/components/org-context";
+import { useLeaveGuard } from "@/lib/leave-guard";
 import { useToast } from "@/lib/toast";
 
 /** Files one message or comment takes: the server's limit (`MAX_MESSAGE_ATTACHMENTS`). */
@@ -67,13 +69,19 @@ export function useComposerFiles(channelId: string | null, focus?: () => void) {
   const api = useApi();
   const toast = useToast();
   const failed = useUploadFailed();
+  const maxBytes = useMaxFileBytes();
   const [files, setFiles] = useState<PendingFile[]>([]);
   // Thumbnails and the files behind stills and first pages are object URLs: freed when a file leaves the box and when
   // the box goes.
   const urls = useRef(new Set<string>());
+  // What is on its way, by its key: a file taken out of the box stops going up.
+  const sending = useRef(new Map<string, AbortController>());
+  // A large file takes a while, and closing the page stops it: ask first.
+  useLeaveGuard(files.some((f) => f.status === "uploading" && f.file && goesInParts(f.file)));
   const drop = (keep: (f: PendingFile) => boolean) => {
     for (const f of files) {
       if (keep(f)) continue;
+      sending.current.get(f.key)?.abort();
       for (const url of localUrls(f)) {
         objectUrls.revoke(url);
         urls.current.delete(url);
@@ -91,19 +99,24 @@ export function useComposerFiles(channelId: string | null, focus?: () => void) {
   const send = (key: string, file: File) => {
     const update = (patch: Partial<PendingFile>) =>
       setFiles((prev) => prev.map((f) => (f.key === key ? { ...f, ...patch } : f)));
+    const stop = new AbortController();
+    sending.current.set(key, stop);
     // A failure of the server's own (a 5xx, its busy limit) goes again by itself before the card says it failed.
     withServerTries(() =>
       api.artifacts.upload(org.id, file, channelId ? { channelId } : {}, {
-        onProgress: (progress) => update({ progress }),
+        signal: stop.signal,
+        onProgress: byPercent((progress) => update({ progress })),
       }),
     )
       .then((saved) =>
         update({ status: "done", ref: { id: saved.id, version: saved.version, title: saved.title }, file: undefined }),
       )
       .catch((error) => {
+        if (stop.signal.aborted) return;
         update({ status: "failed" });
         failed(error);
-      });
+      })
+      .finally(() => sending.current.delete(key));
   };
   const retry = (key: string, file: File) => {
     setFiles((prev) => prev.map((f) => (f.key === key ? { ...f, status: "uploading", progress: undefined } : f)));
@@ -113,8 +126,8 @@ export function useComposerFiles(channelId: string | null, focus?: () => void) {
     const room = MAX_ATTACHMENTS - files.length;
     if (list.length > room) toast.show(t("channel.tooManyFiles", { max: MAX_ATTACHMENTS }), "error");
     for (const file of list.slice(0, Math.max(0, room))) {
-      if (!fitsUpload(file)) {
-        toast.show(t("files.tooLarge", { name: file.name, max: MAX_UPLOAD_MB }), "error");
+      if (!fitsUpload(file, maxBytes)) {
+        toast.show(t("files.tooLarge", { name: file.name, max: formatBytes(i18n.language, maxBytes) }), "error");
         continue;
       }
       const key = `${file.name}-${Date.now()}-${Math.random().toString(36).slice(2)}`;

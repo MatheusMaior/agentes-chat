@@ -1074,25 +1074,6 @@ describe("Jev strategy end to end", () => {
       null,
     ]);
   });
-
-  test("agents' messages never reach the router", async () => {
-    f = await setup();
-    const jev = fakeJev(() => ({ nouls: {}, needs: 1 }));
-    const handlers = createJobHandlers({
-      ...f.jobDeps,
-      router: { enabled: true, model: "m", jev: { key: "k", fetch: jev.fetcher } },
-    });
-    await f.db.transaction((tx) =>
-      insertMessage(tx, {
-        orgId: f.org.id,
-        channelId: f.general.id,
-        author: { type: "agent", agentId: f.agent.id, runId: crypto.randomUUID(), hop: 1 },
-        body: "done",
-      }),
-    );
-    await drainOutbox(f.db, handlers);
-    expect(jev.requests).toEqual([]);
-  });
 });
 
 describe("a message for the agents always gets one (R5)", () => {

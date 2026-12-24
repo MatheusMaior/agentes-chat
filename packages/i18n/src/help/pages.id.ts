@@ -909,7 +909,7 @@ export const helpId: Partial<Record<HelpSlug, HelpDocument>> = {
           {
             code: "docker compose stop agentes\ndocker compose exec -T postgres dropdb -U agentes --force agentes\ndocker compose exec -T postgres createdb -U agentes agentes\ndocker compose exec -T postgres pg_restore -U agentes -d agentes --exit-on-error < agentes.dump\ndocker compose start agentes",
           },
-          "Pulihkan ke versi yang membuat cadangan itu, atau versi yang lebih baru.",
+          "Pulihkan ke versi yang membuat cadangan itu, atau versi yang lebih baru. Untuk cadangan berkelanjutan yang bisa memulihkan ke momen mana pun (`BACKUP_MODE=pitr`, dengan WAL-G), lihat panduan lengkap di bawah.",
         ],
       },
       {
@@ -1148,6 +1148,53 @@ export const helpId: Partial<Record<HelpSlug, HelpDocument>> = {
               "Membawa agen dari aplikasi lain, atau membawa ruang kerja ini pergi: **Pengaturan\u00a0›\u00a0Impor dan ekspor**.",
             ],
           },
+        ],
+      },
+    ],
+  },
+  "right-hand": {
+    title: "Lodi, tangan kananmu",
+    summary:
+      "Satu asisten untuk seluruh workspace. Lodi bekerja untuk siapa pun yang berbicara dengannya, dengan akses orang itu.",
+    sections: [
+      {
+        id: "what",
+        heading: "Apa itu Lodi",
+        blocks: [
+          "Setiap workspace punya Lodi, tangan kanannya. Lodi menyiapkan agen bersamamu, menjawab pertanyaan tentang workspace, dan menyelesaikan pekerjaan untukmu.",
+          "Setiap orang punya chat pribadinya sendiri dengan Lodi.",
+        ],
+      },
+      {
+        id: "access",
+        heading: "Akses siapa yang dipakai",
+        blocks: [
+          "Lodi bertindak dengan akses orang yang berbicara dengannya, tidak pernah lebih. Kalau kamu tidak bisa membuka sebuah kanal, aplikasi, atau file, Lodi juga tidak bisa membukanya untukmu.",
+          "Lodi hanya mengingat chatmu sendiri dengannya. Apa yang diceritakan orang lain ke Lodi tetap milik orang itu.",
+          "Aplikasi dan database yang diberikan admin ke Lodi bisa dipakai oleh semua orang yang berbicara dengannya.",
+        ],
+      },
+      {
+        id: "channels",
+        heading: "Di kanal dan panggilan",
+        blocks: [
+          "Lodi tidak pernah menjadi anggota kanal, dan kamu tidak perlu menambahkannya. Sebut dengan @-nya di kanal mana pun dan Lodi menjawab di sana, untuk orang yang meminta.",
+          "Kamu bisa mengundang Lodi ke panggilan seperti agen lain.",
+        ],
+      },
+      {
+        id: "ai",
+        heading: "AI yang dipakainya untuk berpikir",
+        blocks: [
+          "Di chatmu, Lodi berpikir dengan paket AI milikmu jika kamu sudah menghubungkannya. Jika tidak, Lodi memakai AI workspace.",
+        ],
+      },
+      {
+        id: "name",
+        heading: "Namanya",
+        blocks: [
+          "Lodi tetap memakai nama dan @ yang sama, jadi semua orang menghubunginya dengan cara yang sama di aplikasi dan di chat yang terhubung seperti WhatsApp. Workspace yang sudah pernah mengganti namanya tetap memakai nama itu.",
+          "Admin memilih siapa yang boleh memakai Lodi di halamannya.",
         ],
       },
     ],

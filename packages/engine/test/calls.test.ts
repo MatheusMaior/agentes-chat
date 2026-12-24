@@ -1,5 +1,11 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
-import { createFakeVoiceService, type FakeVoiceService, userTopic, VoiceServiceError } from "@agenteschat/adapters";
+import {
+  channelTopic,
+  createFakeVoiceService,
+  type FakeVoiceService,
+  userTopic,
+  VoiceServiceError,
+} from "@agenteschat/adapters";
 import { and, eq, schema, sql } from "@agenteschat/db";
 import {
   applyVoiceEvents,
@@ -11,6 +17,7 @@ import {
   callRecapOf,
   callsAvailable,
   callToken,
+  callTranscript,
   claimJobs,
   createChannel,
   declineCall,
@@ -26,6 +33,7 @@ import {
   JOIN_GRACE_MS,
   leaveCall,
   makeRecapTasks,
+  markedLine,
   mutePerson,
   openDm,
   postCallRecap,
@@ -37,26 +45,31 @@ import {
   ringTimedOut,
   STALE_END_MS,
   setCallMedia,
+  spokenMessages,
   startOrJoinCall,
   sweepCalls,
   updateAgent,
+  VOICE_TALK_MAX_TOKENS,
   voiceBackOn,
   voiceContext,
   voiceReply,
   voiceWho,
   WHO_SYSTEM,
+  WHO_TIMEOUT_MS,
 } from "../src";
 import { addMember, type Fixture, setup } from "./fixtures";
 
 const RECAP = {
-  actionItems: [{ text: "Ship the login fix", owner: "", due: "2027-01-08" }],
-  decisions: ["Release on Friday"],
-  sections: [{ title: "The deploy", text: "What failed and why.", atMs: 0 }],
+  actionItems: [{ at: "0:00", text: "Ship the login fix", owner: "", due: "2027-01-08" }],
+  decisions: [{ at: "0:00", text: "Release on Friday" }],
+  sections: [{ at: "0:00", title: "The deploy", text: "What failed and why." }],
 };
 
 /** What the recap's model answers next, in order; then the whole RECAP. */
 const recapReplies: { chunks: string[]; stopReason?: "max_tokens" }[] = [];
 const recapAsks: number[] = [];
+/** What the recap's model was asked: its instructions and the transcript it read. */
+const recapRead: { system: string; content: string }[] = [];
 
 let f: Fixture;
 /** What the fake model answers the "who answers" question with (`voiceWho` on the calls' reply model). */
@@ -70,15 +83,20 @@ beforeAll(async () => {
     rightHand: true,
     reply: (request) => {
       if (request.system === WHO_SYSTEM) return whoReply();
+      if (request.model.endsWith(":strong-model"))
+        return { chunks: ["Right away."], usage: { cacheReadTokens: 700, cacheWriteTokens: 60 } };
       if (!String(request.system).includes("recap of a call")) return { chunks: ["Sure, ", "on it."] };
       recapAsks.push(request.maxTokens);
+      recapRead.push({ system: String(request.system), content: String(request.messages.at(-1)?.content ?? "") });
       return recapReplies.shift() ?? { chunks: [JSON.stringify(RECAP)] };
     },
   });
 });
 afterAll(() => f.close());
 
-beforeEach(() => {
+beforeEach(async () => {
+  // A call a test before this one left going on is nobody's here: people would still be in it.
+  await f.db.update(schema.calls).set({ state: "ended", endedAt: new Date() }).where(eq(schema.calls.state, "live"));
   forgetVoiceConfig();
   voice = createFakeVoiceService();
   clock = new Date("2026-12-12T15:00:00Z");
@@ -95,6 +113,10 @@ beforeEach(() => {
 
 const later = (ms: number) => {
   clock = new Date(clock.getTime() + ms);
+};
+
+const until = async (done: () => boolean) => {
+  for (let i = 0; !done() && i < 100; i++) await new Promise((r) => setTimeout(r, 20));
 };
 
 async function channel(name: string, visibility: "public" | "private" = "public") {
@@ -236,24 +258,68 @@ test("the last person to leave ends the call at once when the media server has n
   expect([(await callRow(call.id))?.state, (await callRow(call.id))?.endReason]).toEqual(["ended", "empty"]);
 });
 
-test("a second device takes the person's seat: the first is let go from the room, and the new one arrives", async () => {
+test("a second device takes the person's seat through the media server: nobody is let go, and the person stays in", async () => {
   const room = await channel("two-devices");
   const { call } = await startOrJoinCall(calls, f.owner.id, f.org.id, room.id);
-  await arrive(call.id, f.owner.id);
-  expect(voice.removed).toEqual([]);
+  const seat = async () => (await participants(call.id)).find((p) => p.userId === f.owner.id)?.state;
+  const step = (request: Parameters<typeof callMediaStep>[4]) =>
+    callMediaStep(calls, f.owner.id, f.org.id, call.id, request);
+  // The laptop's open seats the person by itself, before the media server's event comes.
+  const laptop = await step({ op: "open" });
+  if (laptop.op !== "open") throw new Error("expected open");
+  expect(await seat()).toBe("in");
   later(60_400);
-  // The phone joins the call the laptop is in.
+  // The phone joins the call the laptop is in: no session is let go behind the media server's back.
   await startOrJoinCall(calls, f.owner.id, f.org.id, room.id);
-  expect(voice.removed).toEqual([{ callId: call.id, identity: `u:${f.owner.id}` }]);
+  expect(voice.removed).toEqual([]);
+  expect(await seat()).toBe("in");
   // The laptop's session leaving, stamped within the phone's join second: not the person leaving.
   await arrive(call.id, f.owner.id, false);
-  expect((await callRow(call.id))?.state).toBe("live");
-  await arrive(call.id, f.owner.id);
-  expect((await participants(call.id)).find((p) => p.userId === f.owner.id)?.state).toBe("in");
-  // The token route is the same seat.
-  later(60_000);
+  expect(await seat()).toBe("in");
+  // The phone takes the seat (the media server says nothing of a person already there), the laptop is told it moved.
+  const phone = await step({ op: "open" });
+  if (phone.op !== "open") throw new Error("expected open");
+  const heartbeat = { mic: true, camera: false, screen: false };
+  await expect(step({ op: "state", sessionId: laptop.sessionId, ...heartbeat })).rejects.toMatchObject({
+    code: "call.media_replaced",
+  });
+  // Past the join grace the sweep still finds the person in, and the phone's steps go on.
+  later(JOIN_GRACE_MS + 1_000);
+  await sweepCalls(calls);
+  expect(await seat()).toBe("in");
+  expect((await step({ op: "state", sessionId: phone.sessionId, ...heartbeat })).op).toBe("state");
+  // The token route (a device's rebuild) is the same seat: nobody let go.
   await callToken(calls, f.owner.id, f.org.id, call.id);
-  expect(voice.removed).toHaveLength(2);
+  expect(voice.removed).toEqual([]);
+  expect(await seat()).toBe("in");
+});
+
+test("an open answered after the person left doesn't put them back; joining again does", async () => {
+  const room = await channel("late-open");
+  const ana = await addMember(f.db, f.org.id, "member", "ana-late-open");
+  await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: room.id, userId: ana.id });
+  const { call } = await startOrJoinCall(calls, f.owner.id, f.org.id, room.id);
+  await arrive(call.id, f.owner.id);
+  await startOrJoinCall(calls, ana.id, f.org.id, room.id);
+  const seat = async () => (await participants(call.id)).find((p) => p.userId === ana.id)?.state;
+  const open = () => callMediaStep(calls, ana.id, f.org.id, call.id, { op: "open" });
+  const real = voice.media;
+  try {
+    // Ana leaves while the media server is still answering her open.
+    voice.media = async (...step) => {
+      voice.media = real;
+      await leaveCall(calls, ana.id, f.org.id, call.id);
+      return real.apply(voice, step);
+    };
+    await open();
+  } finally {
+    voice.media = real;
+  }
+  expect(await seat()).toBe("left");
+  await startOrJoinCall(calls, ana.id, f.org.id, room.id);
+  expect(await seat()).toBe("joining");
+  await open();
+  expect(await seat()).toBe("in");
 });
 
 test("no calls where the voice service doesn't serve the workspace, or the workspace is held", async () => {
@@ -323,6 +389,75 @@ test("an sfu call: only a person in it takes media steps, and a session the serv
   await expect(callMediaStep(calls, f.owner.id, f.org.id, call.id, { op: "open" })).rejects.toMatchObject({
     code: "call.ended",
   });
+});
+
+test("someone whose app died as it joined again leaves within a minute, on the media service's own list", async () => {
+  const room = await channel("ghost-seat");
+  const bia = await addMember(f.db, f.org.id, "member", "bia-ghost");
+  await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: room.id, userId: bia.id });
+  const { call } = await startOrJoinCall(calls, f.owner.id, f.org.id, room.id);
+  const step = (userId: string, request: Parameters<typeof callMediaStep>[4]) =>
+    callMediaStep(calls, userId, f.org.id, call.id, request);
+  const mine = await step(f.owner.id, { op: "open" });
+  await startOrJoinCall(calls, bia.id, f.org.id, room.id);
+  const hers = await step(bia.id, { op: "open" });
+  if (mine.op !== "open" || hers.op !== "open") throw new Error("expected open");
+  const beat = () =>
+    step(f.owner.id, { op: "state", sessionId: mine.sessionId, mic: true, camera: false, screen: false });
+  const seat = async () => (await participants(call.id)).find((p) => p.userId === bia.id)?.state;
+  // Quiet for long, but the service still has her: she stays.
+  later(300_000);
+  await beat();
+  expect(await seat()).toBe("in");
+  // Her app joins again and dies there: the service lets her session go, and its word for it is older than that join.
+  const droppedAt = clock.toISOString();
+  later(1_000);
+  await callToken(calls, bia.id, f.org.id, call.id);
+  await voice.media(f.org.id, call.id, {
+    identity: `u:${bia.id}`,
+    name: "Bia",
+    publish: { audio: true, video: true, screen: true },
+    request: { op: "close" },
+  });
+  await applyVoiceEvents(calls, [
+    { id: "ghost-left", type: "participant", callId: call.id, identity: `u:${bia.id}`, joined: false, at: droppedAt },
+  ]);
+  later(30_000);
+  await beat();
+  expect(await seat()).toBe("in");
+  later(31_000);
+  await beat();
+  expect(await seat()).toBe("left");
+  expect((await callRow(call.id))?.state).toBe("live");
+  await endCall(calls, call.id, "empty");
+});
+
+test("someone whose app takes their seat again a minute after it asked is never taken for gone", async () => {
+  const room = await channel("slow-rejoin");
+  const bia = await addMember(f.db, f.org.id, "member", "bia-slow");
+  await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: room.id, userId: bia.id });
+  const { call } = await startOrJoinCall(calls, f.owner.id, f.org.id, room.id);
+  const step = (userId: string, request: Parameters<typeof callMediaStep>[4]) =>
+    callMediaStep(calls, userId, f.org.id, call.id, request);
+  const mine = await step(f.owner.id, { op: "open" });
+  await startOrJoinCall(calls, bia.id, f.org.id, room.id);
+  await step(bia.id, { op: "open" });
+  if (mine.op !== "open") throw new Error("expected open");
+  later(300_000);
+  await callToken(calls, bia.id, f.org.id, call.id);
+  later(61_000);
+  // The list the other device's heartbeat gets is from just before she is seated, and reaches core after it.
+  const media = voice.media;
+  voice.media = async (...args) => {
+    voice.media = media;
+    const answer = await media(...args);
+    await step(bia.id, { op: "open" });
+    later(2_000);
+    return answer.op === "state" ? { ...answer, members: answer.members.filter((m) => m !== `u:${bia.id}`) } : answer;
+  };
+  await step(f.owner.id, { op: "state", sessionId: mine.sessionId, mic: true, camera: false, screen: false });
+  expect((await participants(call.id)).find((p) => p.userId === bia.id)?.state).toBe("in");
+  await endCall(calls, call.id, "empty");
 });
 
 test("an sfu call: a person's newer device takes the seat, and the older one is told so instead of taking it back", async () => {
@@ -727,6 +862,33 @@ test("the sweep ends empty calls, a lone silent person's at five minutes, and st
   expect(await state(pair.id)).toBe("stale");
 });
 
+test("a line cut short and a raised hand stay marked in the transcript, and read so in a model's transcript", async () => {
+  const room = await channel("marks-room");
+  const { call } = await startOrJoinCall(calls, f.owner.id, f.org.id, room.id);
+  await arrive(call.id, f.owner.id);
+  await inviteAgent(calls, f.owner.id, f.org.id, call.id, f.agent.id);
+  const agent = `a:${f.agent.id}`;
+  await applyVoiceEvents(calls, [
+    {
+      id: "k1",
+      type: "utterances",
+      callId: call.id,
+      items: [
+        { speaker: agent, startMs: 1000, endMs: 1000, text: "", lang: null, mark: "hand" },
+        { speaker: agent, startMs: 2000, endMs: 3500, text: "The deploy failed because", lang: "en", mark: "cut" },
+        { speaker: `u:${f.owner.id}`, startMs: 3600, endMs: 4000, text: "Wait.", lang: "en" },
+      ],
+    },
+  ]);
+  const lines = await callTranscript(f.db, f.org.id, call.id);
+  expect(lines.map((l) => [l.text, l.mark])).toEqual([
+    ["", "hand"],
+    ["The deploy failed because", "cut"],
+    ["Wait.", null],
+  ]);
+  expect(lines.map(markedLine)).toEqual(["[raised a hand]", "The deploy failed because [cut off]", "Wait."]);
+});
+
 test("the recap: the right hand posts the card once, and Make tasks makes them once, in the call's channel", async () => {
   const room = await channel("recap-room");
   await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: room.id, agentId: f.agent.id });
@@ -784,7 +946,7 @@ test("the recap: the right hand posts the card once, and Make tasks makes them o
     actionItems: [],
     words: 51,
   });
-  RECAP.actionItems[0] = { text: "Ship the login fix", owner: `u:${f.owner.id}`, due: "2027-01-08" };
+  RECAP.actionItems[0] = { at: "0:00", text: "Ship the login fix", owner: "u1", due: "2027-01-08" };
   const messageId = await postCallRecap({ ...calls, resolveModel: calls.recapModel }, call.id);
   // Filled in where it stands, never a second message.
   expect(messageId).toBe(writing?.id as string);
@@ -909,6 +1071,142 @@ test("a call the voice service closed gets its recap; a cut-off answer is asked 
   expect(callRecapOf(posted?.meta as Record<string, unknown>)?.decisions).toEqual(["Release on Friday"]);
 });
 
+test("the recap reads every line, cut ones too, with the workspace's names and products, and keeps every item raised", async () => {
+  const room = await channel("recap-everything");
+  await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: room.id, agentId: f.agent.id });
+  const { call } = await startOrJoinCall(calls, f.owner.id, f.org.id, room.id);
+  await arrive(call.id, f.owner.id);
+  await inviteAgent(calls, f.owner.id, f.org.id, call.id, f.agent.id);
+  const words = "the export button on the settings page does nothing and the report comes out empty";
+  await applyVoiceEvents(calls, [
+    {
+      id: "e1",
+      type: "utterances",
+      callId: call.id,
+      items: [
+        { speaker: `u:${f.owner.id}`, startMs: 0, endMs: 6000, text: words, lang: "en" },
+        {
+          speaker: `a:${f.agent.id}`,
+          startMs: 7000,
+          endMs: 9500,
+          text: "I looked at the build logs and the slowest step—",
+          lang: "en",
+        },
+        { speaker: `u:${f.owner.id}`, startMs: 10_000, endMs: 14_000, text: words, lang: "en" },
+      ],
+    },
+  ]);
+  await endCall(calls, call.id, "empty");
+  recapRead.length = 0;
+  const many = Array.from({ length: 30 }, (_, i) => ({
+    at: "0:00",
+    text: `Problem ${i + 1}`,
+    owner: null,
+    due: null,
+  }));
+  recapReplies.push({ chunks: [JSON.stringify({ ...RECAP, actionItems: many })] });
+  const messageId = await postCallRecap({ ...calls, resolveModel: calls.recapModel }, call.id);
+  const [read] = recapRead;
+  expect(read?.system).toContain("every distinct problem");
+  expect(read?.system).toContain("Something praised, or said to work, is no problem and no item.");
+  expect(read?.content).toContain("I looked at the build logs and the slowest step—");
+  const [names] = read?.content.split("\n") ?? [];
+  expect(names).toStartWith("Names and products: ");
+  for (const word of [f.owner.name, f.agent.name, f.org.name, "Claude Code", "Haiku", "Opus"])
+    expect(names).toContain(word);
+  const [posted] = await f.db
+    .select()
+    .from(schema.messages)
+    .where(eq(schema.messages.id, messageId as string));
+  const card = callRecapOf(posted?.meta as Record<string, unknown>);
+  expect(card?.actionItems).toHaveLength(30);
+  expect(card?.actionItems.every((i) => i.owner === null)).toBe(true);
+});
+
+test("each thing in the recap names the line it comes from: its time is that line's, and one no line backs is dropped", async () => {
+  const room = await channel("recap-times");
+  await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: room.id, agentId: f.agent.id });
+  const { call } = await startOrJoinCall(calls, f.owner.id, f.org.id, room.id);
+  await arrive(call.id, f.owner.id);
+  await inviteAgent(calls, f.owner.id, f.org.id, call.id, f.agent.id);
+  const words = "the export button on the settings page does nothing and the report comes out empty";
+  await applyVoiceEvents(calls, [
+    {
+      id: "times1",
+      type: "utterances",
+      callId: call.id,
+      items: [2_300, 245_300, 3_723_900].map((startMs) => ({
+        speaker: `u:${f.owner.id}`,
+        startMs,
+        endMs: startMs + 4000,
+        text: words,
+        lang: "en",
+      })),
+    },
+  ]);
+  await endCall(calls, call.id, "empty");
+  recapRead.length = 0;
+  const section = (at: string, title: string) => ({ at, title, text: "What was said." });
+  recapReplies.push({
+    chunks: [
+      JSON.stringify({
+        actionItems: [
+          { at: "4:05-4:09", text: "Fix the export button", owner: null, due: null },
+          { at: "9:59", text: "Look into the slow sign-in", owner: null, due: null },
+          { at: "", text: "Check the import", owner: null, due: null },
+        ],
+        decisions: [
+          { at: "1:02:03", text: "Release on Friday" },
+          { at: "7:77", text: "Drop the old report" },
+        ],
+        sections: [
+          section("0:02", "Opening"),
+          section("[4:05]", "Export"),
+          section("1:02:03", "Release"),
+          section("245300", "?"),
+        ],
+      }),
+    ],
+  });
+  const messageId = await postCallRecap({ ...calls, resolveModel: calls.recapModel }, call.id);
+  for (const time of ["[0:02]", "[4:05]", "[1:02:03]"]) expect(recapRead[0]?.content).toContain(time);
+  const [posted] = await f.db
+    .select()
+    .from(schema.messages)
+    .where(eq(schema.messages.id, messageId as string));
+  const card = callRecapOf(posted?.meta as Record<string, unknown>);
+  expect(card?.sections.map((s) => s.atMs)).toEqual([2_300, 245_300, 3_723_900, null]);
+  expect(card?.actionItems.map((i) => i.text)).toEqual(["Fix the export button"]);
+  expect(card?.decisions).toEqual(["Release on Friday"]);
+});
+
+test("the recap reads a two-hour call to its last line, with the call's date and a short id for who speaks", async () => {
+  const room = await channel("recap-long");
+  await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: room.id, agentId: f.agent.id });
+  const { call } = await startOrJoinCall(calls, f.owner.id, f.org.id, room.id);
+  await arrive(call.id, f.owner.id);
+  await inviteAgent(calls, f.owner.id, f.org.id, call.id, f.agent.id);
+  await f.db.insert(schema.callUtterances).values(
+    Array.from({ length: 1500 }, (_, i) => ({
+      orgId: f.org.id,
+      callId: call.id,
+      speaker: `u:${f.owner.id}`,
+      userId: f.owner.id,
+      startMs: i * 5000,
+      endMs: i * 5000 + 4000,
+      text: `Line ${i + 1}: the export button does nothing and the report is empty.`,
+      lang: "en",
+    })),
+  );
+  await endCall(calls, call.id, "empty");
+  recapRead.length = 0;
+  await postCallRecap({ ...calls, resolveModel: calls.recapModel }, call.id);
+  const content = recapRead[0]?.content ?? "";
+  expect(content).toContain(`[2:04:55] u1 ${f.owner.name}: Line 1500: `);
+  expect(content).not.toContain(f.owner.id);
+  expect(content).toMatch(/\nThe call's date: \w+day, \w+ \d+, \d{4}\n/);
+});
+
 test("a short call gets no recap, a greeting an agent answered included", async () => {
   const room = await channel("short-call");
   await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: room.id, agentId: f.agent.id });
@@ -987,12 +1285,60 @@ test("the first agent out of voice time gets one line from the right hand, never
   await endCall(calls, call.id, "empty");
 });
 
-test("a call in a DM with an agent brings the agent in", async () => {
+test("a call in a DM with an agent brings the agent in, and the person's join never waits for it", async () => {
   const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id }, { pubsub: f.pubsub });
+  const { addAgent } = voice;
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  voice.addAgent = async (...args) => {
+    await held;
+    return addAgent(...args);
+  };
+  const heard: string[] = [];
+  const off = f.pubsub.subscribe(channelTopic(dm.id), (event) => void heard.push((event as { type: string }).type));
+  const seat = async (callId: string) => (await participants(callId)).find((p) => p.agentId === f.agent.id)?.state;
   const { call } = await startOrJoinCall(calls, f.owner.id, f.org.id, dm.id);
-  expect(call.participants.find((p) => p.kind === "agent")).toMatchObject({ id: f.agent.id, state: "in" });
+  expect(call.participants.find((p) => p.kind === "agent")).toMatchObject({ id: f.agent.id, state: "joining" });
+  expect(voice.agentsIn.get(call.id)?.has(f.agent.id)).toBe(false);
+  const before = heard.length;
+  answer();
+  await until(() => heard.length > before);
+  expect(heard.at(-1)).toBe("call.updated");
+  expect(await seat(call.id)).toBe("in");
   expect(voice.agentsIn.get(call.id)?.has(f.agent.id)).toBe(true);
   await endCall(calls, call.id, "empty");
+
+  // Left before the service answered: its late answer never brings the ended call back.
+  const again = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  let answered = false;
+  voice.addAgent = async () => {
+    await again;
+    answered = true;
+    return { state: "joined", voice: "on", voiceId: "v1" };
+  };
+  const next = await startOrJoinCall(calls, f.owner.id, f.org.id, dm.id);
+  await endCall(calls, next.call.id, "empty");
+  heard.length = 0;
+  answer();
+  await until(() => answered);
+  await new Promise((r) => setTimeout(r, 50));
+  expect(heard).toEqual([]);
+  expect(await seat(next.call.id)).toBe("left");
+
+  // One the service can't take: the person is in all the same, and its tile goes.
+  voice.addAgent = async () => {
+    throw new Error("voice service down");
+  };
+  const alone = await startOrJoinCall(calls, f.owner.id, f.org.id, dm.id);
+  await until(() => heard.includes("call.updated"));
+  expect(heard).toContain("call.updated");
+  expect(await seat(alone.call.id)).toBe("left");
+  await endCall(calls, alone.call.id, "empty");
+  off();
 });
 
 test("the voice service hears how the name reads, and may pick an automatic voice again but never a chosen one", async () => {
@@ -1115,7 +1461,39 @@ test("a call's hearing knows the workspace's names, the ones in the call first, 
   expect(names).toContain(away.name);
   expect(names).not.toContain(gone?.name);
   expect(new Set(names).size).toBe(names.length);
+  // Beyond names: the workspace's own and the products people name at work, which hearing writes as common words.
+  expect(names).toContain(f.org.name);
+  expect(names).toContain("Claude Code");
   await endCall(calls, call.id, "empty");
+});
+
+test("a call's conversation for its spoken answers: Claude gets a block per line, so each turn opens with the last one's blocks; the words are the same", () => {
+  type Said = Parameters<typeof spokenMessages>[0];
+  const before: Said = [
+    { role: "user", content: "Ada: Hi there." },
+    { role: "assistant", content: "Hello.\n\n  How can I help?\n" },
+    { role: "user", content: "Ada: What went out today?" },
+  ];
+  const more = Array.from({ length: 24 }, (_, i) => `\nBob: Line ${i}.`).join("");
+  const after = before.map((m, i) => (i === 2 ? { ...m, content: m.content + more } : m));
+  const blocks = (messages: Said, lines: boolean) => spokenMessages(messages, lines).flatMap((m) => m.content);
+  const texts = (messages: Said) => blocks(messages, true).map((b) => b.text);
+  const marks = (messages: Said, lines: boolean) =>
+    blocks(messages, lines).flatMap((b, i, all) => (b.cache ? [i - all.length] : []));
+
+  expect(texts(after).slice(0, texts(before).length)).toEqual(texts(before));
+  expect(texts(after).every((t) => t.trim())).toBe(true);
+  // A cache point looks 20 blocks back: the second one starts where the first one's look ends.
+  expect(marks(before, true)).toEqual([-1]);
+  expect(marks(after, true)).toEqual([-21, -1]);
+  // Another provider's model gets each message whole.
+  expect(marks(after, false)).toEqual([-1]);
+  expect(blocks(after, false).map((b) => b.text)).toEqual(after.map((m) => m.content));
+  for (const lines of [true, false])
+    expect(spokenMessages(after, lines).map((m) => m.content.map((b) => b.text).join(""))).toEqual(
+      after.map((m) => m.content),
+    );
+  expect(blocks([{ role: "user", content: "" }], true)).toEqual([{ type: "text", text: "", cache: true }]);
 });
 
 test("the calls' own model: spoken answers and the recap go to the server's endpoint at its prices, nothing else can", async () => {
@@ -1170,7 +1548,7 @@ test("the calls' own model: spoken answers and the recap go to the server's endp
       messages: [
         { role: "user", content: "Ada: How did the deploy go?" },
         { role: "assistant", content: "It went out at noon." },
-        { role: "user", content: "Ada: And the rollback plan?" },
+        { role: "user", content: "Ada: And the rollback plan?\nBob: It is in the wiki." },
       ],
       notes: "Ada just asked you this out loud.",
     },
@@ -1179,12 +1557,13 @@ test("the calls' own model: spoken answers and the recap go to the server's endp
   expect(f.provider.calls.at(-1)?.request).toMatchObject({
     system: ask.system,
     messages: [
-      { role: "user", content: "Ada: How did the deploy go?" },
-      { role: "assistant", content: "It went out at noon." },
+      { role: "user", content: [{ type: "text", text: "Ada: How did the deploy go?" }] },
+      { role: "assistant", content: [{ type: "text", text: "It went out at noon." }] },
       {
         role: "user",
         content: [
-          { type: "text", text: "Ada: And the rollback plan?", cache: true },
+          { type: "text", text: "Ada: And the rollback plan?" },
+          { type: "text", text: "\nBob: It is in the wiki.", cache: true },
           { type: "text", text: expect.stringMatching(/^Ada just asked you this out loud\.\n\n# Now\n/) },
         ],
       },
@@ -1209,6 +1588,31 @@ test("the calls' own model: spoken answers and the recap go to the server's endp
   expect(voiceRow?.costNanoUsd).toBe((voiceRow?.inputTokens ?? 0) * 100 + (voiceRow?.outputTokens ?? 0) * 400);
   expect(voiceRow?.costNanoUsd).toBeGreaterThan(0);
   expect(reply.costNanoUsd).toBe(voiceRow?.costNanoUsd as number);
+
+  // A talker model of its own: the spoken answers alone, with room to think, every kind of token at its prices.
+  const talkModel = {
+    ...serverModel,
+    model: "strong-model",
+    prices: endpointPricesFromUsd({ input: 2, output: 8, cacheRead: 0.2, cacheWrite: 2.5 }),
+  };
+  const withTalker = { ...withServer, talkModel };
+  const strong = await voiceReply(withTalker, ask, () => {});
+  const talked = f.provider.calls.at(-1);
+  expect([talked?.request.model, talked?.request.maxTokens, talked?.apiKey, talked?.endpoint]).toEqual([
+    "custom:00000000-0000-0000-0000-000000000000:strong-model",
+    VOICE_TALK_MAX_TOKENS,
+    serverModel.apiKey,
+    serverModel.endpoint,
+  ]);
+  expect(sent?.request.maxTokens).toBe(ask.maxTokens);
+  const strongRow = await usageRow(strong.usageRecordId);
+  expect(strongRow).toMatchObject({ kind: "voice", agentId: f.agent.id });
+  expect(strongRow?.costNanoUsd).toBe(
+    (strongRow?.inputTokens ?? 0) * 2000 + (strongRow?.outputTokens ?? 0) * 8000 + 700 * 200 + 60 * 2500,
+  );
+  expect(strong.costNanoUsd).toBe(strongRow?.costNanoUsd as number);
+  await voiceWho(withTalker, await whoInput(call.id)).catch(() => {});
+  expect(f.provider.calls.at(-1)?.request.model).toBe(sentId);
 
   // Unset: the workspace's own small model, as before, and none at all is refused.
   const ownReply = await voiceReply(calls, ask, () => {});
@@ -1257,7 +1661,7 @@ test("the calls' own model: spoken answers and the recap go to the server's endp
     }),
   ).rejects.toThrow();
   expect(f.provider.calls.at(-1)?.request.model).toBe(sentId);
-  expect(f.provider.calls.filter((c) => c.apiKey === serverModel.apiKey)).toHaveLength(3);
+  expect(f.provider.calls.filter((c) => c.apiKey === serverModel.apiKey)).toHaveLength(5);
 });
 
 test("who answers a turn on the calls' reply model by default: a short JSON list, recorded as router usage; slow, failing or hung up is a conflict", async () => {
@@ -1313,7 +1717,7 @@ test("who answers a turn on the calls' reply model by default: a short JSON list
   // A failing or slow model: a conflict, and the service has nobody answer.
   whoReply = () => new Error("provider down");
   await expect(ask("max o site caiu")).rejects.toMatchObject({ code: "call.who_failed" });
-  whoReply = () => ({ chunks: ['{"answer": ', '["a2"]}'], hold: Bun.sleep(1700) });
+  whoReply = () => ({ chunks: ['{"answer": ', '["a2"]}'], hold: Bun.sleep(WHO_TIMEOUT_MS + 300) });
   await expect(ask("max o site caiu")).rejects.toMatchObject({ code: "call.who_failed" });
   // The service hung up: the model call is aborted with it, though its answer would have come in time.
   whoReply = () => ({ chunks: ['{"answer": ', '["a2"]}'], hold: Bun.sleep(200) });

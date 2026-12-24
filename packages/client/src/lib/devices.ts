@@ -24,7 +24,7 @@ import { selfHosted } from "./about";
 import { computerNameOf } from "./computer";
 import { maintenanceLine, maintenanceShort, maintenanceWhen } from "./computer-maintenance";
 import { clockAt, firstName, joinNames } from "./format";
-import { computerKind, osName } from "./machines";
+import { type ComputerShape, computerKind, computerShape, osName, type Platform } from "./machines";
 import { norm as fold } from "./tool-review";
 import { isPersonal } from "./workspace-mode";
 
@@ -239,10 +239,10 @@ export function statusSentence(
 
 // ── Portraits and words ─────────────────────────────────────────────────────
 
-export type DevicePortraitKind = "mac" | "windows" | "linux" | "android" | "iphone";
+export type DevicePortraitKind = ComputerShape | "android" | "iphone";
 export type DevicePortraitState = "online" | "paused" | "offline";
 
-/** The pixel portrait: the computer's own system, a phone by platform; dark offline, dimmed paused or needing you. */
+/** The pixel portrait: the computer's own shape (`computerShape`), a phone by platform; dark offline, dimmed paused or needing you. */
 export function portraitOf(d: ComputerDevice | PhoneDevice): { kind: DevicePortraitKind; state: DevicePortraitState } {
   const state: DevicePortraitState =
     d.status.kind === "offline"
@@ -251,7 +251,7 @@ export function portraitOf(d: ComputerDevice | PhoneDevice): { kind: DevicePortr
         ? "paused"
         : "online";
   if ("platform" in d) return { kind: d.platform === "ios" ? "iphone" : "android", state };
-  return { kind: d.machineKind === "managed" ? "linux" : computerKind(d.os), state };
+  return { kind: d.machineKind === "managed" ? "linux" : computerShape(d), state };
 }
 
 /** What a device is called on screen: its name, or for this server's own computer before it names itself, that. */
@@ -460,6 +460,21 @@ export function phoneLine(t: TFunction, p: PhoneDevice, host?: string | null): s
   return [phoneSystem(t, p), phoneLink(t, p), host ? t("devices.onHost", { host }) : null].filter(Boolean).join(" · ");
 }
 
+/** A list row's line, its access words last: "macOS · Everyone", "Android 16 · USB · Only Sam". */
+export const rowLine = (...parts: (string | null | undefined)[]) => parts.filter(Boolean).join(" · ");
+
+/** What a computer is, in a list row: its system, or "Cloud" for the workspace's computer. */
+export const computerKindText = (t: TFunction, d: Pick<ComputerDevice, "machineKind" | "os">) =>
+  d.machineKind === "managed" ? t("devices.cloud") : osName(t, d.os);
+
+/** "Browser · 2 agents"; with the computer when its name doesn't already say it ("Browser · on Sam's Mac · …"). */
+export const browserLine = (t: TFunction, b: Pick<PersonalBrowser, "name">, agents: number, host?: string | null) =>
+  rowLine(
+    t("devices.browser.title"),
+    host && b.name ? t("devices.onHost", { host }) : null,
+    agents ? t("devices.browser.agentCount", { count: agents }) : t("devices.browser.noAgents"),
+  );
+
 export type AudienceIcon = "audienceEveryone" | "audiencePeople" | "audienceOwner" | "link";
 
 const RANK = { owner: 0, people: 1, everyone: 2 } as const;
@@ -507,6 +522,23 @@ export function audienceWords(
   };
 }
 
+/** A list row's access words ("Everyone", "Only Sam"); null for a phone that follows its Mac, as its place says. */
+export const accessText = (
+  t: TFunction,
+  d: ComputerDevice | PhoneDevice,
+  ownerName: string | null,
+  host?: ComputerDevice | null,
+) =>
+  d.audience
+    ? audienceWords(t, {
+        audience: d.audience,
+        ownerName,
+        belongsToWorkspace: "belongsToWorkspace" in d ? d.belongsToWorkspace : host?.belongsToWorkspace,
+        host: host ? { name: host.name, audience: host.audience } : null,
+        short: true,
+      }).text
+    : null;
+
 /**
  * Whether a rule only narrows `from` to `to`: what an admin may do to someone's personal device. Mirrors
  * `narrowsAudience` in packages/engine/src/devices.ts.
@@ -543,7 +575,7 @@ export function browserStatus(browser: PersonalBrowser): DeviceStatus {
   return browser.online ? { kind: "ready" } : { kind: "offline", lastSeenAt: browser.lastSeenAt };
 }
 
-export function browserAccess(list: DevicesList | undefined, browser: PersonalBrowser) {
+export function browserAccess(list: Pick<DevicesList, "browserAgents"> | undefined, browser: PersonalBrowser) {
   return (list?.browserAgents ?? []).filter((a) => browser.agentIds.includes(a.id));
 }
 
@@ -552,7 +584,11 @@ export type DeviceFilter = "all" | "computers" | "phones" | "browsers";
 export type DeviceRow =
   | { kind: "computer"; device: ComputerDevice }
   /** `nested`: right under its host (All); else on its own with the host in its line (Phones, a search). */
-  | { kind: "phone"; device: PhoneDevice; host: ComputerDevice | null; nested: boolean };
+  | { kind: "phone"; device: PhoneDevice; host: ComputerDevice | null; nested: boolean }
+  /** `host`: the computer it runs on, when that one is in the list. */
+  | { kind: "browser"; browser: PersonalBrowser; host: ComputerDevice | null; nested: boolean }
+  /** The heading over the browsers whose computer isn't known, after every computer. */
+  | { kind: "otherBrowsers" };
 
 /** The workspace computer first, then the server's order. */
 export const sortDevices = (list: readonly ComputerDevice[]) =>
@@ -567,13 +603,39 @@ const matches = (q: string, ...words: (string | null | undefined)[]) =>
   !q || words.some((w) => w && fold(w).includes(q));
 
 /**
- * The rows the list shows: computers with their phones nested under them (All), only computers, or only phones.
- * A search keeps a computer whose phone matches, so the phone stays under its host.
+ * The computers a browser can say it runs on: its owner's own (`viewerId`), never a server, the workspace's or this
+ * server's computer. Mirrors `browserHosts` in packages/engine/src/browser/devices.ts.
  */
-export function deviceRows(list: readonly ComputerDevice[], filter: DeviceFilter, query = ""): DeviceRow[] {
+export const browserHostChoices = (list: readonly ComputerDevice[] | undefined, viewerId: string) =>
+  (list ?? []).filter((d) => d.machineKind === "connected" && d.ownerUserId === viewerId && !d.systemMode);
+
+/** A browser's name: the one its owner gave it, else "Chrome on <its computer>". */
+export const browserName = (t: TFunction, b: Pick<PersonalBrowser, "name">, host: string | null) =>
+  b.name || (host ? t("devices.browser.on", { computer: host }) : t("devices.browser.mine"));
+
+/**
+ * The rows the list shows: computers with their phones and browsers nested under them (All), then the browsers whose
+ * computer isn't known under their own heading; only computers; only phones; or only browsers. A search keeps a
+ * computer whose phone or browser matches, so that one stays under its host.
+ */
+export function deviceRows(
+  list: readonly ComputerDevice[],
+  filter: DeviceFilter,
+  query = "",
+  personal?: Pick<DevicesList, "browsers" | "browserAgents">,
+): DeviceRow[] {
   const q = fold(query.trim());
   const rows: DeviceRow[] = [];
-  if (filter === "browsers") return rows;
+  const hosts = new Map(list.map((d) => [d.id, d]));
+  const hostOf = (b: PersonalBrowser) => (b.machineId && hosts.get(b.machineId)) || null;
+  const browserMatches = (b: PersonalBrowser, self: boolean) =>
+    self || matches(q, b.name, hostOf(b)?.name, ...browserAccess(personal, b).map((a) => a.name));
+  const browsers = filter === "phones" || filter === "computers" ? [] : (personal?.browsers ?? []);
+  if (filter === "browsers") {
+    for (const b of browsers)
+      if (browserMatches(b, false)) rows.push({ kind: "browser", browser: b, host: hostOf(b), nested: false });
+    return rows;
+  }
   for (const d of sortDevices(list)) {
     const self = matches(q, d.name, d.hostname, d.os);
     const phones = d.phones.filter((p) => self || matches(q, p.name, p.model));
@@ -581,17 +643,18 @@ export function deviceRows(list: readonly ComputerDevice[], filter: DeviceFilter
       for (const p of phones) rows.push({ kind: "phone", device: p, host: d, nested: false });
       continue;
     }
-    if (!self && phones.length === 0) continue;
+    const own = browsers.filter((b) => b.machineId === d.id && browserMatches(b, self));
+    if (!self && phones.length === 0 && own.length === 0) continue;
     rows.push({ kind: "computer", device: d });
-    if (filter === "all") for (const p of phones) rows.push({ kind: "phone", device: p, host: d, nested: true });
+    if (filter === "all") {
+      for (const p of phones) rows.push({ kind: "phone", device: p, host: d, nested: true });
+      for (const b of own) rows.push({ kind: "browser", browser: b, host: d, nested: true });
+    }
   }
+  const others = browsers.filter((b) => !hostOf(b) && browserMatches(b, false));
+  if (others.length && rows.length) rows.push({ kind: "otherBrowsers" });
+  for (const b of others) rows.push({ kind: "browser", browser: b, host: null, nested: false });
   return rows;
-}
-
-export function browserRows(list: DevicesList | undefined, filter: DeviceFilter, query = "") {
-  if (filter !== "all" && filter !== "browsers") return [];
-  const q = fold(query.trim());
-  return (list?.browsers ?? []).filter((b) => matches(q, b.name, ...browserAccess(list, b).map((a) => a.name)));
 }
 
 /** A phone by id, with its host. */
@@ -637,6 +700,19 @@ export const newComputerOf = (
   known: ReadonlySet<string>,
   userId: string | undefined,
 ) => (userId ? list?.find((d) => d.ownerUserId === userId && !known.has(d.id)) : undefined);
+
+/**
+ * `userId`'s computers of this browser's system that are connected and online: one of them may be the very computer the
+ * person wants to connect, which a page can't tell, so it names them.
+ */
+export const myComputersHere = (
+  list: readonly ComputerDevice[] | undefined,
+  platform: Platform,
+  userId: string | undefined,
+) =>
+  (list ?? []).filter(
+    (d) => !!userId && d.ownerUserId === userId && computerKind(d.os) === platform && d.status.kind !== "offline",
+  );
 
 // ── Connect a phone ─────────────────────────────────────────────────────────
 
@@ -1049,6 +1125,8 @@ const WAIT_STATES = new Set<string>([
  */
 export interface DeviceWait {
   runId: string | null;
+  /** Whom the agent works for. */
+  requesterUserId: string | null;
   deviceName: string;
   hostName: string | null;
   kind: "computer" | "phone";
@@ -1056,10 +1134,12 @@ export interface DeviceWait {
   /** The phone's id, or the computer's. */
   deviceId: string | null;
   ownerUserId: string | null;
-  /** `offline`, `missing`, `busy`, `needs_you`, `preparing` or `asked`. */
+  /** `offline`, `missing`, `busy`, `needs_you`, `preparing`, `asked` or `permission`. */
   reason: string;
-  /** A phone's reason code (`PhoneReason`), for `needs_you` and `preparing`. */
+  /** A phone's reason code (`PhoneReason`), for `needs_you` and `preparing`; the OS permission, for `permission`. */
   detail: string | null;
+  /** With `asked`: the access request its owner answers on the card itself. */
+  requestId: string | null;
   lastSeenAt: string | null;
   until: string | null;
   state: DeviceWaitState;
@@ -1078,6 +1158,7 @@ export function deviceWaitOf(meta: Record<string, unknown> | null | undefined): 
   const state = str(x.state) ?? "waiting";
   return {
     runId: str(x.runId),
+    requesterUserId: str(x.requesterUserId),
     deviceName,
     hostName: str(x.hostName) ?? str(device.hostName),
     kind: device.kind === "phone" ? "phone" : "computer",
@@ -1086,6 +1167,7 @@ export function deviceWaitOf(meta: Record<string, unknown> | null | undefined): 
     ownerUserId: str(device.ownerUserId),
     reason: str(x.reason) ?? "offline",
     detail: str(x.detail),
+    requestId: str(x.requestId),
     lastSeenAt: str(x.lastSeenAt),
     until: str(x.until),
     state: (WAIT_STATES.has(state) ? state : "waiting") as DeviceWaitState,
@@ -1109,6 +1191,24 @@ export function deviceWaitEventOf(event: { type: string }): {
 }
 
 /**
+ * Who alone ends a wait with a yes: the device's owner, for a wait on their answer (`asked`) or on an OS permission on
+ * their computer (`permission`); null for a wait on the device itself.
+ */
+export const waitDecider = (w: Pick<DeviceWait, "reason" | "ownerUserId">) =>
+  w.reason === "asked" || w.reason === "permission" ? w.ownerUserId : null;
+
+/** The OS permission a `permission` wait is for, in the person's language. */
+const permissionName = (t: TFunction, w: Pick<DeviceWait, "detail">) =>
+  say(t, `devices.permission.names.${w.detail ?? ""}`);
+
+/** The card's one sentence. */
+export function waitTitle(t: TFunction, w: DeviceWait): string {
+  return w.reason === "permission"
+    ? t("devices.permission.title", { permission: permissionName(t, w), computer: w.deviceName })
+    : t("devices.wait.title", { deviceName: w.deviceName });
+}
+
+/**
  * The sentence under the waiting card: why it can't use the device now, and that it starts when it can. `owner`: the
  * device owner's name, for an access it asked for.
  */
@@ -1120,6 +1220,7 @@ export function waitText(
 ): string {
   const seen = w.lastSeenAt ? clockAt(locale, w.lastSeenAt, options.now ?? new Date()) : null;
   const deviceName = w.deviceName;
+  if (w.reason === "permission") return t("devices.permission.next");
   if (w.reason === "asked")
     return options.owner
       ? t("devices.wait.asked", { deviceName, owner: firstName(options.owner) })
@@ -1152,6 +1253,8 @@ export function waitEndedText(t: TFunction, w: DeviceWait, owner?: string | null
     case "moved_on":
       return t("devices.wait.ended.movedOn");
     case "allowed":
+      if (w.reason === "permission")
+        return t("devices.wait.ended.permissionAllowed", { permission: permissionName(t, w), deviceName });
       return who
         ? t("devices.wait.ended.allowed", { owner: who, deviceName })
         : t("devices.wait.ended.allowedAny", { deviceName });

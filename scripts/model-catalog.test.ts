@@ -138,3 +138,12 @@ test("rows go into the real catalog's source inside the table, and the summary l
     "| anthropic | `claude-opus-9-1` | claude-opus-9.1 | $3 / $15 | 400_000 | `anthropic/claude-opus-9.1` |",
   );
 });
+
+test("a MiniMax model gets MiniMax's own id, each word capitalized", () => {
+  const minimax = { data: [listed("minimax/minimax-m9.1-flash", NOW - DAY)] };
+  expect(newModels(minimax, catalog, [], NOW * 1000).map((m) => [m.id, m.info.provider])).toEqual([
+    ["MiniMax-M9.1-Flash", "minimax"],
+  ]);
+  // Already carried under MiniMax's spelling: not new.
+  expect(newModels(minimax, { "MiniMax-M9.1-Flash": row("minimax") }, [], NOW * 1000)).toEqual([]);
+});

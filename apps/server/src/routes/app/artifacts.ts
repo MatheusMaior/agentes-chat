@@ -187,7 +187,7 @@ const Content = z
   ])
   .openapi("ArtifactContent");
 
-/** A file upload (multipart): at most 256 MB. */
+/** A file in one request (multipart): at most 256 MB. A larger one goes in parts (`file-uploads.ts`, ADR 0328). */
 const fileField = z.any().openapi({ type: "string", format: "binary", description: "The file (≤ 256 MB)." });
 const multipart = <T extends z.ZodType>(schema: T) => ({
   required: true,
@@ -611,7 +611,8 @@ export function artifactRoutes(deps: AppDeps) {
       path: "/organizations/{orgId}/artifacts/files",
       tags,
       security,
-      summary: "Upload a file as is (any type, ≤ 256 MB) to the Drive, or to a channel you belong to",
+      summary:
+        "Upload a file as is (any type, ≤ 256 MB here, larger in parts through /uploads) to the Drive, or to a channel you belong to",
       request: {
         params: OrgParams,
         body: multipart(
@@ -648,7 +649,7 @@ export function artifactRoutes(deps: AppDeps) {
       path: "/organizations/{orgId}/artifacts/{artifactId}/files",
       tags,
       security,
-      summary: "Upload a new version of a file (≤ 256 MB)",
+      summary: "Upload a new version of a file (≤ 256 MB here, larger in parts through /uploads)",
       request: {
         params: ArtifactParams,
         body: multipart(z.object({ file: fileField, note: z.string().max(500).optional() })),

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Every story file is in the built catalog's index: a file Storybook could not load leaves no story there.
-# Run from the repository's root after `bun run catalog:build` (ci.yml and catalog.yml).
+# Run from the repository's root after `bun run catalog:build` (ci.yml).
 set -euo pipefail
 index=tools/catalog/dist/index.json
 test -s "$index"

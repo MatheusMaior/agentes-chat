@@ -1,5 +1,5 @@
 import type { PubSub } from "@agenteschat/adapters";
-import { and, type Database, type Executor, eq, or, schema, sql } from "@agenteschat/db";
+import { and, type Database, type Executor, eq, isNotNull, or, schema, sql } from "@agenteschat/db";
 import { routineBriefOfRun } from "./background";
 import type { ToolResult } from "./brains/types";
 import { threadIsConfidential } from "./confidential";
@@ -147,19 +147,34 @@ export async function lateNoticeSent(
 const ACTIVE: AgentRun["status"][] = ["queued", "running", "waiting_approval", "waiting_input"];
 
 /**
- * Where a run's background work reported once it ended (ADR 0121): home, the conversation it was asked in. The run
- * itself still points at the work's own thread (the anchor's), where its updates went and nobody looks after the
- * report. Undefined: the run has no work, its work kept the thread it was asked in, or it is still on.
+ * Lock the run that setWorkThread moves (ADR 0121). A timer or a batch of hand-offs can have read it before
+ * the move. The first notices in a batch only write a message, but need the same destination as the last.
+ * Only legacy work with its own automatic progress thread can have reported somewhere else.
  */
-async function workHome(tx: Executor, run: Pick<AgentRun, "id" | "orgId">) {
+async function noticeRun(tx: Executor, run: Pick<AgentRun, "id" | "orgId">, canJoin: boolean) {
   const { agentWorks } = schema;
-  const [work] = await tx
-    .select({ channelId: agentWorks.channelId, threadId: agentWorks.homeThreadId, status: agentWorks.status })
+  const [current] = await tx
+    .select({
+      id: agentRuns.id,
+      orgId: agentRuns.orgId,
+      status: agentRuns.status,
+      workId: agentRuns.workId,
+      channelId: agentRuns.channelId,
+      threadRootId: agentRuns.threadRootId,
+      triggerMessageId: agentRuns.triggerMessageId,
+      replyInThread: agentRuns.replyInThread,
+      legacy: { channelId: agentWorks.channelId, threadId: agentWorks.homeThreadId, status: agentWorks.status },
+    })
     .from(agentRuns)
-    .innerJoin(agentWorks, and(eq(agentWorks.id, agentRuns.workId), eq(agentWorks.orgId, agentRuns.orgId)))
-    .where(and(eq(agentRuns.orgId, run.orgId), eq(agentRuns.id, run.id), eq(agentWorks.ownThread, true)));
-  if (!work || work.status === "live" || work.status === "queued") return undefined;
-  return { channelId: work.channelId, threadId: work.threadId };
+    .leftJoin(
+      agentWorks,
+      and(eq(agentWorks.id, agentRuns.workId), eq(agentWorks.orgId, agentRuns.orgId), eq(agentWorks.ownThread, true)),
+    )
+    .where(
+      and(eq(agentRuns.orgId, run.orgId), eq(agentRuns.id, run.id), canJoin ? undefined : isNotNull(agentRuns.workId)),
+    )
+    .for("update", { of: agentRuns });
+  return current;
 }
 
 /**
@@ -169,8 +184,8 @@ async function workHome(tx: Executor, run: Pick<AgentRun, "id" | "orgId">) {
  * joins the agent's run there or starts one (a self-report about the run, `SELF_REPORT_NOTICES`, only waits for its next turn), in the run's stretch: past its limits the run is held for the pause
  * card (ADR 0089), and the notice is still read by the agent's next run there. A routine's run that ended hears
  * it where the routine reports, like its approval cards: nobody reads its room; a run whose background work ended
- * hears it where that work reported (`workHome`), so what it answers shows in the conversation, not in the work's
- * thread. `home`: where it goes once the run ended instead (a follow-up set where its person reads). `wake: false`:
+ * hears it where that work reported, including a thread the requester chose.
+ * `home`: where it goes once the run ended instead (a follow-up set where its person reads). `wake: false`:
  * only written there,
  * for a notice that wakes the agent right after it (`reportHandOffs`) or that no run should read. `joinRun: false`:
  * never read by the run itself, even while it is active (a routine's hand-offs, which come back where it reports). In the caller's
@@ -204,22 +219,18 @@ export async function deliverNoticeToRun(
   } = {},
 ): Promise<{ message: Message; runs: AgentRun[] }> {
   const wake = options.wake !== false;
-  let active = false;
-  if (wake && options.joinRun !== false) {
-    const [current] = await tx
-      .select({ id: agentRuns.id, orgId: agentRuns.orgId, status: agentRuns.status })
-      .from(agentRuns)
-      .where(eq(agentRuns.id, run.id))
-      .for("update");
-    // A run held by a decision (an approval, a secret, a mission's) reads nothing new until it comes: the
-    // notice wakes the agent in a run of its own instead.
-    active = Boolean(current && ACTIVE.includes(current.status) && !(await holdsMessages(tx, current)));
-  }
+  const canJoin = wake && options.joinRun !== false;
+  const current = canJoin || (!options.home && !run.background) ? await noticeRun(tx, run, canJoin) : undefined;
+  const place = current?.workId && current.channelId === run.channelId ? current : run;
+  // A run held by a decision reads nothing new until it comes. The notice wakes a turn of its own instead.
+  const active = Boolean(canJoin && current && ACTIVE.includes(current.status) && !(await holdsMessages(tx, current)));
+  const legacy = current?.legacy;
+  const reported = legacy && legacy.status !== "live" && legacy.status !== "queued" ? legacy : undefined;
   const elsewhere = active
     ? undefined
-    : (options.home ?? (run.background ? (await routineBriefOfRun(tx, run))?.deliverTo : await workHome(tx, run)));
+    : (options.home ?? (run.background ? (await routineBriefOfRun(tx, run))?.deliverTo : reported));
   // What a run of a confidential thread is told stays in that thread (ADR 0190), whoever reads the other place.
-  const report = elsewhere && (await threadIsConfidential(tx, run.orgId, run.threadRootId)) ? undefined : elsewhere;
+  const report = elsewhere && (await threadIsConfidential(tx, run.orgId, place.threadRootId)) ? undefined : elsewhere;
   const channelId = report?.channelId ?? run.channelId;
   // Checked for the asker's conversation (`handOffFiles`): landing elsewhere, only what everyone there sees goes along.
   // Imported on use: `artifacts.ts` imports through `consultations.ts`, which imports this file.
@@ -237,7 +248,7 @@ export async function deliverNoticeToRun(
     orgId: run.orgId,
     agentId: run.agentId,
     channelId,
-    threadId: report ? report.threadId : replyThreadOf(run),
+    threadId: report ? report.threadId : replyThreadOf(place),
     hop: run.hop,
     stretchId: runStretchOf(run),
     notice,
@@ -247,7 +258,7 @@ export async function deliverNoticeToRun(
     ...(options.readOutside ? { readOutside: true } : {}),
     ...(files?.length ? { files } : {}),
     // Where the run answered, the agent goes on where it did (ADR 0214); elsewhere, as a request made there.
-    ...(report ? {} : { after: run }),
+    ...(report ? {} : { after: place }),
   };
   if (!wake) return deliverNotice(tx, { ...into, wake: false });
   const delivered = await deliverNotice(tx, { ...into, wake: !active });

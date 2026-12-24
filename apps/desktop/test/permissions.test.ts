@@ -11,16 +11,17 @@ import {
 } from "../src/control/permissions";
 import type { Host } from "../src/host/types";
 
-/** A Mac's answers for Screen Recording, Full Disk Access and the app's notifications, none of them asking. */
-const mac = (screen: boolean, disk: boolean, notifications: NotifyPermission = "granted") =>
+/** A Mac's answers for Screen Recording, Full Disk Access, the app's notifications and Accessibility, none asking. */
+const mac = (screen: boolean, disk: boolean, notifications: NotifyPermission = "granted", accessibility = true) =>
   ({
     screenAccess: async () => screen,
     diskAccess: async () => disk,
+    accessibilityAccess: async () => accessibility,
     notificationPermission: async () => notifications,
   }) as unknown as Host;
 
-test("Prepare asks for notifications, Screen Recording and Full Disk Access, never Local Network (ADR 0265)", () => {
-  expect([...MAC_PERMISSIONS]).toEqual(["notifications", "screen", "disk"]);
+test("Prepare asks for notifications, Screen Recording, Full Disk Access and Accessibility, never Local Network", () => {
+  expect([...MAC_PERMISSIONS]).toEqual(["notifications", "screen", "disk", "accessibility"]);
   expect(MAC_PERMISSIONS as readonly string[]).not.toContain("network");
 });
 
@@ -34,28 +35,31 @@ test("a permission is asked once per version of the app: an update asks again", 
 });
 
 test("each state read without a prompt: off once asked and not allowed, notifications as macOS keeps them", async () => {
-  expect(await readGrants(mac(false, false, "notDetermined"), [])).toEqual({
+  expect(await readGrants(mac(false, false, "notDetermined", false), [])).toEqual({
     notifications: "ask",
     screen: "ask",
     disk: "ask",
+    accessibility: "ask",
   });
-  expect(await readGrants(mac(false, true, "denied"), ["screen"])).toEqual({
+  expect(await readGrants(mac(false, true, "denied", false), ["screen", "accessibility"])).toEqual({
     notifications: "off",
     screen: "off",
     disk: "on",
+    accessibility: "off",
   });
-  // Full Disk Access reads On before anyone asked: reading it never prompts.
+  // Full Disk Access and Accessibility read On before anyone asked: reading them never prompts.
   const ready = await readGrants(mac(true, true), []);
-  expect(ready).toEqual({ notifications: "on", screen: "on", disk: "on" });
+  expect(ready).toEqual({ notifications: "on", screen: "on", disk: "on", accessibility: "on" });
   expect(allDone(ready)).toBe(true);
   expect(allDone({ ...ready, notifications: "ask" })).toBe(false);
   expect(allDone({ ...ready, notifications: "off" })).toBe(false);
   expect(allDone({ ...ready, disk: "off" })).toBe(false);
+  expect(allDone({ ...ready, accessibility: "ask" })).toBe(false);
 });
 
 test("an old Local Network answer in the record changes nothing Prepare shows", async () => {
   const grants = await readGrants(mac(true, true), ["network"]);
-  expect(Object.keys(grants).sort()).toEqual(["disk", "notifications", "screen"]);
+  expect(Object.keys(grants).sort()).toEqual(["accessibility", "disk", "notifications", "screen"]);
   expect(allDone(grants)).toBe(true);
 });
 
@@ -68,8 +72,9 @@ test("Local Network is a permission from macOS 15 on: before that the site's ask
   expect(hasLocalNetwork(null)).toBe(true);
 });
 
-test("Full Disk Access always goes to System Settings, the others once asked (macOS prompts only once)", () => {
+test("Full Disk Access and Accessibility always go to System Settings, the others once asked (macOS prompts once)", () => {
   expect(viaSettings("disk", "ask")).toBe(true);
+  expect(viaSettings("accessibility", "ask")).toBe(true);
   expect(viaSettings("screen", "ask")).toBe(false);
   expect(viaSettings("screen", "off")).toBe(true);
   expect(viaSettings("notifications", "ask")).toBe(false);

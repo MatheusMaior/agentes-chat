@@ -1,7 +1,7 @@
 /**
  * "Get this Mac ready for Acme's agents?" (route `pairOffer`, ADR 0265 §7): shown once after sign-in for a workspace
  * this computer doesn't work for yet. The card is the ask, so no system dialog follows. It names what agents get here
- * in four rows, each one's meaning behind its ⓘ, and asks nothing else: no switches (the tools start open, `pairTools`, and change in Settings), no
+ * in five rows, each one's meaning behind its ⓘ, and asks nothing else: no switches (the tools start open, `pairTools`, and change in Settings), no
  * checkbox (a computer made ready opens agentes.chat at login). Get it ready pairs it with the main window's session,
  * then goes on to Prepare on a Mac with a permission still off (route `prepare`), else the sheet steps aside.
  */
@@ -16,6 +16,7 @@ import { type PairTarget, pairWithSession } from "../../control/pair";
 import { serverKind } from "../../control/server";
 import { toolsFound } from "../../control/this-mac";
 import { useLocalServer } from "../../hooks";
+import { useThisComputerShape } from "../../ui/bits";
 import { needsPrepare } from "../../ui/permissions";
 import { hintFor, PrefRow } from "../../ui/settings";
 import { ConnectArt, Sheet, SheetIcon, SheetProblem } from "./SheetFrame";
@@ -29,6 +30,7 @@ function Line({ icon, title, children }: { icon: IconName; title: string; childr
 export function ReadySheet({ target, onClose }: { target: PairTarget; onClose: () => void }) {
   const { t, i18n } = useTranslation();
   const host = useHost();
+  const shape = useThisComputerShape();
   const store = useStore();
   const snap = useSnapshot();
   const local = useLocalServer();
@@ -83,7 +85,7 @@ export function ReadySheet({ target, onClose }: { target: PairTarget; onClose: (
       screen="ready"
       // Where this setup is only when there is a next step: the picture already says it is this computer.
       step={prepareNext ? t("desktop.sheets.step", { at: 1, total: 2 }) : undefined}
-      art={<ConnectArt org={org} kind={host.platform} />}
+      art={<ConnectArt org={org} kind={shape} />}
       title={t("desktop.sheets.ready.title", { org })}
       // The workspace's name kept on one line: the lead breaks between words, never inside the name.
       lead={onlyOpens ? t("desktop.pair.offerOnlyIf", { org: keepWhole(org) }) : undefined}
@@ -102,6 +104,9 @@ export function ReadySheet({ target, onClose }: { target: PairTarget; onClose: (
       <div className="dk-sh__rows">
         <Line icon="globe" title={t("desktop.sheets.ready.browser")}>
           {t("desktop.sheets.ready.browserDesc")}
+        </Line>
+        <Line icon="apps" title={t("desktop.sheets.ready.apps")}>
+          {t("desktop.sheets.ready.appsDesc")}
         </Line>
         <Line icon="code" title={t("desktop.sheets.ready.code")}>
           {code}

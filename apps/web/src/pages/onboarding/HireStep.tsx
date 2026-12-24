@@ -41,7 +41,7 @@ import "./hire-step.css";
  * Decorative: no words on the sky.
  */
 function HireBand({ who, next }: { who: ShellFace; next: readonly FirstArea[] }) {
-  const options = useMemo(() => teamSky(0, 0), []);
+  const options = useMemo(() => teamSky(0), []);
   const place = (area: FirstArea | undefined, far: boolean) =>
     area && (
       <span className="team-scene__mark team-scene__mark--slot onb-place" data-far={far ? "" : undefined}>
@@ -51,7 +51,7 @@ function HireBand({ who, next }: { who: ShellFace; next: readonly FirstArea[] })
   const dots = <span className="onb-dots" />;
   return (
     <div className="onb-pass" aria-hidden="true">
-      <div className="team-scene team-scene--band onb-pass__sky">
+      <div className="team-scene onb-pass__sky">
         <PixelSky options={options} />
         <div className="team-scene__row onb-grow">
           {place(next[0], true)}
@@ -229,6 +229,8 @@ export function HireTeam({
         <p className="onb-offer__fine">
           {cut ? t("common.joinSentences", { a: fine, b: t("onboarding.hire.discountAtCheckout") }) : fine}
         </p>
+        {/* The plan is not the AI: a key or an AI plan comes on the next step. */}
+        <p className="onb-offer__fine">{t("onboarding.hire.ai")}</p>
         {offer && (
           <button
             type="button"

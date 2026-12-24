@@ -197,9 +197,9 @@ const rowPresence = (name: string) =>
     .find((r) => r.querySelector(".members-side__label")?.textContent === name)
     ?.querySelector(".ac-presence")
     ?.getAttribute("data-presence");
-/** The badge on my face in the sidebar's account button. */
+/** The badge on my face in the sidebar's account tile. */
 const footerPresence = () =>
-  document.querySelector(".sidebar__user .ac-presence")?.getAttribute("data-presence") ?? null;
+  document.querySelector(".sidebar__me-tile .ac-presence")?.getAttribute("data-presence") ?? null;
 /** The sidebar's links: the list's rows and the tool column's tiles (ADR 0260). */
 const links = () => [...document.querySelectorAll<HTMLAnchorElement>("a.sidebar__item, a.sidebar__tile")];
 const label = (a: HTMLAnchorElement) => a.querySelector(".sidebar__item-label")?.textContent?.trim().replace(/^#/, "");

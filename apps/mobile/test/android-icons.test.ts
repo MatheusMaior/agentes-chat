@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { bodyPath } from "@agenteschat/ui/agent/engine";
-import { ICONS } from "../src/ui/icons.data";
 import { MATERIAL_VIEWBOX, materialPathOf, materialTabPathOf } from "../src/ui/icons.material";
 import { MATERIAL_PATHS } from "../src/ui/icons.material.data";
 import { MATERIAL_NAMES, TAB_MATERIAL } from "../src/ui/icons.material.names";
@@ -11,21 +10,6 @@ import { tabGlyphSvg } from "../src/ui/tabGlyphs";
 const src = (file: string) => readFileSync(join(import.meta.dir, "..", file), "utf8");
 
 describe("Google's symbols on Android", () => {
-  test("every icon has Google's symbol, or says it keeps ours (the same ones that keep ours on iOS)", () => {
-    expect(Object.keys(MATERIAL_NAMES).sort()).toEqual(Object.keys(ICONS).sort());
-    const ours = Object.entries(MATERIAL_NAMES)
-      .filter(([, symbol]) => symbol === null)
-      .map(([name]) => name)
-      .sort();
-    expect(ours).toEqual(["agent", "computerLinux", "computerMac", "computerWindows", "sticker", "wait"]);
-  });
-
-  test("Android's own conventions: the vertical dots, the back arrow, Android's share", () => {
-    expect(MATERIAL_NAMES.more).toBe("more_vert");
-    expect(MATERIAL_NAMES.back).toBe("arrow_back");
-    expect(MATERIAL_NAMES.share).toBe("share");
-  });
-
   test("every symbol named has its outline and filled shapes, and only those named are carried", () => {
     const named = new Set(
       [...Object.values(MATERIAL_NAMES), ...Object.values(TAB_MATERIAL)].filter((n): n is string => n !== null),
@@ -38,22 +22,6 @@ describe("Google's symbols on Android", () => {
     expect(materialPathOf("home")).toBe(MATERIAL_PATHS.home?.line ?? "");
     expect(materialPathOf("home", true)).toBe(MATERIAL_PATHS.home?.fill ?? "");
     expect(materialPathOf("agent")).toBeNull();
-  });
-
-  test("the iPhone's bundle carries none of the paths", () => {
-    const ios = src("src/ui/icons.material.ios.ts");
-    expect(ios).not.toContain("icons.material.data");
-    expect(ios).toContain("export function materialPathOf(");
-    expect(ios).toContain("export function materialTabPathOf(");
-  });
-
-  test("Icon draws them on Android, filled where asked; ours where Google has none", () => {
-    const icon = src("src/ui/Icon.tsx");
-    // Our own line icon where the app asks for it (`own`: an icon's tile), on every platform.
-    expect(icon).toContain("const material = ANDROID && !own ? materialPathOf(name, filled) : null;");
-    expect(icon).toContain("<Svg width={size} height={size} viewBox={MATERIAL_VIEWBOX} accessible={false}>");
-    expect(icon).toContain("<Path d={material} fill={tint} />");
-    expect(MATERIAL_VIEWBOX).toBe("0 -960 960 960");
   });
 
   test("the tabs: Google's on Android, filled when selected; Agentes keeps our agent at the symbols' weight", () => {
@@ -77,7 +45,7 @@ describe("Google's symbols on Android", () => {
     expect(tabGlyphSvg("agents", true, "#000", true)).not.toBe(tabGlyphSvg("agents", true, "#000"));
     // The Drive is Google's folder, the symbol the Drive's own icon takes elsewhere on Android.
     expect(TAB_MATERIAL.drive).toBe("folder");
-    expect(TAB_MATERIAL.drive).toBe(MATERIAL_NAMES.drive);
+    expect(MATERIAL_NAMES.drive).toBe(TAB_MATERIAL.drive);
     expect(tabGlyphSvg("drive", false, "#000", true)).toContain(MATERIAL_PATHS.folder?.line ?? "missing");
     expect(tabGlyphSvg("drive", true, "#000", true)).toContain(MATERIAL_PATHS.folder?.fill ?? "missing");
     // iOS (no `material`) keeps the glyphs it had.

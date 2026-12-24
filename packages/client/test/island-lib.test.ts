@@ -60,6 +60,24 @@ describe("what raises the island", () => {
     expect(isOnScreen(notice({ kind: "approval", source: { approvalId: "p1" } }), channel)).toBe(false);
   });
 
+  test("nothing for an AI account while IA e uso is on screen, where the account itself says it", () => {
+    const watch = (reason: string) =>
+      notice({
+        kind: "team_watch",
+        waiting: true,
+        source: { accountId: "acc1" },
+        latest: { reason, names: ["ana@example.com"], text: "O login de ana@example.com acabou." },
+      });
+    const hub = [{ aiAccounts: true as const }];
+    for (const reason of ["sign_in", "sign_in_hold", "plan_limit"]) {
+      expect([reason, raisesIsland(upserted(watch(reason)), hub, now)]).toEqual([reason, false]);
+      expect([reason, raisesIsland(upserted(watch(reason)), [], now)]).toEqual([reason, true]);
+      expect([reason, isOnScreen(watch(reason), [{ channelId: "c1", threadId: null }])]).toEqual([reason, false]);
+    }
+    // What the account doesn't say there (its token ends in days), what is about something else, a conversation's.
+    for (const n of [watch("sign_in_soon"), watch("budget_out"), notice()]) expect(isOnScreen(n, hub)).toBe(false);
+  });
+
   test("what takes one off: read, done or snoozed elsewhere, or removed", () => {
     expect(settledBy({ type: "notification.removed", id: "n9" }, now)).toBe("n9");
     expect(settledBy(upserted(notice({ readAt: "2026-11-03T12:00:00Z" })), now)).toBe("n1");
@@ -167,6 +185,20 @@ describe("the island's list", () => {
     island.settle("other");
     expect(island.get()).toBe(before);
     island.settle("n1");
+    expect(ids(island)).toEqual([]);
+  });
+
+  test("a place opens: what already shows there leaves, waiting on me or not", () => {
+    const island = createIsland();
+    island.arrive(notice({ id: "reply" }));
+    const signIn = { reason: "sign_in", names: ["ana@example.com"] };
+    island.arrive(notice({ id: "out", kind: "team_watch", waiting: true, source: {}, latest: signIn }));
+    const before = island.get();
+    island.opened({ channelId: "c2", threadId: null });
+    expect(island.get()).toBe(before);
+    island.opened({ aiAccounts: true });
+    expect(ids(island)).toEqual(["reply"]);
+    island.opened({ channelId: "c1", threadId: null });
     expect(ids(island)).toEqual([]);
   });
 

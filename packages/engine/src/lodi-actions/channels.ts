@@ -9,14 +9,26 @@ import {
 import { duplicateChannel } from "../channel-duplicate";
 import { archiveChannel, joinChannel, removeChannelMember, unarchiveChannel } from "../channels";
 import { setChannelMuted } from "../dms";
-import { ConflictError, NotFoundError, ValidationError } from "../errors";
+import { ConflictError, NotFoundError } from "../errors";
 import { ROLE_COLORS, ROLE_ICONS } from "../permissions";
 import { pinMessage, unpinMessage } from "../pins";
 import { place } from "../places";
 import { setThreadFollow } from "../threads";
 import type { ToolContext } from "../tools/types";
 import type { ActionDeps, WorkspaceAction } from "../workspace-actions";
-import { channelNamed, fromTo, idRef, obj, oneNamed, personNamed, pickOf, same, str, words } from "./shared";
+import {
+  AlreadySoError,
+  channelNamed,
+  fromTo,
+  idRef,
+  obj,
+  oneNamed,
+  personNamed,
+  pickOf,
+  same,
+  str,
+  words,
+} from "./shared";
 
 const { agentGroups, agents, channelMembers, channelReads, channels, messagePins, threadFollows } = schema;
 
@@ -155,7 +167,7 @@ const departmentAction: WorkspaceAction = {
       };
     }
     const before = pickOf(groupLook(group), look);
-    if (same(before, look)) throw new ValidationError(`${group.name} already is like that`);
+    if (same(before, look)) throw new AlreadySoError(`${group.name} already is like that`);
     await updateAgentGroup(deps, actorId, orgId, group.id, look as AgentGroupPatch);
     return {
       target: { type: "workspace", id: group.id, title: group.name },
@@ -342,7 +354,7 @@ const myChannelAction: WorkspaceAction = {
     const op = myOpOf(input);
     const message = str(input.message);
     if (await myOpDone(deps.db, orgId, actorId, channelId, op, message))
-      throw new ValidationError("It already is like that");
+      throw new AlreadySoError("It already is like that");
     const [row] = await deps.db.select({ name: channels.name }).from(channels).where(eq(channels.id, channelId));
     await doMyOp(deps, actorId, orgId, channelId, op, message);
     return {
@@ -391,7 +403,7 @@ const followThreadAction: WorkspaceAction = {
       .select({ following: threadFollows.following })
       .from(threadFollows)
       .where(and(eq(threadFollows.rootMessageId, rootId), eq(threadFollows.userId, actorId)));
-    if (now && now.following === on) throw new ValidationError("It already is like that");
+    if (now && now.following === on) throw new AlreadySoError("It already is like that");
     await setThreadFollow(deps, actorId, orgId, rootId, on);
     return {
       target: { type: "person", id: actorId },

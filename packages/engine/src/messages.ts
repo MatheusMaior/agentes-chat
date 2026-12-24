@@ -17,7 +17,7 @@ import {
   schema,
   sql,
 } from "@agenteschat/db";
-import { isEveryoneWord, mentionsEveryone } from "@agenteschat/i18n/everyone";
+import { isEveryoneWord, mentionsEveryone, unquoted } from "@agenteschat/i18n/everyone";
 import { CHANNEL_REF } from "@agenteschat/ui/channel-refs";
 import { plainLine } from "@agenteschat/ui/markdown";
 import { type AgentActionView, actionsFor } from "./agent-actions";
@@ -27,6 +27,7 @@ import { audienceSql, notifyBlocked } from "./audience";
 import { missionPrincipal, principalColumns, principalOfRun } from "./authority";
 import { postRefusal, requireChannelAccess } from "./channels";
 import { admitCodeMembers, codeAgentSql } from "./code-sessions";
+import { visibleCodingTask } from "./coding/visibility";
 import { CONFIDENTIAL_STUB, confidentialThreadSql, threadIsConfidential, unsealed } from "./confidential";
 import { requireDmWriter } from "./dms";
 import { ConflictError, NotFoundError, ValidationError } from "./errors";
@@ -62,6 +63,7 @@ import {
 import { wakeForRuns } from "./machine-wake";
 import { isMediaAfterReply, isStickerMood, type MessageMedia, mediaOf, mediaSettings, type StickerMood } from "./media";
 import { type MessageMemory, memoriesFor } from "./message-memories";
+import { ownTyped } from "./message-origin";
 import { readableBody, voiceOf } from "./message-preview";
 import { agentOnlyNoticeSql, quietNoticeSql, repliesCountSql } from "./notices";
 import { can } from "./organizations";
@@ -71,9 +73,10 @@ import { afterReplyAnswered } from "./questions";
 import { rightHandReaches } from "./right-hand";
 import { routineBriefOf } from "./routine-brief";
 import {
-  type Arrival,
   askedBy,
   joinsRun,
+  mainArrival,
+  parkedLong,
   repliesInThreadSql,
   waitsOnUsage,
   workKeepsThread,
@@ -359,8 +362,7 @@ export async function receiptsFor(db: Database, orgId: string, list: Message[]):
   const noAi = new Set(decisions.filter((d) => d.error === NO_AI).map((d) => d.messageId));
   const capped = new Set(decisions.filter((d) => d.error === PLATFORM_CAP).map((d) => d.messageId));
   const strategyOf = new Map(decisions.map((d) => [d.messageId, d.strategy]));
-  // An agent's mentions the judge was sure need nothing (`delegatedAgents`); the ones it woke that a stretch's limit
-  // held are its pause card's to explain.
+  // An agent's mentions the judge was sure need nothing (`delegatedAgents`).
   const handedOff = new Map(
     decisions.filter((d) => d.strategy.startsWith("mention-")).map((d) => [d.messageId, d.selected]),
   );
@@ -420,10 +422,10 @@ function decisionOf(strategy: string | undefined, authorUserId: string | null): 
   return decidedBy ? { decidedBy } : {};
 }
 
-/** `@handle` tokens in a message, lower-cased and de-duplicated. Emails (`a@b.c`) are not mentions. */
+/** `@handle` tokens in a message, lower-cased and de-duplicated. Emails (`a@b.c`) and quoted lines (`> …`) are not mentions. */
 export function parseMentionHandles(body: string): string[] {
   const found = new Set<string>();
-  for (const match of body.matchAll(/(^|[^\w@.])@([a-zA-Z0-9][a-zA-Z0-9_-]{1,31})(?![\w@-])/g)) {
+  for (const match of unquoted(body).matchAll(/(^|[^\w@.])@([a-zA-Z0-9][a-zA-Z0-9_-]{1,31})(?![\w@-])/g)) {
     if (match[2]) found.add(match[2].toLowerCase());
   }
   return [...found];
@@ -768,7 +770,7 @@ interface RawMessage {
   reopened?: boolean | null;
 }
 
-async function isThreadArchived(db: Executor, orgId: string, rootId: string) {
+export async function isThreadArchived(db: Executor, orgId: string, rootId: string) {
   const [row] = await db
     .select({ state: threads.state })
     .from(threads)
@@ -793,6 +795,7 @@ const LAST_PART_META = [
   "unreachedPeople",
   "memoryUpdates",
   "feedbackOffer",
+  "contactOffer",
 ];
 
 /**
@@ -872,6 +875,7 @@ async function joinableRuns(tx: Executor, input: NewMessage, id: string): Promis
         eq(agentRuns.channelId, input.channelId),
         inArray(agentRuns.status, ["queued", "running", "waiting_input"]),
         eq(agentRuns.background, false),
+        sql`not ${parkedLong(sql`${agentRuns}`)}`,
         threadId ? eq(agentRuns.threadRootId, threadId) : undefined,
       ),
     )
@@ -914,7 +918,9 @@ export async function insertMessageWithRuns(
   const attached = input.meta?.artifacts;
   const files = Array.isArray(attached) && attached.length > 0;
   const media = mediaOf(input.meta);
-  if (body === "" && !files && !media) throw new ValidationError("Message is empty");
+  // A surface post that only pointed at another post (a bare mention under it) carries that post as its content.
+  const shared = Array.isArray(input.meta?.outsideContext) && input.meta.outsideContext.length > 0;
+  if (body === "" && !files && !media && !shared) throw new ValidationError("Message is empty");
   // A GIF or a sticker alone is like a reaction (ADR 0091 §1): it routes to nobody, starts no run, reaches no run in
   // progress (nor answers its question), suggests nothing in a mission and reopens no thread. Agents read it in the
   // conversation later. Nothing to search in it either.
@@ -964,16 +970,29 @@ export async function insertMessageWithRuns(
   const everyone = person && mentionsEveryone(body);
   const startRuns = options.startRuns && speaker && !mediaOnly;
   const deliver = speaker && options.deliver !== false && !mediaOnly;
-  // Only a person's reply answers an agent's question.
-  const answers = deliver && person;
+  // A choice or block has its own addressee. It never answers an unrelated open question in the same place.
+  const answers = deliver && person && !input.meta?.choiceReply && !input.meta?.blockReply;
+  // A background question keeps the same answer rules when its requester moves the job
+  // into its card's thread. A new request there need not answer the previous question.
+  const acceptsPlainText = sql`(qr.work_id is null or (oq.thread_id is not null and moved_work.id is null))`;
+  const reply = person ? (input.meta?.replyTo as ReplyRef | undefined) : undefined;
+  const replyId = reply?.messageId && UUID.test(reply.messageId) ? reply.messageId : null;
   // Agents the person only referenced (`classifyAddressees`): mentioned, but no run and no steering.
   const referenced = `{${(person ? referencedOf(input.meta ?? {}) : []).filter((v) => UUID.test(v)).join(",")}}`;
   // A quote reply to an agent's message is for that agent (`replyRefFor` wrote it, never the client), and so is a
   // message quoting only that agent's words (`quoteRefsFor`).
-  const quoted = person
-    ? ((input.meta?.replyTo as ReplyRef | undefined)?.author ?? soleQuotedAuthor(input.meta))
-    : undefined;
+  const quoted = person ? (reply?.author ?? soleQuotedAuthor(input.meta)) : undefined;
   const quotedAgentId = quoted?.type === "agent" && quoted.id && UUID.test(quoted.id) ? quoted.id : null;
+  // People can talk to each other in a coding thread even while its agent is answering.
+  // A note for a teammate must not steer that run or answer a question on the person's behalf.
+  const quotedPeer = !!quoted && quoted.type !== "agent" && quoted.id !== userId;
+  const codingAside =
+    person && threadId && (quotedPeer || mentions.length)
+      ? sql`or ((${quotedPeer}::boolean or exists (select 1 from mentioned_people))
+          and exists (select 1 from ${messages} cr where cr.org_id = ${input.orgId}::uuid
+            and cr.channel_id = ${input.channelId}::uuid and cr.id = ${threadId}::uuid
+            and cr.author_type = 'agent' and cr.meta->'codingTask'->>'id' is not null))`
+      : sql``;
   /**
    * SQL: the message is for another agent than `agent`: it doesn't mention it, and mentions others or quotes another
    * agent's message (a mention wins: "@dev see what Theo said" quoting Theo is for Dev). Then no task in progress of
@@ -981,6 +1000,7 @@ export async function insertMessageWithRuns(
    */
   const forAnother = (agent: SQL) => sql`(${agent} not in (select id from mentioned)
     and (exists (select 1 from mentioned)
+      ${codingAside}
       or (${quotedAgentId}::uuid is not null and ${agent} <> ${quotedAgentId}::uuid)))`;
   /**
    * SQL: a reply in a thread joins run `r` only when the person talks to its agent there: not for another agent, and
@@ -1001,12 +1021,44 @@ export async function insertMessageWithRuns(
         and rm.id = ${threadId}::uuid))))`;
   // Where it reaches runs from (`joinsRun`) when it is new in the main timeline. It calls several agents: where it
   // answers in the thread under it, it joins none of their runs (ADR 0214 §5).
-  const main: Arrival = { main: { userId, several: sql`((select count(*) from answering) > 1)` } };
+  const main = mainArrival(userId, sql`((select count(*) from answering) > 1)`, input.meta);
   // Idempotent send: a person's `clientId` is claimed with the message; a resend finds it taken.
   const clientId = person ? normalizeClientId(input.clientId) : null;
   // Where the message may go: no thread, or a top-level message of this channel (`m` checks it too).
   // Who may wake agents here: the person's `talk_to_agents` in this channel (ADR 0134).
   const inChannel = { channelId: sql`${input.channelId}::uuid` };
+  // A dedicated coding thread belongs to one agent, even between turns. A plain follow-up
+  // by the requester addresses that agent in chat. Only its tools can reach the coding app.
+  // A shared discussion has no coding card as its root and keeps normal routing. DMs already
+  // address the agent. Keep the extra read out of the main timeline and other people's posts.
+  const coding = schema.codingTasks;
+  const codingRecipient =
+    userId &&
+    threadId &&
+    startRuns &&
+    deliver &&
+    !mentions.length &&
+    !everyone &&
+    !quotedPeer &&
+    ownTyped({ authorType: input.author.type, origin, meta: input.meta })
+      ? sql`union all
+        select ${coding.agentId} from ${coding}
+        join ${messages} cr on cr.org_id = ${coding.orgId} and cr.channel_id = ${coding.channelId}
+          and cr.id = ${coding.threadId} and cr.author_agent_id = ${coding.agentId}
+        join ${agents} ca on ca.id = ${coding.agentId} and ca.org_id = ${coding.orgId}
+        where ${coding.orgId} = ${input.orgId}::uuid and ${coding.channelId} = ${input.channelId}::uuid
+          and ${coding.threadId} = ${threadId}::uuid and ${coding.createdBy} = ${userId}
+          and cr.deleted_at is null and cr.thread_id is null and cr.author_type = 'agent'
+          and cr.meta->'codingTask'->>'id' = ${coding.id}::text and ${visibleCodingTask}
+          and ca.archived_at is null and ca.operator_hold_at is null
+          and not exists (select 1 from answered)
+          and (${quotedAgentId}::uuid is null or ca.id = ${quotedAgentId}::uuid)
+          and exists (select 1 from ${channels} cc where cc.id = ${coding.channelId}
+            and cc.org_id = ${coding.orgId} and cc.kind = 'channel')
+          and (exists (select 1 from ${channelMembers} cm where cm.agent_id = ca.id and cm.channel_id = ${coding.channelId})
+            or ${rightHandReaches(sql`ca`, inChannel.channelId)})
+          and ${audienceSql("ca", sql`${userId}::text`, inChannel)}`
+      : sql``;
   const threadOk = sql`(${threadId}::uuid is null or exists (
           select 1 from ${messages} r where r.id = ${threadId}::uuid and r.org_id = ${input.orgId}::uuid
             and r.channel_id = ${input.channelId}::uuid and r.thread_id is null))`;
@@ -1091,50 +1143,84 @@ export async function insertMessageWithRuns(
             or (om.handle = any(${handles}::text[])
               and exists (select 1 from ${channels} mc where mc.id = ${input.channelId}::uuid and mc.kind = 'channel')
               and ${maySql(sql`om.org_id`, sql`om.user_id`, "administrator")}))
+      ), work_target as (
+        -- Resolve a quote of an anchor, intermediate reply or report from the stored message.
+        -- A preview addresses the job, but only quoting its live card can select a pending option.
+        -- The report can reach the reader just before endWork links it, or be from a previous continuation.
+        select w.id, w.agent_id, (wm.id = w.anchor_message_id and w.status = 'live') as on_card
+        from ${schema.agentWorks} w
+        join ${messages} wm on wm.org_id = w.org_id and wm.channel_id = w.channel_id and wm.author_agent_id = w.agent_id
+          and wm.id = ${replyId}::uuid and wm.deleted_at is null and wm.thread_id is not distinct from ${threadId}::uuid
+        where ${startRuns && person && !!replyId}::boolean and w.org_id = ${input.orgId}::uuid and w.channel_id = ${input.channelId}::uuid
+          and (w.anchor_message_id = wm.id or wm.meta->'workEnd'->>'id' = w.id::text
+            or (wm.meta->'workReply' = 'true'::jsonb and exists (
+              select 1 from ${agentRuns} wr where wr.org_id = w.org_id and wr.id = wm.agent_run_id
+                and wr.work_id = w.id and wr.agent_id = w.agent_id and wr.channel_id = w.channel_id)))
+          and w.home_thread_id is not distinct from ${threadId}::uuid
+          and w.how <> 'handed' and not ${forAnother(sql`w.agent_id`)}
+          and not exists (select 1 from mentioned_people)
+      ), candidates as (
+        -- Foreground questions and jobs started inside an existing thread accept plain text.
+        -- A job from the main chat needs a direct reply or an unambiguous typed option.
+        -- Quoting its live card narrows the options to that job. A report or an unrelated quote cannot.
+        select oq.id, oq.run_id, oq.created_at,
+          (${acceptsPlainText} or oq.message_id = ${replyId}::uuid) as accepts_text,
+          exists (select 1 from unnest(oq.choices) choice where lower(choice) = lower(btrim(${body}))) as matches_option
+        from ${agentQuestions} oq
+        join ${agentRuns} qr on qr.org_id = oq.org_id and qr.id = oq.run_id
+        left join ${schema.agentWorks} moved_work on moved_work.org_id = oq.org_id and moved_work.id = qr.work_id
+          and moved_work.channel_id = oq.channel_id and moved_work.anchor_message_id = oq.thread_id
+          and not moved_work.own_thread and moved_work.how <> 'handed'
+        where oq.org_id = ${input.orgId}::uuid and oq.channel_id = ${input.channelId}::uuid
+          and ${answers}::boolean and oq.status = 'open' and oq.expires_at > now()
+          and (${acceptsPlainText} or exists (
+            select 1 from ${messages} qm where qm.org_id = oq.org_id and qm.id = oq.message_id
+              and qm.channel_id = oq.channel_id and qm.thread_id is not distinct from oq.thread_id and qm.deleted_at is null))
+          and (${replyId}::uuid is null or oq.message_id = ${replyId}::uuid
+            or (oq.thread_id is null and qr.work_id in (select id from work_target where on_card))
+            -- A mention can answer with evidence quoted from someone else.
+            or (oq.agent_id in (select id from named) and oq.agent_id is distinct from ${quotedAgentId}::uuid))
+          and not ${forAnother(sql`oq.agent_id`)}
+          and oq.agent_id not in (select agent_id from muted)
+          and exists (select 1 from ${agents} qa where qa.id = oq.agent_id and ${audienceSql("qa", sql`${userId}::text`, inChannel)})
+          and oq.thread_id is not distinct from ${threadId}::uuid
+          and (oq.requested_for_user_id is null or oq.requested_for_user_id = ${userId})
+          -- In a channel's main timeline many talk at once: who it is for or who asked the agent answers it,
+          -- or whoever addresses it.
+          and (${threadId}::uuid is not null or oq.requested_for_user_id = ${userId}
+            or not exists (select 1 from ${channels} c where c.id = ${input.channelId}::uuid and c.kind = 'channel')
+            -- Named: a mention of everyone is no answer to whatever each agent asked.
+            or oq.agent_id in (select id from named)
+            or exists (select 1 from ${messages} tm where tm.org_id = oq.org_id
+              and tm.id = qr.trigger_message_id and tm.author_user_id = ${userId}))
       ), answered as (
-        -- A person's reply where an agent asked something (same channel and thread) answers it, unless it is for
-        -- someone else.
         update ${agentQuestions} q set status = 'answered', answer = ${body}, answered_by_user_id = ${userId},
           answered_at = now()
-        where ${answers}::boolean and q.status = 'open' and not exists (select 1 from archived)
-          and exists (select 1 from fresh) and q.id = (
-            select oq.id from ${agentQuestions} oq
-            where oq.org_id = ${input.orgId}::uuid and oq.channel_id = ${input.channelId}::uuid
-              and oq.status = 'open' and oq.expires_at > now()
-              and oq.thread_id is not distinct from ${threadId}::uuid
-              and (oq.requested_for_user_id is null or oq.requested_for_user_id = ${userId})
-              -- In a channel's main timeline many talk at once: who it is for or who asked the agent answers it,
-              -- or whoever addresses it.
-              and (${threadId}::uuid is not null or oq.requested_for_user_id = ${userId}
-                or not exists (select 1 from ${channels} c where c.id = ${input.channelId}::uuid and c.kind = 'channel')
-                -- Named: a mention of everyone is no answer to whatever each agent asked.
-                or oq.agent_id in (select id from named)
-                or exists (select 1 from ${agentRuns} ar join ${messages} tm on tm.id = ar.trigger_message_id
-                  where ar.id = oq.run_id and tm.author_user_id = ${userId}))
-            order by oq.created_at desc limit 1)
-          and not ${forAnother(sql`q.agent_id`)}
-          and q.agent_id not in (select agent_id from muted)
-          and exists (select 1 from ${agents} qa where qa.id = q.agent_id and ${audienceSql("qa", sql`${userId}::text`, inChannel)})
+        where q.status = 'open' and not exists (select 1 from archived) and exists (select 1 from fresh)
+          and q.id = (select id from candidates
+            where (select count(distinct run_id) from candidates) = 1
+              and (accepts_text or (matches_option and (select count(*) from candidates where matches_option) = 1))
+            order by created_at desc, id desc limit 1)
           and (${threadId}::uuid is null or exists (
             select 1 from ${messages} r where r.id = ${threadId}::uuid and r.org_id = ${input.orgId}::uuid
               and r.channel_id = ${input.channelId}::uuid and r.thread_id is null))
         returning q.id, q.run_id, q.agent_id
       ), work_thread as (
-        -- A person's reply in the thread where an agent's background work posts (its anchor's, or the thread it was
-        -- asked in) is for that agent, as a reply in a thread an agent works in always was: a reply turn of its own
-        -- answers it now (ADR 0121 addendum 2026-11-06). In a DM the agent is addressed anyway. Naming a person there
-        -- talks to them: the router decides.
+        -- An explicit reply to a work card or report, and a message in the thread where
+        -- the agent works address it without a mention. Ordinary main-timeline messages remain independent.
         select distinct w.agent_id from ${schema.agentWorks} w
         join ${agents} wa on wa.id = w.agent_id and wa.archived_at is null
-        where ${startRuns}::boolean and ${threadId}::uuid is not null and not exists (select 1 from mentioned)
+        where ${startRuns}::boolean and (${threadId}::uuid is not null or ${replyId}::uuid is not null) and not exists (select 1 from mentioned)
           and not exists (select 1 from mentioned_people)
           and w.org_id = ${input.orgId}::uuid and w.channel_id = ${input.channelId}::uuid
-          and w.status in ('live', 'queued')
-          and ((w.own_thread and w.anchor_message_id = ${threadId}::uuid)
-            or (not w.own_thread and w.home_thread_id = ${threadId}::uuid))
+          and (w.id in (select id from work_target)
+            or (w.status in ('live', 'queued') and ${threadId}::uuid is not null and (
+              (w.how <> 'handed' and w.home_thread_id is null and w.anchor_message_id = ${threadId}::uuid)
+              or (not w.own_thread and w.home_thread_id = ${threadId}::uuid))))
           and not ${forAnother(sql`w.agent_id`)}
           and exists (select 1 from ${channels} wc where wc.id = ${input.channelId}::uuid and wc.kind = 'channel')
           and ${audienceSql("wa", sql`${userId}::text`, inChannel)}
+        ${codingRecipient}
       ), task_agent as (
         -- A task's conversation is a DM with the task's agent: what names nobody there is for it, an ok or a status
         -- line too ("feito", "pago"), never the router's to drop. Naming a person or quoting another agent goes to
@@ -1204,7 +1290,7 @@ export async function insertMessageWithRuns(
           and r.status in ('queued', 'running', 'waiting_input')
           and not r.background
           -- Background work (ADR 0121) never holds a person's message while it works: a reply turn answers it.
-          and ${workTakesPersonMessage(sql`r`, userId)}
+          and ${workTakesPersonMessage(sql`r`, userId, sql`(select id::text from work_target)`)}
           -- An app's message reaches only a run started by that app's own message (ADR 0251).
           and (${appId}::uuid is null or exists (select 1 from ${messages} am where am.org_id = ${input.orgId}::uuid
             and am.id = r.trigger_message_id and am.author_type = 'app' and am.meta -> 'app' ->> 'id' = ${appId}::text))
@@ -1223,7 +1309,8 @@ export async function insertMessageWithRuns(
                     : sql`(${joinsRun(sql`r`, main)} and exists (
                 select 1 from ${channels} c where c.id = ${input.channelId}::uuid and c.kind = 'dm'))
                 or (r.status in ('queued', 'running') and ${joinsRun(sql`r`, main)})
-                or (r.status = 'waiting_input' and (r.waiting_machine_id is not null or ${waitsOnUsage(sql`r`)})
+                or (r.status = 'waiting_input' and (r.waiting_machine_id is not null or ${waitsOnUsage(sql`r`)}
+                    or r.work_id in (select id from work_target))
                   and ${joinsRun(sql`r`, main)})`
                 }))
             or (${threadId}::uuid is not null and ${joinsRun(sql`r`, { thread: sql`${threadId}::uuid` })}
@@ -1280,7 +1367,7 @@ export async function insertMessageWithRuns(
           coalesce((select array_agg(user_id) from (select user_id from mentioned_people
             union select user_id from task_readers_named) mp), '{}'::text[]),
           -- Only this statement says a message mentions everyone.
-          (${JSON.stringify(input.meta ?? {})}::jsonb - 'mentionsEveryone' - 'everyoneAgentIds' - 'everyoneShape')
+          (${JSON.stringify(input.meta ?? {})}::jsonb - 'mentionsEveryone' - 'everyoneAgentIds' - 'everyoneShape' - 'replyToWorkId')
             || coalesce((select jsonb_build_object('mentionsEveryone', true)
                 || jsonb_strip_nulls(jsonb_build_object('everyoneShape',
                   ${JSON.stringify(input.meta ?? {})}::jsonb -> 'everyoneShape')) from everyone), '{}'::jsonb)
@@ -1289,6 +1376,7 @@ export async function insertMessageWithRuns(
                 having count(*) > 0), '{}'::jsonb)
             || ${channelNames.length > 0 ? channelRefsSql(input.orgId, input.channelId, channelNames) : sql`'{}'::jsonb`}
             || coalesce((select jsonb_build_object('answersQuestionId', id) from answered), '{}'::jsonb)
+            || coalesce((select jsonb_build_object('replyToWorkId', id) from work_target), '{}'::jsonb)
             -- For an agent's background work, answered by its own reply turn: nobody routes it again.
             || coalesce((select jsonb_build_object('forWork', true) from work_thread limit 1), '{}'::jsonb)
             -- For the task's agent, which answers it as in a DM: nobody routes it again.
@@ -1338,7 +1426,7 @@ export async function insertMessageWithRuns(
           stretch_id, reply_in_thread)
         select gen_random_uuid(), ${input.orgId}::uuid, an.agent_id, ${input.channelId}::uuid,
           coalesce(${threadId}::uuid, ${id}::uuid), ${id}::uuid, an.trig::agent_run_trigger, ${hop} + 1, ${id}::uuid,
-          ${repliesInThreadSql(input.channelId, threadId, input.meta)}
+          ${repliesInThreadSql(input.channelId, threadId, input.meta)} and an.agent_id not in (select agent_id from work_target)
         from (select agent_id, trig from answering
           union select agent_id, 'mention' from held where agent_id not in (select agent_id from answering)) an
         where exists (select 1 from m)
@@ -2123,8 +2211,19 @@ async function resolveMedia(
   return { kind: "sticker", agentId: agent.id, mood: input.mood };
 }
 
-/** Quoted messages (one statement, with their authors' names), by id. */
-async function quotedRows(db: Executor, orgId: string, ids: string[]) {
+/** Quoted messages with their authors' names, by id or by the work the request started. */
+async function quotedRows(db: Executor, orgId: string, source: string[] | { workId: string }) {
+  const match = Array.isArray(source)
+    ? inArray(messages.id, source)
+    : inArray(
+        messages.id,
+        db
+          .select({ id: agentRuns.triggerMessageId })
+          .from(agentRuns)
+          .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.workId, source.workId)))
+          .orderBy(asc(agentRuns.createdAt), asc(agentRuns.id))
+          .limit(1),
+      );
   return db
     .select({
       id: messages.id,
@@ -2142,7 +2241,7 @@ async function quotedRows(db: Executor, orgId: string, ids: string[]) {
     .from(messages)
     .leftJoin(schema.users, eq(schema.users.id, messages.authorUserId))
     .leftJoin(agents, eq(agents.id, messages.authorAgentId))
-    .where(and(inArray(messages.id, ids), eq(messages.orgId, orgId)));
+    .where(and(match, eq(messages.orgId, orgId)));
 }
 type QuotedRow = Awaited<ReturnType<typeof quotedRows>>[number];
 
@@ -2198,6 +2297,20 @@ export async function handOffRequest(db: Executor, orgId: string, channelId: str
   return replyRefOf(root);
 }
 
+// A report may arrive much later, between other tasks. Quote only the person's public request in this
+// exact timeline. A continuation starts from an agent's report. Follow its work back to the original request.
+export async function workRequest(db: Executor, orgId: string, channelId: string, workId: string) {
+  const [request] = await quotedRows(db, orgId, { workId });
+  if (
+    !quotableHere(request, channelId) ||
+    request.threadId ||
+    request.authorType !== "person" ||
+    request.meta.confidential
+  )
+    return null;
+  return replyRefOf(request);
+}
+
 function replyRefOf(row: QuotedRow): ReplyRef {
   const media = mediaOf(row.meta);
   const voice = voiceOf(row.meta);
@@ -2235,8 +2348,9 @@ const bareWords = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/g
 
 /**
  * The sources of the passages quoted in a message, checked: a message one may quote here (`quotableHere`) whose words
- * hold the passage, or this conversation's own file (a live file's conversation, ADR 0199). A passage whose source
- * doesn't check out stays in the words, with no source: what the person wrote goes as written.
+ * hold the passage, this conversation's own file (a live file's conversation, ADR 0199), or a file of this channel
+ * (a panel an agent drew in a message here, a document or a page it made here). A passage whose source doesn't check
+ * out stays in the words, with no source: what the person wrote goes as written.
  */
 async function quoteRefsFor(
   db: Database,
@@ -2250,11 +2364,14 @@ async function quoteRefsFor(
     .map((q) => ({ ...q, text: q.text.trim().slice(0, QUOTE_TEXT_CHARS) }))
     .filter((q) => q.text);
   const ids = [...new Set(asked.flatMap((q) => (q.messageId ? [q.messageId] : [])))];
-  const [rows, file] = await Promise.all([
+  const fileIds = [...new Set(asked.flatMap((q) => (q.artifactId ? [q.artifactId] : [])))];
+  const [rows, file, channelFiles] = await Promise.all([
     ids.length > 0 ? quotedRows(db, orgId, ids) : [],
-    channel.kind === "file" && asked.some((q) => q.artifactId) ? fileOfConversation(db, orgId, channel.id) : null,
+    channel.kind === "file" && fileIds.length > 0 ? fileOfConversation(db, orgId, channel.id) : null,
+    fileIds.length > 0 ? channelFilesOf(db, orgId, channel.id, fileIds) : [],
   ]);
   const byId = new Map(rows.map((r) => [r.id, r]));
+  const filesById = new Map(channelFiles.map((r) => [r.id, r]));
   return asked.flatMap((q): QuoteRef[] => {
     if (q.messageId) {
       const row = byId.get(q.messageId);
@@ -2270,9 +2387,25 @@ async function quoteRefsFor(
     if (q.artifactId && file && file.id === q.artifactId) {
       return [{ text: q.text, source: { kind: "file", artifactId: file.id, title: file.title } }];
     }
+    const own = q.artifactId ? filesById.get(q.artifactId) : undefined;
+    if (own) return [{ text: q.text, source: { kind: "file", artifactId: own.id, title: own.title } }];
     return [];
   });
 }
+
+/** Of `ids`, the live files of this channel (what its messages carry: a panel, a document, a page), with their titles. */
+const channelFilesOf = (db: Database, orgId: string, channelId: string, ids: string[]) =>
+  db
+    .select({ id: schema.artifacts.id, title: schema.artifacts.title })
+    .from(schema.artifacts)
+    .where(
+      and(
+        eq(schema.artifacts.orgId, orgId),
+        eq(schema.artifacts.channelId, channelId),
+        inArray(schema.artifacts.id, ids),
+        isNull(schema.artifacts.deletedAt),
+      ),
+    );
 
 /**
  * The one author every quoted message of `meta.quotes` has, when they all have the same: a message quoting only an
@@ -2568,7 +2701,7 @@ async function pinnedOf(db: Database, orgId: string, list: Message[]): Promise<S
 const longWorkOf = (m: Message, works: Map<string, WorkView>) => {
   const id = (m.meta.longWork as { id?: unknown } | undefined)?.id;
   const view = typeof id === "string" ? works.get(id) : undefined;
-  return view ? { longWork: view } : {};
+  return view?.channelId === m.channelId ? { longWork: view } : {};
 };
 
 /**

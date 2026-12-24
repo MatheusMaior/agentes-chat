@@ -7,6 +7,7 @@ import { RIGHT_HAND_PLAN_LINES } from "./no-ai";
 import { githubLineKey } from "./notices";
 import { brainName } from "./outages";
 import { usageWhen } from "./plan-usage";
+import { isReminderMessage, reminderBody, reminderWords } from "./routines";
 import { weekDay } from "./team-week";
 import { closedNoteText, creditsEnded, usageWaitOf, usageWindowText } from "./usage-pause";
 import { isVoiceMeta, voiceLength, voiceOf, voiceWord } from "./voice";
@@ -148,6 +149,9 @@ export function serverBody(t: TFunction, body: string, meta: Meta, locale?: stri
     const date = dateFormat(locale, { month: "long", day: "numeric", timeZone: "UTC" }).format(new Date(params.date));
     return t("chat.body.call_voice_capped", { date, defaultValue: body });
   }
+  // A routine's firing its plan's owner said No to: when it runs next, in the reader's zone.
+  if (code === "routine_declined" && typeof params.at === "string" && !Number.isNaN(Date.parse(params.at)))
+    return t("chat.body.routine_declined", { when: usageWhen(t, locale, params.at), defaultValue: body });
   // Waiting for room on a busy computer, not for one that went away; no AI because its sign-in ended, or because the
   // computer's own sign-in of that CLI isn't there (`own`), not none at all.
   const waitNote = code === "brain_unavailable" ? (m.brainUnavailable as { code?: unknown } | undefined) : undefined;
@@ -298,7 +302,19 @@ export function serverBody(t: TFunction, body: string, meta: Meta, locale?: stri
  * the message's) in the reader's language, as the chat shows it, on one plain line, never naming a computer; a GIF
  * or a sticker with no text as its word (ADR 0091: the list's `mediaKind`, or a kind its meta carries).
  */
-export function previewBody(t: TFunction, text: string, meta: Meta | null, mediaKind?: unknown): string {
+export function previewBody(
+  t: TFunction,
+  text: string,
+  meta: Meta | null,
+  mediaKind?: unknown,
+  threadId?: string,
+): string {
+  const words = previewText(t, text, meta, mediaKind);
+  // A DM lists its latest activity anywhere. Say when the preview is in one of its threads.
+  return threadId ? [t("threads.side.label"), words].filter(Boolean).join(" · ") : words;
+}
+
+function previewText(t: TFunction, text: string, meta: Meta | null, mediaKind?: unknown): string {
   // Never a voice message's words, even from a server that sent them: what was typed beside them, else its name
   // (ADR 0100).
   const typed = voiceOf(meta)?.text;
@@ -311,6 +327,9 @@ export function previewBody(t: TFunction, text: string, meta: Meta | null, media
     const line = t(p.answerFor ? "chat.notice.github.asked" : githubLineKey(p), { ...p, name: p.agent ?? "" });
     return previewOf(p.said ? `${line}: ${p.said}` : line);
   }
+  // A reminder as its card says it: the reader's "Reminder" label, then its words without the server's prefix.
+  if (isReminderMessage(meta ?? undefined))
+    return previewOf(`${t("channel.reminder")}: ${reminderWords(reminderBody(text, meta ?? undefined))}`);
   if (!text.trim()) {
     const kind = mediaKindOf(mediaKind) ?? mediaKindOf(meta?.mediaKind) ?? mediaKindOf(meta?.media);
     if (kind) return mediaWord(t, kind);

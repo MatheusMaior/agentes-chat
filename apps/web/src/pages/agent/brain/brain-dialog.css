@@ -74,17 +74,6 @@
   }
 }
 
-/* The footer with a note and two buttons: the note takes the line over them, whole, the buttons at its end. */
-.bd .ac-dialog__foot.bd-foot--two {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 12px;
-}
-.bd .bd-foot--two > .ac-dialog__foot-acts {
-  display: flex;
-  justify-content: flex-end;
-}
-
 /* ---------- the account in use ---------- */
 .bd-use {
   display: flex;
@@ -190,35 +179,6 @@
 }
 .bd-line:enabled:hover :is(.bd-line__v, .bd-line__chev) {
   color: var(--ink);
-}
-/* "Add account": a mark before each name, and the other plans, folded open, start past the mark of their line. */
-.bd-line__k--mark {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-}
-.bd-line__mark {
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  color: var(--ink);
-}
-.bd-line__mark > :is(.ac-brand, .ac-icon) {
-  width: 20px;
-  height: 20px;
-}
-.bd-line--inner > .bd-line__k--mark {
-  padding-left: 32px;
-}
-/* The folded plans sit in the lines' own grid. */
-.bd-lines__group {
-  display: contents;
-}
-.bd-lines--add > .bd-line:last-child {
-  border-bottom: 1px solid var(--line);
 }
 html:not([data-pointer]) .bd-line:focus-visible {
   outline: none;

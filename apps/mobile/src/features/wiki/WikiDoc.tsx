@@ -67,7 +67,7 @@ function Block({
       );
     case "bullet":
       return (
-        <View style={styles.item}>
+        <View style={[styles.item, nested(b.level)]}>
           <Text variant="body" tone="faint" style={styles.mark}>
             {b.ordinal ? `${b.ordinal}.` : "•"}
           </Text>
@@ -78,7 +78,7 @@ function Block({
       );
     case "task":
       return (
-        <View style={styles.item}>
+        <View style={[styles.item, nested(b.level)]}>
           <Pressable
             onPress={
               onToggleTask
@@ -139,6 +139,11 @@ function Block({
       return <View style={[styles.rule, { backgroundColor: c.line2 }]} />;
   }
 }
+
+/** An item nested under the ones above it: its marker under their words. */
+const nested = (level: number) => (level > 0 ? { marginLeft: level * NEST } : undefined);
+/** A level's step in: a marker's width and its gap. */
+const NEST = 24;
 
 /** A line's runs: words with the chat's marks, links pressable inline. */
 function Runs({

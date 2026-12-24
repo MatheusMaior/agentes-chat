@@ -35,10 +35,14 @@ import { useAgentComputer } from "./useAgentComputer";
 
 /**
  * Opens an agent's computer full screen. `seat`: the right hand's shared place on the workspace's computer instead
- * of the viewer's own (ADR 0175).
+ * of the viewer's own (ADR 0175). `call`: opened from this call, whose people go on watching once control is taken.
  */
-export const openComputer = (agentId: string, seat?: Seat) =>
-  router.push(seat ? { pathname: "/computer/[agentId]", params: { agentId, seat } } : `/computer/${agentId}`);
+export const openComputer = (agentId: string, seat?: Seat, call?: string) =>
+  router.push(
+    seat || call
+      ? { pathname: "/computer/[agentId]", params: { agentId, ...(seat && { seat }), ...(call && { call }) } }
+      : `/computer/${agentId}`,
+  );
 
 /**
  * The agent's computer on its profile, one card above its views (it reads first, whichever view is open): a frame on

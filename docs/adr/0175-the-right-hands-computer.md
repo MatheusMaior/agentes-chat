@@ -5,7 +5,8 @@
   see "Amendment: the shared seat"); amended 2026-11-22 (§3: a seat on a computer that runs every agent as one user); amended 2026-11-23
   (a run nobody asked for in a person's DM uses the shared seat); amended 2026-12-02 (§3: a person's own seat may sit
   on a computer they connected); addendum 2026-12-04 (one folder per person: every run of a person's works in their
-  seat, and the workspace's only person works in the agent's own folder on a one-user computer)
+  seat, and the workspace's only person works in the agent's own folder on a one-user computer); amended 2026-12-19
+  (another computer it names works as it does for any agent)
 - Date: 2026-11-12
 - Amends: ADR 0137 (§1 "it is on no computer", §4 and §13 "no computer", the 2026-11-12 amendment's "No computer
   yet"), ADR 0057 (§2: an OS user per id the server sends, not only per agent), ADR 0169 (§9: a seat has its
@@ -509,3 +510,58 @@ owner decided that every run for the same person works in one folder, keeping di
   are kept apart by the runner's paths and the agent's instructions, not by the OS (unchanged by this addendum).
 - A runner older than protocol 105 ignores the new fields: each seat keeps its own folder there until it updates.
 
+## Amendment (2026-12-19): another computer it names, as any agent does
+
+### Context
+
+Any agent may name another computer of the workspace for one call (`computer` on `run_code`, `start_task` and the file
+tools, ADR 0233 and the bring-your-own-devices work): the person's own laptop, a server someone connected, a computer
+marked the workspace's. `computer_status` listed those computers to the right hand as ones it may use, and even as
+free to help with long work, but every call there was refused (`not_home`): its seat existed only on the computer it
+sits on. A person who asked it to work on their own connected computer got a refusal pointing to another agent, while
+any agent of theirs did the same work there. The owner decided the right hand has no capability another agent lacks.
+
+### Decision
+
+- **A named computer takes the seat's id, as it takes an agent's** (`seatOn`, `machineScope`). The seat is the run's
+  (`runSeat`: the person's own in their DM, else the shared one), made where it sits when it is new (`seatPlaceOf`),
+  and the same id goes to whichever computer of the workspace the call names. `not_home` and its message are gone.
+- **A phone works the same way** (`device-tools.ts`): its requests went out under the agent's own id, which the hub
+  refuses for the right hand (§2), so every phone tool failed for it. They now go to the run's seat on the phone's
+  computer (`machineScope`), after the phone's own rule (`checkDeviceUse`).
+- **Whether the run may use that computer is the computer's own rule**, checked before the request is built, exactly as
+  for any agent (`checkDeviceUse`): the computer's audience for the person the run works for (`deviceRequester`), or an
+  access its owner granted. When it isn't shared with them, its owner is asked once (Allow once, Always, No), nothing
+  is sent meanwhile, and its owner hears when someone else's run uses it (`noteDeviceInUse`).
+- **The right hand's own place counts as its own computer** in those checks and lists (`homeOf` in
+  `device-resolve.ts`, through `toolMachineId`): naming it needs nobody's consent, `computer_status` does not list it
+  again among the others, Vault keys may go there (`secretsMayGo`), and `start_task`'s `"auto"` spills from it to a
+  computer free to help. Whose own computers may help is the person it works for now (`helpedFor`), not the agent's
+  accountable owner, since each person's right hand works for that person.
+- **Its prompt says so** (`rightHandTools`): another computer `computer_status` lists as one it may use for this
+  person is named with `computer`, and its owner is asked when it isn't shared with them.
+
+### What stays guarded, and why
+
+- **Where a seat lives is unchanged.** A person's own seat still sits only on the workspace's computer or on one they
+  connected and picked (`seatPlaceOf`); the shared seat never leaves the workspace's computer; nobody places another
+  person's. Naming a computer is one call's target, as for any agent, never a new home.
+- **A run reaches a computer only for the person it works for.** A channel run works in the shared seat and is checked
+  against the person behind the message, so one person's own computer is not opened to a channel unless its rule lets
+  that person in, as for any agent in that channel. A run nobody asked for (one it woke itself to) works for no one
+  (`deviceRequester`): the agent's owner is only accountable for it, so such a run reaches only computers open to
+  everyone or the workspace's own, never the owner's.
+- **What one person's seat holds stays theirs.** On another computer the seat is a folder or OS user of that
+  computer's own, under that computer's owner, who may read it as they read any agent's there: the exposure any agent
+  has on a computer it names.
+- **The plan's locked turn is unchanged** (ADR 0137 §4): every computer tool is ours, served on the server, so the
+  lock costs no tool here either.
+- **Not in this change:** the git credential on a named computer (`rightHandPlaceOn`, as `agent.machineId` for any
+  agent: only where it lives), and a named computer's `agents` frame and lists, which name agents that live there,
+  not those that visit.
+
+### Consequences
+
+- A person asks their right hand to work on their own connected computer, or on a server they connected, and it does,
+  in its own folder or user there, with the same approvals as any of their agents.
+- Someone else's run that names a computer kept to its owner waits for that owner's answer, as any agent's does.

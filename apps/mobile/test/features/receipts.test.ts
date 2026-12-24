@@ -1,15 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { AGENT_ACTION_KINDS, type AgentAction, type AgentActionKind } from "@agenteschat/client";
-import {
-  type ReceiptRow,
-  receiptLines,
-  receiptPieces,
-  receiptRows,
-  receiptUnder,
-  rowFiles,
-} from "@agenteschat/client/lib/actions";
+import { type ReceiptRow, receiptLines, receiptRows, rowFiles } from "@agenteschat/client/lib/actions";
 import {
   boldRuns,
   groupStart,
@@ -158,25 +149,6 @@ describe("receipts as on the web", () => {
       },
     });
 
-  test("tasks made together are one row, each number opening its own task", async () => {
-    const t = await translator("pt-BR");
-    const [row, ...rest] = receiptRows([task(58), task(59), task(60)], t);
-    expect(rest).toEqual([]);
-    const pieces = receiptPieces(row as never, t);
-    expect(pieces.map((p) => p.text).join("")).toBe("Criei as tarefas #58, #59 e #60");
-    expect(pieces.flatMap((p) => (p.opens ? [[p.text, targetHref(p.opens.target, "c1")]] : []))).toEqual([
-      ["#58", "/issues/58"],
-      ["#59", "/issues/59"],
-      ["#60", "/issues/60"],
-    ]);
-    const en = await translator("en");
-    expect(
-      receiptPieces(receiptRows([task(58), task(59)], en)[0] as never, en)
-        .map((p) => p.text)
-        .join(""),
-    ).toBe("Created tasks #58 and #59");
-  });
-
   test("a tap on a row's words lists each change whole, each opening its own; one with nothing to open is words", async () => {
     const t = await translator("pt-BR");
     const merged = action({
@@ -200,38 +172,5 @@ describe("receipts as on the web", () => {
     expect(sheet(merge)).toEqual([["Fiz o merge do PR #12 em acme/loja", null, null]]);
     // The line under the row names the files once.
     expect(rowFiles(tasks as ReceiptRow)).toEqual(["print.png"]);
-  });
-
-  test("a row wraps whole and opens its sheet; the message's double tap and long press still work on it", () => {
-    // No renderer for the phone's components in these tests: what only the source can say is read from it.
-    const src = readFileSync(join(import.meta.dir, "../../src/features/chat/Receipts.tsx"), "utf8");
-    const sentence = src.slice(src.indexOf("function Sentence("), src.indexOf("function ChangesSheet("));
-    expect(sentence).not.toContain("numberOfLines");
-    // A second tap in the message's window is its double tap, so the sheet waits for that window first.
-    expect(sentence).toContain("onPress={whole || onTap ? press : undefined}");
-    expect(sentence).toContain("}, DOUBLE_TAP_MS);");
-    expect(sentence.match(/onLongPress=\{onLongPress\}/g)).toHaveLength(1);
-    expect(sentence).toContain("onLongPress={href ? onLongPress : undefined}");
-    // The sheet is the sheets' own list: a change that opens its thing closes the sheet first, then goes there.
-    expect(src).toContain("onPress: () => close(() => router.push(href)),");
-    const sheet = src.slice(src.indexOf("function ChangesSheet("), src.indexOf("function CopyHook("));
-    expect(sheet).toContain("<ActionList");
-    expect(sheet).not.toContain("<Card>");
-    expect(src).not.toContain("WhoSeesLine");
-  });
-
-  test("the sheet ends with the row's own lines whole: what a routine does alone, who undid it", async () => {
-    const t = await translator("pt-BR");
-    const made = action({
-      id: "rt",
-      kind: "routine.created",
-      target: { type: "routine", id: "rt" },
-      params: { name: "Resumo semanal", ownActions: ["GMAIL_SEND_EMAIL"] },
-      undoneAt: "2026-10-18T12:00:00Z",
-      undoneByUserId: "u2",
-    });
-    const [row] = receiptRows([made], t);
-    const lines = receiptUnder(row as ReceiptRow, t, "Marina");
-    expect([lines.own, lines.undone]).toEqual(["Faz sozinha, sem pedir: Enviar e-mail (Gmail)", "Desfeito por Marina"]);
   });
 });

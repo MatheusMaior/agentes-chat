@@ -1257,6 +1257,10 @@ describe("the plan (agentes.chat Cloud, ADR 0079)", () => {
     expect(box().querySelector(".onb-offer__fine")?.textContent).toBe(
       "Agentes sem limite e até 10 pessoas. Cancele em um clique.",
     );
+    // The plan is not the AI: said under it, before the AI step.
+    expect([...box().querySelectorAll(".onb-offer__fine")].at(-1)?.textContent).toBe(
+      "O plano é o computador dos agentes. A IA é sua: Claude, ChatGPT ou uma chave de API, logo depois.",
+    );
     expect(button("Ver todos os planos")).toBeTruthy();
     expect(footNote()).toBe("Agora não");
     expect(footActs()).toEqual([expect.stringMatching(/^Assinar o plano Equipe/)]);

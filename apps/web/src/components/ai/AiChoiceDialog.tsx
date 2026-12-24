@@ -22,8 +22,8 @@ export interface AiChoiceLink {
 /**
  * "Quem pensa" as one dialog for an agent's header and for Lodi: the agent under its sky with the AI's mark at the
  * trail's end, the title, the one picker (Conta, Modelo, Esforço; each change saved at once), a line or two that lead
- * elsewhere, and who the choice is for in the footer. The account list's foot: "Adicionar conta" where the caller has a
- * way to add one (`onAdd`, after this dialog closes), and "Gerenciar contas" (Settings, Contas de IA).
+ * elsewhere, and who the choice is for in the footer. The account list's foot: "Adicionar IA" where the caller has a
+ * way to add one (`onAdd`, after this dialog closes), and "Gerenciar contas" (Settings, IA e uso).
  */
 export function AiChoiceDialog({
   open,
@@ -47,7 +47,7 @@ export function AiChoiceDialog({
   links?: readonly AiChoiceLink[];
   /** Nothing changes for now (a billing hold). */
   disabled?: boolean;
-  /** "Adicionar conta": where an account is added for this choice, once this dialog has closed. */
+  /** "Adicionar IA": where one is added for this choice, once this dialog has closed. */
   onAdd?: () => void;
   /** Notes over the picker (a billing hold, what the AI can't do now). */
   children?: ReactNode;

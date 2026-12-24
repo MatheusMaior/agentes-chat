@@ -93,6 +93,7 @@ describe("each gesture's shape and words", () => {
     expect(cursorLook("drag")).toMatchObject({ held: true, mark: null, words: "drag" });
     expect(cursorLook("wait")).toMatchObject({ mark: "spin", words: "wait" });
     expect(cursorLook("open")).toMatchObject({ mark: "open", words: "open" });
+    expect(cursorLook("solve")).toMatchObject({ presses: 0, mark: "shield", words: "solve" });
   });
 
   test("a scroll's chevrons point its way, all with the same words", () => {
@@ -106,7 +107,9 @@ describe("each gesture's shape and words", () => {
 
   test("every act has a look and only a kind of gesture for words, never anything from the page", () => {
     const words = new Set(BROWSER_POINTER_ACTS.map((a) => cursorLook(a).words));
-    expect(words).toEqual(new Set([null, "click", "double", "drag", "open", "scroll", "type", "wait"] as const));
+    expect(words).toEqual(
+      new Set([null, "click", "double", "drag", "open", "scroll", "solve", "type", "wait"] as const),
+    );
   });
 
   test("a new act reaches an app that knows it; an unknown one is dropped, as an older app drops it", () => {

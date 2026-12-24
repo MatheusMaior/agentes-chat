@@ -14,7 +14,7 @@ import { errorText } from "@agenteschat/client/lib/errors";
 import { formatBytes } from "@agenteschat/client/lib/files";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { STORAGE_PARTS, storageLevel, storageUse } from "@agenteschat/client/lib/limits";
-import { computerStorage } from "@agenteschat/client/lib/machines";
+import { agentsOnDisk, computerStorage, DISK_AGENTS_INLINE } from "@agenteschat/client/lib/machines";
 import { can } from "@agenteschat/client/lib/permissions";
 import { rightHandOf } from "@agenteschat/client/lib/right-hand";
 import { storageUsageLine } from "@agenteschat/client/lib/storage";
@@ -32,12 +32,14 @@ import {
   GroupedRow,
   type IconName,
   Locked,
+  rowFace,
   SkeletonList,
   Text,
   useTheme,
   useToast,
 } from "@/ui";
 import { useOpenDm } from "../new/useOpenDm";
+import { AgentFace } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
 import { useColors, useDirectory, useEdition } from "../shared/hooks";
 import { successHaptic } from "../shared/parts";
@@ -111,6 +113,7 @@ export function StorageScreen() {
         </>
       ) : null}
       {admin ? <ComputerStorage /> : null}
+      {admin ? <ComputerAgents /> : null}
     </SettingsPage>
   );
 }
@@ -239,6 +242,39 @@ function ComputerStorage() {
       {storage.full ? (
         <GroupedFooter>{t("storage.computer.full", { free: size(storage.freeGb) })}</GroupedFooter>
       ) : null}
+    </>
+  );
+}
+
+/** What each agent keeps on the workspace's own Cloud computer, as the web's: the largest first, the first few, then all. */
+function ComputerAgents() {
+  const { t, i18n } = useTranslation();
+  const { orgId } = useOrg();
+  const [all, setAll] = useState(false);
+  const rows = agentsOnDisk(
+    useMachines(orgId).data?.find((m) => m.kind === "managed")?.disk ?? null,
+    useDirectory().agents,
+  );
+  if (rows.length === 0) return null;
+  return (
+    <>
+      <GroupedHeader>{t("storage.computer.agents")}</GroupedHeader>
+      <GroupedList>
+        {(all ? rows : rows.slice(0, DISK_AGENTS_INLINE)).map(({ agent, gb }) => (
+          <GroupedRow
+            key={agent.id}
+            leading={<AgentFace agentId={agent.id} size={rowFace(30)} live={false} />}
+            label={agent.name}
+            value={formatBytes(i18n.language, gb * 2 ** 30)}
+          />
+        ))}
+        {rows.length > DISK_AGENTS_INLINE ? (
+          <GroupedRow
+            label={all ? t("folded.less") : t("storage.computer.agentsAll", { count: rows.length })}
+            onPress={() => setAll(!all)}
+          />
+        ) : null}
+      </GroupedList>
     </>
   );
 }

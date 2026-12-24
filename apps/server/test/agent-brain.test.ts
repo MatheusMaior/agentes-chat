@@ -122,7 +122,9 @@ test("agent brain: defaults, who may, letting others talk to a plan, what the co
   ]);
   expect(fresh.options.find((o) => o.kind === "claude_code")?.models.map((m) => m.value)).toEqual([
     "fable",
+    "claude-opus-5-6",
     "opus",
+    "claude-sonnet-5-6",
     "sonnet",
     "haiku",
   ]);

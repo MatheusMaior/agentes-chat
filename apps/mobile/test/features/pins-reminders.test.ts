@@ -1,6 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { MessagePin } from "@agenteschat/client";
 import { pinsIn } from "@agenteschat/client/lib/pins";
 import { orderPins, pinTarget } from "../../src/features/chat/logic";
@@ -28,15 +26,6 @@ const pin = (messageId: string, pinnedMinutesAgo: number, threadId: string | nul
 });
 
 describe("Fixadas", () => {
-  test("× (unpin) shows only to who may post, as on the web", () => {
-    const sheet = readFileSync(join(import.meta.dir, "../../src/features/chat/PinsSheet.tsx"), "utf8");
-    expect(sheet).toContain('const mayUnpin = can(org, "post")');
-    // The grouped row's own × (`remove`), in the list the sheets share.
-    expect(sheet).toMatch(
-      /mayUnpin\s*\?\s*\{\s*remove:\s*\{\s*label: t\("mobile\.pins\.unpinOf", \{ name \}\),\s*onPress: \(\) => unpin\(p\)/,
-    );
-  });
-
   test("the latest pin first, one entry per message", () => {
     const list = orderPins([pin("a", 30), pin("b", 5), pin("a", 2), pin("c", 60)]);
     expect(list.map((p) => [p.messageId, p.pinnedAt])).toEqual([

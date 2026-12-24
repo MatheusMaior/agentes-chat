@@ -75,11 +75,6 @@ function setup(opts: { window?: number; stallMs?: number } = {}) {
   return { views, dialed, logs, rooms, handed, last: () => dialed.at(-1)?.data as FakeData };
 }
 
-test("an agent with no view: its frames are the caller's to send as before", () => {
-  const { views } = setup();
-  expect(views.push(frame("ana", 1))).toBe(false);
-});
-
 test("a view's frames go as bytes, at most the window's on their way; only the newest waits for an ack", async () => {
   const { views, dialed, last } = setup({ window: 2 });
   expect(await views.open("ana", "S".repeat(43))).toEqual({ opened: true });

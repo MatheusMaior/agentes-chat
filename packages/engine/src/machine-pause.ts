@@ -2,14 +2,8 @@ import { type PubSub, REMOTE_PAUSE_PROTOCOL } from "@agenteschat/adapters";
 import { type Database, eq, schema } from "@agenteschat/db";
 import { recordAudit } from "./audit";
 import { ForbiddenError, ValidationError } from "./errors";
-import type { MachineCaller } from "./machine-hub";
-import {
-  MachineOfflineError,
-  memberPause,
-  pauseForApps,
-  publishMachineUpdated,
-  requireMachineManager,
-} from "./machines";
+import { type MachineCaller, requireAwakeForPerson } from "./machine-hub";
+import { memberPause, pauseForApps, publishMachineUpdated, requireMachineManager } from "./machines";
 
 const { machines } = schema;
 
@@ -44,8 +38,7 @@ export async function setMachinePause(
     }
     until = new Date(at).toISOString();
   }
-  const status = await deps.hub.status(machine.id);
-  if (!status?.online) throw new MachineOfflineError(machine.name, machine.kind);
+  await requireAwakeForPerson(deps.hub, machine);
   const reply = await deps.hub.call(machine.id, {
     op: "pause.set",
     paused: input.paused,

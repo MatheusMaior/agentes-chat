@@ -251,7 +251,9 @@ function Choices({
         ...sources.map((s) => ({
           key: s.key,
           label: s.name,
+          labelLines: 0,
           sub: sourcePickLine(s) ?? undefined,
+          subLines: 0,
           leading:
             s.type === "api"
               ? ({ kind: "icon", name: "key" } as const)
@@ -276,6 +278,7 @@ function Choices({
           label={t("usageOverview.pick.label")}
           value={picked?.name ?? t("usageOverview.pick.all")}
           {...(picked ? { valueLeading: <SourceLogo source={picked} size="xs" /> } : {})}
+          wholeValue
           menu
           onPress={pickAccount}
         />
@@ -348,7 +351,7 @@ function OutlookCard({
                 size="sm"
                 icon="plus"
                 label={t("usageOverview.connect")}
-                onPress={() => openConnectAi()}
+                onPress={() => openConnectAi({ add: "1" })}
               />
             ) : null}
             {onDetails ? (
@@ -537,7 +540,7 @@ function BurnChart({ outlook }: { outlook: UsageOutlook }) {
               styles.tag,
               { bottom: BURN_H - LIMIT_Y + 4, color: short ? c.danger : c.muted, backgroundColor: c.raised },
             ]}
-            importantForAccessibility="no"
+            aria-hidden
           >
             {labels.limit}
           </Text>

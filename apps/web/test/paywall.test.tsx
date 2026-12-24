@@ -158,7 +158,7 @@ describe("the wall", () => {
 });
 
 describe("after the plan", () => {
-  test("hold lifted, no AI: the card says so and Connect is for the whole team", async () => {
+  test("hold lifted, no AI: the card says so, and Connect adds one where nobody of the person's waits", async () => {
     const state = seedState({ aiStatus: noAi(ADA_ID) });
     state.messages.push(wall());
     await open(state);
@@ -167,7 +167,7 @@ describe("after the plan", () => {
       "Conecte uma IA e Ada responde aqui.",
     ]);
     await click(within(card()).getByRole("button", { name: "Conectar" }));
-    expect(screen().getByRole("dialog", { name: /Conectar uma IA/ })).toBeTruthy();
+    expect(screen().getByRole("dialog", { name: "Adicionar IA" })).toBeTruthy();
   });
 
   test("an AI connected from anywhere: opening the conversation starts the answer, once, with no click", async () => {

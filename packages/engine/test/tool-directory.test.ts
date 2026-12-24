@@ -1,12 +1,14 @@
 import { afterEach, expect, test } from "bun:test";
 import { asc, schema } from "@agenteschat/db";
 import {
+  capTools,
   compactSchema,
   createToolGateway,
   DIRECTORY_MAX_TOOLS,
   describeCapabilities,
   EVERY_TOOL,
   grantScopes,
+  groupsWithin,
   localizePlaces,
   postPersonMessage,
   presentTools,
@@ -411,4 +413,26 @@ test("a write tool with read access is refused plainly: it exists, who can chang
   );
   expect(found).toContain("\n- vega_crm_criar_tickets: [Vega CRM] criar tickets: Changes tickets in the CRM.");
   expect(executed).toEqual([]);
+});
+
+test("groupsWithin and capTools: a provider's cap drops the last groups behind find_tools, and cuts only past the core", () => {
+  const scoped = (group: string, n: number) =>
+    Array.from({ length: n }, (_, i) => ({ ...builtIn, name: `${group}_tool_${i}`, scope: `${group}:read` }));
+  const all = [builtIn, ...scoped("alpha", 10), ...scoped("beta", 10), ...scoped("gamma", 10)];
+  // Fits: the groups as chosen, none too (every tool).
+  expect(groupsWithin(all, undefined, ["alpha"], 40)).toEqual(["alpha"]);
+  expect(groupsWithin(all, undefined, null, 40)).toBeNull();
+  // Over: the last groups go first, whether chosen or every one.
+  const chosen = groupsWithin(all, undefined, ["gamma", "alpha", "beta"], 20);
+  expect(chosen).toEqual(["gamma"]);
+  const shown = presentTools(all, undefined, chosen);
+  expect(shown.length).toBeLessThanOrEqual(20);
+  expect(shown.map((t) => t.name)).toEqual(expect.arrayContaining(["gamma_tool_0", "find_tools", "use_tool"]));
+  expect(shown.map((t) => t.name)).not.toContain("alpha_tool_0");
+  expect(groupsWithin(all, undefined, [EVERY_TOOL], 20)).toEqual(["alpha"]);
+  expect(groupsWithin(all, undefined, null, 3)).toEqual([]);
+  // The core alone over the cap: cut, keeping the way to the rest.
+  const cut = capTools(presentTools(all, undefined, []), 2);
+  expect(cut.map((t) => t.name)).toEqual(["find_tools", "use_tool"]);
+  expect(capTools(all, 100)).toBe(all);
 });

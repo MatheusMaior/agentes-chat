@@ -8,8 +8,10 @@ import {
   LAG_PROBE_MS,
   lagStats,
   RETURN_WINDOW_MS,
+  SAMPLES_REPORT_MS,
   STARTUP_WINDOW_MS,
   SUSPENDED_MS,
+  sampleVital,
   type VitalsHost,
   type VitalsReport,
 } from "../src/lib/vitals";
@@ -273,4 +275,34 @@ test("an app with no opening to tell drops the page's own: `undefined` from the 
   expect(sent[0]).toMatchObject({ platform: "windows", firstRowsMs: 1200, webviewBytes: 1 });
   expect(sent[0]?.coldStartMs).toBeUndefined();
   stop();
+});
+
+test("what happens many times goes as it came: with the next report, or every few minutes while some wait", () => {
+  jest.useFakeTimers();
+  const { host, pass } = fakeHost();
+  const { sent, api } = sink();
+  const vitals = createVitals(host);
+  // Before the app reports there is nowhere to keep them.
+  sampleVital("chatOpenMs", 999);
+  const stop = vitals.start(api, new QueryClient());
+  vitals.markLaunchedAt();
+  vitals.markFirstRows();
+  sampleVital("chatOpenMs", 84.4);
+  sampleVital("chatOpenMs", 610);
+  sampleVital("historyPageMs", Number.NaN);
+  pass(1000);
+  expect(sent[0]).toMatchObject({ chatOpenMs: [84, 610] });
+  expect(sent[0]).not.toHaveProperty("historyPageMs");
+  // Nothing waits: no report goes on its own.
+  pass(SAMPLES_REPORT_MS);
+  expect(sent).toHaveLength(1);
+  for (let i = 0; i < 60; i++) sampleVital("mediaFirstPaintMs", i);
+  pass(SAMPLES_REPORT_MS);
+  expect(sent).toHaveLength(2);
+  expect(sent[1]?.mediaFirstPaintMs).toHaveLength(50);
+  // Stopped: nothing is kept.
+  stop();
+  sampleVital("chatOpenMs", 5);
+  pass(SAMPLES_REPORT_MS);
+  expect(sent).toHaveLength(2);
 });

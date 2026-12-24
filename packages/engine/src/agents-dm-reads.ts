@@ -1,10 +1,11 @@
-import { and, type Executor, eq, inArray, schema } from "@agenteschat/db";
+import { and, type Database, type Executor, eq, inArray, schema } from "@agenteschat/db";
 import { feedingBrief, messageRoot, type RunAuthority, runAuthorityById } from "./authority";
+import { getChannelCached } from "./context";
 import { isAgentOnlyDm } from "./dms";
 import { routineCreatorOf } from "./requester";
 import { isRoutineRoomKey } from "./routine-brief";
 
-const { channels, messages } = schema;
+const { messages } = schema;
 
 /**
  * Whom a run in the agents' DM works for, as its reads there are keyed: the person behind it, else the creator of
@@ -46,10 +47,7 @@ export async function agentsDmReads(
   channelId: string,
   readerOfCaller: () => Promise<string | null>,
 ) {
-  const [channel] = await db
-    .select({ kind: channels.kind, dmKey: channels.dmKey })
-    .from(channels)
-    .where(and(eq(channels.orgId, orgId), eq(channels.id, channelId)));
+  const channel = await getChannelCached(db as Database, orgId, channelId);
   if (!channel || !isAgentOnlyDm(channel) || isRoutineRoomKey(channel.dmKey)) return null;
   const reader = await readerOfCaller().catch(() => null);
   const people = new Map<string, Promise<string | null>>();

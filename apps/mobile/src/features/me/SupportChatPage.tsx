@@ -7,7 +7,6 @@ import {
   supportChatUrl,
 } from "@agenteschat/client/lib/support-chat";
 import Constants from "expo-constants";
-import { useHeaderHeight } from "expo-router/react-navigation";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
@@ -15,24 +14,31 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { WebView } from "react-native-webview";
 import { readValue, STORED, writeValue } from "@/lib/storage";
 import { useOrgMaybe } from "@/providers/org";
-import { SCREEN_X, useTheme } from "@/ui";
-import { goBack } from "@/ui/navigation";
+import { SCREEN_X, SheetBar, SheetSurface, useTheme } from "@/ui";
 import { openPage } from "../ai/parts";
 import { LoadFailed } from "../shared/FirstUse";
 import { useColors, useMeId } from "../shared/hooks";
-import { PushedHeader } from "../shared/parts";
+import { goBack } from "../shared/parts";
 import { FORWARD_TOKENS, pageSays, postToPage, staysInChat } from "./support-chat";
 
-/** Fale com a gente, pushed from Você where the server has a support chat (`AuthConfig.supportChat`). */
-export function SupportChatPage() {
+/**
+ * Contact us, from Você's Help where the server has a support chat (`AuthConfig.supportChat`): a sheet of the whole
+ * screen with its bar's ×, as Chatwoot's own phone widget presents it in a modal. On Android it doesn't drag (set in
+ * `_layout`): a web view is no nested scroller there, so a drag down the conversation would pull the sheet instead;
+ * the × and the system's back close it.
+ */
+export function SupportChatSheet() {
   const { t } = useTranslation();
+  const c = useColors();
   const chat = useAuthConfig().data?.supportChat;
   const meId = useMeId();
   return (
-    <>
-      <PushedHeader title={t("supportChat.open")} />
-      {chat && meId ? <ChatView chat={chat} meId={meId} /> : null}
-    </>
+    <SheetSurface>
+      <View style={[styles.fill, { backgroundColor: c.grouped }]}>
+        <SheetBar title={t("supportChat.open")} onClose={() => goBack()} />
+        {chat && meId ? <ChatView chat={chat} meId={meId} /> : null}
+      </View>
+    </SheetSurface>
   );
 }
 
@@ -47,7 +53,6 @@ function ChatView({ chat, meId }: { chat: SupportChat; meId: string }) {
   const identity = useSupportChatIdentity();
   const org = useOrgMaybe()?.org;
   const { scheme } = useTheme();
-  const top = useHeaderHeight();
   const { bottom } = useSafeAreaInsets();
   const web = useRef<WebView<object>>(null);
   const [src, setSrc] = useState<string | null>(null);
@@ -94,7 +99,7 @@ function ChatView({ chat, meId }: { chat: SupportChat; meId: string }) {
   };
 
   return (
-    <View style={[styles.fill, { paddingTop: top, paddingBottom: bottom }]}>
+    <View style={[styles.fill, { paddingBottom: bottom }]}>
       {failed || identity.isError ? (
         <View style={styles.middle}>
           <LoadFailed onRetry={retry} />
@@ -118,7 +123,7 @@ function ChatView({ chat, meId }: { chat: SupportChat; meId: string }) {
                 if (!says) return;
                 if (says.keep) void writeValue(STORED.supportChat, says.keep);
                 if (says.loaded) setLoads((n) => n + 1);
-                if (says.close) goBack("/me");
+                if (says.close) goBack();
               }}
               onError={() => setFailed(true)}
               onHttpError={() => setFailed(true)}

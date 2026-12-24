@@ -352,9 +352,20 @@ export function steerStateIn(state: SteerStoreState, messageId: string): SteerSt
   return null;
 }
 
+/** The server annotates the end that was continued. A stopped job can have both canceled and workEnd. */
+export function withContinued(meta: Record<string, unknown> | undefined, newRunId: string): Record<string, unknown> {
+  for (const key of ["canceled", "workEnd", "usageWait"]) {
+    const end = meta?.[key];
+    if (!end || typeof end !== "object") continue;
+    if ("continuedRunId" in end && end.continuedRunId) return meta ?? {};
+    return { ...meta, [key]: { ...end, continuedRunId: newRunId } };
+  }
+  return meta ?? {};
+}
+
 /**
  * The run that continues this stopped reply (`meta.canceled.continuedRunId`), this reply of a run that ended at
- * its step limit (`meta.stepLimit.continuedRunId`), or this end of a long work (`meta.workEnd.continuedRunId`), if any.
+ * its step limit before runs had none (`meta.stepLimit.continuedRunId`), or this end of a long work (`meta.workEnd.continuedRunId`), if any.
  */
 export function continuedRunIdOf(message: Pick<Message, "meta">): string | null {
   const ended = (message.meta?.canceled ?? message.meta?.stepLimit ?? message.meta?.workEnd) as

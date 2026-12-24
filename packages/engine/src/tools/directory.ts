@@ -2,6 +2,7 @@ import type { MissingConnector } from "../connectors/listing";
 import { cutText } from "../format";
 import { oneLine } from "../mail/text";
 import { place } from "../places";
+import { findPlugins } from "../plugins/context";
 import { PASS_TOOL } from "../reply-policy";
 import type { JsonSchema } from "./json-schema";
 import type { ToolDefinition } from "./types";
@@ -364,7 +365,7 @@ export function presentTools(
   }
   const byConnection = new Map<string, ToolDefinition[]>();
   for (const t of tools) {
-    if (!t.connectionId) continue;
+    if (!t.connectionId || t.wraps) continue;
     const group = byConnection.get(t.connectionId) ?? [];
     group.push(t);
     byConnection.set(t.connectionId, group);
@@ -385,7 +386,7 @@ export function presentTools(
   const out: ToolDefinition[] = [];
   const placed = new Set<string>();
   for (const t of tools) {
-    const pair = t.connectionId ? big.get(t.connectionId) : undefined;
+    const pair = t.connectionId && !t.wraps ? big.get(t.connectionId) : undefined;
     if (!pair) out.push(t);
     else if (t.connectionId && !placed.has(t.connectionId)) {
       placed.add(t.connectionId);
@@ -447,6 +448,7 @@ export const RARE_TOOLS: ReadonlySet<string> = new Set([
   "read_call_transcript",
   "send_feedback",
   "offer_feedback",
+  "offer_contact_us",
 ]);
 const RARE_GROUP = "more";
 
@@ -562,6 +564,38 @@ export const listsEveryTool = (ctx: { loadedGroups?: readonly string[] | null })
   ctx.loadedGroups?.includes(EVERY_TOOL) === true;
 
 /**
+ * The groups a run lists so its tools fit `max`, a provider's cap on tools per request: `loaded` itself when they fit
+ * (null too), else its groups dropped from the last (a judge's choice lists the ones the conversation used and its
+ * best picks first), the rest behind `find_tools`. No groups chosen (null, or every tool) counts as every group in the
+ * order they come. When the core groups alone are over, `[]`: `capTools` cuts the rest.
+ */
+export function groupsWithin(
+  tools: ToolDefinition[],
+  sensitive: IsSensitive = (t) => t.sensitive === true,
+  loaded: readonly string[] | null | undefined,
+  max: number,
+): readonly string[] | null | undefined {
+  if (presentTools(tools, sensitive, loaded).length <= max) return loaded;
+  const groups = loaded && !loaded.includes(EVERY_TOOL) ? [...loaded] : deferrableGroups(tools).map((g) => g.key);
+  while (groups.length > 0) {
+    groups.pop();
+    if (presentTools(tools, sensitive, groups).length <= max) return groups;
+  }
+  return groups;
+}
+
+/**
+ * At most `max` of a run's tools, as a provider takes them: `find_tools` / `use_tool` kept, then the others in order.
+ * One cut still runs when called by its name: the gateway resolves a call among every granted tool (`resolveCall`).
+ */
+export function capTools<T extends { name: string }>(tools: T[], max: number): T[] {
+  if (tools.length <= max) return tools;
+  const pair = tools.filter((t) => t.name === ON_DEMAND_FIND || t.name === ON_DEMAND_USE);
+  const rest = tools.filter((t) => t.name !== ON_DEMAND_FIND && t.name !== ON_DEMAND_USE);
+  return [...rest.slice(0, Math.max(0, max - pair.length)), ...pair];
+}
+
+/**
  * The directory of a run's tools not loaded yet: `find_tools` searches them
  * (BM25, no model call) and `use_tool` runs one by its name, through the
  * gateway like any direct call. Its description names every group, so the
@@ -583,11 +617,13 @@ function onDemandTools(
   const label = "other";
   // Its search lists a person's own connection's tools (only ever in that person's runs): its call is theirs to read.
   const personal = [...tools, ...loaded].find((t) => t.ownerUserId)?.ownerUserId;
+  const search =
+    "Search by task, or by service or program for plugins. Shows tool names, inputs, approvals and how to request access. Search before saying you can't do something.";
   const find: ToolDefinition = {
     name: ON_DEMAND_FIND,
     description: every
-      ? `Search all your tools${every.length ? ` (the conversation's and ${every.join(", ")})` : ""} by what you need to do; returns the best matches with their exact names, what each needs (input) and whether it asks a person's approval. Call one directly, or with \`${ON_DEMAND_USE}\`. It also tells which tools you aren't allowed to use yet and how to ask for them. Search before saying you can't do something.`
-      : `More tools you have, loaded when you need them: ${areas.join(", ")}. Find them by what you need to do; returns the best matches with their exact names, what each needs (input) and whether it asks a person's approval. Then run one with \`${ON_DEMAND_USE}\` ({"tool": its name, "arguments": its input}). It also tells which tools you aren't allowed to use yet and how to ask for them. Search before saying you can't do something.`,
+      ? `Search all your tools${every.length ? ` (the conversation's and ${every.join(", ")})` : ""}. ${search} Call one directly or with \`${ON_DEMAND_USE}\`.`
+      : `More tools available on demand: ${areas.join(", ")}. ${search} Run one with \`${ON_DEMAND_USE}\` ({"tool": its name, "arguments": its input}).`,
     inputSchema: {
       type: "object",
       properties: {
@@ -607,30 +643,34 @@ function onDemandTools(
     },
     scope: "",
     ...(personal ? { ownerUserId: personal } : {}),
-    execute: async (input, ctx) => ({
-      content: findTools(
-        tools,
-        "",
-        label,
-        input,
-        sensitive,
-        every ?? groups.map((g) => g.label),
-        ON_DEMAND_USE,
-        loaded,
-        await blocked?.(),
-        await (async () => {
-          const names = new Set([...tools, ...loaded].map((t) => t.name));
-          const teammates = reachesTeammates(names)
-            ? await import("../team").then((m) => m.teammateMeans(ctx)).catch(() => [])
-            : [];
-          const personal = await import("../workspace-mode")
-            .then((m) => m.isPersonalWorkspace(ctx.db, ctx.orgId))
-            .catch(() => false);
-          return turnMeans(names, teammates, personal);
-        })(),
-        every ? EVERY_INPUTS : 0,
-      ),
-    }),
+    execute: async (input, ctx) => {
+      const names = new Set([...tools, ...loaded].map((t) => t.name));
+      const team = reachesTeammates(names)
+        ? await import("../team").then((m) => m.reachableTeam(ctx)).catch(() => null)
+        : null;
+      const personal = await import("../workspace-mode")
+        .then((m) => m.isPersonalWorkspace(ctx.db, ctx.orgId))
+        .catch(() => false);
+      const plugins = await findPlugins(ctx, String(input.query ?? ""), names, team?.agents ?? []).catch(
+        () => "Plugin availability could not be checked. Don't infer that a plugin is missing.",
+      );
+      return {
+        content: findTools(
+          tools,
+          "",
+          label,
+          input,
+          sensitive,
+          every ?? groups.map((g) => g.label),
+          ON_DEMAND_USE,
+          loaded,
+          await blocked?.(),
+          turnMeans(names, team?.labels ?? [], personal),
+          every ? EVERY_INPUTS : 0,
+          plugins,
+        ),
+      };
+    },
   };
   const use: ToolDefinition = {
     name: ON_DEMAND_USE,
@@ -755,6 +795,7 @@ function findTools(
   blocked: Awaited<ReturnType<BlockedTools>> = { tools: [], ask: null },
   means: string[] = [],
   listedInputs = 0,
+  plugins = "",
 ) {
   const query = typeof input.query === "string" ? input.query : "";
   const limit = Math.min(Math.max(Number(input.limit) || FIND_DEFAULT, 1), FIND_MAX);
@@ -769,14 +810,14 @@ function findTools(
     weak && means.length > 0
       ? `General means you have for "${query}", whatever the words:\n${means.map((m) => `- ${m}`).join("\n")}`
       : "";
-  if (matches.length === 0 && notAllowed.length === 0) {
+  if (matches.length === 0 && notAllowed.length === 0 && !plugins) {
     return `No ${label} tool matches "${query}". Try other words (${areas.slice(0, 12).join(", ")}).${general ? `\n\n${general}` : ""}${toGet ? `\n\n${toGet}` : ""}`;
   }
   const listed = new Set(loaded);
   const lead = matches.findIndex((t) => !listed.has(t));
   const ready = lead < 0 ? matches : matches.slice(0, lead);
   const more = matches.slice(ready.length);
-  const parts: string[] = [];
+  const parts: string[] = plugins ? [plugins] : [];
   const withInput = new Set(matches.slice(0, listedInputs));
   const listedInput = (t: ToolDefinition) => (withInput.has(t) ? `\n  input: ${compactSchema(t.inputSchema)}` : "");
   if (ready.length > 0) {

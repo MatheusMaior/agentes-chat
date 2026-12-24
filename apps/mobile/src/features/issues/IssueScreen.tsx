@@ -13,6 +13,8 @@ import {
   useIssueAction,
   useIssueColumns,
   useTaskUnread,
+  useWikiTree,
+  type WikiPageSummary,
 } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { capitalize, dueLabel, relativeTime } from "@agenteschat/client/lib/format";
@@ -30,6 +32,7 @@ import {
   withoutOwnNumber,
 } from "@agenteschat/client/lib/issues";
 import { aiStateOf } from "@agenteschat/client/lib/no-ai";
+import { toggleTask } from "@agenteschat/client/lib/wiki";
 import { shownSteps } from "@agenteschat/client/lib/work";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
@@ -62,7 +65,6 @@ import {
 } from "@/ui";
 import { router } from "@/ui/navigation";
 import { openConnectAi } from "../ai/NoAiCard";
-import { MessageText } from "../chat/MessageText";
 import { IssueWorkLine, useShareWork } from "../chat/WorkLine";
 import { openFile } from "../files/open";
 import { chatHref } from "../links/logic";
@@ -85,6 +87,8 @@ import {
 import { SheetHostProvider, useSheet } from "../shared/SheetHost";
 import { TextArea } from "../shared/TextArea";
 import { useWhoSeesLabel } from "../shared/WhoSees";
+import { WikiDoc } from "../wiki/WikiDoc";
+import { openWikiLink } from "../wiki/WikiScreen";
 import { IssueActivityFeed } from "./IssueActivity";
 import {
   columnOfIssue,
@@ -659,24 +663,60 @@ function WaitingCard({ issue: i }: { issue: Issue }) {
   );
 }
 
-function Group({ title, children }: { title: string; children: ReactNode }) {
+function Group({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
   return (
     <View>
-      <GroupedHeader>{title}</GroupedHeader>
+      <GroupedHeader aside={aside}>{title}</GroupedHeader>
       {children}
     </View>
   );
 }
 
+/**
+ * The description as the wiki reads a page: headings, nested lists, and boxes that tick with a tap (the text goes back
+ * with that line changed). Editar writes it (`IssueDescriptionScreen`).
+ */
 function Description({ issue: i }: { issue: Issue }) {
   const { t } = useTranslation();
+  const orgId = useOrgId();
+  const action = useIssueAction(orgId);
+  const toast = useToast();
+  const tree = useWikiTree(orgId);
+  // A tick shows at once; the task comes back from the server with it.
+  const [sent, setSent] = useState<{ body: string; was: string } | null>(null);
+  const body = sent && sent.was === i.description ? sent.body : i.description;
   // A closed task with none: no empty section on a record, as the web's.
-  if (!isOpen(i) && !i.description.trim()) return null;
+  if (!isOpen(i) && !body.trim()) return null;
+  const toggle = (line: number) => {
+    const next = toggleTask(body, line);
+    if (next === body) return;
+    setSent({ body: next, was: i.description });
+    action.mutate(
+      { type: "update", id: i.id, patch: { description: next } },
+      {
+        onError: () => {
+          setSent(null);
+          errorHaptic();
+          toast({ title: t("mobile.app.failed"), icon: "x" });
+        },
+      },
+    );
+  };
   return (
-    <Group title={t("issues.description")}>
+    <Group
+      title={t("issues.description")}
+      aside={
+        <Button
+          variant="ghost"
+          size="sm"
+          label={t("wiki.edit")}
+          onPress={() => router.push({ pathname: "/issue-description", params: { number: i.number } })}
+        />
+      }
+    >
       <View style={styles.desc}>
-        {i.description.trim() ? (
-          <MessageText body={i.description} />
+        {body.trim() ? (
+          <WikiDoc body={body} pages={tree.data ?? NO_PAGES} onOpenLink={openWikiLink} onToggleTask={toggle} />
         ) : (
           <Text variant="body" tone="faint">
             {t("issues.noDescription")}
@@ -686,6 +726,8 @@ function Description({ issue: i }: { issue: Issue }) {
     </Group>
   );
 }
+
+const NO_PAGES: WikiPageSummary[] = [];
 
 /** "Critérios de aceite · 0 de 3": a check box per criterion (anyone who can see the issue may check). */
 function Criteria({ issue: i }: { issue: Issue }) {

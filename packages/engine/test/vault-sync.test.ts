@@ -297,6 +297,29 @@ describe("syncing", () => {
     ]);
   });
 
+  test("items the source had to leave out: counted on the connection until a sync reads them all", async () => {
+    v = await vaultSetup();
+    v.source.items = [github];
+    const connection = await connectTeam();
+    expect(connection.leftOut).toBeNull();
+    // A read-only mark written beside the count stays.
+    await v.f.db.update(schema.vaultConnections).set({ config: { ...connection.config, readOnly: "true" } });
+    const list = v.source.list;
+    v.source.list = async () => ({ items: [github], leftOut: { count: 3, reason: "organization" } });
+    const left = await syncVaultConnection(v.deps, v.carla.id, v.f.org.id, connection.id);
+    expect(left).toMatchObject({ status: "ready", itemCount: 1, readOnly: true });
+    expect(left.leftOut).toEqual({ count: 3, reason: "organization" });
+    expect((await listVault(v.deps, v.carla.id, v.f.org.id)).connections[0]?.leftOut).toEqual({
+      count: 3,
+      reason: "organization",
+    });
+
+    v.source.list = list;
+    const all = await syncVaultConnection(v.deps, v.carla.id, v.f.org.id, connection.id);
+    expect(all.leftOut).toBeNull();
+    expect(all.readOnly).toBe(true);
+  });
+
   test("a refusal: on the connection, items untouched, thrown to a person, quiet for the job", async () => {
     v = await vaultSetup();
     v.source.items = [github];

@@ -98,6 +98,7 @@ describe("Codex Linux E2BIG stdin guard (>48 KB instructions)", () => {
       stdout.write(`${JSON.stringify({ type: "turn.completed", usage: { input_tokens: 100, output_tokens: 10 } })}\n`);
     });
 
+    const usage = new CodexThreads(path.join(root, "usage.json"));
     const events1: CodexBrainEvent[] = [];
     await runCodexTurn(
       {
@@ -110,6 +111,7 @@ describe("Codex Linux E2BIG stdin guard (>48 KB instructions)", () => {
       },
       {
         threads,
+        usage,
         workDir: path.join(root, "work1"),
         emit: (e) => events1.push(e),
         signal: new AbortController().signal,
@@ -138,6 +140,7 @@ describe("Codex Linux E2BIG stdin guard (>48 KB instructions)", () => {
       },
       {
         threads,
+        usage,
         workDir: path.join(root, "work2"),
         emit: (e) => events2.push(e),
         signal: new AbortController().signal,

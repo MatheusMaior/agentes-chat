@@ -56,3 +56,21 @@ test("nothing of a confidential message, nor a line too heavy to publish: the li
   expect(activityLine(view({ meta: { confidential: true, sealedBody: "secret" } }))).toBeNull();
   expect(activityLine(view({ meta: { bodyCode: "x", bodyParams: { big: "x".repeat(5000) } } }))).toBeNull();
 });
+
+test("agents talking to each other: an answer's notice is no list's line, the DM's row keeps its line for the others", () => {
+  const notice = { kind: "consult_reply", text: "Done", refs: { answer: "Done, sent the result." } };
+  expect(activityLine(view({ meta: { notice } }))).toEqual({
+    id: "m1",
+    createdAt: "2026-11-24T10:00:00.000Z",
+    counts: true,
+    agentsTalk: true,
+  });
+  // A channel's row names its author: the line stays, marked for the DMs.
+  const report = activityLine(
+    view({ author: { type: "agent", id: "a2" }, meta: { handedReport: { fromMessageId: "m0" } } }),
+  );
+  expect(report?.agentsTalk).toBe(true);
+  expect(report?.last?.authorId).toBe("a2");
+  expect(activityLine(view({ meta: { toAgent: "a2" } }))?.agentsTalk).toBe(true);
+  expect(activityLine(view())?.agentsTalk).toBeUndefined();
+});

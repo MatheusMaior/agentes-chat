@@ -137,7 +137,8 @@ describe("the right hand elsewhere", () => {
     const header = document.querySelector(".channel__header") as HTMLElement;
     // As the language writes it; the line's first letter goes up in CSS (no case change on translated text).
     const topic = header.querySelector(".channel__topic[data-right-hand]");
-    expect(topic?.textContent).toBe("seu braço direito");
+    // What it is, then how it works: one line, whole in its tip.
+    expect(topic?.textContent).toBe("seu braço direito · age com os seus acessos, só lembra da sua conversa");
     // Even with no AI yet, the header opens the viewer's own choice.
     const picker = within(header).getByRole("button", { name: "Mudar o modelo de Lodi" });
     expect(picker.textContent).toBe("Sua IA");
@@ -307,6 +308,10 @@ describe("the right hand elsewhere", () => {
     cleanup();
     await go(state, `dm/agent/${LODI_ID}`);
     expect(document.querySelector(".ac-msg__text b")?.textContent).toStartWith("Oi, eu sou o Lodi");
+    // Under the greeting, what it is and how it works, in its own voice.
+    expect(document.querySelector(".dm-intro .ac-msg__text")?.textContent).toContain(
+      "Sou seu braço direito: ajo com os seus acessos e só lembro da nossa conversa.",
+    );
     expect(document.querySelector('canvas[data-mood="wave"]')).toBeNull();
   });
 
@@ -314,7 +319,9 @@ describe("the right hand elsewhere", () => {
     await go(withRightHand(seedState()), `agents/${LODI_ID}`);
     expect(screen().getByRole("heading", { name: "Lodi" })).toBeTruthy();
     const body = document.querySelector(".page") as HTMLElement;
-    expect(body.textContent).toContain("Na barra lateral ele aparece sempre como “seu braço direito”.");
+    expect(body.textContent).toContain(
+      "O nome e o @ dele não mudam, para todo mundo chamar ele do mesmo jeito no app e nos chats conectados.",
+    );
     expect(body.textContent).toContain("O Lodi não pode ser arquivado nem apagado.");
     expect(within(body).getByRole("link", { name: "Ver o que o Lodi fez" }).getAttribute("href")).toBe(
       `/org/${ORG_ID}/settings/audit?agent=${LODI_ID}`,
@@ -381,24 +388,9 @@ describe("the right hand elsewhere", () => {
     expect([...foot.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Cancelar", "Salvar"]);
   });
 
-  test("renaming it there saves the name and its @", async () => {
-    const { state } = await go(withRightHand(seedState()), `agents/${LODI_ID}`);
-    const name = screen().getByRole("textbox", { name: "Nome e visual" });
-    await act(async () => fireEvent.change(name, { target: { value: "Bento" } }));
-    await act(async () => fireEvent.blur(name));
-    await settle(4);
-    expect(state.calls.find((c) => c.method === "agents.update")?.args.slice(1)).toEqual([
-      LODI_ID,
-      { name: "Bento", handle: "bento" },
-    ]);
-  });
-
-  test("nobody has a Lodi section in the settings", async () => {
-    const state = withRightHand(seedState());
-    const org = state.me?.organizations[0];
-    if (org) org.role = "member";
-    await go(state, "settings/account");
-    const settingsNav = screen().getByRole("navigation", { name: "Seções das configurações" });
-    expect(within(settingsNav).queryByRole("link", { name: "Lodi" })).toBeNull();
+  test("its name and @ read there with no field to change them", async () => {
+    await go(withRightHand(seedState()), `agents/${LODI_ID}`);
+    expect(screen().queryByRole("textbox", { name: "Nome e visual" })).toBeNull();
+    expect(document.querySelector(".rh-set__fixed")?.textContent).toBe("Lodi@lodi");
   });
 });

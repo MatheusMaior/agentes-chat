@@ -106,6 +106,7 @@ export function RightHandIntro({ agent, channelId }: { agent: Agent; channelId: 
           <p>
             <b>{t(modeKey(org, "rightHand.intro.greeting"), agentGrammar(agent.name))}</b>
           </p>
+          <p>{t("rightHand.intro.who")}</p>
           {lead && <p>{t(modeKey(org, lead))}</p>}
         </div>
       </MessageText>

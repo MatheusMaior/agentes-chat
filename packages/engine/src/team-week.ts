@@ -83,7 +83,7 @@ const { agents, contextItems, contextProposals, organizationSettings, outbox } =
 export const TEAM_WEEK_JOB = "team_week.post";
 /**
  * The day's card is queued under a kind of its own. A server of the version before the two cards has no handler for
- * it, so while both versions run it fails that job instead of reading it as a week's card.
+ * it, so while both versions run it never reads that job as a week's card.
  */
 export const TEAM_DAY_JOB = "team_day.post";
 export const TEAM_WEEK_CARD = "team_week";

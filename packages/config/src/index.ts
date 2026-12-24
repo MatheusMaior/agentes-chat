@@ -87,6 +87,41 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       throw new ConfigError([`SURFACE_BRIDGE_TOKEN must differ from ${other}`]);
     }
   }
+  const extra = config.SURFACES ?? [];
+  const unkeyed = extra.find((s) => !s.id && [...s.name.toLowerCase()].some((c) => c.charCodeAt(0) > 0x7f));
+  if (unkeyed) {
+    throw new ConfigError([
+      `SURFACES: "${unkeyed.name}" is not plain ASCII, so it can't be the key its links are stored by: set its "id"`,
+    ]);
+  }
+  const surfaceIds = [
+    config.SURFACE_BRIDGE_TOKEN ? config.SURFACE_NAME?.toLowerCase() : undefined,
+    ...extra.map((s) => s.id ?? s.name.toLowerCase()),
+  ].filter((id): id is string => Boolean(id));
+  if (new Set(surfaceIds).size !== surfaceIds.length) {
+    throw new ConfigError([
+      "SURFACES: every surface needs its own id (its lower-cased name when it has none, SURFACE_NAME's included)",
+    ]);
+  }
+  const chats = extra.filter((s) => s.reply !== "app").length + (config.SURFACE_BRIDGE_TOKEN ? 1 : 0);
+  if (chats > 1) {
+    throw new ConfigError([
+      'SURFACES: at most one surface replies on the chat (SURFACE_* counts as one): set "reply": "app"',
+    ]);
+  }
+  // Each surface's token speaks for that surface alone: shared, one service could post as another's senders.
+  const otherTokens = [
+    config.OPERATOR_API_TOKEN,
+    config.OPERATOR_API_READ_TOKEN,
+    config.OPERATOR_API_REVEAL_TOKEN,
+    config.SURFACE_BRIDGE_TOKEN,
+    config.VOICE_SERVICE_TOKEN,
+    config.VOICE_BRIDGE_TOKEN,
+  ].filter(Boolean);
+  const extraTokens = extra.map((s) => s.token);
+  if (new Set(extraTokens).size !== extraTokens.length || extraTokens.some((t) => otherTokens.includes(t))) {
+    throw new ConfigError(["SURFACES: every token must differ from the others and from every other token"]);
+  }
   const voiceSet = [config.VOICE_SERVICE_URL, config.VOICE_SERVICE_TOKEN, config.VOICE_BRIDGE_TOKEN].filter(Boolean);
   if (voiceSet.length > 0 && voiceSet.length < 3) {
     throw new ConfigError([
@@ -108,6 +143,20 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     throw new ConfigError([
       "VOICE_REPLY_STYLE needs VOICE_REPLY_URL, VOICE_REPLY_API_KEY, VOICE_REPLY_MODEL and VOICE_REPLY_PRICES",
     ]);
+  }
+  if (Boolean(config.VOICE_TALK_MODEL) !== Boolean(config.VOICE_TALK_PRICES)) {
+    throw new ConfigError(["VOICE_TALK_MODEL and VOICE_TALK_PRICES go together: set both or none"]);
+  }
+  if (config.VOICE_TALK_MODEL && replySet.length === 0) {
+    throw new ConfigError([
+      "VOICE_TALK_MODEL needs VOICE_REPLY_URL, VOICE_REPLY_API_KEY, VOICE_REPLY_MODEL and VOICE_REPLY_PRICES",
+    ]);
+  }
+  if (Boolean(config.MEETING_CALENDAR_ADDRESS) !== Boolean(config.MEETING_CALENDAR_KEY)) {
+    throw new ConfigError(["MEETING_CALENDAR_ADDRESS and MEETING_CALENDAR_KEY go together: set both or none"]);
+  }
+  if (config.MEETING_CALENDAR_ADDRESS && !config.VOICE_SERVICE_URL) {
+    throw new ConfigError(["MEETING_CALENDAR_ADDRESS needs VOICE_SERVICE_URL"]);
   }
   // Each token opens one door: equal to another, the voice service could walk through that one too.
   for (const other of [
@@ -250,6 +299,21 @@ export function supportChatOf(
   return url && websiteToken && hmacToken ? { url: new URL(url).origin, websiteToken, hmacToken } : null;
 }
 
+/**
+ * How this server's emails tell people where to get help: its support chat, a reply when replies reach someone
+ * (`EMAIL_REPLY_TO`), else `SUPPORT_EMAIL`.
+ */
+export const emailHelpOf = (
+  config: Pick<
+    Config,
+    "SUPPORT_CHAT_URL" | "SUPPORT_CHAT_WEBSITE_TOKEN" | "SUPPORT_CHAT_HMAC_TOKEN" | "EMAIL_REPLY_TO" | "SUPPORT_EMAIL"
+  >,
+) => ({
+  chat: supportChatOf(config) !== null,
+  replies: Boolean(config.EMAIL_REPLY_TO),
+  email: config.SUPPORT_EMAIL ?? null,
+});
+
 /** What signs the link to the referral service (ADR 0192): its own secret, else the billing link's. */
 export const referralsLinkSecret = (config: Pick<Config, "REFERRALS_LINK_SECRET" | "BILLING_LINK_SECRET">) =>
   config.REFERRALS_LINK_SECRET ?? config.BILLING_LINK_SECRET;
@@ -287,6 +351,19 @@ export function configFacts(config: Config): Record<string, string> {
   const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
   facts["config.publicUrl"] = loopback ? "loopback" : url.protocol === "https:" ? "https" : "http";
   return facts;
+}
+
+/** The largest file people and agents may add, in bytes (`MAX_FILE_MB`, ADR 0328). */
+export function maxFileBytes(
+  config: Pick<
+    Config,
+    "MAX_FILE_MB" | "FILES_DIR" | "S3_ENDPOINT" | "S3_BUCKET" | "S3_ACCESS_KEY_ID" | "S3_SECRET_ACCESS_KEY"
+  >,
+): number {
+  const bucket = config.S3_ENDPOINT && config.S3_BUCKET && config.S3_ACCESS_KEY_ID && config.S3_SECRET_ACCESS_KEY;
+  // In Postgres a file weighs on every backup and on the database's own disk.
+  const mb = config.MAX_FILE_MB ?? (bucket || config.FILES_DIR ? 10 * 1024 : 1024);
+  return mb * 1024 * 1024;
 }
 
 /**

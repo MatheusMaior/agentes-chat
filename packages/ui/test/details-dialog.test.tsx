@@ -137,25 +137,6 @@ describe("DetailsDialog", () => {
     expect([...close.children].map((c) => c.getAttribute("aria-label"))).toEqual(["Mais ações"]);
   });
 
-  test("the head's CSS: buttons under the words when they don't fit, never above them; the kind's tile off on a phone", async () => {
-    const css = (await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text()).replace(
-      /\/\*[\s\S]*?\*\//g,
-      "",
-    );
-    const rule = (selector: string) => css.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
-    // Nothing puts the buttons over the title any more (the old narrow head's `order: -1`).
-    expect(css).not.toContain("ac-details-head (max-width");
-    expect(css).not.toMatch(/\.ac-details__actions[^{]*\{[^}]*order: -1/);
-    expect(rule(".ac-details__bar")).toContain("align-items: flex-start");
-    // The title's first line ends 16 before what follows it: the line's own gap, and the bar's before the close.
-    expect(rule(".ac-details__bar")).toContain("column-gap: var(--space-4)");
-    expect(rule(".ac-details__lead")).toContain("flex: 1 1 0%");
-    expect(rule(".ac-details__close")).toContain("height: 28px");
-    expect(css).toMatch(
-      /@media \(max-width: 640px\) \{\s*\.ac-details__icon:not\(:has\(\.ac-avatar\)\) \{\s*display: none;/,
-    );
-  });
-
   test("Esc closes it and the page is left without a scroll or pointer lock", async () => {
     render(<Harness />);
     await act(async () => fireEvent.click(body().getByRole("button", { name: "Abrir detalhes" })));
@@ -221,18 +202,5 @@ describe("DetailsDialog", () => {
     expect(css.split("\n.ac-details--fill {")[1]?.split("}")[0]).toContain(
       "height: calc(100dvh - 48px - var(--window-top))",
     );
-  });
-
-  test("the CSS: 720 reading width, its own scroll, a full-screen sheet on a phone", async () => {
-    const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
-    const rule = (selector: string) => css.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
-    expect(rule(".ac-details")).toContain("width: min(720px, calc(100% - 48px))");
-    expect(rule(".ac-details__body")).toContain("overflow-y: auto");
-    expect(css).toMatch(
-      /@media \(max-width: 640px\) \{\s*\.ac-details,\s*\.ac-details--lg,\s*\.ac-details--xl \{[^}]*inset: 0/,
-    );
-    expect(rule(".ac-details--xl")).toContain("width: min(1440px, calc(100% - 96px))");
-    // The old side sheet is gone.
-    expect(css).not.toContain(".ac-sheet");
   });
 });

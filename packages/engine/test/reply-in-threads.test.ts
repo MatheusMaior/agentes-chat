@@ -11,7 +11,6 @@ import {
   createAgent,
   createAgentRuns,
   createChannel,
-  createJobHandlers,
   deliverNoticeToRun,
   drainOutbox,
   EARLY_CHECK_JOB,
@@ -20,12 +19,10 @@ import {
   type Message,
   openDm,
   postPersonMessage,
-  refusedAtLimit,
   replyThreadOf,
   restartAfterStopAndSend,
-  STRETCH,
   scheduleParkedChecks,
-  stretchCardOf,
+  stopError,
   type ToolSource,
   updateChannel,
   wakeConversationForTask,
@@ -66,7 +63,7 @@ const threadRow = async (rootId: string) =>
   (await f.db.select().from(schema.threads).where(eq(schema.threads.rootMessageId, rootId)))[0];
 const asked = (req: ModelRequest, words: string) => JSON.stringify(req.messages).includes(words);
 const called = (req: ModelRequest, tool: string) => JSON.stringify(req.messages).includes(`"name":"${tool}"`);
-/** @dev looks at the stores twice: with `maxToolTurns: 2` its run stops at its step limit, which Continuar goes on from. */
+/** @dev looks at the stores twice, then answers. */
 const lookingTwice = () =>
   setup({
     toolSources: [
@@ -86,6 +83,19 @@ const lookingTwice = () =>
     reply: (_req, n) =>
       n <= 2 ? { chunks: ["Olhando."], toolUses: [{ name: "look", input: {} }] } : { chunks: ["Pronto."] },
   });
+/** @dev's first run, as if a person stopped it while it worked: Continuar goes on from it. */
+const stoppedByPerson = async () => {
+  const [run] = await runs();
+  await f.db
+    .update(schema.agentRuns)
+    .set({ status: "canceled", error: stopError({ type: "person", id: f.owner.id }) })
+    .where(eq(schema.agentRuns.id, run?.id ?? ""));
+  await f.db
+    .update(schema.messages)
+    .set({ meta: { canceled: { byUserId: f.owner.id } } })
+    .where(eq(schema.messages.id, run?.replyMessageId ?? crypto.randomUUID()));
+  return run;
+};
 /** The run waits on its budget (a catch-up): it takes the next messages of its conversation. */
 const waitOnBudget = (runId: string) =>
   f.db
@@ -360,12 +370,10 @@ test("move_here is refused to a run that replies in its thread, and to a channel
 
 test("Continuar on a reply asked before the channel replied in threads goes on where that run was born", async () => {
   f = await lookingTwice();
-  const handlers = createJobHandlers({ ...f.jobDeps, maxToolTurns: 2 });
+  const handlers = f.handlers;
   await say("@dev olha as lojas");
   await drainOutbox(f.db, handlers);
-  const [stopped] = await runs();
-  const [capped] = await postsOf();
-  expect(capped?.meta.stepLimit).toBeDefined();
+  const stopped = await stoppedByPerson();
 
   await threadsOn();
   const { runId } = await continueRun(deps(), f.owner.id, f.org.id, stopped?.id as string);
@@ -478,8 +486,8 @@ for (const on of [false, true]) {
     f = await lookingTwice();
     if (on) await threadsOn();
     const asking = await say("@dev olha as lojas");
-    await drainOutbox(f.db, createJobHandlers({ ...f.jobDeps, maxToolTurns: 2 }));
-    const [stopped] = await runs();
+    await drainOutbox(f.db, f.handlers);
+    const stopped = await stoppedByPerson();
     const { runId } = await continueRun(deps(), f.owner.id, f.org.id, stopped?.id as string);
 
     const next = await say("@dev e confere o estoque também");
@@ -493,8 +501,8 @@ test("after Continuar, the asker's next message in the main timeline without @ j
   f = await lookingTwice();
   await threadsOn();
   await say("@dev olha as lojas");
-  await drainOutbox(f.db, createJobHandlers({ ...f.jobDeps, maxToolTurns: 2 }));
-  const [stopped] = await runs();
+  await drainOutbox(f.db, f.handlers);
+  const stopped = await stoppedByPerson();
   const { runId } = await continueRun(deps(), f.owner.id, f.org.id, stopped?.id as string);
 
   // Its trigger is @dev's reply now; the thread's root still names who asked.
@@ -673,39 +681,6 @@ test('"Tentar de novo" on a request asked while on never joins the main-timeline
   expect(taker.replyInThread).toBe(true);
   expect(replyThreadOf(taker)).toBe(first.id);
 });
-
-for (const on of [false, true]) {
-  test(`Continuar on a stretch's pause card after the channel was turned ${on ? "off" : "on"} goes on where the run answered`, async () => {
-    f = await setup({ reply: () => ({ chunks: ["Sigo daqui."] }) });
-    if (on) await threadsOn();
-    const asking = await say("@dev confira todas as lojas");
-    const original = await runOf((await runs())[0]?.id);
-    // Its stretch is at its run limit: @dev's next wake-up is held for a pause card.
-    await f.db.insert(schema.agentRuns).values(
-      Array.from({ length: STRETCH.runs }, () => ({
-        orgId: f.org.id,
-        agentId: f.agent.id,
-        channelId: f.general.id,
-        threadRootId: asking.id,
-        triggerMessageId: Bun.randomUUIDv7(),
-        trigger: "mention" as const,
-        hop: 2,
-        stretchId: asking.id,
-        status: "done" as const,
-      })),
-    );
-    expect(await refusedAtLimit(f.db, original, f.agent.id)).not.toBeNull();
-    await drainOutbox(f.db, f.handlers);
-    const card = (await f.db.select().from(schema.messages)).find((m) => stretchCardOf(m.meta));
-    expect(card?.threadId).toBe(on ? asking.id : null);
-
-    await threadsOn(!on);
-    const { runs: going } = await answerNow({ ...deps(), gateway: f.gateway }, f.owner.id, f.org.id, card?.id ?? "");
-    const resumed = await runOf(going[0]?.runId);
-    expect(resumed.replyInThread).toBe(on);
-    expect(replyThreadOf(resumed)).toBe(on ? asking.id : null);
-  });
-}
 
 /** @dev answered a request asked while the channel did (`on`) or didn't reply in threads; then it was switched. */
 async function answeredThenSwitched(on: boolean) {

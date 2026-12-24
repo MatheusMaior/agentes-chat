@@ -131,18 +131,18 @@ test("coming back to the app reads nothing by itself: the socket's catch-up does
   const qc = createQueryClient();
   qc.mount();
   let reads = 0;
-  let answer: (() => void) | null = null;
+  const answers: (() => void)[] = [];
   const observer = new QueryObserver(qc, {
     queryKey: ["org", "o1", "channels"],
     queryFn: () =>
       new Promise<number>((done) => {
         reads++;
-        answer = () => done(reads);
+        answers.push(() => done(reads));
       }),
   });
   const off = observer.subscribe(() => {});
-  await until(() => answer !== null);
-  answer?.();
+  await until(() => answers.length > 0);
+  answers.at(-1)?.();
   await until(() => qc.getQueryState(["org", "o1", "channels"])?.fetchStatus === "idle");
   expect(reads).toBe(1);
   // Back in front long after: the focus alone reads nothing.
@@ -160,18 +160,18 @@ test("coming back to the app reads nothing by itself: the socket's catch-up does
   void catchUpQueries(qc, true);
   await new Promise((r) => setTimeout(r, 20));
   expect(reads).toBe(2);
-  answer?.();
+  answers.at(-1)?.();
   await until(() => qc.getQueryState(["org", "o1", "channels"])?.fetchStatus === "idle");
   expect(qc.getQueryData(["org", "o1", "channels"])).toBe(2);
   // Nothing on its way: a brief gap reads what is shown again, a long one too.
   void catchUpQueries(qc, false);
   await until(() => reads === 3);
-  answer?.();
+  answers.at(-1)?.();
   await until(() => qc.getQueryState(["org", "o1", "channels"])?.fetchStatus === "idle");
   void catchUpQueries(qc, true);
   await until(() => reads === 4);
   expect(reads).toBe(4);
-  answer?.();
+  answers.at(-1)?.();
   off();
   qc.unmount();
 });

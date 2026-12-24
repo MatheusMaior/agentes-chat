@@ -10,7 +10,7 @@ import type { AgentLookInput } from "@/agent/looks";
 import type { AgentMode } from "@/agent/poses";
 import { Sky, WorkspaceSky } from "@/sky/Sky";
 import { usePulse } from "../Skeleton";
-import { Text } from "../Text";
+import { EVEN_LINES, Text } from "../Text";
 import { useTheme } from "../theme";
 
 /**
@@ -57,12 +57,6 @@ const APP_AGENT: AgentLookInput = { color: "sky", eyes: "round", id: "agentes" }
 
 /** The text of the screens before the app: centered under the agent (fields and buttons keep the width). */
 export const CENTER = { textAlign: "center" } as const;
-
-/**
- * A centred question's lines evened out (Android's balanced breaking, iOS's push-out), so no word is left alone on
- * its last line ("works.", "do?").
- */
-export const EVEN_LINES = { textBreakStrategy: "balanced", lineBreakStrategyIOS: "push-out" } as const;
 
 /** Entering a step: a short ease-out fade, the same curve as the rest of the UI (never ease-in). */
 const STEP_IN = FadeIn.duration(220).easing(Easing.bezier(0.23, 1, 0.32, 1));

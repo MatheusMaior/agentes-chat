@@ -1,10 +1,4 @@
-import {
-  type CodeSuggestion,
-  type Message,
-  useApi,
-  useKeepCodeSuggestionHere,
-  useOpenCodeSuggestion,
-} from "@agenteschat/client";
+import { type CodeSuggestion, type Message, useApi, useKeepCodeSuggestionHere } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { whenAt } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
@@ -19,8 +13,7 @@ import { sessionChatHref } from "./logic";
 /**
  * A code session an agent suggested under its reply (ADR 0215 §11), the web's card on the phone: the request card of
  * the chat, kind `code`. What it opens, then the project and whose computer it runs on after the code mark, "Ver o
- * pedido" opening the person's words it starts with, and the decision: "Abrir sessão" (the session's conversation
- * opens) or "Fazer aqui". Only the person who asked decides; anyone else reads who it waits for. Decided, it says how it
+ * pedido" opening the original request, and "Fazer aqui" to continue in chat. Decided, it says how it
  * ended, with the way to the session it opened.
  */
 export function CodeSuggestionCard({ message, suggestion }: { message: Message; suggestion: CodeSuggestion }) {
@@ -31,7 +24,6 @@ export function CodeSuggestionCard({ message, suggestion }: { message: Message; 
   const dir = useRowDirectory();
   const c = useColors();
   const toast = useToast();
-  const open = useOpenCodeSuggestion(orgId);
   const here = useKeepCodeSuggestionHere(orgId);
   const name = dir.anyAgent(suggestion.agentId)?.name ?? t("channel.unknownAgent");
   const failed = (err: unknown) => toast({ title: errorText(t, err, i18n.language), icon: "x" });
@@ -110,7 +102,7 @@ export function CodeSuggestionCard({ message, suggestion }: { message: Message; 
     );
   }
   const decision = { channelId: message.channelId, messageId: message.id, suggestion, userId: meId };
-  const busy = open.isPending || here.isPending || opening;
+  const busy = here.isPending || opening;
   return (
     <AskCard
       id={suggestion.id}
@@ -125,22 +117,6 @@ export function CodeSuggestionCard({ message, suggestion }: { message: Message; 
             primary={
               <Button
                 variant="primary"
-                size="card"
-                wide
-                label={t("codeSessions.suggestion.open")}
-                loading={open.isPending || opening}
-                disabled={busy}
-                onPress={() =>
-                  open.mutate(decision, {
-                    onSuccess: (session) => router.push(sessionChatHref(session)),
-                    onError: failed,
-                  })
-                }
-              />
-            }
-            secondary={
-              <Button
-                variant="secondary"
                 size="card"
                 wide
                 label={t("codeSessions.suggestion.here")}

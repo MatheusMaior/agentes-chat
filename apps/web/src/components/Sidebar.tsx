@@ -103,6 +103,7 @@ import {
   SkeletonGroup,
   useScrollEdges,
 } from "@agenteschat/ui";
+import { addressParts } from "@agenteschat/ui/file-name";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
@@ -124,7 +125,7 @@ import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { useCallState } from "@/calls/CallProvider";
 import { InCallLine, useInCallLine } from "@/calls/presence";
-import { VoiceConnectionPanel, VoiceToggles } from "@/calls/VoicePanel";
+import { VoiceConnectionPanel } from "@/calls/VoicePanel";
 import { VoiceRoster } from "@/calls/VoiceRoster";
 import { useNewAgent } from "@/components/new-agent/new-agent-context";
 import { useArrived } from "@/hooks/useArrived";
@@ -150,7 +151,6 @@ import { requestChannelDetails } from "@/lib/channel-details";
 import type { MenuEntry } from "@/lib/context-menu";
 import { desktopHasSettingsLayer, onPhoneAsk, openThisDeviceSettings, takePhoneAsk, thisMac } from "@/lib/desktop";
 import { entityMenu } from "@/lib/entity-menu";
-import { openFeedback } from "@/lib/feedback";
 import { keysInTurn, moveStep } from "@/lib/keys";
 import { lazyDialog } from "@/lib/lazy-dialog";
 import { navigateAway } from "@/lib/navigate";
@@ -170,6 +170,7 @@ import { AppStoreLink } from "./app-store-context";
 import { MenuEntries } from "./DesktopMenus";
 import { useAgentMenu, useChannelMenu, usePersonMenu } from "./entity-menus";
 import { GroupFace } from "./GroupFace";
+import { HelpMenu } from "./Help";
 import { useInviteDialog } from "./invite/InviteDialog";
 import { arrivalProps, useArrivals } from "./lodi-cursor/arrivals";
 import { useRowsDrawIn } from "./lodi-cursor/runner";
@@ -184,9 +185,9 @@ import { SidebarGrip } from "./SidebarGrip";
 import { ListLines, RowLabel, RowName } from "./SidebarLines";
 import { sectionName, useSectionOrder } from "./SidebarOrder";
 import { SIDEBAR_TOOLS, SidebarSetupDialog, ToolList } from "./SidebarSetup";
+import { SidebarUnreadHint } from "./SidebarUnreadHint";
 import { MenuSky, SidebarHorizon, WorkspaceSky } from "./Sky";
 import { SetStatusDialog, useSaveStatus } from "./StatusDialog";
-import { useSupportChat } from "./SupportChat";
 import { closeTabletSidebar, NEW_CHANNEL_EVENT, TABLET_QUERY, useSidebarCollapsed } from "./sidebar-state";
 import { useLocalServerHere } from "./ThisMac";
 // Load these styles with the sidebar. Attaching them on the first click makes WebKit restyle
@@ -994,27 +995,10 @@ export const Sidebar = memo(function Sidebar() {
     tiles.at(to === -1 ? tiles.length - 1 : Math.min(to, tiles.length - 1))?.focus();
   };
 
-  // No foot in a personal workspace (ADR 0159): the person, the bell and the collapse are on top. A team's is the voice
-  // panel: the call while in one, then the person with their microphone, their sound and Settings (the column's gear
-  // only on the rail).
-  const foot = (
-    <div className="sidebar__foot">
-      <SidebarHorizon working={working} total={dir.agents.length} />
-      {!rail && <VoiceConnectionPanel />}
-      <div className="sidebar__me">
-        <AccountMenu rail={rail} />
-        {!rail && (
-          <div className="sidebar__voice-row">
-            <VoiceToggles />
-            <SettingsEntry inline />
-          </div>
-        )}
-      </div>
-    </div>
-  );
-
   const main = (
     <>
+      {/* A team's list rises from its horizon, how busy its agents are. */}
+      {!personal && <SidebarHorizon working={working} total={dir.agents.length} />}
       <div className="sidebar__top">
         <WorkspaceSky part="side" rail={rail && personal} />
         {personal ? (
@@ -1052,11 +1036,14 @@ export const Sidebar = memo(function Sidebar() {
               .map((id) => sectionOrder.block(id, personalBlocks[id], !rail))
           : teamList}
       </div>
+      <SidebarUnreadHint listRef={navRef} />
 
-      {/* A personal workspace's end (ADR 0159): one More, holding Início, Go to and every tool not in sight. */}
+      {/* A personal workspace's end (ADR 0159): one More, holding Início, Go to and every tool not in sight; on the rail,
+          Help under it. */}
       {personal && (
         <div className="sidebar__end">
           <MoreTools items={inMore} row={toolRow} countOf={countOf} onCustomize={() => setCustomizing(true)} home />
+          {rail && <HelpMenu />}
         </div>
       )}
 
@@ -1064,20 +1051,20 @@ export const Sidebar = memo(function Sidebar() {
       <NewChannelDialog open={creatingChannel} onOpenChange={setCreatingChannel} />
       <SidebarSetupDialog open={customizing} onClose={() => setCustomizing(false)} />
 
-      {/* A personal workspace's Settings, a gear on a line of its own at the bottom, after the microphone and the sound
-          (and over them, the call while in one); on the rail, the person's menu has them. Chat with us and Send
-          feedback are in the person's menu. */}
+      {/* A personal workspace's foot: Help and the Settings gear on a line of their own at the bottom, the call over them
+          while in one, its microphone and sound in it. On the rail, More's end has Help and the person's menu Settings. */}
       {!rail && personal && (
         <div className="sidebar__gearline">
           <VoiceConnectionPanel />
           <div className="sidebar__voice-row">
-            <VoiceToggles />
+            <HelpMenu inline />
             <SettingsEntry inline />
           </div>
         </div>
       )}
-      {/* The rail's foot stays in the list's column; the full sidebar's spans the tool column too (below). */}
-      {!personal && rail && foot}
+      {/* A team's foot under the list, only while in a call: the call, its microphone and sound in it. You and Help are
+          at the tool column's foot. */}
+      {!personal && !rail && <VoiceConnectionPanel />}
     </>
   );
 
@@ -1125,11 +1112,13 @@ export const Sidebar = memo(function Sidebar() {
             {railList}
             <span className="sidebar__col-gap" />
             <AgoraButton className="sidebar__agora" align="end" />
-            {rail && <SettingsEntry />}
             <Button {...collapseProps} className="sidebar__collapse" />
+            {/* Under a line, the two about you and us: Help, then your face. */}
+            <hr className="sidebar__col-line" />
+            <HelpMenu />
+            <AccountMenu />
           </div>
           <div className="sidebar__main">{main}</div>
-          {!rail && foot}
         </>
       )}
       {!rail && !compact && !float && <SidebarGrip personal={personal} />}
@@ -1554,8 +1543,9 @@ function useChannelSections({
   };
 
   const row = (c: Channel, opts: { top?: boolean; favorite?: HTMLAttributes<HTMLAnchorElement> } = {}) => {
-    // The usual marks: something new makes the row bold (a pill on its left edge) with no count; only a mention of me
-    // gets the red one. Muted, it rests dim whatever comes, but a mention still shows.
+    // The usual marks: something new makes the row bold (a pill on its left edge) with no count; only what is for me
+    // (a mention of me, a reply in a thread I follow: `mentionCount`) gets the red one. Muted, it rests dim whatever
+    // comes, but what is for me still shows.
     const unread = looksUnread(c);
     const mentions = c.mentionCount ?? 0;
     const outer = { "data-channel-row": c.id, ...arrivalProps(arrived, c.id) };
@@ -2362,7 +2352,7 @@ function useLastLine(last: DirectMessage["lastMessage"] | undefined) {
   const mine = last.mine ?? (last.authorType === "person" && last.authorId === me.user.id);
   return {
     time: listTime(t, i18n.language, last.createdAt),
-    text: previewBody(t, last.body, last.meta ?? null, last.mediaKind),
+    text: previewBody(t, last.body, last.meta ?? null, last.mediaKind, last.threadId),
     lead: mine ? upperFirst(t("common.you"), i18n.language) : null,
   };
 }
@@ -2414,8 +2404,8 @@ function useFaceCount(count: number) {
 }
 
 /**
- * The number on a row: in red what calls on me (a DM's unread messages, mentions of me in a channel), as Discord
- * counts; a channel's other unread messages in the kit's neutral count (`quiet`).
+ * The number on a row: in red what calls on me (a DM's unread messages; in a channel, mentions of me and replies in
+ * threads I follow), as Discord counts; elsewhere other unread in the kit's neutral count (`quiet`).
  */
 export function UnreadCount({
   count,
@@ -2429,7 +2419,7 @@ export function UnreadCount({
   const { t } = useTranslation();
   const props = {
     role: "img",
-    "aria-label": t(mentions ? "shell.unreadMentions" : "shell.unread", { count }),
+    "aria-label": t(mentions ? "shell.unreadForYou" : "shell.unread", { count }),
     children: badgeCount(count),
   };
   return quiet ? (
@@ -2474,11 +2464,10 @@ function HeaderMenuName({ name, open }: { name: string; open: boolean }) {
 }
 
 /**
- * The account button: your face with your presence badge; under the name, your line (or how you appear). Its menu opens
- * over it (Menu `head`, ADR 0154): the button's own look is the menu's last row, laid on the button, and the menu grows
- * up out of it, so the card you clicked opens into the menu instead of a copy of you showing above it. Then your status
- * (how you appear, or what you're up to), your profile (your photo is in it), your settings (Configurações › Sua conta)
- * and signing out, one line each. Your AI accounts are in Configurações › Uso, not here. Deleting the account starts at
+ * The account button: in a team's workspace your face with your presence badge, a tile at the tool column's foot, its
+ * menu opening on its right with you on top (your face, your name and your line or how you appear), which opens your
+ * profile (your photo is in it). Then your status (how you appear, or what you're up to), your settings (Configurações ›
+ * Sua conta, and in the desktop app this computer's) and signing out, one line each. Your AI accounts are in Configurações › Uso, not here. Deleting the account starts at
  * the bottom of Sua conta, not here beside Sair, where a slip would open it. It and adding a password keep their dialogs
  * here, in the address (`?account=delete`, `?account=password`) on any page: adding a password may ask for a sign-in
  * again, which comes back.
@@ -2524,20 +2513,18 @@ function AccountMenu({ personal = false, rail = false }: { personal?: boolean; r
   const presence = shown?.presence ?? null;
   const presenceWord = presence ? t(`presence.${presence}`) : undefined;
   const availability = picked ?? availabilityOf(shown?.presence);
-  // In a call, the foot says so under your name instead of your line, as long as it lasts.
+  // In a call, your row in the menu says so in place of your line, as long as it lasts.
   const inCall = useCallState((s) => s.status === "connected" || s.status === "reconnecting") && !personal;
   const line = shown?.status && !inCall ? personLine(shown.status) : null;
   // Under your name: your line, or how you appear (Disponível, Ocupado, Ausente, Oculto) when you wrote none, as the
   // members column says it (`presenceLine`, ADR 0084).
   const lineWord = inCall ? t("call.voice.status") : presence ? presenceLine(t, presence) : undefined;
   const who = [me.user.name, line?.text ?? lineWord].filter(Boolean).join(" · ");
-  const under = Boolean(line || lineWord);
 
   const { signOut } = useSignOut();
   const referrals = useAuthConfig().data?.referralsUrl;
   const openReferrals = useOpenReferrals();
-  const supportChat = useSupportChat();
-  const feedback = useAuthConfig().data?.feedback === true;
+  const serverHere = useLocalServerHere();
   const openSettings = (section?: SettingsSection) =>
     void (section
       ? navigate({ to: "/org/$orgId/settings/$section", params: { orgId: org.id, section } })
@@ -2569,49 +2556,25 @@ function AccountMenu({ personal = false, rail = false }: { personal?: boolean; r
     </>
   );
 
-  // Your face, and under your name your line or how you appear: on the button and on the menu that opens over it, laid
-  // out by the same rules so they lie on the button's own. Only the button's name says itself whole in a tip when cut.
   const face = <MyFace size="sm" className="sidebar__me-face" presence={presence} presenceLabel={presenceWord} />;
-  const lineShown = line ? (
-    <StatusLine emoji={line.emoji} text={line.text} className="sidebar__user-line" />
-  ) : (
-    lineWord && <StatusLine text={lineWord} className="sidebar__user-line" />
-  );
-  // On the rail the button is your face alone: the menu's head says your name beside it on one line, as tall as the
-  // button, so the face lies on the face.
-  const lined = under && !rail;
 
   return (
     <>
       <Menu
-        side={personal ? "bottom" : "top"}
+        // A personal workspace's top row: the menu comes down over it, the sky from the menu's top, as over a team's
+        // header. A team's face tile: the menu on its right, ending on the tile's foot.
+        side={personal ? "bottom" : "right"}
+        align={personal ? "start" : "end"}
         className="profile-menu"
         grow
-        // A team's foot: the card opens into the menu, the sky rising from its foot, where the card is. A personal
-        // workspace's top row: the sky comes down from the menu's top, as over a team's header.
-        onCard={!personal}
         head={
-          personal ? (
+          personal && (
             <span className={cx("workspace-menu__face", rail && "workspace-menu__face--rail")}>
               <MenuSky />
               {face}
               <span className="sidebar__org-text">
                 <HeaderMenuName name={me.user.name} open />
               </span>
-            </span>
-          ) : (
-            <span
-              className={cx("profile-menu__face", lined && "ac-faceline")}
-              data-account-row={lined ? "with-status" : "name-only"}
-            >
-              {face}
-              <span className="sidebar__user-text">
-                <MenuName>
-                  <span className={cx("sidebar__user-name", lined && "ac-captop")}>{me.user.name}</span>
-                </MenuName>
-                {lined && lineShown}
-              </span>
-              <MenuSky rise />
             </span>
           )
         }
@@ -2635,35 +2598,39 @@ function AccountMenu({ personal = false, rail = false }: { personal?: boolean; r
               </span>
             </Button>
           ) : (
+            // Your face alone, a tile as the column's others: your name and your line in its tip.
             <Button
               variant="bare"
-              // The face stands beside the lines under it (your status line): the name's capitals at its top. A name
-              // alone (while how you appear loads) centres on it.
-              className={cx("sidebar__user", under && "ac-faceline")}
-              data-account-row={under ? "with-status" : "name-only"}
+              className="sidebar__tile sidebar__me-tile"
               aria-label={`${t("shell.account")}: ${who}`}
-              // The name and your line are on it (said whole in the tip when cut): only the rail, a face alone, says them.
-              title={rail ? who : undefined}
+              title={who}
             >
               {face}
-              <span className="sidebar__user-text">
-                <MenuName up>
-                  <span className={cx("sidebar__user-name", under && "ac-captop")} data-tip-whole="">
-                    {me.user.name}
-                  </span>
-                </MenuName>
-                {lineShown}
-              </span>
             </Button>
           )
         }
       >
+        {!personal && (
+          <>
+            {/* You, as the people lists show you: your profile (Editar perfil) opens from here. */}
+            <MenuItem
+              mark={<MyFace size="xs" presence={presence} presenceLabel={presenceWord} />}
+              description={line ? <StatusLine emoji={line.emoji} text={line.text} /> : lineWord}
+              onSelect={openAfter(() => setProfile(true), ProfileDialog.load)}
+            >
+              {me.user.name}
+            </MenuItem>
+            <MenuSeparator />
+          </>
+        )}
         <MenuSub icon="smile" label={t("presence.setStatus")}>
           {statusChoices}
         </MenuSub>
-        <MenuItem icon="edit" onSelect={openAfter(() => setProfile(true), ProfileDialog.load)}>
-          {t("shell.editProfile")}
-        </MenuItem>
+        {personal && (
+          <MenuItem icon="edit" onSelect={openAfter(() => setProfile(true), ProfileDialog.load)}>
+            {t("shell.editProfile")}
+          </MenuItem>
+        )}
         {personal && (
           <MenuItem icon="person" onSelect={() => openSettings("account")}>
             {t("settings.section.account")}
@@ -2673,6 +2640,12 @@ function AccountMenu({ personal = false, rail = false }: { personal?: boolean; r
         <MenuItem icon="settings" onSelect={() => openSettings(personal ? undefined : "account")}>
           {t("shell.settings")}
         </MenuItem>
+        {/* A team's sidebar has no gear: this computer's settings, which the desktop app opens, are here. */}
+        {!personal && desktopHasSettingsLayer() && (
+          <MenuItem icon="computerMac" onSelect={() => void openThisDeviceSettings().catch(() => {})}>
+            {serverHere ? t("sidebarColumn.settingsServer") : t("sidebarColumn.settingsDevice")}
+          </MenuItem>
+        )}
         {referrals && (
           <MenuItem icon="coin" disabled={openReferrals.isPending} onSelect={() => openReferrals.mutate()}>
             {t("referrals.open")}
@@ -2682,17 +2655,6 @@ function AccountMenu({ personal = false, rail = false }: { personal?: boolean; r
         <MenuItem icon="phone" onSelect={openAfter(() => setPhone(true), OpenOnPhoneDialog.load)}>
           {t("openOnPhone.title")}
         </MenuItem>
-        {(supportChat.chat || feedback) && <MenuSeparator />}
-        {supportChat.chat && (
-          <MenuItem icon="comment" onSelect={openAfter(() => supportChat.show(true))}>
-            {t("supportChat.open")}
-          </MenuItem>
-        )}
-        {feedback && (
-          <MenuItem icon="message" onSelect={openAfter(() => openFeedback())}>
-            {t("feedback.open")}
-          </MenuItem>
-        )}
         {import.meta.env.DEV && (
           <MenuItem icon="grid" onSelect={() => void navigate({ to: "/dev/gallery" })}>
             {t("shell.gallery")}
@@ -2865,13 +2827,21 @@ const placeName = (t: TFunction, g: WorkspaceGroup) => (g.thisComputer ? t("shel
 const serverIcon = (g: WorkspaceGroup): IconName => (g.cloud ? "cloud" : g.thisComputer ? "computer" : "globe");
 
 /**
- * A group's name over its workspaces in "Your workspaces": in the desktop app its server (ADR 0154), with whose account
- * it is where the server has several (ADR 0183) and its state as words in the line, never a pill (ADR 0158): stopped,
- * offline since. Outside the app there is one server, so each group is one of the browser's accounts.
+ * A group's name over its workspaces in "Your workspaces": in the desktop app its server (ADR 0154), by its address
+ * alone, with whose account it is where the server has several (ADR 0183) and its state as words in the line, never a
+ * pill (ADR 0158): stopped, offline since. One line: the address gives way first, the state never. Outside the app
+ * there is one server, so each group is one of the browser's accounts.
  */
 function GroupHeading({ group: g }: { group: WorkspaceGroup }) {
   const { t, i18n } = useTranslation();
-  if (!g.desktop) return <MenuHeading plain>{g.account?.email ?? g.name}</MenuHeading>;
+  if (!g.desktop)
+    return (
+      <MenuHeading plain title={g.account?.email ?? g.name}>
+        <span className="sidebar__menu-place">
+          <Address text={g.account?.email ?? g.name} />
+        </span>
+      </MenuHeading>
+    );
   const offline =
     g.state === "offline" &&
     (g.thisComputer
@@ -2879,18 +2849,66 @@ function GroupHeading({ group: g }: { group: WorkspaceGroup }) {
       : t("shell.serverOffline", {
           time: formatTime(i18n.language, new Date(g.offlineSince ?? Date.now()).toISOString()),
         }));
+  const email = g.several && g.account ? g.account.email : null;
   return (
-    <MenuHeading plain icon={serverIcon(g)}>
-      <span>
-        {placeName(t, g)}
-        {g.several && g.account && <span className="sidebar__menu-note"> · {g.account.email}</span>}
-        {offline ? (
-          <span className="sidebar__menu-note sidebar__menu-state"> · {offline}</span>
-        ) : (
-          !g.cloud && !g.thisComputer && <span className="sidebar__menu-note"> · {t("shell.yourServer")}</span>
-        )}
+    <MenuHeading plain icon={serverIcon(g)} title={[placeName(t, g), email, offline].filter(Boolean).join(" · ")}>
+      <span className="sidebar__menu-place">
+        <Address text={placeName(t, g)} />
+        {email && <Address text={email} lead=" · " className="sidebar__menu-note" />}
+        {offline && <span className="sidebar__menu-note sidebar__menu-state">{offline}</span>}
       </span>
     </MenuHeading>
+  );
+}
+
+/**
+ * An address on a heading's one line: whole when it fits, else cut in its middle with its end kept
+ * ("build-box.tail0…ts.net", `addressParts`). Fitted at the heading's width, again when that changes; with no layout to
+ * measure (a test), or no cut that fits, the CSS ellipsis at its end.
+ */
+function Address({ text, lead = "", className }: { text: string; lead?: string; className?: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [shown, setShown] = useState(text);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const { head, tail } = addressParts(text);
+    setShown(text);
+    if (!el || !tail || typeof ResizeObserver === "undefined") return;
+    const letters = Array.from(head);
+    const range = document.createRange();
+    // A pixel to spare: a box that shrinks with its neighbours is a fraction of one short of its words.
+    const fits = (words: string) => {
+      el.textContent = lead + words;
+      range.selectNodeContents(el);
+      return range.getBoundingClientRect().width <= el.getBoundingClientRect().width + 1;
+    };
+    const fit = () => {
+      el.style.textOverflow = "clip";
+      let best = fits(text) ? text : null;
+      let lo = 1;
+      let hi = best === null ? letters.length - 1 : 0;
+      while (lo <= hi) {
+        const keep = (lo + hi) >> 1;
+        const words = `${letters.slice(0, keep).join("")}…${tail}`;
+        if (fits(words)) {
+          best = words;
+          lo = keep + 1;
+        } else hi = keep - 1;
+      }
+      // What fits is clipped, never ellipsized for the spare pixel; nothing fitting falls back to the end ellipsis.
+      el.style.textOverflow = best === null ? "" : "clip";
+      el.textContent = lead + (best ?? text);
+      setShown(best ?? text);
+    };
+    fit();
+    const watch = new ResizeObserver(fit);
+    watch.observe(el.parentElement?.parentElement ?? el);
+    return () => watch.disconnect();
+  }, [text, lead]);
+  return (
+    <span ref={ref} className={cx("sidebar__menu-cut", className)}>
+      {lead + shown}
+    </span>
   );
 }
 

@@ -54,7 +54,7 @@ async function ownersSession() {
   return session;
 }
 
-test("Code has something only with an agent that programs on a computer, or an open session the person is in", async () => {
+test("Code stays available with a reachable coding agent or an open session the person is in", async () => {
   f = await setup();
   const member = await addMember(f.db, f.org.id, "member");
   const code = async (userId: string) => (await orgOverview(f.db, userId, f.org.id)).code;
@@ -67,7 +67,7 @@ test("Code has something only with an agent that programs on a computer, or an o
   await setAgent({ brain: "claude_code" });
   expect(await code(f.owner.id)).toBe(false);
 
-  // On a computer: Code for everyone in the workspace.
+  // Both people can reach this coding agent and see the retirement notice before opening any session.
   const [machine] = await f.db.insert(schema.machines).values({ orgId: f.org.id, name: "Mac" }).returning();
   await setAgent({ machineId: machine?.id });
   expect(await code(f.owner.id)).toBe(true);

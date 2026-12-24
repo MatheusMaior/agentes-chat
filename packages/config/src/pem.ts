@@ -13,8 +13,8 @@ export function parsePemKey(raw: string): string {
   return decoded.replace(/\\n/g, "\n");
 }
 
-/** What a Firebase service account key gives the server to send Android pushes (ADR 0152). */
-export interface FirebaseServiceAccount {
+/** What the server reads of a Google service account's key. */
+export interface GoogleServiceAccountKey {
   projectId: string;
   clientEmail: string;
   /** PKCS #8 PEM. */
@@ -23,10 +23,10 @@ export interface FirebaseServiceAccount {
 }
 
 /**
- * A Firebase service account key from an env var: the JSON file's contents, or base64 of the file.
+ * A Google service account key from an env var: the JSON file's contents, or base64 of the file.
  * Throws when it isn't one, without echoing any of it (it holds a private key).
  */
-export function parseFirebaseServiceAccount(raw: string): FirebaseServiceAccount {
+export function parseServiceAccount(raw: string): GoogleServiceAccountKey {
   const value = raw.trim();
   const text = value.startsWith("{") ? value : Buffer.from(value, "base64").toString("utf8").trim();
   let parsed: unknown;

@@ -325,7 +325,7 @@ describe("Configurações → Computadores: the workspace's own computer", () =>
     expect(card().textContent?.split("Sendo preparado")).toHaveLength(2);
     expect(card().textContent).toContain("Passo 2 de 4 · Iniciando");
     expect(card().textContent).toContain(
-      "4\u00a0CPUs\u00a0· 8\u00a0GB\u00a0de\u00a0memória\u00a0· 100\u00a0GB\u00a0de\u00a0disco",
+      "4\u00a0CPUs\u00a0· 8\u00a0GB\u00a0de\u00a0memória\u00a0· 100\u00a0GB\u00a0de\u00a0armazenamento",
     );
     // One user per agent is the name's ⓘ, not a line of the card.
     const users = "Um usuário para cada agente: cada um tem a própria pasta.";
@@ -364,7 +364,9 @@ describe("Configurações → Computadores: the workspace's own computer", () =>
     expect(shownText(document.body)).not.toContain("Só a própria pasta");
     expect(screen().getByRole("button", { name: "Abrir: Computador da Ada" })).toBeTruthy();
     const page = document.body.textContent ?? "";
-    expect(page).toContain("4\u00a0CPUs\u00a0· 8\u00a0GB\u00a0de\u00a0memória\u00a0· 100\u00a0GB\u00a0de\u00a0disco");
+    expect(page).toContain(
+      "4\u00a0CPUs\u00a0· 8\u00a0GB\u00a0de\u00a0memória\u00a0· 100\u00a0GB\u00a0de\u00a0armazenamento",
+    );
     expect(page).not.toMatch(TECHNICAL);
     expect(page).not.toContain("Pasta:");
     expect(page).not.toContain("Para liberar mais");
@@ -629,19 +631,7 @@ describe("the computer's wait in words: one edge for the words, whole phrases, e
     specs: SPECS,
   } as const;
 
-  test("one edge for every word, the icons hanging before it: in the window, on setup's step and in Settings", async () => {
-    const layout = await sheet("../src/layout.css");
-    // What leads a line is 14 px and the kit's icon line puts 8 px after it: the lines that lead with nothing (the
-    // steps' bar and step, the time left) start 22 px in, where the others' words do.
-    expect(
-      rule(layout, ":is(.setup-wait, .setup-card) > :is(.setup-progress:not(.ac-iconline), .setup-eta)"),
-    ).toContain("margin-left: 22px");
-    expect(rule(await sheet("../../../packages/ui/src/styles/components.css"), ".ac-iconline")).toContain("gap: 8px");
-    // The window keeps that room after the words too, so the words' column is the one centred under the portrait.
-    expect(rule(await sheet("../src/components/computer/computer.css"), ".cmp-prep .setup-wait")).toContain(
-      "padding-inline-end: 22px",
-    );
-    // Settings › Computers: the lines the rule finds, where it finds them, each icon 14 px.
+  test("Settings › Computers: the step's bar, the time left and the two lines after them, each led by its icon", async () => {
     await open(`/org/${ORG_ID}/settings/computers`, preparing);
     const card = screen().getByRole("region", { name: "Computador da Acme" });
     expect(card.querySelector(":scope > .setup-progress:not(.ac-iconline) .ac-steps")).toBeTruthy();
@@ -649,19 +639,6 @@ describe("the computer's wait in words: one edge for the words, whole phrases, e
     const led = [...card.querySelectorAll(":scope > .setup-line.ac-iconline")];
     expect(led).toHaveLength(2);
     for (const line of led) expect((line.firstElementChild as HTMLElement).style.width).toBe("14px");
-  });
-
-  test("the steps' bar ends as far from the right as it starts from the left: the AI panel's well and Settings' card", async () => {
-    const layout = await sheet("../src/layout.css");
-    // The AI panel's well is as far in on both sides.
-    expect(rule(layout, ".ai-panel__wait")).toContain("padding: 12px 14px");
-    // Settings' card: its padding on both sides, and the 22 px after the wait's lines too.
-    expect(rule(layout, ".setup-card > :is(.setup-progress, .setup-eta, .setup-line)")).toContain("margin-right: 22px");
-    await open(`/org/${ORG_ID}/settings/computers`, preparing);
-    const card = screen().getByRole("region", { name: "Computador da Acme" });
-    const lines = [...card.querySelectorAll(":scope > :is(.setup-progress, .setup-eta, .setup-line)")];
-    expect(lines.length).toBe(4);
-    expect(card.querySelector(":scope > .setup-progress .ac-steps")).toBeTruthy();
   });
 
   test("its phrases stay whole: the step's own words where they fit, the email's and the size's by no-break spaces", async () => {
@@ -701,22 +678,5 @@ describe("the computer's wait in words: one edge for the words, whole phrases, e
     expect(card.querySelector(':scope > .setup-progress--line[data-phase="problem"]')?.textContent).toBe(
       "Algo deu errado ao preparar o computador. Já estamos cuidando.",
     );
-  });
-
-  test("Settings › Computers' card ends as far under its last line's baseline as its drawing starts under its top", async () => {
-    const layout = await sheet("../src/layout.css");
-    // The card's padding under the baseline, as above the drawing (`--cap-top` and `--cap-mid` place the line's
-    // capitals in its box), with the page's 22 px line where the lh unit is missing.
-    expect(rule(layout, ".setup-card > p:last-child")).toContain(
-      "margin-bottom: calc(var(--cap-top) - 2 * var(--cap-mid) - 11px)",
-    );
-    expect(layout.split("\n  .setup-card > p:last-child {")[1]?.split("}")[0]).toContain(
-      "margin-bottom: calc(var(--cap-top) - 2 * var(--cap-mid) - 0.5lh)",
-    );
-    // The size is its last line on the way, a paragraph the rule finds.
-    await open(`/org/${ORG_ID}/settings/computers`, preparing);
-    const card = screen().getByRole("region", { name: "Computador da Acme" });
-    expect(card.lastElementChild?.matches("p.setup-line")).toBe(true);
-    expect(card.lastElementChild?.textContent).toContain("100 GB de disco");
   });
 });

@@ -31,7 +31,7 @@ export const ImageMaking = memo(function ImageMaking({ color }: { color: AgentCo
         style={[styles.box, { width: side, height: side, backgroundColor: c.bg, borderColor: c.line2 }]}
       >
         <Dither kind="forming" tones={softTones(color, c.bg)} pixel={3} style={StyleSheet.absoluteFill} />
-        <View style={styles.label} importantForAccessibility="no-hide-descendants">
+        <View style={styles.label} aria-hidden>
           <PixelOrbit color={color} size={14} />
           <Text variant="caption" tone="muted">
             {t("files.imageMaking")}

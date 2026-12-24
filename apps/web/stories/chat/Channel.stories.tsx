@@ -3,8 +3,9 @@ import { expect, waitFor, within } from "storybook/test";
 import type { FakeState } from "../../test/fake-api";
 import { ADA_ID, ENG_ID, ORG_ID, screen, storyI18n } from "../app";
 import { albumConversation, coverNotes, report, tallPhotoConversation, views } from "./album";
-import { workConversation } from "./background-work";
+import { workConversation, workFurtherUp } from "./background-work";
 import { channelEvents } from "./events";
+import { filesConversation } from "./files";
 import { groupedMessages } from "./grouped";
 import { requestConversation } from "./request-sequence";
 import { said } from "./said";
@@ -18,6 +19,7 @@ const meta = {
       files: [
         "pages/ChannelPage.tsx",
         "components/artifacts/MessageFileCards.tsx",
+        "components/artifacts/FileRow.tsx",
         "components/BackgroundWork.tsx",
         "components/WaitingLine.tsx",
         "pages/ApprovalsPage.tsx",
@@ -317,13 +319,10 @@ export const GroupedMessages: StoryObj = {
     state: groupedMessages,
     play: async () => {
       const first = await within(document.body).findByText("How did the invitation turn out?");
-      const head = first.closest("article")?.querySelector(".ac-msg__bubble-head");
-      const name = head?.querySelector(".ac-msg__name");
-      const time = head?.querySelector(".ac-msg__time");
-      if (!name || !time) throw new Error("Missing the speaker or the time");
+      const name = first.closest("article")?.querySelector(".ac-msg__bubble-head .ac-msg__name");
+      if (!name) throw new Error("Missing the speaker");
       const box = name.getBoundingClientRect();
       await expect(box.height).toBeLessThanOrEqual(Math.ceil(parseFloat(getComputedStyle(name).lineHeight)));
-      await expect(box.right).toBeLessThan(time.getBoundingClientRect().left);
       // The two facing corners tighten. A change of speaker restores the full curve.
       const bubble = (id: string) => {
         const el = document.querySelector(`[data-message-id="${id}"] .ac-msg__text`);
@@ -352,22 +351,41 @@ export const GroupedMessages: StoryObj = {
         await expect(face.getBoundingClientRect().right).toBeLessThan(edge.left);
         await expect(face.getBoundingClientRect().bottom).toBeCloseTo(edge.bottom, 0);
       }
-      // My receipts wait for the pointer, each left of its own bubble, so the words keep the same room on both sides.
+      // Every bubble's time is its own, at its bottom end after the words, on none of them; my receipt beside it,
+      // always seen, inside the bubble, where the bar never covers it.
       const overlaps = (a: DOMRect, b: DOMRect) =>
         a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-      for (const id of ["ready", "share", "done"]) {
+      const inside = async (inner: DOMRect, outer: DOMRect) => {
+        await expect(inner.left).toBeGreaterThanOrEqual(outer.left);
+        await expect(inner.right).toBeLessThanOrEqual(outer.right);
+        await expect(inner.top).toBeGreaterThanOrEqual(outer.top);
+        await expect(inner.bottom).toBeLessThanOrEqual(outer.bottom);
+      };
+      for (const id of ["invite", "blue", "ready", "share", "date", "details", "done"]) {
         const box = bubble(id);
-        const check = box.querySelector(":scope > .ac-msg__bubble-check .ac-receipt__check");
-        const words = box.querySelector("p");
-        if (!check || !words) throw new Error(`Missing the receipt of ${id}`);
-        await expect(check).not.toBeVisible();
+        const stamp = box.querySelector(":scope > .ac-msg__in-time");
+        const time = stamp?.querySelector(".ac-msg__time");
+        if (!stamp || !time) throw new Error(`Missing the time of ${id}`);
+        await expect(time).toBeVisible();
         const edge = box.getBoundingClientRect();
-        const line = words.getBoundingClientRect();
-        await expect(edge.right - line.right).toBeCloseTo(line.left - edge.left, 0);
+        const at = stamp.getBoundingClientRect();
+        await inside(at, edge);
+        await expect(edge.right - at.right).toBeLessThan(edge.width / 2);
+        await expect(edge.bottom - at.bottom).toBeLessThan(at.height);
+        const words = document.createRange();
+        for (const p of box.querySelectorAll("p")) {
+          words.selectNodeContents(p);
+          for (const line of words.getClientRects()) await expect(overlaps(line, at)).toBe(false);
+        }
+        if (!["ready", "share", "done"].includes(id)) continue;
+        const check = stamp.querySelector(".ac-receipt__check");
+        const icon = check?.querySelector(".ac-icon");
+        if (!check || !icon) throw new Error(`Missing the receipt of ${id}`);
+        await expect(check).toBeVisible();
+        const ink = getComputedStyle(check.matches(":hover") ? box : time).color;
+        await expect(getComputedStyle(icon).stroke).toBe(ink);
         const mark = check.getBoundingClientRect();
-        await expect(mark.right).toBeLessThanOrEqual(edge.left);
-        await expect(mark.top).toBeGreaterThanOrEqual(edge.top);
-        await expect(mark.bottom).toBeLessThanOrEqual(edge.bottom);
+        await inside(mark, edge);
         const bar = box.closest("article")?.querySelector(".ac-msg__actions")?.getBoundingClientRect();
         if (bar) await expect(overlaps(bar, mark)).toBe(false);
       }
@@ -480,6 +498,28 @@ export const MixedAlbum: StoryObj = photoAlbum("mixed");
 export const AlbumContents: StoryObj = photoAlbum("list");
 export const TallPhoto: StoryObj = photoAlbum("tall");
 
+/** Files as one list: a line each, with Download and More under the pointer, a long list folded to its last row. */
+function fileList(style: "bubbles" | "comfortable") {
+  const files = filesConversation(style);
+  return screen(`/org/${ORG_ID}/c/${ENG_ID}`, {
+    ...files,
+    play: async () => {
+      const open = await within(document.body).findByRole("button", { name: "Open Client presentation" });
+      await waitFor(() => expect(document.querySelector('.artifact-item[aria-busy="true"]')).toBeNull(), {
+        timeout: 5000,
+      });
+      await expect(open).toBeVisible();
+      const rows = [...(open.closest(".artifact-cards")?.children ?? [])].map((row) => row.getBoundingClientRect());
+      await expect(rows).toHaveLength(6);
+      // One card: each row starts where the one before it ends.
+      for (const [i, row] of rows.entries())
+        if (i > 0) await expect(Math.abs(row.top - (rows[i - 1]?.bottom ?? 0))).toBeLessThan(1);
+    },
+  });
+}
+export const FileList: StoryObj = { ...fileList("bubbles"), tags: ["narrow", "long-text"] };
+export const FileListComfortable: StoryObj = fileList("comfortable");
+
 /** The radii at each join, the gap and the common left edge, measured on the actual bubbles. */
 function checkTurn(ids: string[], count: number) {
   const rows = ids.map((id) => document.querySelector(`article[data-message-id="${id}"]`));
@@ -586,38 +626,66 @@ export const ConsecutiveRequests: StoryObj = screen(`/org/${ORG_ID}/c/${ENG_ID}`
   },
 });
 
-export const BackgroundWork: StoryObj = screen(`/org/${ORG_ID}/c/${ENG_ID}`, {
-  state: workConversation,
-  play: async () => {
-    await waitFor(
-      () => {
-        checkTurn(["import"], 2);
-        checkTurn(["covers", "covers-ready"], 3);
-        checkTurn(["export"], 2);
-      },
-      { timeout: 5000 },
-    );
-    for (const card of document.querySelectorAll<HTMLElement>(".work-card")) {
-      const reply = card.closest("article")?.querySelector(".ac-msg__text");
-      if (!reply) throw new Error("Missing the message that started the job");
-      const words = document.createRange();
-      words.selectNodeContents(reply.querySelector("p") ?? reply);
-      const textLeft = words.getBoundingClientRect().left;
-      const stop = card.querySelector(".work-card__stop button")?.getBoundingClientRect();
-      if (card.dataset.tone === "working") {
-        const title = card.querySelector(".work-card__title");
-        if (!title || !stop) throw new Error("A running job needs a title and Stop");
-        const firstLine = title.getBoundingClientRect().top + Number.parseFloat(getComputedStyle(title).lineHeight) / 2;
-        await expect(Math.abs(stop.top + stop.height / 2 - firstLine)).toBeLessThanOrEqual(1);
-        const edge = Number.parseFloat(getComputedStyle(card).getPropertyValue("--space-2"));
-        await expect(Math.abs(card.getBoundingClientRect().right - stop.right - edge)).toBeLessThanOrEqual(1);
+/** A job still at work after its card scrolled up: the conversation's last row says so, with the way to the card. */
+export const BackgroundWorkFurtherUp: StoryObj = {
+  ...screen(`/org/${ORG_ID}/c/${ENG_ID}`, {
+    state: workFurtherUp,
+    play: async (context) => {
+      const tail = await waitFor(
+        () => {
+          const row = document.querySelector<HTMLElement>(".working-tail");
+          if (!row) throw new Error("Missing the row that says it works");
+          return row;
+        },
+        { timeout: 5000 },
+      );
+      await expect(within(tail).getByRole("button", { name: storyI18n(context).t("run.strip.see") })).toBeVisible();
+    },
+  }),
+};
+
+export const BackgroundWork: StoryObj = {
+  ...screen(`/org/${ORG_ID}/c/${ENG_ID}`, {
+    state: workConversation,
+    play: async (context) => {
+      await waitFor(
+        () => {
+          checkTurn(["import"], 2);
+          checkTurn(["covers", "covers-ready"], 3);
+          checkTurn(["schedule", "recipients"], 3);
+          checkTurn(["export"], 2);
+        },
+        { timeout: 5000 },
+      );
+      const buttons = await within(document.body).findAllByRole("button", {
+        name: storyI18n(context).t("work.continueInThread"),
+      });
+      await expect(buttons).toHaveLength(2);
+      for (const button of buttons) await expect(button.scrollWidth).toBeLessThanOrEqual(button.clientWidth + 1);
+      for (const card of document.querySelectorAll<HTMLElement>(".work-card")) {
+        const reply = card.closest("article")?.querySelector(".ac-msg__text");
+        if (!reply) throw new Error("Missing the message that started the job");
+        const words = document.createRange();
+        words.selectNodeContents(reply.querySelector("p") ?? reply);
+        const textLeft = words.getBoundingClientRect().left;
+        const stop = card.querySelector(".work-card__stop button")?.getBoundingClientRect();
+        if (card.dataset.tone === "working") {
+          const title = card.querySelector(".work-card__title");
+          if (!title || !stop) throw new Error("A running job needs a title and Stop");
+          const firstLine =
+            title.getBoundingClientRect().top + Number.parseFloat(getComputedStyle(title).lineHeight) / 2;
+          await expect(Math.abs(stop.top + stop.height / 2 - firstLine)).toBeLessThanOrEqual(1);
+          const edge = Number.parseFloat(getComputedStyle(card).getPropertyValue("--space-2"));
+          await expect(Math.abs(card.getBoundingClientRect().right - stop.right - edge)).toBeLessThanOrEqual(1);
+        }
+        for (const part of card.querySelectorAll<HTMLElement>(
+          ".work-card__title, .work-card__state, .work-card__update",
+        )) {
+          await expect(Math.abs(part.getBoundingClientRect().left - textLeft)).toBeLessThanOrEqual(1);
+          await expect(part.scrollWidth).toBeLessThanOrEqual(part.clientWidth + 1);
+        }
       }
-      for (const part of card.querySelectorAll<HTMLElement>(
-        ".work-card__title, .work-card__state, .work-card__update",
-      )) {
-        await expect(Math.abs(part.getBoundingClientRect().left - textLeft)).toBeLessThanOrEqual(1);
-        await expect(part.scrollWidth).toBeLessThanOrEqual(part.clientWidth + 1);
-      }
-    }
-  },
-});
+    },
+  }),
+  tags: ["long-text", "phone-widths", "mid-width"],
+};

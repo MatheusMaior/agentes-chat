@@ -9,6 +9,7 @@ import { CHANNEL_NAME_PATTERN } from "./channels";
 import { CONNECTOR_CATALOG } from "./connectors/catalog";
 import { CONNECTOR_BRANDS, connectorListing, type ServerCatalog } from "./connectors/listing";
 import { MCP_PRESETS } from "./connectors/presets";
+import { activeService } from "./connectors/transport";
 import type { ContextDeps } from "./context/summaries";
 import { openPersonAgentDm } from "./dms";
 import { ConflictError, ForbiddenError, NotFoundError, TooManyError, ValidationError } from "./errors";
@@ -495,7 +496,7 @@ async function appsToConnect(db: Database, orgId: string, wanted: readonly strin
       await db
         .select({ connector: connectorConnections.connector })
         .from(connectorConnections)
-        .where(and(eq(connectorConnections.orgId, orgId), isNull(connectorConnections.revokedAt)))
+        .where(activeService(orgId))
     ).map((c) => c.connector),
   );
   return ids.filter((id) => !connected.has(id)).slice(0, SETUP_APPS_MAX);

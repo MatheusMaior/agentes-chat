@@ -297,6 +297,11 @@ function ConnectionRow({
         {c.status === "error" && (
           <span className="small vlt-conn__fix">{t(`vault.connections.fix.${errorKey(c.errorCode)}`)}</span>
         )}
+        {c.leftOut && (
+          <span className="small vlt-conn__fix">
+            {t(`vault.connections.leftOut.${c.leftOut.reason}`, { count: c.leftOut.count, name: c.name })}
+          </span>
+        )}
         {vaultNoAgents(c.access) ? (
           <span className="connected-row__who vlt-conn__none small muted">
             {t("vault.connections.noAgents")}

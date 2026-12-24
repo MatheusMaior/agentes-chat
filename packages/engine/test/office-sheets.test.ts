@@ -190,21 +190,24 @@ describe("legacy Excel and OpenDocument workbooks", () => {
       seed = (seed * 1103515245 + 12345) & 0x7fffffff;
       return seed % n;
     };
-    const started = performance.now();
+    let slowest = 0;
     for (const name of ["legacy.xls", "legacy.ods"]) {
       const file = fixture(name);
       const read = name.endsWith(".xls") ? readBiff : readOds;
       for (let i = 0; i < 150; i++) {
         const broken = i % 10 === 0 ? file.slice(0, rnd(file.byteLength)) : file.slice();
         if (i % 10 !== 0) for (let k = 0; k < 1 + rnd(8); k++) broken[rnd(broken.byteLength)] = rnd(256);
+        const started = performance.now();
         try {
           read(broken);
         } catch (error) {
           expect((error as { code?: string }).code ?? String(error)).toMatch(/^office\./);
         }
+        slowest = Math.max(slowest, performance.now() - started);
       }
     }
-    expect(performance.now() - started).toBeLessThan(10_000);
+    // Each takes tens of milliseconds: far enough from that for a busy machine, near enough to catch one that spins.
+    expect(slowest).toBeLessThan(5_000);
   });
 
   test("an .ods past the unpacked budget is refused before its part is inflated", async () => {

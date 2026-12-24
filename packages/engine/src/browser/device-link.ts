@@ -5,7 +5,7 @@ import {
   type BrowserOffer,
   browserSite,
 } from "@agenteschat/adapters/browser-device";
-import { and, type Database, eq, gt, inArray, isNull, lt, schema, sql } from "@agenteschat/db";
+import { and, type Database, eq, gt, inArray, isNotNull, isNull, lt, schema, sql } from "@agenteschat/db";
 import { UUID } from "../authority";
 import { aesGcmDecrypt, aesGcmEncrypt, deriveSecret } from "../crypto";
 import { ConflictError, ForbiddenError, UnauthorizedError, ValidationError } from "../errors";
@@ -49,14 +49,18 @@ function box(secret: string, c: Pick<Call, "id" | "orgId" | "deviceId" | "runId"
   };
 }
 
-/** Only a person's own request in their private DM. Resolve both the requester and the agent from the stored run. */
-export async function browsersForRun(db: Database, ctx: Run, deviceId?: string) {
+/**
+ * Only a person's own request in their private DM. Resolve both the requester and the agent from the stored run.
+ * `granted` false: the person's paired, unpaused browsers this agent has no grant on yet (`request_permission` offers
+ * them), under the same conditions.
+ */
+export async function browsersForRun(db: Database, ctx: Run, deviceId?: string, granted = true) {
   const { orgId, agentId, runId } = ctx;
   if (!UUID.test(runId) || !UUID.test(agentId) || !UUID.test(orgId)) return [];
   const rows = await db
     .select({ device: devices, domains: agents.browserAllowedDomains, agentName: agents.name })
-    .from(grants)
-    .innerJoin(devices, and(eq(devices.orgId, orgId), eq(devices.id, grants.deviceId)))
+    .from(devices)
+    .leftJoin(grants, and(eq(grants.orgId, orgId), eq(grants.deviceId, devices.id), eq(grants.agentId, agentId)))
     .innerJoin(agents, and(eq(agents.orgId, orgId), eq(agents.id, agentId), isNull(agents.archivedAt)))
     .innerJoin(agentRuns, and(eq(agentRuns.orgId, orgId), eq(agentRuns.id, runId), eq(agentRuns.agentId, agentId)))
     .innerJoin(channels, and(eq(channels.orgId, orgId), eq(channels.id, agentRuns.channelId)))
@@ -66,8 +70,10 @@ export async function browsersForRun(db: Database, ctx: Run, deviceId?: string) 
     )
     .where(
       and(
-        eq(grants.orgId, orgId),
-        eq(grants.agentId, agentId),
+        eq(devices.orgId, orgId),
+        // A code's grants wait for the browser it is for.
+        isNull(devices.pairExpiresAt),
+        granted ? isNotNull(grants.agentId) : and(isNull(grants.agentId), eq(devices.paused, false)),
         deviceId ? eq(devices.id, deviceId) : undefined,
         eq(channels.kind, "dm"),
         eq(channels.dmKey, sql`'a:' || ${agents.id}::text || '|u:' || ${devices.ownerUserId}`),

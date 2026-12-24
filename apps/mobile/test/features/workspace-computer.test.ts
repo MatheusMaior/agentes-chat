@@ -1,18 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import {
-  accountOutOfReach,
-  deletedByText,
-  deletingText,
-  restorable,
-  settingsFrozen,
-} from "@agenteschat/client/lib/deletion";
+import { deletedByText, deletingText, restorable, settingsFrozen } from "@agenteschat/client/lib/deletion";
 import { suspendedText } from "@agenteschat/client/lib/errors";
 import { type OutageTargetLike, targetOptions } from "@agenteschat/client/lib/machine-outages";
 import { quickReply } from "@agenteschat/client/lib/notifications";
 import { computerIcon, type MachineOutage, targetText } from "../../src/features/outages/logic";
 import { suspendedOf } from "../../src/lib/org-choice";
-import { chatScreenSource } from "./chat-screen-source";
 import { notification, translator } from "./fixtures";
 
 /** The workspace's own computer (ADR 0056 §10): the server names it ("Computador da Acme"), its system never said. */
@@ -60,14 +53,6 @@ describe("an organization being deleted on the phone", () => {
     requestedBy: { id: "u2", name: "Bia" },
   };
   const orgs = [{ id: "a", name: "Acme", role: "member" as const, deletion }];
-
-  test("it opens as ever, its notice first on Conversas, its message boxes saying why nothing goes", () => {
-    const layout = readFileSync(new URL("../../app/_layout.tsx", import.meta.url), "utf8");
-    expect(layout).not.toContain("DeletingWorkspace");
-    const home = read("features/chats/ChatsScreen.tsx");
-    expect(home.indexOf("<DeletingNotice />")).toBeLessThan(home.indexOf("<SetupNotice />"));
-    expect(chatScreenSource()).toContain('{t("deleting.composer")}');
-  });
 
   test("the island takes no answer: no Responder, no choices, the line in their place; Abrir stays", () => {
     const question = notification({
@@ -134,61 +119,6 @@ describe("an organization being deleted on the phone", () => {
     expect(restorable(orgs[0])).toBe(false);
     expect(restorable({ role: "owner", deletion })).toBe(true);
     expect(restorable({ role: "owner", deletion: { ...deletion, dueAt: null } })).toBe(false);
-  });
-});
-
-describe("Apagar conta on the phone's closed screens and first run", () => {
-  const read = (path: string) => readFileSync(new URL(`../../src/${path}`, import.meta.url), "utf8");
-  const deletion = { dueAt: new Date(Date.now() + 86_400_000).toISOString(), requestedAt: null, requestedBy: null };
-
-  test("offered only with no workspace that opens: one being deleted opens", () => {
-    const closing = { id: "a", role: "owner" as const, deletion };
-    const suspended = { id: "b", role: "member" as const, standing: { state: "suspended" } };
-    expect(accountOutOfReach([closing])).toBe(false);
-    expect(accountOutOfReach([suspended])).toBe(true);
-    expect(accountOutOfReach([])).toBe(true);
-  });
-
-  test("every entry goes through WholeAccount, which asks that, after Sair", () => {
-    expect(read("ui/auth/WholeAccount.tsx")).toContain("if (!accountOutOfReach(orgs)) return null;");
-    const code = read("ui/auth/SuspendedWorkspace.tsx");
-    expect(code).not.toContain('label={t("deleteAccount.menu")}');
-    expect(code.indexOf("<WholeAccount")).toBeGreaterThan(code.indexOf('t("mobile.org.signOut")'));
-    // The first run shows nothing destructive, yet deleting the account stays reachable (App Store 5.1.1(v)): its
-    // quiet Sair offers Sair and, after it, Apagar conta in red.
-    const first = read("features/onboarding/OnboardingFlow.tsx");
-    expect(first).not.toContain('label={t("deleteAccount.menu")}');
-    expect(first.indexOf('label: t("deleteAccount.menu")')).toBeGreaterThan(
-      first.indexOf('label: t("mobile.org.signOut")'),
-    );
-    expect(first).toContain('openWebPath("/onboarding?account=delete")');
-    expect(first).not.toContain("onboarding.deleteLink");
-  });
-
-  test("the first workspace that opens is the main action", () => {
-    expect(read("ui/auth/SuspendedWorkspace.tsx")).toContain(
-      'variant={i === 0 && workspaceOpens(o) ? "primary" : "secondary"}',
-    );
-  });
-
-  test("the lists and the deletion screen say closed and same-named apart", () => {
-    // Workspaces, every server's (ADR 0154): the note first, else the role.
-    expect(read("features/me/WorkspacesPages.tsx")).toContain("sub={notes.get(o.id) ?? ");
-    const screen = read("features/me/DeleteAccountScreen.tsx");
-    expect(screen).toContain('t("deleteAccount.intro")');
-    expect(screen).toContain('t("deleteAccount.oneWorkspace")');
-    expect(screen).toContain("notes,\n");
-    expect(screen).toContain('t("deleteAccount.deleteOrg", { name: named(o) })');
-    // Conta: deleting the account alone; the workspace is deleted from its own settings, never here too.
-    const account = read("features/me/AccountPage.tsx");
-    expect(account).toContain('label={t("mobile.me.deleteAccount")}');
-    expect(account).not.toContain('label={t("deleteOrg.card.title")}');
-    expect(account).not.toContain("labelLines={2}\n          chevron");
-    const settings = read("features/settings/WorkspaceScreen.tsx");
-    expect(settings).toContain("onPress={() => confirmDeleteWorkspace(t, name)}");
-    const confirm = settings.slice(settings.indexOf("export function confirmDeleteWorkspace("));
-    expect(confirm).toContain("confirmAction({");
-    expect(confirm).toContain('router.push("/settings/delete")');
   });
 });
 

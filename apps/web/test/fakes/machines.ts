@@ -148,6 +148,8 @@ export interface FakeMachines {
   endLogin(loginId: string, status: AccountLoginStatus): void;
   /** What "Contas de IA" lists. */
   setAiAccounts(view: AiAccounts): void;
+  /** An agent now thinks with this account (`null`: with none of them), as the list says it from then on. */
+  putOn(agent: { id: string; name: string }, accountId: string | null): void;
 }
 
 let seq = 0;
@@ -398,12 +400,18 @@ export function createFakeMachines(ctx: MockContext, log: (method: string, ...ar
         login(loginId).box = box;
       },
       // Asked every 2 s while the block is open: not logged.
-      accountLogin: async (_orgId, _machineId, loginId) => {
+      accountLogin: async (_orgId, machineId, loginId) => {
         login(loginId);
         const waiting: AccountLoginStatus = { state: "waiting" };
         const st = clone(loginStatus.get(loginId) ?? waiting);
-        // The account it signed in as the server sends it: whether its name is the automatic one.
-        return st.account ? { ...st, account: withNamed(st.account) } : st;
+        if (!st.account) return st;
+        // The account it signed in as the server sends it: whether its name is the automatic one, and on the list.
+        const account = withNamed(st.account);
+        if (st.state === "done" && !ai.accounts.some((a) => a.id === account.id)) {
+          const computer = machines.find((m) => m.id === machineId)?.name ?? "";
+          ai.accounts.push({ ...account, machineId, computer });
+        }
+        return { ...st, account };
       },
       cancelAccountLogin: async (orgId, machineId, loginId) => {
         log("machines.cancelAccountLogin", orgId, machineId, loginId);
@@ -422,35 +430,36 @@ export function createFakeMachines(ctx: MockContext, log: (method: string, ...ar
         log("machines.takeBackPlan", orgId, accountId, agentId);
         return { agentIds: agentId ? [agentId] : [] };
       },
-      // As the server: another active account of its owner's of that kind on that computer, else the API. A preview
-      // is a read: not logged.
+      // As the server: off every login of the account, onto another active one of its owner's of that kind on that
+      // computer, else the API. A preview is a read: not logged.
       releaseAccountAgents: async (orgId, accountId, agentIds, preview) => {
         if (!preview) log("machines.releaseAccountAgents", orgId, accountId, [...agentIds]);
+        const agents = await ctx.lookup.agents(orgId);
+        const usersOf = (a: AiAccounts["accounts"][number]) =>
+          a.usedByIds ?? a.usedBy.flatMap((name) => agents.find((x) => x.name === name)?.id ?? []);
         const account = ai.accounts.find((a) => a.id === accountId);
-        const next = ai.accounts.find(
-          (a) =>
-            a.id !== account?.id &&
-            a.machineId === account?.machineId &&
-            a.kind === account?.kind &&
-            a.ownerId === account?.ownerId &&
-            a.status === "active",
+        const of = (a: AiAccounts["accounts"][number]) =>
+          a.machineId === account?.machineId && a.kind === account.kind && a.ownerId === account.ownerId;
+        const logins = ai.accounts.filter(
+          (a) => a.id === accountId || (of(a) && !!a.sameAs && a.sameAs === account?.sameAs),
         );
-        const results = agentIds.map((agentId) =>
-          account?.usedByIds?.includes(agentId)
-            ? {
-                agentId,
-                status: "moved" as const,
-                to: next
-                  ? { kind: "account" as const, accountId: next.id, name: next.label }
-                  : { kind: "api" as const },
-              }
-            : { agentId, status: "skipped" as const, reason: "not_on_account" as const },
-        );
-        if (!preview && account?.usedByIds) {
-          const ids = account.usedByIds;
-          const gone = new Set(agentIds.filter((id) => ids.includes(id)));
-          account.usedBy = account.usedBy.filter((_, i) => !gone.has(ids[i] ?? ""));
-          account.usedByIds = ids.filter((id) => !gone.has(id));
+        const next = ai.accounts.find((a) => !logins.includes(a) && of(a) && a.status === "active");
+        const results = agentIds.map((agentId) => {
+          const from = logins.find((a) => usersOf(a).includes(agentId));
+          if (!from) return { agentId, status: "skipped" as const, reason: "not_on_account" as const };
+          const to = next
+            ? { kind: "account" as const, accountId: next.id, name: next.label }
+            : { kind: "api" as const };
+          const before = { brain: from.kind, model: null, machineId: from.machineId, account: from.id };
+          return { agentId, status: "moved" as const, to, ...(preview ? {} : { before }) };
+        });
+        if (!preview) {
+          const gone = new Set(agentIds);
+          for (const a of logins) {
+            const ids = usersOf(a);
+            a.usedBy = a.usedBy.filter((_, i) => !gone.has(ids[i] ?? ""));
+            a.usedByIds = ids.filter((id) => !gone.has(id));
+          }
         }
         return { results };
       },
@@ -567,6 +576,13 @@ export function createFakeMachines(ctx: MockContext, log: (method: string, ...ar
     },
     setAiAccounts: (view) => {
       ai = clone(view);
+    },
+    putOn: (agent, accountId) => {
+      for (const a of ai.accounts) {
+        const on = a.id === accountId;
+        a.usedBy = [...a.usedBy.filter((name) => name !== agent.name), ...(on ? [agent.name] : [])];
+        if (a.usedByIds) a.usedByIds = [...a.usedByIds.filter((id) => id !== agent.id), ...(on ? [agent.id] : [])];
+      }
     },
     addDevice: (userCode, input = {}) => {
       const now = ctx.now();

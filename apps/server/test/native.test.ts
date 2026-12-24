@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -12,7 +13,7 @@ import {
 } from "node:fs";
 import os from "node:os";
 import { join } from "node:path";
-import { FOLDER_FILE, PG_MAJOR, PGLITE_VERSION } from "@agenteschat/db";
+import { FOLDER_FILE, openPglite, PG_MAJOR, PGLITE_VERSION } from "@agenteschat/db";
 import { launchdPlistText, systemdUnitText } from "../runner/service";
 import { serviceDefinition } from "../src/native";
 
@@ -260,6 +261,37 @@ test("db check, dump, and an upgrade's restore, which keeps the previous databas
   const me = (await (await call("/api/app/me")).json()) as { organizations: { name: string }[] };
   expect(me.organizations.map((o) => o.name)).toEqual(["Acme"]);
   expect(await stop(server.child)).toBe(0);
+}, 120_000);
+
+test("a database another build migrated exits 6 on check and on start, and nothing in it changes", async () => {
+  // Another app on the same folder applied its own migration where this build has a different one.
+  const other = join(root, "other");
+  cpSync(data, other, { recursive: true });
+  rmSync(join(other, "server.lock"), { force: true });
+  const { pg, ready } = openPglite(join(other, "db"));
+  await ready;
+  await pg.query(
+    "update drizzle.__drizzle_migrations set hash = 'another-build' where id = (select max(id) from drizzle.__drizzle_migrations)",
+  );
+  const counted = "select count(*)::int as n from drizzle.__drizzle_migrations";
+  const before = (await pg.query<{ n: number }>(counted)).rows[0]?.n;
+  await pg.close();
+
+  const check = await command(["db", "check"], other);
+  expect(check.code).toBe(6);
+  expect(JSON.parse(check.out)).toMatchObject({ ok: false });
+  expect(JSON.parse(check.out).mismatch).toContain("does not match");
+  const server = start(other);
+  expect(await server.child.exited).toBe(6);
+
+  const again = openPglite(join(other, "db"));
+  await again.ready;
+  const hashes = await again.pg.query<{ n: number }>(
+    "select count(*)::int as n from drizzle.__drizzle_migrations where hash = 'another-build'",
+  );
+  expect(hashes.rows[0]?.n).toBe(1);
+  expect((await again.pg.query<{ n: number }>(counted)).rows[0]?.n).toBe(before);
+  await again.pg.close();
 }, 120_000);
 
 test("a restore that fails leaves no database behind", async () => {

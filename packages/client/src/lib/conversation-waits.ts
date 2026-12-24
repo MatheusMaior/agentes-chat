@@ -20,6 +20,7 @@ export function useConversationWaits(
     dmAgentId,
     thread,
     loaded,
+    loading,
   }: {
     channelId: string;
     threadId: string | null;
@@ -27,6 +28,7 @@ export function useConversationWaits(
     dmAgentId?: string | null;
     thread?: ThreadInfo;
     loaded: ReadonlySet<string>;
+    loading: boolean;
   },
 ) {
   const items = useWaitingOnMe(orgId).data?.items;
@@ -64,6 +66,9 @@ export function useConversationWaits(
   }, [deadline]);
 
   const { waitingHere, approvalsAway } = useMemo(() => {
+    // Until the first page arrives, even a local question looks like it needs a shortcut to another
+    // conversation. Don't show that link (or a second approval) while opening the destination.
+    if (loading) return { waitingHere: [], approvalsAway: [] };
     const waits = waitingAway(items, channelId, threadId, loaded, {
       agents,
       channels: origins,
@@ -73,7 +78,7 @@ export function useConversationWaits(
     // The dock owns the actionable cards. Everything else keeps its link in the activity line.
     const approvalsAway = waits.filter((w): w is ConversationApproval => Boolean(w.review && w.source.messageId));
     return { waitingHere: waits.filter((w) => !w.review), approvalsAway };
-  }, [items, channelId, threadId, loaded, agents, origins, approvals, now]);
+  }, [items, channelId, threadId, loaded, agents, origins, approvals, now, loading]);
   return { waitingOnMe: items, waitingHere, approvalsAway };
 }
 

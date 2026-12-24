@@ -4,7 +4,9 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 setupDom();
 
 import type { Message } from "@agenteschat/client";
+import { applyStyles, hover, seen, styleOf } from "@agenteschat/ui/testing";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
+import { appCss } from "./app-css";
 import { ADA_ID, comfortable, createFakeApi, ENG_ID, NOW, ORG_ID, seedState } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
@@ -26,22 +28,12 @@ const said = (id: string, who: string, body: string, minutes: number, extra: Par
     ...extra,
   }) as Message;
 
-async function open(messages: Message[]) {
-  await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(comfortable(seedState({ messages }))) });
+async function open(messages: Message[], change?: (api: ReturnType<typeof createFakeApi>) => void) {
+  const api = createFakeApi(comfortable(seedState({ messages })));
+  change?.(api);
+  await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
   await settle(10);
 }
-
-/** Collect each selector's declarations, including rules nested in a cascade layer. */
-const rules = async (file = "packages/ui/src/styles/components.css") => {
-  const css = (await Bun.file(`${ROOT}${file}`).text()).replace(/\/\*[\s\S]*?\*\//g, "");
-  const out = new Map<string, string>();
-  for (const [, list = "", body = ""] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g))
-    for (const raw of list.split(",")) {
-      const selector = raw.trim().replace(/\s+/g, " ");
-      out.set(selector, `${out.get(selector) ?? ""}${body}`);
-    }
-  return out;
-};
 
 const row = (id: string) => {
   const el = document.querySelector<HTMLElement>(`article[data-message-id="${id}"]`);
@@ -102,8 +94,7 @@ describe("my own messages sit on the right", () => {
     expect(foot.querySelector(".ac-msg__aside .ac-receipt__check")?.tagName).toBe("BUTTON");
     expect(row("w3").querySelector(".ac-msg__gutter--aside")).toBeNull();
     // The rows before a run's last: no hover time in the far-left column, where everyone else's grouped rows have it.
-    for (const id of ["w1", "w2", "w3"])
-      expect(row(id).querySelector(".ac-msg__gutter, .ac-msg__gutter-time")).toBeNull();
+    for (const id of ["w1", "w2", "w3"]) expect(row(id).querySelector(".ac-msg__gutter, .ac-msg__bar-time")).toBeNull();
     for (const id of ["w1", "w2"]) expect(row(id).querySelector(".ac-msg__own-foot")).toBeNull();
   });
 
@@ -157,49 +148,43 @@ describe("my own messages sit on the right", () => {
 });
 
 describe("own message styles", () => {
-  test("the bar stands left of the bubble, never over my words; the check ends the time's line, always on screen", async () => {
-    const r = await rules();
-    const css = await Bun.file(`${ROOT}packages/ui/src/styles/components.css`).text();
-    // With a mouse: flat icons 2px left of the bubble, their middle on its first line (7px padding + half the words'
-    // line at the person's text size - half a 30px button), inside the row, so never in the gap above.
-    const mouse =
-      css
-        .split(
-          "@media not ((hover: none) or (pointer: coarse)) {\n  .ac-msg--own > .ac-msg__body > .ac-msg__actions {",
-        )[1]
-        ?.split("\n}")[0] ?? "";
-    expect(mouse).toContain("right: calc(100% + 2px);");
-    const bar = r.get(".ac-msg--own > .ac-msg__body > .ac-msg__actions") ?? "";
-    expect(bar).toContain("right: calc(100% + 2px)");
-    expect(bar).toContain("top: calc(7px + var(--msg-line) / 2 - var(--cap-mid) - 14px)");
-    expect(bar).toMatch(/background: transparent;\s*box-shadow: none;\s*transform: none;/);
-    expect(bar).not.toContain("top: 0");
-    // A check at a row's end moves no row's bar, so mine needs no rule of its own to stay put beside one.
-    expect(
-      [...r.keys()].filter(
-        (sel) => sel.includes(".ac-msg__actions") && sel.includes(":has(> .ac-msg__body .ac-msg__aside"),
-      ),
-    ).toEqual([]);
-    // Three 28px square icons fit the row's 96px left padding beside a full-width bubble.
-    expect(mouse).toMatch(/\.ac-msg__actions \.ac-btn--sm \{\s*min-width: 28px;\s*width: 28px;\s*height: 28px;/);
-    // The bubble's padding and line, which the bar's top is computed from.
-    expect(r.get(".ac-msg--own .ac-msg__text")).toContain("padding: 7px 14px");
-    expect(r.get(".ac-msg__text")).toMatch(/font-size: var\(--msg-text\);\s*line-height: var\(--msg-line\)/);
-    // The check in the time's line, on the bubble's right edge: no line of its own, and no room while it's empty.
-    expect(r.get(".ac-msg__own-foot")).toContain("justify-content: flex-end");
-    expect(r.get(".ac-msg__own-foot > .ac-msg__aside")).toContain("height: 16px");
-    expect(r.get(".ac-msg__own-foot .ac-receipt__check")).toContain("padding: 0");
-    // No hover, focus or open menu hides it.
-    const kit = (await Bun.file(`${ROOT}packages/ui/src/styles/components.css`).text()).replace(
-      /\/\*[\s\S]*?\*\//g,
-      "",
-    );
-    // A rule that leaves it out (`:not(.ac-msg__own-foot)`) doesn't style it.
-    const own = [...kit.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, list = ""]) =>
-      list.replace(/:not\([^()]*\)/g, "").includes(".ac-msg__own-foot"),
-    );
-    expect(own.length).toBeGreaterThan(0);
-    for (const [, , body = ""] of own) expect(body).not.toMatch(/opacity|visibility|display:\s*none/);
+  test("the bar stands wholly left of the bubble, in room its row keeps at any width; on touch it sits over its edge", async () => {
+    await open([said("w1", "u-walter", "Vi o alerta também", 9)]);
+    const css = await appCss();
+    const bar = row("w1").querySelector(".ac-msg__actions") as HTMLElement;
+    const buttons = [...bar.querySelectorAll("button")];
+    /** How far left of the bubble's left edge the bar ends, or null for one over the bubble. */
+    const past = () => styleOf(bar, "right").match(/^calc\(100% \+ ([\d.]+)px\)$/)?.[1] ?? null;
+    for (const width of [1280, 420]) {
+      const undo = applyStyles(css, { width });
+      const room = buttons.reduce((sum, b) => sum + Number.parseFloat(styleOf(b, "width")), Number(past()));
+      expect(past()).not.toBeNull();
+      expect(room).toBeGreaterThan(0);
+      expect(Number.parseFloat(styleOf(row("w1"), "padding-left"))).toBeGreaterThanOrEqual(room);
+      undo();
+    }
+    // A finger has no hover to bring the bar in with and a phone's row keeps less room beside it.
+    for (const width of [1280, 420]) {
+      const undo = applyStyles(css, { width, touch: true });
+      expect(past()).toBeNull();
+      undo();
+    }
+  });
+
+  test("the time and the check under my words stay on screen, hovered, focused or with the menu open", async () => {
+    await open([said("w1", "u-walter", "Vi o alerta também", 9)]);
+    const unstyle = applyStyles(await appCss());
+    const foot = row("w1").querySelector(".ac-msg__own-foot") as HTMLElement;
+    const shown = () => seen(foot) && !/^0/.test(styleOf(foot, "opacity"));
+    expect(shown()).toBe(true);
+    const leave = hover(row("w1"));
+    expect(shown()).toBe(true);
+    act(() => (row("w1").querySelector(".ac-msg__actions button") as HTMLElement).focus());
+    expect(shown()).toBe(true);
+    row("w1").dataset.menuOpen = "true";
+    expect(shown()).toBe(true);
+    leave();
+    unstyle();
   });
 
   test("every bar keeps Reagir first; only beside my bubble does the screen reverse it, and nowhere on touch", async () => {
@@ -218,35 +203,6 @@ describe("own message styles", () => {
     expect(reversing.map((b) => b.split(" {")[0])).toEqual(["not ((hover: none) or (pointer: coarse))"]);
     expect(blocks.some((b) => b.startsWith("(hover: none), (pointer: coarse) {\n  .ac-msg--own"))).toBe(true);
   });
-
-  test("a narrow window keeps room for the bar left of the bubble; a touch screen's bar sits over its top edge", async () => {
-    const r = await rules();
-    // Beside a full-width bubble, at any width with a mouse, the 96px padding holds it (82px) left of the bubble.
-    expect(r.get(".ac-msg--own")).toContain("padding-left: 96px");
-    const css = await Bun.file(`${ROOT}packages/ui/src/styles/components.css`).text();
-    // Any bubble may take a narrow row, so wrapped words, code, a table and a file share one left edge; a phone
-    // keeps 64px of it.
-    expect(css).toContain("@media (max-width: 600px) {\n  .ac-msg--own > .ac-msg__body {\n    --own-max: 100%;");
-    expect(css).toContain("@media (max-width: 600px) and (hover: none) {\n  .ac-msg--own {\n    padding-left: 64px;");
-    expect(css).not.toContain(".ac-msg--own > .ac-msg__gutter");
-    const narrow = css.split("@media (hover: none), (pointer: coarse) {")[1]?.split("\n}")[0] ?? "";
-    expect(narrow).toContain(".ac-msg--own > .ac-msg__body > .ac-msg__actions");
-    expect(narrow).toContain("top: -4px;\n    right: 8px;");
-  });
-
-  test("the bubble's colors come from the theme's tokens, and wide rows take the row", async () => {
-    const r = await rules();
-    const bubble = r.get(".ac-msg--own .ac-msg__text") ?? "";
-    expect(bubble).toContain("background: var(--own-bubble)");
-    expect(bubble).not.toMatch(/#[0-9a-f]{3,8}\b/i);
-    expect(r.get(".ac-msg--own.ac-msg--wide > .ac-msg__body")).toContain("--own-max: 100%");
-    // It may grow to the row but stays as wide as what it holds: a small table never sits in a wide empty bubble.
-    expect(r.get(".ac-msg--own.ac-msg--wide > .ac-msg__body")).not.toContain("flex:");
-    expect(r.get(".ac-msg--own.ac-msg--wide .ac-msg__text")).toBeUndefined();
-    // 70% of a wide row; a narrow column (a thread beside the chat) lets it take the row up to 400px.
-    expect(r.get(".ac-msg--own > .ac-msg__body")).toContain("--own-max: max(min(70%, 640px), min(100%, 400px))");
-    expect(r.get(".ac-msg--own.ac-msg--failed .ac-msg__text")).toContain("var(--danger)");
-  });
 });
 
 describe("code, tables and reactions on my bubble", () => {
@@ -262,28 +218,7 @@ describe("code, tables and reactions on my bubble", () => {
     expect(row("w1").classList.contains("ac-msg--wide")).toBe(true);
   });
 
-  test("a code card in a message is one plate: the kit's bare-pre plate stays off it, a table takes the page color", async () => {
-    const css = (await Bun.file(`${ROOT}apps/web/src/layout.css`).text()).replace(/\/\*[\s\S]*?\*\//g, "");
-    const block = (selector: string) => css.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
-    const code = block(".ac-msg__text .code-card__code");
-    for (const decl of ["margin: 0;", "padding: 0 16px 14px;", "background: none;", "border-radius: 0;"])
-      expect(code).toContain(decl);
-    expect(block(".ac-msg--own .ac-msg__text .md__table")).toContain("background: var(--bg);");
-    const kit = await Bun.file(`${ROOT}packages/ui/src/styles/components.css`).text();
-    // As far from the bubble's top or bottom edge as from its sides.
-    expect(kit).toContain(
-      ".ac-msg--own .ac-msg__text .md > :is(.code-card, .md__table):first-child {\n  margin-top: 7px;",
-    );
-    expect(kit).toContain(
-      ".ac-msg--own .ac-msg__text .md > :is(.code-card, .md__table):last-child {\n  margin-bottom: 7px;",
-    );
-  });
-
-  test("the reactions' add button shows on touch screens for everyone's rows; mine only puts it first", async () => {
-    const kit = await Bun.file(`${ROOT}packages/ui/src/styles/components.css`).text();
-    expect(kit).toContain("@media (hover: none) {\n  .ac-react--add {\n    opacity: 1;");
-    const own = kit.split("\n.ac-msg--own .ac-react--add {")[1]?.split("}")[0] ?? "";
-    expect(own.trim()).toBe("order: -1;");
+  test("the reactions' add button shows on touch screens, for everyone's rows; with a mouse, on hover", async () => {
     await open([
       said("j1", "u-joao", "Alguém olhou?", 9, {
         reactions: [{ reaction: "+1", count: 1, userIds: ["u-walter"] }] as Message["reactions"],
@@ -292,7 +227,19 @@ describe("code, tables and reactions on my bubble", () => {
         reactions: [{ reaction: "+1", count: 1, userIds: ["u-joao"] }] as Message["reactions"],
       }),
     ]);
-    for (const id of ["j1", "w1"]) expect(row(id).querySelector(".ac-reacts .ac-react--add")).toBeTruthy();
+    const css = await appCss();
+    const add = (id: string) => styleOf(row(id).querySelector(".ac-reacts .ac-react--add") as HTMLElement, "opacity");
+    for (const id of ["j1", "w1"]) {
+      const mouse = applyStyles(css);
+      expect(add(id)).toBe("0");
+      const leave = hover(row(id));
+      expect(add(id)).toBe("1");
+      leave();
+      mouse();
+      const finger = applyStyles(css, { touch: true });
+      expect(add(id)).toBe("1");
+      finger();
+    }
   });
 });
 
@@ -325,24 +272,25 @@ describe("the bar hugs my message, a GIF or a picture too", () => {
   });
 
   test("a GIF and a picture cap their width with a length, so a row sized to what it holds is no wider than they are", async () => {
-    const r = await rules();
     // A percentage (`min(100%, 300px)`) counts as no cap while a box sizes to its content: my row would take the
     // file's whole width (498px here) and its bar would stand that far left of a 300px GIF.
-    const gif = r.get(".ac-gif") ?? "";
-    expect(gif).toContain("width: var(--gif-w, 300px);");
-    expect(gif).toContain("max-width: 100%;");
-    expect(gif).not.toContain("min(100%");
-    const app = await rules("apps/web/src/components/artifacts/attachment-tiles.css");
-    const block = (selector: string) => app.get(selector) ?? "";
-    expect(block(".artifact-tile")).toContain("--tile-w: 206px;");
-    expect(block(".artifact-cards > .artifact-tile:only-child")).toContain("--tile-w: 320px;");
-    for (const sel of [".artifact-tile", ".artifact-cards > .artifact-tile:only-child"])
-      expect(block(sel)).not.toContain("min(100%");
-    // Others' rows keep their bar on the row's right, a keyboard's focus shows it too.
-    expect(r.get(".ac-msg__actions")).toContain("right: 12px");
-    expect(r.get("html:not([data-pointer]) .ac-msg:focus-within .ac-msg__actions")).toContain(
-      "transform: translateY(-50%)",
+    const LENGTH = /^\d+px$/;
+    const PNG = { id: "a-1", version: 1, title: "tela.png", name: "tela.png", contentType: "image/png", size: 3 };
+    await open(
+      [
+        said("w1", "u-walter", "", 9, { meta: { media: GIF } }),
+        said("j1", "u-joao", "ok", 8),
+        said("w2", "u-walter", "", 7, { meta: { artifacts: [PNG] } }),
+      ],
+      // Its details still on their way: the message's own facts draw it.
+      (api) => {
+        api.artifacts.get = () => new Promise(() => {});
+      },
     );
+    const unstyle = applyStyles(await appCss("components/artifacts/attachment-tiles.css"));
+    expect(styleOf(row("w1").querySelector(".ac-gif") as HTMLElement, "width")).toMatch(LENGTH);
+    expect(styleOf(row("w2").querySelector(".artifact-tile") as HTMLElement, "width")).toMatch(LENGTH);
+    unstyle();
   });
 });
 

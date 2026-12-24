@@ -64,7 +64,12 @@ describe("who the DM is with, one button", () => {
     expect([head(header), tail(header), tip(header)]).toEqual(["Dev", " · de João", "Dev · de João"]);
     cleanup();
     header = await go(withRightHand(seedState()), `dm/agent/${LODI_ID}`);
-    expect([head(header), tail(header)]).toEqual(["seu braço direito", undefined]);
+    // The right hand: what it is stays, how it works goes to the tip.
+    expect([head(header), tail(header), tip(header)]).toEqual([
+      "seu braço direito",
+      " · age com os seus acessos, só lembra da sua conversa",
+      "seu braço direito · age com os seus acessos, só lembra da sua conversa",
+    ]);
   });
 
   test("a person's opens their profile card, as their name in a message does", async () => {

@@ -2,6 +2,7 @@ import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { Button, type IconName, InfoHint, Locked, Text } from "@/ui";
+import { useKeptText } from "./kept-text";
 import { overLimit, TextArea, type TextLimit } from "./TextArea";
 
 /**
@@ -53,6 +54,7 @@ export function PromptForm({
   placeholder,
   submitLabel,
   icon,
+  keep,
   initial = "",
   allowEmpty = false,
   limit,
@@ -66,13 +68,15 @@ export function PromptForm({
   placeholder: string;
   submitLabel: string;
   icon?: IconName;
+  /** What the words answer (`useKeptText`): flicked away, the sheet opens on them again until they are sent. */
+  keep?: string;
   initial?: string;
   allowEmpty?: boolean;
   /** How much the answer holds (the server's own limit): Send waits while it is past it. */
   limit?: TextLimit;
   /** Extra rows between the text and the button (who does it, where). */
   children?: ReactNode;
-  /** May return a promise: the button waits for it. */
+  /** May return a promise: the button waits for it. `false`: they didn't go, and are kept. */
   onSubmit: (text: string) => unknown;
   /**
    * Words that shouldn't go as they are (`when`): the first press says `message` and offers `instead`, the button then
@@ -85,7 +89,7 @@ export function PromptForm({
     instead?: { label: string; onPress: (text: string) => void };
   };
 }) {
-  const [text, setText] = useState(initial);
+  const { text, write, forget } = useKeptText(keep, initial);
   const [busy, setBusy] = useState(false);
   const [held, setHeld] = useState<string | null>(null);
   const warned = confirm !== undefined && held === text;
@@ -94,7 +98,7 @@ export function PromptForm({
     if (confirm && !warned && confirm.when(text.trim())) return setHeld(text);
     setBusy(true);
     try {
-      await onSubmit(text.trim());
+      if ((await onSubmit(text.trim())) !== false) forget();
     } finally {
       setBusy(false);
     }
@@ -110,7 +114,7 @@ export function PromptForm({
       <Locked when={busy} style={styles.fields}>
         <TextArea
           value={text}
-          onChangeText={setText}
+          onChangeText={write}
           placeholder={placeholder}
           accessibilityLabel={title}
           autoFocus

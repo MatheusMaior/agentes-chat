@@ -96,6 +96,11 @@ export function OfferApprovals({ card }: { card: ApprovalsCard }) {
                         <Spans inline={parseInline(under)} />
                       </Text>
                     ) : null}
+                    {row.why ? (
+                      <Text variant="footnote" tone="muted">
+                        <Spans inline={parseInline(row.why)} />
+                      </Text>
+                    ) : null}
                   </View>
                 );
               })}

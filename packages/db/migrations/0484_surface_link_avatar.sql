@@ -1,0 +1,1 @@
+ALTER TABLE "surface_links" ADD COLUMN "avatar_url" text;

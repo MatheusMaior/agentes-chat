@@ -1,8 +1,8 @@
 import type { Agent } from "@agenteschat/client";
 import { ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
 import { listsAgent, managesAgent } from "@agenteschat/client/lib/audience";
-import { joinsChannels } from "@agenteschat/client/lib/right-hand";
-import { Checkbox, InfoHint, ScrollArea, SearchField, Token, TokenList } from "@agenteschat/ui";
+import { isRightHand, joinsChannels } from "@agenteschat/client/lib/right-hand";
+import { Checkbox, Icon, InfoHint, ScrollArea, SearchField, Token, TokenList } from "@agenteschat/ui";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActorAvatar } from "@/components/AgentAvatar";
@@ -89,6 +89,31 @@ export function MemberPickerRows({
         );
       })}
     </>
+  );
+}
+
+/**
+ * The right hand atop a channel's add list (ADR 0137 §4): it is never a member, so its row has no box to tick, and
+ * its line says a mention reaches it here and that it acts for whoever asked. Shown while the search is empty or
+ * names it.
+ */
+export function RightHandPickRow({ query }: { query: string }) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const dir = useDirectory(org.id);
+  const right = dir.agents.find(isRightHand);
+  const q = query.trim().toLowerCase();
+  if (!right || !listsAgent(org, right)) return null;
+  if (q && !`${right.name} @${right.handle}`.toLowerCase().includes(q)) return null;
+  return (
+    <div className="scope-row--fixed ac-iconline">
+      <Icon name="at" size={18} className="scope-row__lead" />
+      <ActorAvatar actor={{ type: "agent", id: right.id }} size="sm" name={right.name} />
+      <span className="scope-row__text">
+        <span>{right.name}</span>
+        <span className="small muted">{t("channelMembers.rightHand", { handle: right.handle })}</span>
+      </span>
+    </div>
   );
 }
 

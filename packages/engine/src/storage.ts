@@ -25,6 +25,7 @@ import {
   schema,
   sql,
 } from "@agenteschat/db";
+import { UPLOAD_PART_BYTES, uploadPartBytes } from "@agenteschat/tokens/files";
 import { recordAudit } from "./audit";
 import { openSecret, randomToken, sealSecret, sha256 } from "./crypto";
 import { NotFoundError, ValidationError } from "./errors";
@@ -423,11 +424,10 @@ function migrationView(m: MigrationRow | undefined | null): StorageMigrationView
 
 /**
  * Whether a `running` migration has no job behind it any more (its worker died on its last attempt), so asking again
- * starts it over instead of answering "running" forever. `runMigration` writes `updatedAt` after every file it copies.
+ * starts it over instead of answering "running" forever. `runMigration` writes `updatedAt` after every file it copies, and every part
+ * of a big one.
  */
 function migrationStalled(m: MigrationRow, now: Date): boolean {
-  // ponytail: one file that takes longer than this to copy reads as stalled, and asking again then starts a second
-  // job beside the first (as every second ask did before). A beat written while a file copies, if files get that large.
   return now.getTime() - m.updatedAt.getTime() > 10 * 60_000;
 }
 
@@ -756,6 +756,44 @@ async function purgePrefixes(platform: BlobStore, prefixes: string[], limit: num
   return full;
 }
 
+/**
+ * One object from a store to another. Past one part it goes in parts as it is read (ADR 0328), so a big file is never
+ * whole in memory; `beat` runs after each, so a long copy isn't taken for a dead one.
+ */
+async function copyObject(
+  source: BlobStore,
+  from: string,
+  target: BlobStore,
+  key: string,
+  object: { size: number; contentType: string },
+  beat: () => PromiseLike<unknown>,
+) {
+  const missing = () => new StorageError("not_found", `missing object ${from}`);
+  if (object.size <= UPLOAD_PART_BYTES || !source.stream) {
+    const whole = await source.get(from);
+    if (!whole) throw missing();
+    await target.put(key, whole.body, { contentType: whole.contentType });
+    return;
+  }
+  const partSize = uploadPartBytes(object.size);
+  const { contentType } = object;
+  const upload = { key, partSize, id: await target.parts.start(key, { contentType }) };
+  try {
+    for (let number = 1, at = 0; at < object.size; number++, at += partSize) {
+      const end = Math.min(at + partSize, object.size) - 1;
+      // Asked a range at a time: a part sent slowly never holds the source's connection open for the whole file.
+      const part = await source.stream(from, { start: at, end });
+      if (!part) throw missing();
+      await target.parts.put(upload, number, new Uint8Array(await new Response(part).arrayBuffer()));
+      await beat();
+    }
+    await target.parts.complete(upload, await target.parts.list(upload));
+  } catch (error) {
+    await target.parts.abort(upload).catch(() => undefined);
+    throw error;
+  }
+}
+
 /** Job `storage.migrate`: copies in batches, saving progress after each object. */
 export async function runMigration(deps: StorageDeps, migrationId: string, options: { batch?: number } = {}) {
   const { db } = deps;
@@ -784,10 +822,10 @@ export async function runMigration(deps: StorageDeps, migrationId: string, optio
     for (const v of batch) {
       try {
         const source = await resolver.forConfig(m.orgId, v.storageConfigId);
-        const object = await source.get(v.blobKey);
-        if (!object) throw new StorageError("not_found", `missing object ${v.blobKey}`);
         const key = `${target.prefix}artifacts/${v.artifactId}/v${v.version}`;
-        await target.store.put(key, object.body, { contentType: object.contentType });
+        await copyObject(source, v.blobKey, target.store, key, v, () =>
+          db.update(storageMigrations).set({ updatedAt: new Date() }).where(eq(storageMigrations.id, m.id)),
+        );
         await db
           .update(artifactVersions)
           .set({ storageConfigId: target.storageConfigId, blobKey: key })

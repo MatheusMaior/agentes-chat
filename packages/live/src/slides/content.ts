@@ -89,15 +89,23 @@ function elementText(el: ElementView): string {
   return el.alt ?? "";
 }
 
-/** The words of the presentation, slide by slide in reading order (top to bottom, left to right), with the notes. */
+/** A slide's words in reading order (top to bottom, left to right), without its notes. */
+export function slideText(slide: Pick<SlideView, "elements">): string {
+  return [...slide.elements]
+    .sort((a, b) => a.y - b.y || a.x - b.x)
+    .map(elementText)
+    .filter((text) => text.trim())
+    .join("\n");
+}
+
+/** The words of the presentation, slide by slide (`slideText`), with the notes. */
 export function slidesText(doc: Y.Doc): string {
   const out: string[] = [];
   let length = 0;
   for (const id of slideIdsOf(doc)) {
     const slide = readSlide(doc, id);
     if (!slide) continue;
-    const elements = [...slide.elements].sort((a, b) => a.y - b.y || a.x - b.x);
-    const words = [...elements.map(elementText), slide.notes].filter((text) => text.trim()).join("\n");
+    const words = [slideText(slide), slide.notes].filter((text) => text.trim()).join("\n");
     if (!words) continue;
     out.push(words);
     length += words.length + 2;

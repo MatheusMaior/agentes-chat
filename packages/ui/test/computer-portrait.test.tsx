@@ -4,7 +4,7 @@ import { setupDom } from "../testing/dom";
 setupDom();
 
 import { render } from "@testing-library/react";
-import { COMPUTER_KINDS, COMPUTER_STATES, ComputerIcon, ComputerPortrait, drawComputer } from "../src";
+import { COMPUTER_SHAPES, COMPUTER_STATES, ComputerIcon, ComputerPortrait, drawComputer } from "../src";
 import { liveComputerCount } from "../src/computer/live";
 import { COMPUTER_ART, COMPUTER_ROWS } from "../src/computer/portrait.js";
 
@@ -25,7 +25,7 @@ function fakeCtx() {
 
 describe("computer portraits", () => {
   test("every kind and state draws inside the 48×48 grid", () => {
-    for (const kind of COMPUTER_KINDS)
+    for (const kind of COMPUTER_SHAPES)
       for (const state of COMPUTER_STATES) {
         const { ctx, cells } = fakeCtx();
         drawComputer(ctx, kind, state, { t: 1.2 });
@@ -49,7 +49,7 @@ describe("computer portraits", () => {
   });
 
   test("each kind draws only inside its art's columns, in every state and frame, its shadow included", () => {
-    for (const kind of COMPUTER_KINDS) {
+    for (const kind of COMPUTER_SHAPES) {
       const [first, count] = COMPUTER_ART[kind];
       const xs = new Set<number>();
       for (const state of COMPUTER_STATES)
@@ -66,7 +66,7 @@ describe("computer portraits", () => {
   });
 
   test("each kind draws only inside its art's rows, in every state and frame: the box says where they start", () => {
-    for (const kind of COMPUTER_KINDS) {
+    for (const kind of COMPUTER_SHAPES) {
       const [first, count] = COMPUTER_ROWS[kind];
       const ys = new Set<number>();
       for (const state of COMPUTER_STATES)

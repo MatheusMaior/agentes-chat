@@ -1,12 +1,24 @@
-import type { ComputerDevice, PersonalBrowser } from "@agenteschat/client";
+import type { ComputerDevice, DevicesList, PhoneDevice } from "@agenteschat/client";
 import { useComputerSetup, useMachines } from "@agenteschat/client";
 import { computerName, setupPending, setupView } from "@agenteschat/client/lib/computer";
 import { settingsFrozen } from "@agenteschat/client/lib/deletion";
-import { browserStatus } from "@agenteschat/client/lib/devices";
+import {
+  accessText,
+  browserAccess,
+  browserLine,
+  browserName,
+  browserStatus,
+  computerKindText,
+  type DeviceRow,
+  deviceRows,
+  phoneLine,
+  rowLine,
+} from "@agenteschat/client/lib/devices";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { can } from "@agenteschat/client/lib/permissions";
 import { helpUrl } from "@agenteschat/client/lib/server";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
+import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
@@ -28,6 +40,7 @@ import { AgentComputers, HostComputerOff } from "../settings/ComputersScreen";
 import { chooseAction, Gap, SettingsPage } from "../settings/parts";
 import { LoadFailed } from "../shared/FirstUse";
 import { firstUseCopy } from "../shared/first-use";
+import { useDirectory } from "../shared/hooks";
 import { Loaded } from "../shared/parts";
 import { openProxy, useProxyWord } from "./ProxySection";
 import { DevicePortrait, JoinRequestCard, StatusLine } from "./parts";
@@ -141,7 +154,7 @@ export function DevicesScreen() {
         // A list that didn't load is not an empty one: what happened, and the way to ask again.
         <LoadFailed onRetry={() => void list.refetch()} />
       ) : (
-        <DeviceList devices={list.data?.devices ?? []} browsers={list.data?.browsers ?? []} pairs={pairs} />
+        <DeviceList data={list.data} pairs={pairs} />
       )}
       <Locked when={frozen} readable>
         {/* Who can't connect a computer still lends this phone: its row, since there is no "+" to find it in. */}
@@ -185,70 +198,92 @@ export function DevicesScreen() {
   );
 }
 
-/** Every computer and, under each, the phones it reaches; each row opens its page. */
-function DeviceList({
-  devices,
-  browsers,
-  pairs,
-}: {
-  devices: ComputerDevice[];
-  browsers: PersonalBrowser[];
-  pairs: boolean;
-}) {
+/**
+ * Every computer and, under each, the phones it reaches and the viewer's browsers on it, then the browsers whose
+ * computer isn't known under their own header (`deviceRows`, as the web's); each row opens its page.
+ */
+function DeviceList({ data, pairs }: { data: DevicesList | undefined; pairs: boolean }) {
   const { t } = useTranslation();
   const { org } = useOrg();
+  const dir = useDirectory();
   // Who can't connect one reads who does instead.
   const copy = pairs
     ? ({ title: "mobile.devices.empty.title", text: "mobile.devices.empty.text" } as const)
     : firstUseCopy("computers", pairs);
+  const rows = deviceRows(data?.devices ?? [], "all", "", data);
   // Nothing yet: what this place gives, in the words of an empty place; the rows under it are the way in.
-  if (devices.length === 0 && !browsers.length)
-    return <EmptyState size="inline" title={t(copy.title)} subtitle={t(copy.text)} />;
-  return (
-    <GroupedList>
-      {browsers.map((b) => (
-        <GroupedRow
-          key={b.id}
-          icon="globe"
-          label={b.name}
-          labelLines={2}
-          sub={t("devices.browser.title")}
-          below={<StatusLine status={browserStatus(b)} />}
-          chevron
-          onPress={() =>
-            router.push({ pathname: "/settings/devices/connect", params: { kind: "browser", profile: b.id } })
+  if (rows.length === 0) return <EmptyState size="inline" title={t(copy.title)} subtitle={t(copy.text)} />;
+  const name = (d: ComputerDevice) =>
+    computerName(t, org?.name ?? "", { kind: d.machineKind, name: d.name }, isPersonal(org));
+  const access = (d: ComputerDevice | PhoneDevice, host?: ComputerDevice | null) =>
+    accessText(t, d, (d.ownerUserId && dir.memberById.get(d.ownerUserId)?.name) || null, host);
+  const split = rows.findIndex((r) => r.kind === "otherBrowsers");
+  const lists = split < 0 ? [rows] : [rows.slice(0, split), rows.slice(split + 1)];
+  // The tree's line goes on while a phone or browser of the same computer follows.
+  const childAfter = (part: DeviceRow[], i: number) => {
+    const next = part[i + 1];
+    return (next?.kind === "phone" || next?.kind === "browser") && next.nested;
+  };
+  const tree = (part: DeviceRow[], i: number) => (childAfter(part, i) ? ("mid" as const) : ("end" as const));
+  return lists.map((part, n) => (
+    <Fragment key={n === 0 ? "devices" : "others"}>
+      {n > 0 ? <GroupedHeader>{t("devices.browser.others")}</GroupedHeader> : null}
+      <GroupedList>
+        {part.map((row, i) => {
+          if (row.kind === "computer") {
+            const d = row.device;
+            return (
+              <GroupedRow
+                key={d.id}
+                leading={<DevicePortrait computer={d} />}
+                label={name(d)}
+                labelLines={2}
+                sub={rowLine(computerKindText(t, d), access(d))}
+                below={<StatusLine status={d.status} />}
+                chevron
+                {...(childAfter(part, i) ? { tree: "host" as const } : {})}
+                onPress={() => openComputer(d.id)}
+              />
+            );
           }
-        />
-      ))}
-      {devices.flatMap((d) => {
-        const name = computerName(t, org?.name ?? "", { kind: d.machineKind, name: d.name }, isPersonal(org));
-        return [
-          <GroupedRow
-            key={d.id}
-            leading={<DevicePortrait computer={d} />}
-            label={name}
-            labelLines={2}
-            below={<StatusLine status={d.status} />}
-            chevron
-            {...(d.phones.length > 0 ? { tree: "host" as const } : {})}
-            onPress={() => openComputer(d.id)}
-          />,
-          ...d.phones.map((p, i) => (
+          if (row.kind === "phone") {
+            const p = row.device;
+            return (
+              <GroupedRow
+                key={p.id}
+                leading={<DevicePortrait phone={p} />}
+                label={p.name}
+                labelLines={2}
+                sub={rowLine(phoneLine(t, p), access(p, row.host)) || undefined}
+                below={<StatusLine status={p.status} hostName={row.host ? name(row.host) : null} />}
+                chevron
+                tree={tree(part, i)}
+                onPress={() => openPhone(p.id)}
+              />
+            );
+          }
+          if (row.kind !== "browser") return null;
+          const b = row.browser;
+          const host = row.host ? name(row.host) : null;
+          return (
             <GroupedRow
-              key={p.id}
-              leading={<DevicePortrait phone={p} />}
-              label={p.name}
+              key={b.id}
+              icon="globe"
+              label={browserName(t, b, host)}
               labelLines={2}
-              below={<StatusLine status={p.status} hostName={name} />}
+              sub={browserLine(t, b, browserAccess(data, b).length, row.nested ? null : host)}
+              below={<StatusLine status={browserStatus(b)} />}
               chevron
-              tree={i === d.phones.length - 1 ? "end" : "mid"}
-              onPress={() => openPhone(p.id)}
+              {...(row.nested ? { tree: tree(part, i) } : {})}
+              onPress={() =>
+                router.push({ pathname: "/settings/devices/connect", params: { kind: "browser", profile: b.id } })
+              }
             />
-          )),
-        ];
-      })}
-    </GroupedList>
-  );
+          );
+        })}
+      </GroupedList>
+    </Fragment>
+  ));
 }
 
 const styles = StyleSheet.create({

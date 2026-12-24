@@ -493,3 +493,20 @@ A personal key works only in runs its owner is behind. A run nobody is behind (a
 - **The real reason.** A personal key of someone other than the person behind the run, whose owner picked this agent for it (`agentIds`, not the all-agents default), is named with its owner: it works in their runs, they may make it a team key, and, only when the call came through a card, in a command they approve. A key shared only through the all-agents default, or not with this agent, stays as if it did not exist: a refusal never lists every member's key names and owners. A right hand's run away from the asker's DM (ADR 0137) tells the asker to ask in their DM, where their own key works, never to make it a team key (`refuse.ownAway`).
 - **No card a run can't open.** A run whose policy holds `request_secret` back (a routine's run, one a routine feeds) is never told to call it: a refusal says which key is needed and that someone adds it in the Vault (`VaultRunPerson.mayAsk`, read from `toolPolicy`).
 - **Keys stay with their command.** A Vault key is opened by the runner into that one command's environment, never into the runner's own or a file, as before. Whatever that command leaves running in its process group is ended when it exits (`ExecOptions.endGroup`): a background process would keep the key in its environment past the redaction window. Out of reach: a process that started a session of its own (`setsid`), and on Windows anything left once the command ended. A secret a person typed into a `request_secret` card for an environment variable is a different thing (ADR 0027): it is kept on the agent's computer and set in every command of that agent, whether or not the card also saved a copy to the Vault.
+
+## Addendum (2026-12-20): a Bitwarden folder's organization logins
+
+A login a Bitwarden organization owns can sit in the agents' folder (folders are per account, so the account files a
+shared login there itself), and the Bitwarden source used to drop every one of them without a word, so agents saw
+only the account's own logins there and asked people for the rest. Such a login is encrypted with its organization's key, not the account's. The account gets that key
+from its membership: the sync's `Profile.Organizations[].Key`, an EncString of type 4 (RSA-2048-OAEP-SHA1; type 3,
+OAEP-SHA256, is read too) under the account's public key, opened with `Profile.PrivateKey` (PKCS#8, under the user
+key). The source now opens those logins (listed and revealed like the account's own) and keeps the organization keys
+on the session, so they leave memory with the user key.
+
+A login that still can't be read is counted, never dropped silently: `list` may answer `{ items, leftOut }`
+(`leftOut: { count, reason }`), each sync keeps it on the connection's config (`leftOut`, `leftOutReason`, merged in
+SQL so a read-only mark written meanwhile stays), and the connection shows it (`VaultConnection.leftOut`) on the web
+and the phone with a way out: `organization` (a membership not confirmed yet, so no key: an organization admin
+confirms the account, then sync) or `unreadable` (encryption this client doesn't read: save a copy in the password
+manager, then sync). Choosing a collection instead of a folder is still left for later.

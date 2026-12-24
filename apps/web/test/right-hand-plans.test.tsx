@@ -5,7 +5,6 @@ setupDom();
 
 import type { Message } from "@agenteschat/client";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
-import { openAiSelect, payWith } from "./ai-picker";
 import { createFakeApi, fakeAgentBrain, LODI_ID, NOW, ORG_ID, seedDm, seedState, withRightHand } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
@@ -41,7 +40,7 @@ const lodiOnPlan = (reason: string) => {
   return state;
 };
 
-test("its plan's computer away: one plain line in its DM, and Usar uma chave de API opens Connect on the key", async () => {
+test("its plan's computer away: one plain line in its DM, and Usar uma chave de API opens Adicionar IA on the key", async () => {
   await renderApp(`/org/${ORG_ID}/dm/agent/${LODI_ID}`, { api: createFakeApi(lodiOnPlan("computer_away")) });
   await settle(8);
   const card = document.querySelector(".rq-open") as HTMLElement;
@@ -51,12 +50,17 @@ test("its plan's computer away: one plain line in its DM, and Usar uma chave de 
   expect(within(card).queryByRole("button", { name: "Conectar" })).toBeNull();
   await act(async () => fireEvent.click(within(card).getByRole("button", { name: "Usar uma chave de API" })));
   await settle(6);
-  const dialog = screen().getByRole("dialog", { name: /Lodi/ });
+  const dialog = screen().getByRole("dialog", { name: "Adicionar uma chave de API" });
+  expect(within(dialog).getByRole("combobox", { name: "Provedor" })).toBeTruthy();
   // Every plan, as for any agent: Codex's and Cursor's too (ADR 0137 §4, the owner's accepted risk).
-  await act(async () => fireEvent.click(payWith(dialog, "Com um plano")));
-  await settle(4);
-  const plans = (await openAiSelect(dialog)).map((o) => o.textContent);
-  expect(plans).toEqual(expect.arrayContaining(["Claude", "ChatGPT", "Cursor", "OpenCode"]));
+  const press = async (name: string) => {
+    await act(async () => fireEvent.click(within(dialog).getByRole("button", { name })));
+    await settle(4);
+  };
+  await press("Voltar");
+  await press("Outro plano");
+  for (const name of ["Claude", "ChatGPT", "Cursor", "OpenCode Go"])
+    expect(within(dialog).getByRole("button", { name })).toBeTruthy();
 });
 
 test("a guard stopped its plan's AI: the line says so in a sentence, and Tentar de novo (the kit's button) answers again", async () => {

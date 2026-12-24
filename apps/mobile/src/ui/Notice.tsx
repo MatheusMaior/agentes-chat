@@ -42,6 +42,8 @@ export function Notice({
       variant="primary"
       size="sm"
       wide={!beside}
+      // Under the words it may name an account of any length; beside them, words this long never fit.
+      wrap={!beside}
       label={action.label}
       loading={action.loading}
       onPress={action.onPress}

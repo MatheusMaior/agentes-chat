@@ -173,6 +173,10 @@ export const Approval = z
         requesterDecides: z
           .boolean()
           .openapi({ description: "The requester approves by role, so they may decide it too." }),
+        askerOnly: z.boolean().openapi({
+          description:
+            "The action uses the access of the person whose message the run answers (a public link to their file): only they decide it; someone else asks the agent to ask them.",
+        }),
       })
       .nullable()
       .openapi({

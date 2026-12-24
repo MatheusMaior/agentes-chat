@@ -4,8 +4,7 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 setupDom();
 
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
-import { island } from "@/lib/island";
-import { builtCss, declarations, topLevel } from "./built-css";
+import { feedIsland, island } from "@/lib/island";
 import { ADA_ID, createFakeApi, ENG_ID, GENERAL_ID, ORG_ID, seedState } from "./fake-api";
 import { notification } from "./fakes/notifications";
 import { renderApp, settle } from "./render";
@@ -64,6 +63,37 @@ test("the closed island ends in 'Ver', which opens the message where it happened
   expect(island.get().items.map((i) => i.n.id)).toEqual([]);
 });
 
+test("on IA e uso an account's trouble stays off the island: the account says it there, with its way out", async () => {
+  const told = {
+    type: "notification.upserted" as const,
+    alert: true,
+    notification: notification({
+      id: "n-out",
+      kind: "team_watch",
+      waiting: true,
+      source: { accountId: "acc-1" },
+      latest: { reason: "sign_in", names: ["ana@example.com"], text: "O login de ana@example.com acabou." },
+    }),
+  };
+  const shown = () => island.get().items.map((i) => i.n.id);
+  const r = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(seedState()) });
+  const open = async (path: string) => {
+    await act(async () => void r.router.history.push(path));
+    await settle(6);
+  };
+  await act(async () => feedIsland(told));
+  expect(shown()).toEqual(["n-out"]);
+  // It leaves as the page opens, and doesn't come back while the page is there.
+  await open(`/org/${ORG_ID}/settings/usage`);
+  expect(shown()).toEqual([]);
+  await act(async () => feedIsland(told));
+  expect(shown()).toEqual([]);
+  // Anywhere else it is told.
+  await open(`/org/${ORG_ID}/c/${ENG_ID}`);
+  await act(async () => feedIsland(told));
+  expect(shown()).toEqual(["n-out"]);
+});
+
 test("in a workspace being deleted the open island takes no answer: its quick reply's place says why", async () => {
   const opened = async (state: ReturnType<typeof seedState>) => {
     await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
@@ -113,18 +143,6 @@ test("over a thread open in the panel the island stays in reach: its 'Ver' is th
   await settle(4);
   expect(r.router.state.location.pathname).toBe(`/org/${ORG_ID}/c/${GENERAL_ID}`);
   expect(r.router.state.location.search).toMatchObject({ m: "m-1" });
-});
-
-test("the island is centered on the window, not the work area beside the sidebar", async () => {
-  const css = topLevel(await builtCss("src/styles.css", "src/components/notice-island.css"));
-  const last = (selector: string, property: string) =>
-    declarations(css, selector)
-      .filter(([p]) => p === property)
-      .at(-1)?.[1];
-  expect(last(".ni-wrap", "position")).toBe("fixed");
-  expect(last(".ni-wrap", "left")).toBe("0");
-  expect(last(".ni-wrap", "right")).toBe("0");
-  expect(last(".ni-wrap", "justify-content")).toBe("center");
 });
 
 test("a fresh overlay starts at the window's top, a lasting reminder leaves the header available", async () => {

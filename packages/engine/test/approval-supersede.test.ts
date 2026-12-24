@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { asc, eq, schema } from "@agenteschat/db";
+import { asc, eq, inArray, schema } from "@agenteschat/db";
 import { approvalTarget, decideApproval, drainOutbox, postPersonMessage, type ToolSource } from "../src";
 import { type Fixture, setup } from "./fixtures";
 
@@ -68,15 +68,21 @@ async function twoAsks(second: string) {
   return { rows, runs, events };
 }
 
-test("asked again in a later turn for the same email: the older request is replaced on the same card and its run ends quietly", async () => {
+test("asked again in a later turn for the same email: the older request is replaced, the new one gets its own card at the bottom, and the old run ends quietly", async () => {
   const { rows, runs, events } = await twoAsks(EMAIL);
   const [old, fresh] = rows;
   if (!old || !fresh) throw new Error("two requests expected");
   expect(old.status).toBe("canceled");
   expect(old.supersededById).toBe(fresh.id);
   expect(fresh.status).toBe("pending");
-  // One card: the new request joined the old one's before replacing it.
-  expect(fresh.messageId).toBe(old.messageId);
+  // Its own card, posted after the old one: the request to decide is the newest message, not the card above.
+  expect(fresh.messageId).not.toBe(old.messageId);
+  const cards = await f.db
+    .select({ id: schema.messages.id, createdAt: schema.messages.createdAt })
+    .from(schema.messages)
+    .where(inArray(schema.messages.id, [old.messageId ?? "", fresh.messageId ?? ""]));
+  const at = new Map(cards.map((c) => [c.id, c.createdAt.getTime()]));
+  expect(at.get(fresh.messageId ?? "")).toBeGreaterThan(at.get(old.messageId ?? "") ?? Infinity);
   // The card heard the old one end, said as replaced.
   const decided = events.find((e) => e.type === "approval.decided") as
     | { approval?: { id: string; supersededById: string | null } }
@@ -98,12 +104,64 @@ test("asked again in a later turn for the same email: the older request is repla
   expect(sent).toEqual(["Oi, Rita. Obrigado pelo beta."]);
 });
 
-test("another email is another action: both requests keep waiting", async () => {
+test("another email is another action: both requests keep waiting, on one card", async () => {
   const { rows } = await twoAsks(OTHER);
   expect(rows.map((r) => [r.status, r.supersededById])).toEqual([
     ["pending", null],
     ["pending", null],
   ]);
+  expect(rows[1]?.messageId).toBe(rows[0]?.messageId);
+});
+
+/** One person message per step in one thread; each step's run asks for that step's emails (text: which step). */
+async function turns(steps: string[][]) {
+  sent.length = 0;
+  let step = -1;
+  let asked = -1;
+  f = await setup({
+    toolSources: [mail],
+    reply: () => {
+      // A replaced run, resumed, has nothing left to say.
+      if (asked === step) return { chunks: [] };
+      asked = step;
+      return { chunks: ["Pronto."], toolUses: (steps[step] ?? []).map((id) => reply(id, `passo ${step + 1}`)) };
+    },
+  });
+  let root: string | undefined;
+  for (step = 0; step < steps.length; step++) {
+    const posted = await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+      body: `@dev passo ${step + 1}`,
+      threadId: root,
+    });
+    root ??= posted.id;
+    await drainOutbox(f.db, f.handlers);
+  }
+  const rows = await f.db.select().from(schema.approvals).orderBy(asc(schema.approvals.createdAt));
+  return rows.map((r) => ({
+    email: (r.params as { email_id: string }).email_id === EMAIL ? "A" : "B",
+    step: (r.params as { text: string }).text,
+    status: r.status,
+    card: r.messageId,
+  }));
+}
+
+const waiting = (rows: Awaited<ReturnType<typeof turns>>) =>
+  rows.filter((r) => r.status === "pending").map((r) => `${r.email} ${r.step}`);
+
+test("asked again twice while another action waits on the first card: only the newest of each stays approvable", async () => {
+  const rows = await turns([[EMAIL, OTHER], [EMAIL], [EMAIL]]);
+  expect(waiting(rows)).toEqual(["B passo 1", "A passo 3"]);
+  // The third ask replaced the second on its own card, and got a card of its own too, not the first one.
+  const cards = new Set(rows.map((r) => r.card));
+  expect(cards.size).toBe(3);
+});
+
+test("a turn that asks two actions again keeps them on one new card; asking one again later replaces only it", async () => {
+  const rows = await turns([[EMAIL, OTHER], [EMAIL, OTHER], [OTHER]]);
+  expect(waiting(rows)).toEqual(["A passo 2", "B passo 3"]);
+  const second = rows.filter((r) => r.step === "passo 2");
+  expect(second[0]?.card).toBe(second[1]?.card ?? "");
+  expect(new Set(rows.map((r) => r.card)).size).toBe(3);
 });
 
 test("an action's target: its ids and names, one level into a wrapped call; none, and nothing is ever replaced", () => {

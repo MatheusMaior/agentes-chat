@@ -12,6 +12,7 @@
  * loads, what happened when the person has something to do), one line, at most two buttons and a link.
  */
 
+import { clockHour } from "@agenteschat/client/lib/format";
 import { checkServer, isTailnet, serverHost } from "@agenteschat/client/lib/server";
 import { drawAgent, idlePose } from "@agenteschat/ui/agent/engine";
 import { bootSky, startSky } from "@agenteschat/ui/sky/engine";
@@ -382,6 +383,12 @@ function showHere(state: NonNullable<ReturnType<typeof coverHere>>, status: Loca
       ? [[fillIn(words.openOther, { server: serverName(other) }), () => openServer(other)]]
       : [];
     buttons(others, [status.held ? words.startNow : words.start, start]);
+  } else if (state === "foreign") {
+    // Another app's database in its folder: never started there again. A folder of the app's own (the first run sets
+    // it up), or Quit to keep using the other app. That folder isn't touched either way.
+    title(fill(words.failing));
+    say(fillIn(strings.here.foreign, { folder: status.dir }));
+    buttons([[strings.tray.quit, quit]], [strings.here.newDatabase, newDatabase], report);
   } else {
     title(fill(words.failing));
     say("");
@@ -389,6 +396,13 @@ function showHere(state: NonNullable<ReturnType<typeof coverHere>>, status: Loca
     buttons([], [words.retry, start], report);
   }
 }
+
+const quit = () => void invoke("quit_app").catch(() => {});
+/** The server here in a folder of the app's own, then the first run to set it up there. */
+const newDatabase = () =>
+  void invoke("local_server_new_folder")
+    .then(() => invoke("layer_show", { route: { screen: "firstRun", mode: "owner" } }))
+    .catch(() => {});
 
 /** The first run, to pick another server or workspace (the main window's app layer, ADR 0265). */
 const otherWorkspace = () =>
@@ -500,7 +514,7 @@ async function check() {
     const state = coverHere(here, server);
     if (state) {
       hereWaiting = true;
-      unreachable = state === "stopped" || state === "failing";
+      unreachable = state === "stopped" || state === "failing" || state === "foreign";
       const other = state === "stopped" ? await otherServer(here) : null;
       if (signal.aborted) return;
       showHere(state, here, other);
@@ -614,7 +628,7 @@ function stuck(waited: number) {
 /** "15:32": the hour and minute in the person's own way. */
 function clockTime(ms: number): string {
   try {
-    return new Date(ms).toLocaleTimeString(systemLocale(), { hour: "2-digit", minute: "2-digit" });
+    return new Date(ms).toLocaleTimeString(systemLocale(), { hour: clockHour(systemLocale()), minute: "2-digit" });
   } catch {
     return new Date(ms).toLocaleTimeString();
   }

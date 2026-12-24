@@ -8,6 +8,7 @@ import {
   planModelUsage,
 } from "@agenteschat/client/lib/plan-usage";
 import { planName } from "@agenteschat/client/lib/plans";
+import { breaksAfterAt } from "@agenteschat/client/lib/text";
 import {
   PLAN_ALMOST,
   PLAN_TONE,
@@ -19,13 +20,11 @@ import {
   renewals,
   windowAmount,
 } from "@agenteschat/ui/plan-state";
-import { useNavigation } from "expo-router";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
-import { type HeaderAction, type IconName, InfoHint, LineIcon, ProviderLogo, Text, useFontScale, useTheme } from "@/ui";
+import { type IconName, InfoHint, LineIcon, ProviderLogo, Text, useTheme } from "@/ui";
 import { router } from "@/ui/navigation";
-import { useContentWidth } from "@/ui/pane";
 import { useColors } from "../shared/hooks";
 
 /*
@@ -35,26 +34,6 @@ import { useColors } from "../shared/hooks";
  */
 
 export const openAgentUsage = (id: string) => router.push({ pathname: "/agent-usage/[id]", params: { id } });
-
-/** The other half of AI and usage. Leave room for the native title when the bar is narrow or text is large. */
-export function useUsageLink(to: "/usage" | "/ai-accounts") {
-  const { t } = useTranslation();
-  const navigation = useNavigation();
-  const compact = useContentWidth() < 340 * useFontScale();
-  const usage = to === "/usage";
-  const label = t(usage ? "aiHub.usageTab" : "aiHub.accounts");
-  const onPress = () => {
-    // A round trip through Accounts keeps the chosen period, cursor and scroll position.
-    const previous = navigation.getState()?.routes.at(-2);
-    if (previous?.name === to.slice(1) && router.canGoBack()) router.back();
-    else router.push(to);
-  };
-  if (!compact) return { action: { label, onPress, opens: true } };
-  const actions: HeaderAction[] = [
-    { label, onPress, icon: usage ? "chart" : "brain", sf: usage ? "chart.bar" : "brain" },
-  ];
-  return { actions };
-}
 
 type MeterUsage = {
   windows: readonly MeterWindow[];
@@ -291,7 +270,7 @@ export function AccountHead({ account, extra }: { account: PlanAccountInfo; extr
         <ProviderLogo id={account.provider ?? account.kind} size="sm" off={account.signedOut} />
         <View style={[styles.grow, styles.acctName]}>
           <Text variant="callout" tone="ink" style={styles.bold}>
-            {accountName(t, account)}
+            {breaksAfterAt(accountName(t, account))}
           </Text>
           {account.plan ? <Tag text={planName(account.plan)} color={c.muted} /> : null}
           {account.signedOut ? <Tag text={t("usageViews.signedOut")} color={c.warn} /> : null}

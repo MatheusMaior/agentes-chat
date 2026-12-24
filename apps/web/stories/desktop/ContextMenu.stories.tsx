@@ -13,14 +13,15 @@ const meta = {
 } satisfies Meta;
 export default meta;
 
-/** A right click on the title bar: back, forward and reload (and search, at a workspace's address in the app). */
+/** A right click on a link: open it and copy its address. Empty space has no menu (no Back, Forward or Reload). */
 export const OnThePage: StoryObj = screen(`/org/${ORG_ID}/c/${ENG_ID}`, {
   desktop: {},
   play: async () => {
-    await rightClick(await onPage(".titlebar"));
+    await rightClick(await onPage(`nav a[href$="/c/${ENG_ID}"]`));
     await expect(
-      await within(document.body).findByRole("menuitem", { name: "Reload" }, { timeout: 5000 }),
+      await within(document.body).findByRole("menuitem", { name: "Copy link" }, { timeout: 5000 }),
     ).toBeVisible();
+    await expect(within(document.body).queryByRole("menuitem", { name: "Reload" })).toBeNull();
   },
 });
-OnThePage.name = "Right click on the page";
+OnThePage.name = "Right click on a link";

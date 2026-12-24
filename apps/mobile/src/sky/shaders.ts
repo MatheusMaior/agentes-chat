@@ -220,19 +220,20 @@ float field(float u, float v, float x, float y) {
 }
 `,
   // An agent's call tile (@agenteschat/ui sky/ripples `ripplesField` and `ripplesMotes`, line by line): `mode` 0 quiet,
-  // 1 listening, 2 speaking (rings as strong as `level`), 3 thinking (three motes in tone 7). Tones 0..`top` are the field's.
+  // 1 listening, 2 speaking, 3 thinking (three motes in tone 7). `work`: 1 while it speaks (rings as strong as `level`),
+  // 0 while it doesn't, on its way between the two as the rings fade. Tones 0..`top` are the field's.
   ripples: `
 uniform float top;
 uniform float mode;
 uniform float level;
+uniform float work;
 float field(float u, float v, float x, float y) {
   float d = length(float2((u - 0.5) * size.x / size.y, v - 0.47));
   float f = 0.3 + 0.35 * max(0.0, 1.0 - d * 1.6) + 0.04 * sin(u * 3.0 + t * 0.4);
-  float amp = abs(mode - 2.0) < 0.5 ? 0.25 + level * 0.9 : (abs(mode - 1.0) < 0.5 ? 0.35 : 0.0);
+  float amp = work * (0.25 + level * 0.9);
   if (amp <= 0.0) return f;
-  float period = abs(mode - 2.0) < 0.5 ? 0.9 : 4.0;
   for (int k = 0; k < 3; k++) {
-    float r = fract(t / period + float(k) / 3.0);
+    float r = fract(t / 0.9 + float(k) / 3.0);
     float e = (d - r * 0.95) / 0.035;
     f += amp * (1.0 - r) * exp(-(e * e));
   }

@@ -44,7 +44,7 @@ import {
   xcodeFixStage,
 } from "@agenteschat/client/lib/devices";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { computerKind } from "@agenteschat/client/lib/machines";
+import { computerKind, computerShape } from "@agenteschat/client/lib/machines";
 import { DOWNLOAD_URL } from "@agenteschat/i18n/docs";
 import {
   Button,
@@ -495,7 +495,7 @@ function HostSelect({
       options={hosts.map((h) => ({
         value: h.id,
         label: t(h.status.kind === "offline" ? "devices.host.offline" : "devices.host.online", { name: h.name }),
-        leading: <ComputerIcon kind={computerKind(h.os)} size={16} />,
+        leading: <ComputerIcon kind={computerShape(h)} size={16} />,
         description: computerLine(t, h),
       }))}
     />

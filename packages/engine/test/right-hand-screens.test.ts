@@ -489,7 +489,8 @@ test("a new seat's id never starts like an agent's or another seat's", async () 
 test("a password made on its computer is made in the asker's seat", async () => {
   const { hub, lodi, runner, requests } = await home();
   const mine = await lodiRun(lodi.id, f.owner.id);
-  const sandbox = { db: f.db, machines: { hub }, publicUrl: "http://localhost:3000", vault: { db: f.db } };
+  const artifacts = { maxFileBytes: 1_000 };
+  const sandbox = { db: f.db, machines: { hub }, artifacts, publicUrl: "http://localhost:3000", vault: { db: f.db } };
   const source = createSandboxToolSource(sandbox as unknown as Parameters<typeof createSandboxToolSource>[0]);
   const tool = (await source.tools(mine)).find((t) => t.name === "vault_make_password");
   const making = tool?.execute({ name: "DB_ADMIN" }, mine);

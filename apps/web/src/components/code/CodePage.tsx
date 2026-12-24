@@ -4,7 +4,6 @@ import { type CSSProperties, type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { usePageRoom } from "@/components/live/room";
 import { useOrg } from "@/components/org-context";
-import { CodeBetaDialog } from "./CodeBetaDialog";
 import { CodeList } from "./CodeList";
 import { useCodeListWidth } from "./layout";
 import { useCodeKey, useCodeKeys } from "./shortcuts";
@@ -34,7 +33,11 @@ export function CodePage({ activeId, children }: { activeId: string | null; chil
   usePageRoom(main, activeId !== null, SESSION_ROOM_MIN);
   return (
     <main className="shell__main shell__main--chat code-page">
-      <div className="code" style={{ "--code-list": `${list.size}px` } as CSSProperties}>
+      <div
+        className="code"
+        data-home={activeId === null || undefined}
+        style={{ "--code-list": `${list.size}px` } as CSSProperties}
+      >
         <CodeList activeId={activeId} />
         <ResizeHandle
           axis="x"
@@ -52,7 +55,6 @@ export function CodePage({ activeId, children }: { activeId: string | null; chil
           {children}
         </section>
       </div>
-      <CodeBetaDialog />
     </main>
   );
 }

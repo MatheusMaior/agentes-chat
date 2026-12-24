@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { keys } from "@agenteschat/client";
 import { OTHER_MODELS, overviewDays, overviewLists, overviewMatches } from "@agenteschat/client/lib/usage-overview";
 import { axisOffsets } from "@agenteschat/ui/sky/chart";
+import { QueryClient } from "@tanstack/react-query";
 import {
   agentTones,
   compactUsage,
@@ -12,9 +14,54 @@ import {
   personValue,
   restOffset,
   stepReading,
+  tabKeys,
+  usageTabOf,
   visiblePerson,
 } from "../../src/features/usage/logic";
 import { translator } from "./fixtures";
+
+describe("IA e uso's tabs", () => {
+  test("its usage address opens on how much was used, or on the tab it names", () => {
+    expect([undefined, "", "agents", "people", "accounts", "x"].map(usageTabOf)).toEqual([
+      "usage",
+      "usage",
+      "agents",
+      "people",
+      "usage",
+      "usage",
+    ]);
+  });
+
+  test("a pull reads what the tab in view shows, the queries under each key too", () => {
+    const qc = new QueryClient();
+    const shown = {
+      hub: keys.aiAccounts("o"),
+      order: keys.accountOrder("o"),
+      apiKeys: keys.credentials("o"),
+      status: keys.aiStatus("o"),
+      agents: keys.agents("o"),
+      settings: keys.settings("o"),
+      plans: keys.planUsage("o"),
+      overview: keys.usageOverview("o", "month", "a1"),
+      composio: keys.composioUsage("o"),
+      report: keys.usageReport("o"),
+      people: keys.peopleUsage("o"),
+      mine: keys.personUsage("o", "u1"),
+      other: keys.aiAccounts("o2"),
+    };
+    for (const key of Object.values(shown)) qc.setQueryData(key, 1);
+    const read = (tab: Parameters<typeof tabKeys>[0]) => {
+      const found = tabKeys(tab, "o", "u1").flatMap((queryKey) => qc.getQueryCache().findAll({ queryKey }));
+      return Object.entries(shown).flatMap(([name, key]) =>
+        found.some((q) => JSON.stringify(q.queryKey) === JSON.stringify(key)) ? [name] : [],
+      );
+    };
+    expect(read("accounts")).toEqual(["hub", "order", "apiKeys", "status", "agents", "settings", "plans", "overview"]);
+    expect(read("agents")).toEqual(["hub", "order", "apiKeys", "status", "agents"]);
+    expect(read("usage")).toEqual(["plans", "overview", "composio", "report"]);
+    expect(read("people")).toEqual(["people", "mine"]);
+  });
+});
 
 describe("reading a usage chart on the phone", () => {
   test("the picker, API totals and legend all make room for a narrow pane or large text", () => {

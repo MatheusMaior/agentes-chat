@@ -1,3 +1,4 @@
+import { TASK_EXECUTORS, type TaskExecutor } from "@agenteschat/adapters";
 import { eq, schema } from "@agenteschat/db";
 import {
   issueManagedMachine,
@@ -5,9 +6,11 @@ import {
   machineNetworkFailures,
   NETWORK_FAILURES_MINUTES_MAX,
   OPERATOR_MACHINE_ACCOUNTS,
+  OPERATOR_TASK_STATUSES,
   operatorAgentsReach,
   operatorMachine,
   operatorMachines,
+  operatorTasks,
   PROVISIONING_REASONS,
   PROVISIONING_STATES,
   PROVISIONING_STEPS,
@@ -22,8 +25,8 @@ import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import { apiError, errorResponse } from "../http/errors";
 import { body, iso, json, noContent, OrgParams } from "../routes/app/context";
 import type { OperatorDeps } from "./app";
-import { accountFacts } from "./lookups";
-import { Count } from "./runs";
+import { accountFacts, Next, paging } from "./lookups";
+import { Count, Instant, Time } from "./runs";
 
 const tags = ["Operator"];
 const MAX_AHEAD_MS = 7 * 86_400_000;
@@ -259,6 +262,55 @@ const AgentsReach = z
   })
   .openapi("OperatorAgentsReach");
 
+const TaskQuery = z.object({
+  agentId: z.uuid().optional(),
+  from: Instant.optional().openapi({ description: "Created at or after." }),
+  ...paging,
+});
+
+const TaskPage = z
+  .object({
+    tasks: z.array(
+      z.object({
+        id: z.uuid(),
+        agentId: z.uuid(),
+        machineId: z.uuid(),
+        runId: z
+          .uuid()
+          .nullable()
+          .openapi({ description: "The run whose `start_task` started it; null: the server resumed it." }),
+        missionId: z.uuid().nullable(),
+        channelId: z.uuid().openapi({ description: "The conversation it reports to." }),
+        threadRootId: z.uuid().nullable().openapi({ description: "Its thread there; null: the main timeline." }),
+        executor: z
+          .enum(TASK_EXECUTORS as [TaskExecutor, ...TaskExecutor[]])
+          .nullable()
+          .openapi({ description: "Null: one this server doesn't know." }),
+        status: z.enum(OPERATOR_TASK_STATUSES).openapi({
+          description:
+            "`interrupted`: its process went away without an exit (its computer went offline); with `endedAt` null it may still come back or be resumed.",
+        }),
+        exitCode: z.number().int().nullable(),
+        signal: z.string().nullable().openapi({ description: "What ended its process, when a signal did." }),
+        seconds: Count.nullable().openapi({
+          description: "How long it ran, as its computer said, else from its times.",
+        }),
+        session: z.enum(["resumed", "cold"]).nullable().openapi({
+          description:
+            "`resumed`: it went on with a coding CLI session an earlier task of its agent had (the computer checks the session is on its disk), or resumed one after an interruption. `cold`: a new session. Null: no session (`shell`).",
+        }),
+        resumedFromId: z.uuid().nullable().openapi({ description: "The interrupted task it resumes." }),
+        resumeCount: Count.openapi({ description: "Resumes in its chain so far." }),
+        resultChars: Count.nullable().openapi({ description: "How long its result is; null: it kept none." }),
+        createdAt: Time,
+        startedAt: Time.nullable(),
+        endedAt: Time.nullable(),
+      }),
+    ),
+    next: Next,
+  })
+  .openapi("OperatorTaskPage");
+
 const MachineParams = OrgParams.extend({ machineId: z.uuid().openapi({ param: { name: "machineId", in: "path" } }) });
 
 export function registerOperatorMachines(api: OpenAPIHono, { db, config, pubsub, emails }: OperatorDeps) {
@@ -347,6 +399,34 @@ export function registerOperatorMachines(api: OpenAPIHono, { db, config, pubsub,
       const found = await operatorMachines(db, c.req.valid("param").orgId);
       if (!found) return apiError(c, 404, "not_found", "No workspace with this id");
       return c.json({ machines: found.machines.map(machineJson), provisioning: found.provisioning }, 200);
+    },
+  );
+
+  api.openapi(
+    createRoute({
+      method: "get",
+      path: "/orgs/{orgId}/tasks",
+      tags,
+      summary: "A workspace's background tasks on computers, newest first: how each ran and ended",
+      description:
+        "Facts alone: never a task's title, command, prompt, output or files. Of its result, only how long it is.",
+      request: { params: OrgParams, query: TaskQuery },
+      responses: { 200: json(TaskPage), ...errors },
+    }),
+    async (c) => {
+      const { from, ...query } = c.req.valid("query");
+      const page = await operatorTasks(db, c.req.valid("param").orgId, {
+        ...query,
+        ...(from ? { from: new Date(from) } : {}),
+      });
+      if (!page) return apiError(c, 404, "not_found", "No workspace with this id");
+      const tasks = page.tasks.map((t) => ({
+        ...t,
+        createdAt: t.createdAt.toISOString(),
+        startedAt: iso(t.startedAt),
+        endedAt: iso(t.endedAt),
+      }));
+      return c.json({ tasks, next: page.next }, 200);
     },
   );
 

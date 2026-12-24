@@ -2,6 +2,7 @@ import { customModelId, endpointModelId, parseCustomModel } from "@agenteschat/p
 import type { TFunction } from "i18next";
 import type { AiStatus, Credential, Model } from "../api/types";
 import { CUSTOM_PROVIDER } from "./endpoints";
+import { keepWhole } from "./format";
 import { serverHost } from "./server";
 
 interface ProviderEntry {
@@ -117,6 +118,10 @@ export const providerOf = (id: string): ProviderEntry | undefined =>
   PROVIDERS.find((p) => p.id === id || p.label === id);
 export const providerLabel = (id: string) => providerOf(id)?.label ?? id;
 
+/** The maker of what an agent thinks with, by name; null with none to say: a workspace's own endpoint has no maker. */
+export const makerName = (maker: string | null | undefined) =>
+  maker && maker !== CUSTOM_PROVIDER ? providerLabel(maker) : null;
+
 type NamedKey = Pick<Credential, "label" | "provider"> & Partial<Pick<Credential, "endpoint">>;
 
 /** A saved key in a sentence: a workspace endpoint by its own name ("Gateway Sul"), any other by its provider's. */
@@ -144,8 +149,25 @@ export const keyLine = (t: TFunction, key: NamedKey & Pick<Credential, "keyHint"
     .join(" · ");
 
 /** "4 cópias iguais" on the row that stands for a key saved more than once (`copies` others), else nothing. */
-export const keyCopiesLine = (t: TFunction, key: Pick<Credential, "copies">) =>
+const keyCopiesLine = (t: TFunction, key: Pick<Credential, "copies">) =>
   key.copies ? t("settings.keyCopies", { count: key.copies + 1 }) : "";
+
+type FactsKey = NamedKey & Pick<Credential, "keyHint"> & Partial<Pick<Credential, "copies">>;
+
+/** What tells one key from another: whether agents start on it, where an endpoint's calls go or how it ends, its copies. */
+export const keyDetails = (t: TFunction, key: FactsKey, isDefault: boolean) =>
+  [
+    isDefault ? t("settings.default") : "",
+    key.endpoint ? keySource(key) : t("settings.keyEndsIn", { hint: key.keyHint }),
+    keyCopiesLine(t, key),
+  ]
+    .filter(Boolean)
+    .map(keepWhole)
+    .join(" · ");
+
+/** A key's facts under its name in the one list of AIs (IA e uso › Contas): what it is, then `keyDetails`. */
+export const keyFacts = (t: TFunction, key: FactsKey, isDefault: boolean) =>
+  `${t("aiHub.apiKey")} · ${keyDetails(t, key, isDefault)}`;
 
 /** The keys a list shows: live ones, a key saved more than once as its one row (`copyOf` rows left out). */
 export const shownKeys = <K extends Pick<Credential, "revokedAt" | "copyOf">>(keys: readonly K[]) =>
@@ -175,7 +197,7 @@ export function savedKeyReach(
   return { kind: "other", other: current.label };
 }
 /** A key whose name is only its provider's ("Claude"): a line under it needn't say the provider again. */
-export const keyNamedAfterProvider = (key: Pick<Credential, "label" | "provider">) =>
+const keyNamedAfterProvider = (key: Pick<Credential, "label" | "provider">) =>
   key.label.trim().toLocaleLowerCase() === providerLabel(key.provider).toLocaleLowerCase();
 export const isProviderId = (id: string): id is ProviderId => PROVIDERS.some((p) => p.id === id);
 export const keyLooksValid = (provider: ProviderId, key: string) =>
@@ -315,10 +337,10 @@ export const autoMakerOf = (
 /**
  * What an agent on an API key thinks with, by name: its model ("Sonnet 5.5"), or on Automático the maker of the key it
  * runs on (`autoMakerOf`: "Claude"), the way the right hand's panel names its key. "Automático" only while no key is
- * known. `label`: the model's label in the catalog.
+ * known, or on a workspace's own endpoint. `label`: the model's label in the catalog.
  */
 export const apiModelName = (t: TFunction, model: string, label: string | undefined, maker: string | undefined) =>
-  isAuto(model) ? (maker ? providerLabel(maker) : t("brain.auto.label")) : (label ?? model);
+  isAuto(model) ? (makerName(maker) ?? t("brain.auto.label")) : (label ?? model);
 
 /** Automático's sizes and the server's own tier rule (`modelForTier`): a tier's default reads as the one that runs. */
 export { MODEL_TIERS, nearestTier } from "@agenteschat/providers/catalog";

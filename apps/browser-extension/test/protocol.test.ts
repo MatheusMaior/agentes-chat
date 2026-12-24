@@ -2,12 +2,18 @@ import { expect, test } from "bun:test";
 import type { BrowserCommand, BrowserOffer } from "@agenteschat/adapters/browser-device";
 import {
   allowedSite,
+  appAddress,
+  appServer,
+  connectingPage,
   FOLLOW_MS,
   followedSite,
   type Profile,
+  pairingIssue,
+  pairingPage,
   parsePairing,
   permissionPattern,
   reviewReason,
+  serverAddress,
   siteAccess,
   suggestedPairing,
   validOffer,
@@ -51,9 +57,81 @@ test("only the app's two-part pairing text can select the server", () => {
     expect(parsePairing(input)).toBeNull();
 });
 
-test("the in-page suggestion can only connect back to the Devices page's own origin", () => {
+test("a server is what a person types or pastes, and only its address is kept", () => {
+  for (const [text, address] of [
+    ["app.example.com", server],
+    [" https://app.example.com/ ", server],
+    [`${server}/org/example/settings/devices?tab=one#two`, server],
+    ["app.example.com:8443/org", `${server}:8443`],
+    ["localhost:3010", "http://localhost:3010"],
+    ["127.0.0.1:4310/org/one", "http://127.0.0.1:4310"],
+    // The other links the app hands out name the server too. Their secrets are dropped.
+    [`${server}/desktop/handover#token=one`, server],
+    [`agenteschat://connect?server=${encodeURIComponent(server)}&token=one`, server],
+  ] as const)
+    expect(serverAddress(text)).toBe(address);
+  for (const text of [
+    "",
+    "mycompany",
+    "ABCD-EFGH",
+    code,
+    `${server} ${code}`,
+    "http://192.0.2.10:3000",
+    "https://one@app.example.com",
+    "agenteschat://connect",
+    "javascript:alert(1)",
+  ])
+    expect(serverAddress(text)).toBeNull();
+});
+
+test("a person already in the app connects to that server with nothing to type", () => {
+  const org = "0197f0a2-5b1c-7c3e-9a10-2f4b6c8d0e12";
+  expect(appServer(`${server}/org/${org}/c/general`)).toBe(server);
+  for (const url of [undefined, server, `${server}/org/acme`, `http://app.example.com/org/${org}`])
+    expect(appServer(url)).toBeNull();
+});
+
+test("the pages that connect a browser are told from the rest of the app's, and from other sites", () => {
+  const settings = `${server}/org/one/settings/devices`;
+  for (const url of [settings, `${settings}/browser-setup`, `${server}/org/one/settings/download`]) {
+    expect(pairingPage(url)?.origin).toBe(server);
+    expect(connectingPage(url)).toBe(url.endsWith("browser-setup"));
+  }
+  expect(connectingPage(`${server}/connect/browser`)).toBe(true);
+  for (const url of [undefined, "chrome://extensions", server, `${server}/org/one/c/general`, `${settings}/m-1`])
+    expect([pairingPage(url), connectingPage(url)]).toEqual([null, false]);
+});
+
+test("what is no server and no code says why", () => {
+  for (const signIn of ["ABCD-EFGH", " abcd 2345 ", "ABCD2345"]) expect(pairingIssue(signIn)).toBe("signIn");
+  for (const plain of [`http://192.0.2.10:3000 ${code}`, "http://192.0.2.10:3000", "http://chat.example.com/org/one"])
+    expect(pairingIssue(plain)).toBe("https");
+  for (const other of [code, `${server} ${code}x`, `${server}/path ${code}`, "hello"])
+    expect(pairingIssue(other)).toBe("code");
+});
+
+test("the app opens where its owner is signed in", () => {
+  const orgId = "0197f0a2-5b1c-7c3e-9a10-2f4b6c8d0e12";
+  const agent = "0197f0a2-6d2e-7f41-8b20-3a5c7d9e1f34";
+  expect(appAddress(server, { orgId }, agent)).toBe(`${server}/org/${orgId}/dm/agent/${agent}`);
+  expect(appAddress(server, { orgId })).toBe(`${server}/org/${orgId}/settings/devices`);
+  // The page takes the whole link from its fragment, decoded once.
+  const link = (address: string) => {
+    const url = new URL(address);
+    expect(`${url.origin}${url.pathname}`).toBe(`${server}/desktop/back`);
+    return new URL(decodeURIComponent(url.hash.slice(1)));
+  };
+  const chat = link(appAddress(server, { orgId, desktopApp: true }, agent));
+  expect(chat.href).toStartWith("agenteschat://desktop/signed-in?");
+  expect(Object.fromEntries(chat.searchParams)).toEqual({ server, org: orgId, agent });
+  const devices = link(appAddress(server, { orgId, desktopApp: true }));
+  expect(Object.fromEntries(devices.searchParams)).toEqual({ server, org: orgId });
+});
+
+test("the in-page suggestion can only connect back to the page's own origin", () => {
   const app = `${server}/org/example/settings/devices`;
   expect(suggestedPairing(app, `${server} ${code}`)).toEqual({ server, code });
+  expect(suggestedPairing(`${server}/connect/browser`, `${server} ${code}`)).toEqual({ server, code });
   for (const url of [
     undefined,
     server,

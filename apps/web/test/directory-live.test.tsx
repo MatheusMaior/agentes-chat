@@ -191,9 +191,9 @@ describe("what changes elsewhere shows everywhere, without a reload", () => {
     const ada = app.state.agents.find((a) => a.id === ADA_ID);
     if (ada) ada.name = "Ada Lima";
     await app.orgEvent("agents.changed");
-    const matrix = screen().getByRole("region", { name: "Acesso dos agentes" });
-    expect(matrix.textContent).toContain("Iara");
-    expect(matrix.textContent).toContain("Ada Lima");
+    const agents = screen().getByRole("list", { name: "Agentes e acesso" });
+    expect(agents.textContent).toContain("Iara");
+    expect(agents.textContent).toContain("Ada Lima");
   });
 
   test("a DM names its agent as it is now", async () => {

@@ -141,7 +141,7 @@ fn menu(app: &AppHandle, agents: bool) -> tauri::Result<tauri::menu::Menu<tauri:
         let (state, action) = match phase {
             Phase::Running => ("serverRunning", ("hereStop", "serverStop")),
             Phase::Starting | Phase::Updating | Phase::Restarting => ("serverStarting", ("hereStop", "serverStop")),
-            Phase::Failing => ("serverFailing", ("hereStart", "serverStart")),
+            Phase::Failing | Phase::Foreign => ("serverFailing", ("hereStart", "serverStart")),
             Phase::Stopped | Phase::Off => ("serverStopped", ("hereStart", "serverStart")),
         };
         menu.append(&PredefinedMenuItem::separator(app)?)?;

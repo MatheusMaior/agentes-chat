@@ -18,7 +18,7 @@ export function programDetail(locale: string, row: AppProgramInfo) {
   if (row.id === "tools")
     return listNames(row.missing?.length ? row.missing.map((name) => COMMANDS[name]) : Object.values(COMMANDS), locale);
   if (row.id === "desktop") return "TigerVNC (Xvnc) + XFCE";
-  if (row.id === "browser") return row.state === "manual" ? "Google Chrome" : "Chrome for Testing";
+  if (row.id === "browser") return "Google Chrome";
   if (row.id === "claude" && row.needsGitBash) return "Git Bash (MinGit)";
   return "";
 }

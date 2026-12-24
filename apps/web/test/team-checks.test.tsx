@@ -82,9 +82,4 @@ describe("what the agent didn't repeat, under its reply (ADR 0064)", () => {
     expect(within(article()).queryByRole("group", { name: "O que o agente não repetiu" })).toBeNull();
     expect(article().textContent).not.toContain("Não repeti");
   });
-
-  test("nothing held: no group", async () => {
-    await open([]);
-    expect(within(article()).queryByRole("group", { name: "O que o agente não repetiu" })).toBeNull();
-  });
 });

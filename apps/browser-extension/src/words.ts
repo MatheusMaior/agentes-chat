@@ -1,15 +1,22 @@
 const pt = navigator.language.toLowerCase().startsWith("pt");
 document.documentElement.lang = pt ? "pt-BR" : "en";
 
+// A place in the app reads "Settings › Devices": the space before each › never ends a line.
 const words = {
   pair: ["Connect this browser", "Conecte este navegador"],
-  setup: [
-    "In the app, go to Devices in Settings and choose Connect a device.",
-    "No app, abra Dispositivos nas configurações e escolha Conectar um dispositivo.",
+  where: ["Where do you use agentes.chat?", "Onde você usa o agentes.chat?"],
+  // The app's page in front is on it already, before it has a code.
+  beside: ["Go on in the page beside this one.", "Continue na página ao lado."],
+  cloud: ["agentes.chat Cloud", "agentes.chat Cloud"],
+  ownServer: ["On my own server", "No meu servidor"],
+  haveCode: ["I have a code", "Tenho um código"],
+  address: ["Server address or code", "Endereço do servidor ou código"],
+  either: [
+    "The address you open in the browser, or the code the app showed.",
+    "O endereço que você abre no navegador ou o código que o app mostrou.",
   ],
-  pairing: ["Code from the app", "Código do app"],
-  manualCode: ["Use another code", "Usar outro código"],
-  placeholder: ["Paste the code here", "Cole o código aqui"],
+  continue: ["Continue", "Continuar"],
+  manualCode: ["Use another server or code", "Usar outro servidor ou código"],
   browser: ["My browser", "Meu navegador"],
   connect: ["Connect", "Conectar"],
   server: ["App address", "Endereço do app"],
@@ -32,7 +39,10 @@ const words = {
   ],
   cancel: ["Cancel", "Cancelar"],
   ready: ["Browser connected", "Navegador conectado"],
-  pick: ["Choose who can help you in the app.", "Escolha no app quem vai ajudar você."],
+  pick: [
+    "In the app, choose who can help you in Settings\u00a0› Devices.",
+    "No app, escolha em Configurações\u00a0› Dispositivos quem vai ajudar você.",
+  ],
   refresh: ["Try again", "Tentar de novo"],
   agent: ["Choose an agent", "Escolher agente"],
   chat: ["Ask in the app", "Conversar no app"],
@@ -80,7 +90,19 @@ const words = {
   press: ["Press a key", "Pressionar uma tecla"],
   screenshot: ["Capture the visible area", "Capturar a área visível"],
   close: ["Close the tab", "Fechar a aba"],
-  code: ["Copy the full code from Devices.", "Copie o código completo em Dispositivos."],
+  code: [
+    "Check your server’s address, or copy the code again in the app.",
+    "Confira o endereço do servidor ou copie o código de novo no app.",
+  ],
+  // What people bring from "Open on another device", which signs them in to their account.
+  signIn: [
+    "This code signs you in on another device. Here, type your server’s address.",
+    "Este código é para entrar na sua conta em outro dispositivo. Aqui, digite o endereço do servidor.",
+  ],
+  https: [
+    "The extension needs your server on an https address.",
+    "A extensão precisa do seu servidor num endereço https.",
+  ],
   invalid: [
     "This code has expired or was already used. Generate a new one in Devices.",
     "Este código expirou ou já foi usado. Gere outro em Dispositivos.",

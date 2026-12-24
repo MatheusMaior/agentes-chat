@@ -72,6 +72,38 @@ test.skipIf(!posix)("exec: runs a command in the workspace and reports its outpu
   ).toBe("outside_workspace");
 });
 
+test.skipIf(process.platform !== "linux" && process.platform !== "darwin")(
+  "only an Orca message command receives a literal brief separately from the checked shell command",
+  async () => {
+    const ws = tempDir();
+    dirs.push(ws);
+    const exe = process.platform === "linux" ? "orca-ide" : "orca";
+    writeFileSync(path.join(ws, exe), "#!/bin/sh\ncat\n", { mode: 0o700 });
+    const ctx = { workspaceReal: ws, exec: true, token: "agm_x" };
+    const scope = { signal: new AbortController().signal, output: () => {} };
+    const orcaInput = "Read the git branch. Don't push.\n$(echo text)";
+    const invoke = (command: string) =>
+      handleRequest(ctx, { op: "exec", command, orcaInput, timeoutSeconds: 10, stream: false }, scope);
+    const start = `${exe} 'orchestration' 'worker-start' '--from' 'term_1' '--spec-file' '-' --environment local --json`;
+    const before = process.env.PATH;
+    try {
+      process.env.PATH = `${ws}:${before}`;
+      expect(await invoke(start)).toMatchObject({ exitCode: 0, stdout: `${orcaInput}\n` });
+      for (const command of [
+        "sh",
+        "cat",
+        `${start} | cat`,
+        `echo hi && ${start}`,
+        start.replace("worker-start", "inbox"),
+      ]) {
+        expect(await errorCode(() => invoke(command))).toBe("bad_request");
+      }
+    } finally {
+      process.env.PATH = before;
+    }
+  },
+);
+
 test("exec is refused when the runner was paired with --no-exec", async () => {
   const ws = tempDir();
   dirs.push(ws);

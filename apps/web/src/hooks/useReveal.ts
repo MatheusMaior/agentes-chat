@@ -1,5 +1,6 @@
 import { prefersReducedMotion } from "@agenteschat/ui";
 import { type RefObject, useLayoutEffect, useRef } from "react";
+import { useChannelActions } from "@/components/channel-actions";
 
 /** How long folded words take to grow to their whole height. */
 const REVEAL_MS = 200;
@@ -7,9 +8,11 @@ const REVEAL_MS = 200;
 /**
  * Folded words that open in place, for good, once `open`: `reveal()`, called as they open, takes the height they
  * show, and they grow down from it to their whole height (at once with reduced motion), so what is above them never
- * moves. Focus moves to the words, since the button that opened them goes away.
+ * moves. A conversation at its end stops following it (`letGo`), or it would push them up as they grow. Focus moves to
+ * the words, since the button that opened them goes away.
  */
 export function useReveal(box: RefObject<HTMLElement | null>, open: boolean) {
+  const actions = useChannelActions();
   // The height they showed when "Ver mais" opened them; null when nothing is opening.
   const from = useRef<number | null>(null);
   useLayoutEffect(() => {
@@ -33,5 +36,6 @@ export function useReveal(box: RefObject<HTMLElement | null>, open: boolean) {
   }, [box, open]);
   return () => {
     from.current = box.current?.offsetHeight ?? 0;
+    actions?.letGo?.();
   };
 }

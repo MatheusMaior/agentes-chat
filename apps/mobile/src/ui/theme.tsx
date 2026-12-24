@@ -12,7 +12,12 @@ import {
   useState,
 } from "react";
 import { AccessibilityInfo, Appearance, Platform, useColorScheme } from "react-native";
-import { Easing, useReducedMotion as useInitialReducedMotion } from "react-native-reanimated";
+import {
+  Easing,
+  ReducedMotionConfig,
+  ReduceMotion,
+  useReducedMotion as useInitialReducedMotion,
+} from "react-native-reanimated";
 import { readValueSync, STORED, writeValue } from "@/lib/storage";
 import { type FieldEdges, fieldEdges } from "./field-surface";
 import { type AppColors, appColors, appShadows, paintSky, type Scheme, skyAccent, withAccent } from "./palette";
@@ -94,6 +99,7 @@ export interface Theme {
   /** A stronger rim when the system asks for extra contrast. Light keeps the platform's native edges. */
   fieldEdges: FieldEdges;
   moreContrast: boolean;
+  reducedTransparency: boolean;
   /**
    * The elevations as `boxShadow`s. On Android they have no ring and `top` (iOS's inset highlight) is empty, which a
    * `boxShadow` list after a comma skips.
@@ -112,6 +118,7 @@ export function makeTheme(
   scheme: Scheme,
   reducedMotion = false,
   moreContrast = false,
+  reducedTransparency = false,
 ): Omit<Theme, "preference" | "setPreference"> {
   const s = appShadows(scheme, os);
   return {
@@ -119,6 +126,7 @@ export function makeTheme(
     colors: appColors(scheme, os),
     fieldEdges: fieldEdges(scheme, moreContrast),
     moreContrast,
+    reducedTransparency,
     shadows: { e1: boxShadow(s.e1), e2: boxShadow(s.e2), e3: boxShadow(s.e3), top: boxShadow(s.top) },
     radius: radii,
     fonts,
@@ -143,9 +151,15 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const system = useColorScheme();
   const [preference, setPref] = useState<ThemePreference>(storedPreference);
   const reducedMotion = useReducedMotionSetting();
+  const startedReduced = useInitialReducedMotion();
   const moreContrast = useAccessibilitySetting(
     os === "android" ? "highTextContrastChanged" : "darkerSystemColorsChanged",
     os === "android" ? AccessibilityInfo.isHighTextContrastEnabled : AccessibilityInfo.isDarkerSystemColorsEnabled,
+  );
+
+  const reducedTransparency = useAccessibilitySetting(
+    "reduceTransparencyChanged",
+    AccessibilityInfo.isReduceTransparencyEnabled,
   );
 
   const setPreference = useCallback((next: ThemePreference) => {
@@ -162,15 +176,24 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   const scheme: Scheme = preference === "system" ? (system === "dark" ? "dark" : "light") : preference;
   const value = useMemo<Theme>(
-    () => ({ ...makeTheme(scheme, reducedMotion, moreContrast), preference, setPreference }),
-    [scheme, reducedMotion, moreContrast, preference, setPreference],
+    () => ({ ...makeTheme(scheme, reducedMotion, moreContrast, reducedTransparency), preference, setPreference }),
+    [scheme, reducedMotion, moreContrast, reducedTransparency, preference, setPreference],
   );
   // Android's window under the screens (seen while one slides in or the keyboard resizes them): the page's color.
   const bg = value.colors.bg;
   useEffect(() => {
     if (Platform.OS === "android") SystemUI.setBackgroundColorAsync(bg).catch(() => {});
   }, [bg]);
-  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
+  return (
+    <ThemeContext.Provider value={value}>
+      {/* Reanimated keeps the setting the app opened with. Changed since, it is told: what may move again would still end
+          in its first frame, which on Android can leave a part that comes in unseen. */}
+      {reducedMotion !== startedReduced ? (
+        <ReducedMotionConfig mode={reducedMotion ? ReduceMotion.Always : ReduceMotion.Never} />
+      ) : null}
+      {children}
+    </ThemeContext.Provider>
+  );
 }
 
 /** A part of the screen with colors of its own (a sheet's content): the same theme, other colors. */
@@ -186,7 +209,7 @@ export function ThemeSchemeOverride({ scheme, children }: { scheme: Scheme; chil
   const accent = skyAccent();
   const value = useMemo(() => {
     if (scheme === theme.scheme) return theme;
-    const surface = makeTheme(scheme, theme.reducedMotion, theme.moreContrast);
+    const surface = makeTheme(scheme, theme.reducedMotion, theme.moreContrast, theme.reducedTransparency);
     return { ...theme, ...surface, colors: withAccent(surface.colors, scheme, accent) };
   }, [theme, scheme, accent]);
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
@@ -217,12 +240,13 @@ export function useTheme(): Theme {
 }
 
 function useAccessibilitySetting(
-  event: "reduceMotionChanged" | "highTextContrastChanged" | "darkerSystemColorsChanged",
+  event: "reduceMotionChanged" | "reduceTransparencyChanged" | "highTextContrastChanged" | "darkerSystemColorsChanged",
   read: () => Promise<boolean>,
   initialValue = false,
 ): boolean {
   const [enabled, setEnabled] = useState(initialValue);
   useEffect(() => {
+    if (event === "reduceTransparencyChanged" && Platform.OS !== "ios") return;
     let initial = true;
     read()
       .then((v) => {

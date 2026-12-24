@@ -1,7 +1,7 @@
 import { ADA_ID, ENG_ID, type FakeState } from "../../test/fake-api";
 import { lineOf } from "./open-page";
 
-/** The same group on the phone and the web. A teammate, the viewer and an agent take turns. */
+/** A teammate, the viewer and an agent take turns. */
 export function groupedMessages(state: FakeState) {
   const teammate = { type: "person", id: "u-joao" } as const;
   const me = { type: "person", id: "u-walter" } as const;

@@ -249,7 +249,6 @@ function AgentProfile({
   const [deleting, setDeleting] = useState(false);
   /** The dialog of the sentence under the name that is open (who thinks, where it works, the browser). */
   const [work, setWork] = useState<WorkDialog | null>(null);
-  // The screen "Quem pensa" opens on again from the Connect it closed for ("Adicionar conta").
   /** The repositories picker: open, with a repository to add ("Liberar"). */
   const [picking, setPicking] = useState<{ add?: string } | null>(null);
   const top = useRef<HTMLDivElement>(null);
@@ -715,7 +714,8 @@ function AgentProfile({
     shouldBlockFn: ({ current, next }) =>
       dirtyRef.current &&
       (current.pathname !== next.pathname ||
-        (Boolean(onClose) && agentPanelSearch(next.search as Record<string, unknown>).agent !== agent.id)),
+        agentPanelSearch(current.search as Record<string, unknown>).agent !==
+          agentPanelSearch(next.search as Record<string, unknown>).agent),
     enableBeforeUnload: () => dirtyRef.current,
     withResolver: true,
   });
@@ -917,6 +917,7 @@ function AgentProfile({
       <WorkDialogs
         open={work}
         brainAt={section === "brain" ? brainAt : undefined}
+        onOpen={setWork}
         onClose={() => {
           setWork(null);
           if (section === "brain") onNavigate(tab);

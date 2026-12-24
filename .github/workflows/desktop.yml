@@ -361,26 +361,6 @@ jobs:
         shell: bash
         run: rm -rf apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle
 
-      - name: Build the app (universal, signed, notarized)
-        if: ${{ steps.signing.outputs.apple == 'true' }}
-        uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
-        env:
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          CARGO_PROFILE_RELEASE_STRIP: ${{ inputs.profiling && 'false' || 'true' }}
-          CARGO_PROFILE_RELEASE_DEBUG: ${{ inputs.profiling && 'line-tables-only' || 'false' }}
-        with:
-          projectPath: apps/desktop
-          tauriScript: bun run tauri
-          args: >-
-            --target universal-apple-darwin --config src-tauri/tauri.native.conf.json
-            ${{ inputs.profiling && '--features devtools' || '' }}
-
       # Our own code-signing certificate (apps/desktop/scripts/self-signed-cert.sh), in a keychain of this job,
       # trusted for code signing so codesign takes it; the build names it as the signing identity. Nothing is
       # notarized, so no APPLE_* variables.
@@ -413,6 +393,54 @@ jobs:
           echo "SIGNING_CONFIG=--config $RUNNER_TEMP/signing.conf.json" >> "$GITHUB_ENV"
           echo "SIGNING_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
 
+      # The Dock tile plug-in (ADR 0179), signed before the build with the app's identity: Tauri signs the app
+      # around it, not inside it. With the Apple secrets, the Developer ID from a keychain of this step alone (the
+      # build imports it again in its own), with the hardened runtime and timestamp notarization asks for.
+      - name: Dock tile plug-in
+        shell: bash
+        env:
+          APPLE: ${{ steps.signing.outputs.apple }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: |
+          if [ "$APPLE" = "true" ]; then
+            KC="$RUNNER_TEMP/dock-tile.keychain-db"
+            KC_PASSWORD=$(openssl rand -hex 24)
+            printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/dock-tile.p12"
+            security create-keychain -p "$KC_PASSWORD" "$KC"
+            security unlock-keychain -p "$KC_PASSWORD" "$KC"
+            security import "$RUNNER_TEMP/dock-tile.p12" -k "$KC" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+            security set-key-partition-list -S apple-tool:,apple: -s -k "$KC_PASSWORD" "$KC" > /dev/null
+            security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+            apps/desktop/scripts/dock-tile.sh "$APPLE_SIGNING_IDENTITY" --runtime
+            security delete-keychain "$KC"
+            rm -f "$RUNNER_TEMP/dock-tile.p12"
+          else
+            apps/desktop/scripts/dock-tile.sh "${SIGNING_IDENTITY:--}"
+          fi
+          lipo -info apps/desktop/src-tauri/native/DockTile.plugin/Contents/MacOS/DockTile
+
+      - name: Build the app (universal, signed, notarized)
+        if: ${{ steps.signing.outputs.apple == 'true' }}
+        uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          CARGO_PROFILE_RELEASE_STRIP: ${{ inputs.profiling && 'false' || 'true' }}
+          CARGO_PROFILE_RELEASE_DEBUG: ${{ inputs.profiling && 'line-tables-only' || 'false' }}
+        with:
+          projectPath: apps/desktop
+          tauriScript: bun run tauri
+          args: >-
+            --target universal-apple-darwin --config src-tauri/tauri.native.conf.json
+            ${{ inputs.profiling && '--features devtools' || '' }}
+
       # No Apple secrets: no APPLE_* variables at all (an empty one still counts as set for the bundler), and
       # no hardened runtime, which with an ad-hoc or our own signature keeps WebKit's content process from starting.
       - name: Build the app (universal, ad-hoc or our own signature)
@@ -443,6 +471,8 @@ jobs:
           "$APP/Contents/MacOS/agent-browser" --version
           codesign --verify --strict --verbose=2 "$APP/Contents/MacOS/agent-desktop"
           codesign --verify --strict --verbose=2 "$APP/Contents/MacOS/agent-desktop-macos-helper"
+          codesign --verify --strict --verbose=2 "$APP/Contents/PlugIns/DockTile.plugin"
+          test "$(plutil -extract NSDockTilePlugIn raw "$APP/Contents/Info.plist")" = DockTile.plugin
           "$APP/Contents/MacOS/agent-desktop" --version
           test -s "$APP/Contents/Resources/licenses/agent-desktop/LICENSE"
           test -s "$APP/Contents/Resources/licenses/agent-browser/LICENSE"

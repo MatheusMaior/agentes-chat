@@ -8,7 +8,7 @@ import { normalizeUserCode } from "@agenteschat/client/lib/machines";
 import type { Host } from "../host/types";
 import { siteApi } from "./devices";
 import { appServer, homeServer, type ServerWorkspaces } from "./server";
-import { type DesktopStore, isPairedHome, isUnpairedHome, type Snapshot } from "./store";
+import { type DesktopStore, isPairedHome, isRefusedHome, isUnpairedHome, type Snapshot } from "./store";
 import { connect, type PairTools, whenPaired } from "./this-mac";
 
 /** A workspace this computer could work for: offered once after sign-in, and listed in Preferences. */
@@ -21,6 +21,8 @@ export interface PairTarget {
 
 /** What a pair link's server says about it (`pair_link_info`); `computer`: this computer's own name, when known. */
 export interface LinkInfo {
+  /** The workspace's id; null from a server that doesn't say it. */
+  orgId: string | null;
   org: string;
   by: string;
   kind: "computer" | "server";
@@ -98,6 +100,13 @@ export async function pairWithSession(host: Host, store: DesktopStore, target: P
   const machine = await siteApi(host, target.server).machines.confirmDevice(target.orgId, userCode, {});
   return machine.id;
 }
+
+/** This computer works for the link's workspace already (a home the server didn't refuse): nothing to ask it again. */
+export const worksFor = (snap: Snapshot, server: string, orgId: string | null) =>
+  orgId !== null &&
+  snap.homes.some(
+    (h) => isPairedHome(h) && !isRefusedHome(h) && homeServer(h) === server && h.status?.org?.id === orgId,
+  );
 
 /** How a link pairing ended badly: `pair.failed`'s code. */
 export type LinkFailure = "expired" | "denied" | "network" | "internal" | "link_invalid";

@@ -12,6 +12,7 @@ import {
   type WidgetUpdate,
   type WidgetWait,
   widgetCardStatus,
+  widgetPressText,
   widgetWaitFix,
   widgetWaiting,
 } from "@agenteschat/client";
@@ -52,12 +53,15 @@ import { homeWidgets } from "../home-widgets/store";
 import { boardHref, routineHref } from "../links/logic";
 import { useFailed } from "../routines/hooks";
 import { useDirectory, useOrgId, useOwnsAgent, usePullRefresh } from "../shared/hooks";
+import { useKeptText } from "../shared/kept-text";
 import { FocusLive, goBack, PushedHeader, successHaptic } from "../shared/parts";
-import { useAgentLook, useWidgetAiWay, useWidgetWords } from "./hooks";
+import { useCustomHandlers } from "./custom-actions";
+import { useAgentLook, useWidgetAiWay, useWidgetMode, useWidgetWords } from "./hooks";
 import { HOME, shownWidgetTitle } from "./logic";
 import { usePickMenu } from "./menu";
 import { MissingScreen } from "./parts";
 import { widgetEditHref } from "./WidgetEditScreen";
+import { WidgetModePicker } from "./WidgetModePicker";
 import { WidgetCard } from "./WidgetView";
 
 const ANDROID = Platform.OS === "android";
@@ -68,17 +72,15 @@ const FIELD_RADIUS = 24;
 const HISTORY_SHOWN = 10;
 
 /**
- * A widget, pushed from its board (ADR 0135), its name in the compact bar (a detail, not a list: no large title) and
- * not again in its card, which draws just its data: the widget big (after a failure its agent says it couldn't update
- * in the card, with Resolve under it, and the history says why) or what its refresh waits for (with Continue now on a pause), its title (renamed on a screen of its own; a person's title is kept: the
- * agent no longer changes it), how it updates (its schedule, picked in the app's picker; the alert and its condition,
- * on a screen of its own; what the agent reads; its routine), the latest updates, "Update now" and the remove; at the
- * bottom, "Ask <agent> for a change" goes to the agent, who redoes it in place.
+ * A widget opened from a board (ADR 0135). Its compact bar carries the title. Right below the reading,
+ * editors can change the widget, organize the board or adjust the schedule and alert. The latest updates
+ * explain failures and the bottom composer sends change requests to the agent.
  */
 export function WidgetScreen({ id }: { id: string }) {
   const { t } = useTranslation();
   const orgId = useOrgId();
   const q = useWidget(orgId, id);
+  const { org } = useOrg();
   const w = q.data;
   if (!w)
     return (
@@ -89,7 +91,7 @@ export function WidgetScreen({ id }: { id: string }) {
         gone={t("dashboards.errors.widgetNotFound")}
       />
     );
-  return <Detail key={w.id} widget={w} refetch={q.refetch} />;
+  return <Detail key={w.id} widget={org?.deletion || w.draft ? { ...w, canEdit: false } : w} refetch={q.refetch} />;
 }
 
 function Detail({ widget: w, refetch }: { widget: WidgetDetail; refetch: () => Promise<unknown> }) {
@@ -101,6 +103,7 @@ function Detail({ widget: w, refetch }: { widget: WidgetDetail; refetch: () => P
   const failed = useFailed();
   const words = useWidgetWords();
   const look = useAgentLook(w.agentId);
+  const display = useWidgetMode(w.id);
   const pull = usePullRefresh(refetch);
   const refresh = useRefreshWidget(orgId);
   const update = useUpdateWidget(orgId);
@@ -109,6 +112,8 @@ function Detail({ widget: w, refetch }: { widget: WidgetDetail; refetch: () => P
   const needsAi = useWidgetLacksAi(orgId, w);
   const aiWay = useWidgetAiWay(needsAi ? w.agentId : null, w.failure?.detail);
   const pick = usePickMenu();
+  // A custom widget's buttons and ticks work here (ADR 0324 §5).
+  const custom = useCustomHandlers(w);
   const home = w.dashboard.kind === "home";
   const screen = w.draft ? null : homeWidgets;
   // A refresh that waits stands still: Update now on it goes on now, or says why it can't.
@@ -183,7 +188,9 @@ function Detail({ widget: w, refetch }: { widget: WidgetDetail; refetch: () => P
   // balloon says only that it couldn't update (ADR 0135 §22).
   const historyLabel = (u: WidgetUpdate) =>
     u.status === "ok"
-      ? plainInline(u.summary ?? "") || t("widgets.panel.updated")
+      ? u.press
+        ? widgetPressText(t, u.press)
+        : plainInline(u.summary ?? "") || t("widgets.panel.updated")
       : u.failureCode === "agent_reported" && u.summary
         ? plainInline(u.summary)
         : words.failure({ failure: { code: u.failureCode ?? "error", detail: u.summary || null }, agentId: w.agentId });
@@ -241,7 +248,10 @@ function Detail({ widget: w, refetch }: { widget: WidgetDetail; refetch: () => P
                 needsAi,
                 wait: w.wait,
                 step: w.step ?? null,
+                look: w.look ?? null,
+                lastRun: w.lastRun ?? null,
               }}
+              custom={custom}
             />
             {waiting?.code === "usage_pause" && w.canEdit ? (
               <View style={styles.failure}>
@@ -295,20 +305,28 @@ function Detail({ widget: w, refetch }: { widget: WidgetDetail; refetch: () => P
               ) : null
             ) : null}
 
+            <WidgetModePicker {...display} />
             {screen || w.canEdit ? (
               <>
                 <View style={styles.gap} />
                 <GroupedList>
-                  {screen ? <HomeWidgetRow store={screen} widget={w} /> : null}
                   {w.canEdit ? (
-                    <GroupedRow
-                      icon="pen"
-                      label={t("mobile.dashboards.widget.title")}
-                      value={shown}
-                      chevron
-                      onPress={() => router.push(widgetEditHref(w.id, "title"))}
-                    />
+                    <>
+                      <GroupedRow
+                        icon="pen"
+                        label={t("widgets.panel.edit")}
+                        chevron
+                        onPress={() => router.push(widgetEditHref(w.id, "title"))}
+                      />
+                      <GroupedRow
+                        icon="list"
+                        label={t("widgets.organize.start")}
+                        chevron
+                        onPress={() => router.push(`/board-organize/${home ? HOME : w.dashboard.id}`)}
+                      />
+                    </>
                   ) : null}
+                  {screen ? <HomeWidgetRow store={screen} widget={w} /> : null}
                 </GroupedList>
               </>
             ) : null}
@@ -439,23 +457,18 @@ function AskChange({ widget: w, name }: { widget: WidgetDetail; name: string }) 
   const toast = useToast();
   const failed = useFailed();
   const ask = useAskWidgetChange(orgId);
-  const [text, setText] = useState("");
+  const { text, write: setText } = useKeptText(`widget-ask:${w.id}`);
   // Android: the bar's height as last laid out, which the snackbar keeps over.
   const [height, setHeight] = useState(0);
   const send = () => {
     const words = text.trim();
     if (!words || ask.isPending) return;
-    ask.mutate(
-      { widgetId: w.id, text: words },
-      {
-        onSuccess: () => {
-          successHaptic();
-          setText("");
-          toast({ title: t("widgets.panel.sent", { name }), agentId: w.agentId });
-        },
-        onError: failed,
-      },
-    );
+    // Not `mutate`'s callbacks: they don't run once the screen is left, and words that went would be there again.
+    ask.mutateAsync({ widgetId: w.id, text: words }).then(() => {
+      successHaptic();
+      setText("");
+      toast({ title: t("widgets.panel.sent", { name }), agentId: w.agentId });
+    }, failed);
   };
   const ready = text.trim().length > 0 && !ask.isPending;
   return (

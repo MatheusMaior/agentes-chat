@@ -1,6 +1,6 @@
 [package]
 name = "agentes-desktop"
-version = "0.9.16"
+version = "0.9.23"
 description = "agentes.chat for macOS, Windows and Linux: the Cloud, your own server, and agents on this computer"
 license = "AGPL-3.0-only"
 edition = "2021"

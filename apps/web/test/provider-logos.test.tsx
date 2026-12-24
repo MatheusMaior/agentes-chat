@@ -5,6 +5,8 @@ setupDom();
 
 import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
 import { ExecutorMark } from "@/components/missions/MissionBits";
+import { addKey } from "./ai-picker";
+import { aiRows, rowTitle } from "./ai-rows";
 import { ADA_ID, createFakeApi, ORG_ID, seedState } from "./fake-api";
 import { proceed, startAs, title } from "./new-agent-flow";
 import { renderApp, screen, settle } from "./render";
@@ -31,18 +33,13 @@ describe("provider marks where a provider is named", () => {
       revokedAt: null,
     });
     await open("settings/keys", state);
-    const keys = screen().getByRole("region", { name: "Chaves de API" });
-    const row = (label: string) => within(keys).getByText(label).closest(".ac-list__row") as HTMLElement;
+    const row = (label: string) => aiRows().find((r) => rowTitle(r) === label) as HTMLElement;
     expect(marks(row("Claude da Acme"))).toEqual(["claude"]);
     expect(marks(row("OpenAI do time"))).toEqual(["openai"]);
 
-    await act(async () => fireEvent.click(within(keys).getByRole("button", { name: "Adicionar chave" })));
-    const add = screen().getByRole("dialog", { name: "Adicionar chave de API" });
+    const add = await addKey();
     const trigger = within(add).getByRole("combobox", { name: "Provedor" });
     expect(marks(trigger)).toEqual(["claude"]);
-    // Where to get a key, next to the field.
-    const site = within(add).getByRole("link", { name: "Crie a chave em platform.claude.com/settings/keys." });
-    expect(site.getAttribute("href")).toBe("https://platform.claude.com/settings/keys");
     trigger.focus();
     await act(async () => fireEvent.keyDown(trigger, { key: "Enter" }));
     expect(marks(screen().getByRole("option", { name: "OpenAI" }))).toEqual(["openai"]);

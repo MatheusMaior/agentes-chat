@@ -106,7 +106,8 @@ describe("the check's WebView", () => {
     expect(read('{"type":"error","code":300030}')).toEqual({ type: "error", code: "300030" });
     // The script's own failure carries no code.
     expect(read('{"type":"error"}')).toEqual({ type: "error" });
-    for (const type of ["expired", "interactive", "done"]) expect(read(JSON.stringify({ type }))).toEqual({ type });
+    for (const type of ["expired", "interactive", "done"] as const)
+      expect(read(JSON.stringify({ type }))).toEqual({ type });
     for (const junk of [
       "",
       "not json",

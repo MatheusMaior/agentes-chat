@@ -93,7 +93,7 @@ export function spanUnionMs(spans: readonly Span[]) {
 /**
  * A computer turn's `model` stage in its steps, named as the operator's breakdown groups them: the agent's checkouts
  * updated before it (`pre_turn_sync`, the `code` phase), a new CLI process until ready or the runner's wait for an
- * open one (`cli_init`), ready to the model API's first streamed message (`cli_first_byte`), the tools it ran
+ * open one, after its computer's own wait to begin the turn (`cli_init`), ready to the model API's first streamed message (`cli_first_byte`), the tools it ran
  * (`tools`), and the rest, the model writing and the trips between (`model_write`). Durations from the runner's clock and the server's mix, never instants. Not
  * back to back: tools run while the model's turn goes on, so the steps are its shares of `ms`, the last one the rest.
  */
@@ -104,10 +104,12 @@ export function computerTurnParts(
   const round = (n: number) => Math.round(Math.max(0, n) * 10) / 10;
   // Until the CLI could start the turn: a new process ready, or the runner's own waits for an open one (`sentMs`).
   const init = Math.max(turn.timings?.warm === false ? (turn.timings.initMs ?? 0) : 0, turn.timings?.sentMs ?? 0);
+  // Before the turn's clock on its computer (room made for it, its worker coming up): the start's too.
+  const before = turn.timings?.beforeMs ?? turn.timings?.roomMs ?? 0;
   const first = turn.timings?.firstTokenMs ?? turn.timings?.firstEventMs;
   const known = [
     { stage: "pre_turn_sync", ms: round(turn.syncMs) },
-    { stage: "cli_init", ms: round(init) },
+    { stage: "cli_init", ms: round(before + init) },
     { stage: "cli_first_byte", ms: first === undefined ? 0 : round(first - init) },
     { stage: "tools", ms: round(turn.toolsMs) },
   ];

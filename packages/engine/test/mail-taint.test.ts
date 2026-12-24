@@ -130,6 +130,6 @@ test("a routine gets a card for every send, also one stored as only reading (ADR
 
   const reading = await unwatchedRun("read");
   expect((await sendTool(reading))?.sensitive).toBe(true);
-  expect((await send(reading, { ...SEND, why: WHY })).type).toBe("approval");
+  expect((await send(reading, { ...SEND, body: "Segue a outra fatura.", why: WHY })).type).toBe("approval");
   expect(m.box.state.sent).toEqual([]);
 });

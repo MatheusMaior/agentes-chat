@@ -7,10 +7,22 @@ name: CI
 # the pull requests ahead of it (`merge_group`), and merges it only once that run's "CI result" passes.
 #
 # The `changes` job narrows a run to the jobs its files touch: a pull request by the files it changes, a push
-# to main by what the push changed, a merge queue entry and a manual run on a branch by what they change since
-# they left main. A manual run on main, one started with `scope: all`, and a release tag check everything.
+# to main by what the push changed, a manual run on a branch by what it changes since it left main. A merge queue
+# entry, a manual run on main, one started with `scope: all`, and a release tag check everything.
 #
-# Only jobs gated on a push or a tag (the images, the release assets) write anything or read a secret.
+# A pull request is narrowed by package: the backend packages only run the backend tests, the kit's components and
+# styles only the web's, and only the packages more than one side imports run everything. The merge queue then runs
+# every job on the pull request with main and the entries ahead of it, so what a pull request skipped is checked
+# before main has it, and a skipped job fails "CI result" there. Two jobs are left out of that by name: the
+# geometry, which runs on pull requests and on main, and the isolation test when nothing it runs changed.
+#
+# A push to main whose commit already passed in the merge queue builds and publishes the images without repeating what
+# passed. Beside them runs only what the queue leaves out (the geometry, on the screens the web's tests save, and the
+# whole-history secret scan) and, when their inputs changed, the three jobs whose caches other runs restore (Rust,
+# isolation, the compiled web files). Any other push to main runs everything it touches, and the images wait for it.
+#
+# Only jobs gated on a push or a tag (the images, the release assets) write anything or read a secret; a merge queue
+# run may also cancel the runs of merge queue groups that no longer exist.
 #
 # Runners: GitHub's own (4 vCPU, 16 GB on Linux), which cost a public repository nothing. The tests use the cores
 # the runner has, so a smaller runner is slower, not broken. Everything but the arm64 image runs on x64: on ARM the backend shards took 2.5x as long (603 and 667 s against 229 and 275 s, 2026-10-26).
@@ -37,6 +49,7 @@ env:
   APP_IMAGE: ghcr.io/agentes-chat/agentes
   BACKUP_IMAGE: ghcr.io/agentes-chat/backup
   SPEECH_IMAGE: ghcr.io/agentes-chat/speech
+  GITLEAKS: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
 
 # A newer push supersedes a running check of the same branch or pull request (on main only the newest
 # commit's image matters); a release tag's run is never cancelled. A pull request's runs and a manual run
@@ -58,98 +71,32 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
-      # Everything: a release tag, a manual run asked for all, a manual run on main (nothing to compare it with).
+      # Everything: a merge queue entry, a release tag, a manual run asked for all, a manual run on main (nothing to
+      # compare it with).
       ALL: >-
-        ${{ github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' &&
+        ${{ github.event_name == 'merge_group' || github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' &&
         (inputs.scope == 'all' || github.ref_name == github.event.repository.default_branch)) }}
-    # pull-requests: on a pull request the filter asks the API for its files.
+    # pull-requests: on a pull request the filter asks the API for its files. actions: the runs of the merge queue.
     permissions:
       contents: read
       pull-requests: read
+      actions: read
     outputs:
+      tested: ${{ steps.queue.outputs.tested }}
       code: ${{ steps.groups.outputs.code }}
       shared: ${{ steps.groups.outputs.shared }}
       backend: ${{ steps.groups.outputs.backend }}
+      engine: ${{ steps.groups.outputs.engine }}
       web: ${{ steps.groups.outputs.web }}
       mobile: ${{ steps.groups.outputs.mobile }}
       desktop: ${{ steps.groups.outputs.desktop }}
       catalog: ${{ steps.groups.outputs.catalog }}
       image: ${{ steps.groups.outputs.image }}
       docker: ${{ steps.groups.outputs.docker }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # A pull request: the files it changes. A push to main: what the push changed. A merge queue entry or a
-      # manual run on a branch: what it changed since it left main (the merge base); for a branch that is what its
-      # pull request would change, for a queue entry its pull request and the ones queued ahead of it.
-      - name: Changed files
-        id: filter
-        if: env.ALL != 'true'
-        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
-        with:
-          base: ${{ github.event.repository.default_branch }}
-          predicate-quantifier: some-with-excludes
-          filters: |
-            code:
-              - "**"
-              - "!docs/**"
-              - "!*.md"
-              - "!**/README.md"
-            shared:
-              - "packages/**"
-              - "package.json"
-              - "bun.lock"
-              - "bunfig.toml"
-              - "tsconfig*.json"
-              - ".env.example"
-              - ".github/workflows/ci.yml"
-            backend:
-              - "apps/server/**"
-              - "install.sh"
-            # The layout check runs in the web tests' job, so a change to its rules alone must run that job too.
-            web:
-              - "apps/web/**"
-              - "scripts/geometry/**"
-            mobile:
-              - "apps/mobile/**"
-            desktop:
-              - "apps/desktop/**"
-            catalog:
-              - "tools/catalog/**"
-              - "scripts/catalog/**"
-              - ".github/actions/chrome-for-testing/**"
-            docker:
-              - "Dockerfile"
-              - ".dockerignore"
-              - "docker-compose*.yml"
-              - "deploy/backup/**"
-      # A group counts only when code changed, not just docs or READMEs. The image holds the server
-      # and the web app.
-      - name: What runs
-        id: groups
-        env:
-          CODE: ${{ steps.filter.outputs.code }}
-          CHANGES: ${{ steps.filter.outputs.changes || '[]' }}
-        run: |
-          changed() { [ "$ALL" = true ] || { [ "$CODE" = true ] && jq -e --arg g "$1" 'any(.[]; . == $g)' <<<"$CHANGES" >/dev/null; }; }
-          for g in code shared backend web mobile desktop catalog docker; do
-            if changed "$g"; then echo "$g=true"; else echo "$g=false"; fi >> "$GITHUB_OUTPUT"
-          done
-          if changed shared || changed backend || changed web || changed docker; then echo image=true; else echo image=false; fi >> "$GITHUB_OUTPUT"
-          cat "$GITHUB_OUTPUT"
-
-  check:
-    name: Lint, boundaries, typecheck, build
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      # What the stories show or the picture scripts read changed (catalog.yml and phone.yml picture a pull request
-      # only when it has the label "pictures"): the catalog's own checks run below.
-      CATALOG: >-
-        ${{ needs.changes.outputs.shared == 'true' || needs.changes.outputs.web == 'true' ||
-        needs.changes.outputs.mobile == 'true' || needs.changes.outputs.desktop == 'true' ||
-        needs.changes.outputs.catalog == 'true' }}
+      browser: ${{ steps.groups.outputs.browser }}
+      isolation: ${{ steps.groups.outputs.isolation }}
+      rust: ${{ steps.groups.outputs.rust }}
+      capture: ${{ steps.groups.outputs.capture }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # A tag publishes exactly the version /api/health reports; a tag that disagrees with
@@ -161,19 +108,197 @@ jobs:
         run: |
           [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$ ]]
           test "v$(jq -r .version apps/server/package.json)" = "$GITHUB_REF_NAME"
+      # The merge queue pushes the very commit it checked, so main's run would test the same files twice. No such run, an
+      # error or an answer that is not a number means it was not tested, and everything runs.
+      - name: Already passed in the merge queue
+        id: queue
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=merge_group&status=success" --jq .total_count) || passed=0
+          if [[ $passed =~ ^[1-9][0-9]*$ ]]; then tested=true; else tested=false; fi
+          echo "tested=$tested" | tee -a "$GITHUB_OUTPUT"
+      # A pull request: the files it changes. A push to main: what the push changed. A manual run on a branch: what
+      # it changed since it left main (the merge base), which is what its pull request would change. A merge queue entry:
+      # what it and the entries ahead of it add to main, for the two groups that narrow it.
+      - name: Changed files
+        id: filter
+        if: env.ALL != 'true' || github.event_name == 'merge_group'
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          base: ${{ github.event.repository.default_branch }}
+          predicate-quantifier: some-with-excludes
+          filters: |
+            code:
+              - "**"
+              - "!docs/**"
+              - "!*.md"
+              - "!**/README.md"
+            # What every side imports: on a pull request these alone run everything. The backend packages and the kit's
+            # components, styles and tests are left to their own groups below (the engine, the server, the phone and the
+            # client import only the kit's .ts and .js files). A package not named here counts as shared.
+            shared:
+              - "packages/**"
+              - "!packages/engine/**"
+              - "!packages/db/**"
+              - "!packages/modules/**"
+              - "!packages/setup/**"
+              - "!packages/ui/**/*.tsx"
+              - "!packages/ui/**/*.css"
+              - "!packages/ui/test/**"
+              - "!packages/ui/stories/**"
+              - "!**/*.md"
+              - "package.json"
+              - "bun.lock"
+              - "bunfig.toml"
+              - "tsconfig*.json"
+              - ".env.example"
+              - ".github/workflows/ci.yml"
+              - ".github/actions/**"
+            # Any package, as `shared` counts outside a pull request.
+            packages:
+              - "packages/**"
+            # What the backend shards test besides apps/server, and only they import.
+            engine:
+              - "packages/engine/**"
+              - "packages/db/**"
+              - "packages/modules/**"
+              - "packages/setup/**"
+            backend:
+              - "apps/server/**"
+              - "install.sh"
+            # The layout check runs in the web tests' job, so a change to its rules alone must run that job too.
+            web:
+              - "apps/web/**"
+              - "scripts/geometry/**"
+              - "packages/ui/**"
+            mobile:
+              - "apps/mobile/**"
+            desktop:
+              - "apps/desktop/**"
+              - ".github/actions/apt-packages/**"
+            catalog:
+              - "tools/catalog/**"
+              - "scripts/catalog/**"
+              - ".github/actions/chrome-for-testing/**"
+            # The browser checks run on whatever is in the image, and on their own script.
+            browser:
+              - "scripts/work-conversation-e2e.ts"
+            docker:
+              - "Dockerfile"
+              - ".dockerignore"
+              - "docker-compose*.yml"
+              - "deploy/backup/**"
+            # What isolation-root runs: the runner's bundle, which takes in parts of these three packages (and names,
+            # colors and languages of others, which isolate nothing), and the test.
+            isolation:
+              - "apps/server/runner/**"
+              - "apps/server/test/runner/isolation.root.test.ts"
+              - "packages/adapters/src/**"
+              - "packages/setup/src/**"
+              - "packages/providers/src/cli-pins.ts"
+              - "packages/providers/src/plans.ts"
+              - "packages/providers/src/catalog.ts"
+              - "scripts/isolation-vm.sh"
+              - ".github/actions/apt-packages/**"
+              - "package.json"
+              - "bun.lock"
+              - ".github/workflows/ci.yml"
+            # What scripts/catalog/capture.test.ts runs, on pages of its own (scripts/catalog/fixture).
+            capture:
+              - "scripts/catalog/**"
+              - "scripts/geometry/check.ts"
+              - "package.json"
+              - ".github/actions/chrome-for-testing/**"
+              - ".github/workflows/ci.yml"
+      # A group counts only when code changed, not just docs or READMEs. Outside a pull request any package counts
+      # as shared. The image holds the server and the web app.
+      - name: What runs
+        id: groups
+        env:
+          CODE: ${{ steps.filter.outputs.code }}
+          CHANGES: ${{ steps.filter.outputs.changes || '[]' }}
+          ISOLATION_IMAGE: ${{ hashFiles('scripts/isolation-vm.sh') }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          changed() { [ "$ALL" = true ] || { [ "$CODE" = true ] && jq -e --arg g "$1" 'any(.[]; . == $g)' <<<"$CHANGES" >/dev/null; }; }
+          shared() { changed shared || { [ "$GITHUB_EVENT_NAME" != pull_request ] && changed packages; }; }
+          image() { shared || changed backend || changed engine || changed web || changed docker; }
+          browser() { image || changed browser; }
+          say() { if "${@:2}"; then echo "$1=true"; else echo "$1=false"; fi >> "$GITHUB_OUTPUT"; }
+          for g in shared image browser; do say "$g" "$g"; done
+          for g in code backend engine web mobile desktop catalog docker; do say "$g" changed "$g"; done
+          say rust changed desktop
+          # Slow and touched by few changes: narrowed in the merge queue too.
+          if [ "$GITHUB_EVENT_NAME" = merge_group ]; then ALL=false; fi
+          for g in isolation capture; do say "$g" changed "$g"; done
+          # Only main saves what these two restore, and GitHub drops what nobody read lately once the repository is over its
+          # 10 GB: a push to main then makes it again, instead of the next one that touches their files. Their Ubuntu
+          # packages, one entry each (.github/actions/apt-packages), are also new with every version of the runner's image.
+          if [ "$GITHUB_REF" = refs/heads/main ]; then
+            # A key's start, and how many entries there are when all are kept. No answer: left alone.
+            dropped() {
+              local kept
+              kept=$(gh api "repos/$GITHUB_REPOSITORY/actions/caches?ref=$GITHUB_REF&key=$1" --jq .total_count) && [ "$kept" -lt "${2:-1}" ]
+            }
+            if dropped "apt-$ImageOS-$ImageVersion-" 2; then printf '%s\n' rust=true isolation=true >> "$GITHUB_OUTPUT"; fi
+            if dropped v0-rust-test-desktop-rust-; then echo "rust=true" >> "$GITHUB_OUTPUT"; fi
+            if dropped "isolation-image-ubuntu-$ISOLATION_IMAGE" || dropped "isolation-image-debian13-$ISOLATION_IMAGE"; then
+              echo "isolation=true" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+          cat "$GITHUB_OUTPUT"
+
+  discarded-groups:
+    name: Cancel discarded merge queue runs
+    # The queue rebuilds its groups when an entry ahead fails, leaves or jumps the queue, and deletes the old
+    # groups' branches, but their runs go on and hold runners the new groups wait for.
+    if: github.event_name == 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: write
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - run: |
+          # Runs first, branches second: a group's branch exists before its run, so a branch missing from the
+          # later list was deleted, never too new to be listed.
+          runs=$(for status in queued in_progress; do
+            gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?event=merge_group&status=$status&per_page=100" \
+              --paginate --jq '.workflow_runs[] | "\(.id) \(.head_branch)"'
+          done)
+          live=$(gh api "repos/$GH_REPO/git/matching-refs/heads/gh-readonly-queue/" --paginate --jq '.[].ref | ltrimstr("refs/heads/")')
+          # This run's own branch is listed unless the list came back wrong: then cancel nothing.
+          grep -qxF "$GITHUB_REF_NAME" <<<"$live" || { echo "own group not listed; cancelling nothing"; exit 0; }
+          while read -r id branch; do
+            [ -n "$id" ] || continue
+            grep -qxF "$branch" <<<"$live" && continue
+            echo "cancel $id ($branch)"
+            gh api -X POST "repos/$GH_REPO/actions/runs/$id/cancel" >/dev/null || true
+          done <<<"$runs"
+
+  # The checks that need no build, on one runner. The typecheck, the build, the catalog and the browser checks have
+  # jobs of their own beside it: in one job they took 28 minutes (2026-12-21).
+  static:
+    name: Lint and static checks
+    needs: changes
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.tested != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - &setup-bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
-      - &cache-bun
-        name: Cache Bun downloads
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
-          restore-keys: bun-${{ runner.os }}-${{ runner.arch }}-
+      # No download cache: restoring its 700 MB took longer (15 s) than installing without it (10 s, 2026-12-21). One
+      # second try instead: forty jobs a run now ask the registry.
       - &install
-        run: bun install --frozen-lockfile
+        run: bun install --frozen-lockfile || { sleep 5; bun install --frozen-lockfile; }
       - name: Lint and format
         run: bun run lint
       - name: Shell scripts
@@ -193,11 +318,14 @@ jobs:
         if: (success() || failure()) && github.event_name == 'pull_request'
         env:
           BASE: ${{ github.base_ref }}
-        # The checked-out merge commit's own history (its pull request's commits) and the base branch's, nothing else.
-        # Fetched by its id: `--deepen` deepens only what the branches reach, and the merge commit stops being on any
+        # A baseline the pull request leaves alone gains nothing, and two commits show that; five hundred take two minutes.
+        # Then the checked-out merge commit's own history (its pull request's commits) and the base branch's, nothing
+        # else. Fetched by its id: `--deepen` deepens only what the branches reach, and the merge commit stops being on any
         # ref once GitHub makes a new one (the base moved, the pull request was reopened); it then kept no parents, and
         # the check found no merge base.
         run: |
+          git rev-parse -q --verify HEAD^1 >/dev/null || git fetch --no-tags --depth=2 origin "$GITHUB_SHA"
+          if git diff --quiet HEAD^1 HEAD -- scripts/geometry/baseline.json; then exit 0; fi
           git fetch --no-tags --depth=500 origin "$(git rev-parse HEAD)"
           git fetch --no-tags --depth=500 origin "+refs/heads/$BASE:refs/remotes/origin/$BASE"
           bun scripts/geometry/baseline-shrinks.ts "origin/$BASE" HEAD
@@ -229,55 +357,6 @@ jobs:
         run: |
           bun test scripts/check-licenses.test.ts
           bun run check:licenses
-      - name: Typecheck
-        if: success() || failure()
-        # One package at a time, each within 5 minutes: a package whose check hangs is named here, instead of the whole
-        # job running out of time with no log.
-        run: |
-          set +e
-          status=0
-          for dir in $(git ls-files '*/package.json' | xargs -n1 dirname | sort); do
-            jq -e '.scripts.typecheck' "$dir/package.json" >/dev/null || continue
-            start=$(date +%s)
-            (cd "$dir" && timeout 300 bun run typecheck) > typecheck-one.log 2>&1
-            code=$?
-            cat typecheck-one.log | tee -a typecheck.log
-            echo "$dir: $(( $(date +%s) - start ))s, exit $code" | tee -a typecheck-times.log
-            if [ "$code" -ne 0 ]; then
-              echo "::error::Typecheck failed in $dir (exit $code; 124 = over 5 minutes)"
-              status=1
-            fi
-          done
-          exit $status
-      - name: Build web and server
-        id: build
-        if: success() || failure()
-        run: bun run build
-      # What the web app downloads before its first screen, against its budget (scripts/bundle-budget.ts).
-      - name: Web first-load budget
-        if: (success() || failure()) && steps.build.outcome == 'success'
-        run: bun scripts/bundle-budget.ts apps/web/dist
-      # Mermaid's bundle and mermaid-frame.js are files of their own, which only the sandboxed frame loads
-      # (apps/web/src/lib/mermaid.ts): the app's chunks name both, and none of mermaid's code is in them.
-      # Only those two files are left out of that check, not every name starting with mermaid: a chunk
-      # such as mermaid.core-*.js would be mermaid running in the page. An `if` rather than `!`: bash -e
-      # ignores a failure under `!`.
-      - name: Mermaid ships as the frame's own files
-        if: (success() || failure()) && steps.build.outcome == 'success'
-        working-directory: apps/web/dist
-        run: |
-          refs=$(grep -ohE 'assets/mermaid(\.min|-frame)-[A-Za-z0-9_-]+\.js' assets/*.js | sort -u)
-          echo "$refs"
-          test "$(wc -l <<<"$refs")" -eq 2
-          for f in $refs; do test -f "$f"; done
-          if grep -l mermaidAPI $(ls assets/*.js | grep -vxF "$refs"); then exit 1; fi
-      # Opens a channel, its thread, a DM and older messages in Chrome, against a local server (PGlite, the fakes) and the
-      # build above, at a desktop and a phone size, and fails when anything on screen moves by itself: a placeholder of
-      # the wrong size, a card growing when its data comes, a thread jumping to its end (scripts/geometry/shifts.ts).
-      - name: Layout shifts (conversations opening, cards loading)
-        if: (success() || failure()) && steps.build.outcome == 'success'
-        timeout-minutes: 12
-        run: bun run check:shifts --report shifts-report.md --shots shifts-shots
       # A schema change without its migration fails here (drizzle-kit only diffs, no database). The
       # timeout covers drizzle-kit asking whether a column was renamed, which it can't in CI.
       - name: Migrations are up to date with the schema
@@ -301,15 +380,114 @@ jobs:
       - name: Speech server
         if: success() || failure()
         run: python3 -m unittest discover -s deploy/speech
+
+  typecheck:
+    name: Typecheck
+    needs: changes
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.tested != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *setup-bun
+      - *install
+      - name: Typecheck
+        # One package at a time, each within 5 minutes: a package whose check hangs is named here, instead of the whole
+        # job running out of time with no log.
+        run: |
+          set +e
+          status=0
+          for dir in $(git ls-files '*/package.json' | xargs -n1 dirname | sort); do
+            jq -e '.scripts.typecheck' "$dir/package.json" >/dev/null || continue
+            start=$(date +%s)
+            (cd "$dir" && timeout 300 bun run typecheck) > typecheck-one.log 2>&1
+            code=$?
+            cat typecheck-one.log | tee -a typecheck.log
+            echo "$dir: $(( $(date +%s) - start ))s, exit $code" | tee -a typecheck-times.log
+            if [ "$code" -ne 0 ]; then
+              echo "::error::Typecheck failed in $dir (exit $code; 124 = over 5 minutes)"
+              status=1
+            fi
+          done
+          exit $status
+      # GitHub's log storage sometimes loses logs; keep the errors as an artifact and in the summary. Its artifact storage
+      # sometimes doesn't answer either: no upload of logs (`ci-logs-*`, here and below) fails a job whose checks passed.
+      - name: Keep errors
+        if: always()
+        run: |
+          { echo '### Typecheck errors'; echo '```'; grep -E 'error TS' typecheck.log 2>/dev/null | head -80 || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo '### Typecheck time per package'; echo '```'; cat typecheck-times.log 2>/dev/null || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        continue-on-error: true
+        with:
+          name: ci-logs-typecheck
+          path: |
+            typecheck.log
+            typecheck-times.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+  bundle:
+    name: Build
+    needs: changes
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.tested != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *setup-bun
+      - *install
+      - name: Build web and server
+        run: bun run build
+      # The desktop build refuses code whose shared strings its windows leave out (apps/desktop/vite-shared-strings.ts),
+      # and any package they bundle can bring some: found here, not by a release.
+      - name: Build the desktop app's windows
+        if: success() || failure()
+        run: bun run --cwd apps/desktop build
+      # What the web app downloads before its first screen, against its budget (scripts/bundle-budget.ts).
+      - name: Web first-load budget
+        if: success() || failure()
+        run: bun scripts/bundle-budget.ts apps/web/dist
+      # Mermaid's bundle and mermaid-frame.js are files of their own, which only the sandboxed frame loads
+      # (apps/web/src/lib/mermaid.ts): the app's chunks name both, and none of mermaid's code is in them.
+      # Only those two files are left out of that check, not every name starting with mermaid: a chunk
+      # such as mermaid.core-*.js would be mermaid running in the page. An `if` rather than `!`: bash -e
+      # ignores a failure under `!`.
+      - name: Mermaid ships as the frame's own files
+        if: success() || failure()
+        working-directory: apps/web/dist
+        run: |
+          refs=$(grep -ohE 'assets/mermaid(\.min|-frame)-[A-Za-z0-9_-]+\.js' assets/*.js | sort -u)
+          echo "$refs"
+          test "$(wc -l <<<"$refs")" -eq 2
+          for f in $refs; do test -f "$f"; done
+          if grep -l mermaidAPI $(ls assets/*.js | grep -vxF "$refs"); then exit 1; fi
+
+  # What the stories show or the picture scripts read changed: the stories compile and are all in the catalog, and the
+  # scripts' own tests pass.
+  catalog:
+    name: Catalog and picture scripts
+    needs: changes
+    if: >-
+      needs.changes.outputs.tested != 'true' &&
+      (needs.changes.outputs.shared == 'true' || needs.changes.outputs.web == 'true' ||
+      needs.changes.outputs.mobile == 'true' || needs.changes.outputs.desktop == 'true' ||
+      needs.changes.outputs.catalog == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *setup-bun
+      - *install
       # The catalog (tools/catalog) has its own lockfile, and Storybook needs Node 22.12 or newer.
       - name: Node for the catalog
-        if: (success() || failure()) && env.CATALOG == 'true'
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
       - name: Install the catalog
         id: catalog
-        if: (success() || failure()) && env.CATALOG == 'true'
         working-directory: tools/catalog
         run: bun install --frozen-lockfile
       - name: Type-check the stories and the emails' samples
@@ -323,74 +501,194 @@ jobs:
       - name: Every story file is in the catalog's index
         if: (success() || failure()) && steps.catalog-build.outcome == 'success'
         run: scripts/catalog/stories-indexed.sh
-      # The picture jobs' Chrome: the capture tests' timings hold on it, not on the runner's own.
-      - name: Chrome for the picture scripts
-        if: (success() || failure()) && env.CATALOG == 'true'
-        uses: ./.github/actions/chrome-for-testing
-      # Not the fonts' test: it checks the picture jobs' machine, which installs a Chinese, Japanese and Korean font.
       - name: Picture scripts' own tests
-        if: (success() || failure()) && env.CATALOG == 'true'
-        run: bun test scripts/catalog --path-ignore-patterns=scripts/catalog/fonts.test.ts
-      # GitHub's log storage sometimes loses logs; keep the errors as an artifact and in the summary.
-      - name: Keep errors
-        if: always()
-        run: |
-          { echo '### Typecheck errors'; echo '```'; grep -E 'error TS' typecheck.log 2>/dev/null | head -80 || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          { echo '### Typecheck time per package'; echo '```'; cat typecheck-times.log 2>/dev/null || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-      - name: Upload logs
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ci-logs-check
-          path: |
-            typecheck.log
-            typecheck-times.log
-            shifts-report.md
-            shifts-shots
-          if-no-files-found: ignore
-          retention-days: 7
+        if: success() || failure()
+        run: bun test scripts/catalog --path-ignore-patterns=scripts/catalog/capture.test.ts
+      # A fixed Chrome: the capture tests' timings hold on it, not on the runner's own.
+      - name: Chrome for the capture tests
+        if: (success() || failure()) && needs.changes.outputs.capture == 'true'
+        uses: ./.github/actions/chrome-for-testing
+      - name: Capture tests (in Chrome)
+        if: (success() || failure()) && needs.changes.outputs.capture == 'true'
+        run: bun test scripts/catalog/capture.test.ts
 
-  # The backend suite (PGlite, servers) on five runners at once. One file after another, a third of it took
-  # 13 to 20 minutes on a runner whose other cores sat idle (2026-11-10), so each runner now spreads its files
-  # over its cores and Bun does the split. In three, a shard took 9 to 17 minutes on GitHub's 4 vCPU runners
-  # (2026-11-11), so the split is in five. The paths select the same test files as before.
-  test-backend:
-    name: Test (backend ${{ matrix.shard }}/5)
+  # The built app in Chrome, against a local server (PGlite, the fakes), one check at one screen size per runner, and
+  # the shifts' pass with no scroll anchoring on one of its own: they took 17 minutes one after the other (2026-12-21).
+  # Each builds the web app itself, compiling only what changed since main last kept its compiled files (compiled-web);
+  # the Build job compiles every file, as a release does. Nothing the phone, the desktop app or the catalog hold is on
+  # these pages, so a change to those alone skips them.
+  browser:
+    name: Browser (${{ matrix.check }}, ${{ matrix.size }})
     needs: changes
-    if: needs.changes.outputs.shared == 'true' || needs.changes.outputs.backend == 'true'
+    if: needs.changes.outputs.browser == 'true' && needs.changes.outputs.tested != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        check: [shifts, conversation, transfer]
+        size: [desktop, phone]
+        include:
+          - { check: shifts, size: no-anchoring }
     env:
-      # The engine's own folder only: the suites in its subfolders are not part of this job.
-      PATHS: >-
-        packages/engine/test/*.test.ts packages/adapters packages/analytics packages/config packages/db packages/modules
-        packages/providers packages/client packages/i18n packages/tokens packages/setup packages/live apps/server
+      SIZE: ${{ matrix.size }}
+      REACT_COMPILER_CACHE: /tmp/react-compiler
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - *setup-bun
-      - *cache-bun
       - *install
-      # Test files run on every core, each in a process and with modules of its own (--parallel), and Bun splits
-      # them in five by count. Splitting by each file's measured time was tried (2026-11-10): the shards then
-      # opened with their heaviest files all at once and ran 40 to 60% longer.
+      # The newest one main kept (compiled-web).
+      - &compiled-web
+        name: What the React Compiler made of the files main has
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/react-compiler
+          key: react-compiler-${{ hashFiles('bun.lock', 'patches/**', 'apps/web/vite.config.ts') }}-
+          restore-keys: react-compiler-${{ hashFiles('bun.lock', 'patches/**', 'apps/web/vite.config.ts') }}-
+      - name: Build the web app
+        run: bun run --filter '@agenteschat/web' build
+      # Opens a channel, its thread, a DM and older messages, and fails when anything on screen moves by itself: a
+      # placeholder of the wrong size, a card growing when its data comes, a thread jumping to its end
+      # (scripts/geometry/shifts.ts).
+      - name: Layout shifts (conversations opening, cards loading)
+        if: matrix.check == 'shifts'
+        timeout-minutes: 12
+        run: |
+          if [ "$SIZE" = no-anchoring ]; then flags=(--no-anchoring); else flags=(--size "$SIZE"); fi
+          bun run check:shifts "${flags[@]}" --report shifts-report.md --shots shifts-shots
+      # The actual chat API, WebSocket and workers: background work in a DM, a channel, threads and interactive replies,
+      # and its move into a thread and back (`--transfer`). The four-minute wall-clock check is opt-in locally. CI also
+      # covers its shorter clock cases in the engine tests.
+      - name: Background conversations
+        if: matrix.check != 'shifts'
+        # A stall is called after 45 to 65 s; a whole run takes five minutes at most.
+        timeout-minutes: 12
+        env:
+          CHECK: ${{ matrix.check }}
+        run: |
+          flags=(--size "$SIZE")
+          if [ "$CHECK" = transfer ]; then flags+=(--transfer); fi
+          for try in 1 2; do
+            if bun run check:work-conversation "${flags[@]}" --shots "work-conversation-shots/try-$try" 2>&1 | tee "try-$try.log"; then exit 0; fi
+            # A wrong result is red at once; only a step that hung gets the second try.
+            stall=$(grep -m1 'still at it after' "try-$try.log") || exit 1
+            echo "::warning title=Browser check stalled (try $try)::$stall"
+          done
+          exit 1
+      - name: Upload the report and the screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        continue-on-error: true
+        with:
+          name: ci-logs-browser-${{ matrix.check }}-${{ matrix.size }}
+          path: |
+            shifts-report.md
+            shifts-shots
+            work-conversation-shots
+            try-*.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # The React Compiler takes most of a web build (133 of 135 s, 2026-12-22). What it made of each file is kept from main,
+  # the only branch whose caches every run can read, for the browser checks. At most two a day (18 MB each): a day's merges
+  # change a sixth of the files, and a run compiles what the newest one lacks. GitHub drops one nobody read for a week.
+  compiled-web:
+    name: Keep the compiled web files
+    needs: changes
+    if: >-
+      github.ref == 'refs/heads/main' && (needs.changes.outputs.shared == 'true' || needs.changes.outputs.web == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      REACT_COMPILER_CACHE: /tmp/react-compiler
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: half-day
+        run: echo "now=$(LC_ALL=C date -u +%F-%p)" >> "$GITHUB_OUTPUT"
+      - id: kept
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/react-compiler
+          key: react-compiler-${{ hashFiles('bun.lock', 'patches/**', 'apps/web/vite.config.ts') }}-${{ steps.half-day.outputs.now }}
+          restore-keys: react-compiler-${{ hashFiles('bun.lock', 'patches/**', 'apps/web/vite.config.ts') }}-
+      - *setup-bun
+      - *install
+      - if: steps.kept.outputs.cache-hit != 'true'
+        run: bun run --filter '@agenteschat/web' build
+      - if: steps.kept.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/react-compiler
+          key: ${{ steps.kept.outputs.cache-primary-key }}
+
+  # The backend suite (PGlite, servers) on sixteen runners at once, each spreading its files over its cores. On twenty
+  # the Test step took 2 to 4.5 minutes (62 over all of them, 2026-12-22) while the browser checks beside it took 7.5:
+  # more shards would not end a run sooner, and ten merge queue runs at once must fit the organization's 500 jobs.
+  test-backend:
+    name: Test (backend ${{ matrix.shard }}/16)
+    needs: changes
+    if: >-
+      needs.changes.outputs.tested != 'true' &&
+      (needs.changes.outputs.shared == 'true' || needs.changes.outputs.backend == 'true' ||
+      needs.changes.outputs.engine == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+    env:
+      # The engine's own folder only: the suites in its subfolders are not part of this job. The phone's test reads the
+      # engine's role icons, and a change to the engine alone does not run the apps' tests.
+      PATHS: >-
+        packages/engine/test/*.test.ts packages/adapters packages/analytics packages/config packages/db packages/modules
+        packages/providers packages/client packages/i18n packages/tokens packages/setup packages/live apps/server
+        apps/mobile/test/features/roles.test.ts
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *setup-bun
+      - *install
+      # The template every test database is a copy of, built once: the first files on each core built it four times over.
+      - name: Database template
+        run: bun packages/db/test/warm-template.ts
+      # Test files run on every core, each in a process and with modules of its own (--parallel), and Bun splits them by
+      # the time each took (scripts/test-timings/backend.json): by count, one shard got several of the longest and took half
+      # as long again as the rest. A file with no time there counts as the median. Every shard keeps the times it measured
+      # (test-timings-*), and scripts/test-timings/update.sh brings the split up to date from several runs.
       - name: Test
-        timeout-minutes: 25
-        run: bun test --parallel --shard=${{ matrix.shard }}/5 $PATHS 2>&1 | tee test.log
+        # Twice the slowest shard expected: a slow runner takes up to 1.5 times as long as another.
+        timeout-minutes: 12
+        # A test that fails gets one more try, so that one flaky test doesn't send a whole merge queue group back. It is
+        # the last net, not the fix: "Keep errors" names each test that needed it.
+        run: |
+          bun test --parallel --retry=1 --shard=${{ matrix.shard }}/16 --timings="$RUNNER_TEMP/timings.json" \
+            --timings=scripts/test-timings/backend.json --update-timings $PATHS 2>&1 | tee test.log
       - &keep-test-errors
         name: Keep errors
         if: always()
+        # Bun writes "(pass) name (attempt 2)" for a test that passed on its second try.
         run: |
+          retried=$(grep -aE '^\(pass\) .* \(attempt [0-9]+\)' test.log 2>/dev/null | head -40 || true)
+          if [ -n "$retried" ]; then
+            while IFS= read -r test; do echo "::warning title=Flaky test (passed on its second try)::${test#(pass) }"; done <<<"$retried"
+            { echo '### Flaky tests, passed on their second try'; echo '```'; echo "$retried"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
           { echo '### Failed tests'; echo '```'; grep -E '\(fail\)|error:|Unhandled error' test.log 2>/dev/null | head -80 || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        continue-on-error: true
         with:
           name: ci-logs-backend-${{ matrix.shard }}
           path: test.log
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Upload the times
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        continue-on-error: true
+        with:
+          name: test-timings-backend-${{ matrix.shard }}
+          path: ${{ runner.temp }}/timings.json
           if-no-files-found: ignore
           retention-days: 7
 
@@ -399,43 +697,45 @@ jobs:
   # came up. The phone and desktop tests (no DOM) get a job of their own too (test-apps): a React update left
   # over from a DOM file can land after the DOM is detached and fail whichever file runs next.
   #
-  # On one runner the suite took 13 minutes and the geometry check over its screens 27 after it (2026-11-28), the
-  # longest wait of every pull request. Both are split in four now, on runners at once: each test shard saves the
-  # screens its files reach, and each geometry shard reads all of them, picks the same ones and lays out its slice.
+  # On one runner the suite took 13 minutes and the geometry check over its screens 27 after it (2026-11-28), so both
+  # are split over runners at once: each test shard saves the screens its files reach, and each geometry shard reads all
+  # of them, picks the same ones and lays out its slice. The geometry waits for the slowest test shard, so the eight here
+  # (two to three minutes each) are what lets a pull request's last job start early.
   test-web:
-    name: Test (web ${{ matrix.shard }}/4)
+    name: Test (web ${{ matrix.shard }}/8)
     needs: changes
     if: needs.changes.outputs.shared == 'true' || needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - *setup-bun
-      - *cache-bun
       - *install
       - name: Test (web and design system)
         # The limit is there to end a hang, not to fail a slow runner.
-        timeout-minutes: 25
+        timeout-minutes: 12
         # The preload saves every screen the tests reach, for the geometry job. It costs a few percent.
+        # Empty in the merge queue, where no geometry job reads them: the preload then saves nothing.
         env:
-          GEOMETRY_OUT: ${{ runner.temp }}/geometry
+          GEOMETRY_OUT: ${{ github.event_name != 'merge_group' && format('{0}/geometry', runner.temp) || '' }}
         # Three workers for every four cores: with every core busy, tests that wait on a timer or on work off the
         # JS thread (a 30 ms limit, WebCrypto, a socket's retry) failed now and then, a different one each run. Bun
-        # splits the files in four by count, as the backend's five.
+        # splits the files by the time each took, as the backend's: the geometry job waits for the last shard.
         run: |
           cores=$(nproc)
           workers=$(( cores * 3 / 4 )); [ "$workers" -ge 1 ] || workers=1
-          bun test --parallel="$workers" --shard=${{ matrix.shard }}/4 --preload ./scripts/geometry/capture.ts apps/web packages/ui 2>&1 | tee test.log
-      # A screen is named by its shape's hash, so the four shards' folders add up to the one a whole run saves.
+          bun test --parallel="$workers" --retry=1 --shard=${{ matrix.shard }}/8 --timings="$RUNNER_TEMP/timings.json" \
+            --timings=scripts/test-timings/web.json --update-timings --preload ./scripts/geometry/capture.ts apps/web packages/ui 2>&1 | tee test.log
+      # A screen is named by its shape's hash, so the shards' folders add up to the one a whole run saves.
       - name: Pack the screens
-        if: success() || failure()
+        if: (success() || failure()) && github.event_name != 'merge_group'
         run: tar -czf screens.tgz -C "$RUNNER_TEMP/geometry" .
       - name: Upload the screens
-        if: success() || failure()
+        if: (success() || failure()) && github.event_name != 'merge_group'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: geometry-screens-${{ matrix.shard }}
@@ -446,33 +746,46 @@ jobs:
       - name: Upload logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        continue-on-error: true
         with:
           name: ci-logs-web-${{ matrix.shard }}
           path: test.log
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Upload the times
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        continue-on-error: true
+        with:
+          name: test-timings-web-${{ matrix.shard }}
+          path: ${{ runner.temp }}/timings.json
           if-no-files-found: ignore
           retention-days: 7
 
   # Lays the screens the tests reached out in the runner's Chrome at 1280, 320 and 390 px and fails on an offender that
   # isn't in scripts/geometry/baseline.json: an action on its row's edge, uneven padding in a chip, a row wrapping word
   # by word. A screen with messages also at the smallest and largest Tamanho do texto. Each screen is laid out twice,
-  # in the app's CSS order and the reverse one (cascadeorder). In four slices of the same pick (`--shard`), so the
-  # baseline means what it meant on one runner; a test shard that failed still sends the screens it reached.
+  # in the app's CSS order and the reverse one (cascadeorder). In slices of the same pick (`--shard`), so the
+  # baseline means what it meant on one runner; a test shard that failed still sends the screens it reached. Some 20
+  # seconds of a slice are the same whatever their number (its browsers, reading 16,000 screens, picking 1,900); the
+  # rest, 10 minutes over all of them (2026-12-22), is shared. Eight end about when the slowest backend shard does.
+  #
+  # Not in the merge queue, where nearly every failure was an offender main or another branch already had: it runs on
+  # the pull request and again on main, also after a commit the queue passed.
   geometry:
-    name: Geometry ${{ matrix.shard }}/4
+    name: Geometry ${{ matrix.shard }}/8
     needs: [changes, test-web]
     if: >-
-      !cancelled() && needs.test-web.result != 'skipped' &&
+      !cancelled() && github.event_name != 'merge_group' && needs.test-web.result != 'skipped' &&
       (needs.changes.outputs.shared == 'true' || needs.changes.outputs.web == 'true')
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - *setup-bun
-      - *cache-bun
       # The app's CSS is bundled from its sources and their packages (fonts, the kit).
       - *install
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -484,11 +797,13 @@ jobs:
           mkdir -p "$RUNNER_TEMP/geometry"
           for pack in "$RUNNER_TEMP"/packs/*/screens.tgz; do tar -xzf "$pack" -C "$RUNNER_TEMP/geometry"; done
       - name: Geometry (the layout rules on every screen the tests reach)
-        timeout-minutes: 20
-        run: GEOMETRY_BROWSERS=$(nproc) bun run check:geometry "$RUNNER_TEMP/geometry" --shard ${{ matrix.shard }}/4 --report geometry-report.md --text-size xs,xl
+        # Slices of 1 to 2 minutes (2026-12-22), and a slow runner takes up to 1.6 times as long as another.
+        timeout-minutes: 12
+        run: GEOMETRY_BROWSERS=$(nproc) bun run check:geometry "$RUNNER_TEMP/geometry" --shard ${{ matrix.shard }}/8 --report geometry-report.md --text-size xs,xl
       - name: Upload the report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        continue-on-error: true
         with:
           name: ci-logs-geometry-${{ matrix.shard }}
           path: geometry-report.md
@@ -501,8 +816,9 @@ jobs:
     name: Test (new event dialog, phone, desktop)
     needs: changes
     if: >-
-      needs.changes.outputs.shared == 'true' || needs.changes.outputs.web == 'true' ||
-      needs.changes.outputs.mobile == 'true' || needs.changes.outputs.desktop == 'true'
+      needs.changes.outputs.tested != 'true' &&
+      (needs.changes.outputs.shared == 'true' || needs.changes.outputs.web == 'true' ||
+      needs.changes.outputs.mobile == 'true' || needs.changes.outputs.desktop == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -513,31 +829,43 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - *setup-bun
-      - *cache-bun
       - *install
       - name: Test (new event dialog, alone)
         if: env.SHARED == 'true' || env.WEB == 'true'
         timeout-minutes: 3
         env:
           RUN_NEW_EVENT: "1"
-        run: bun test --timeout 20000 apps/web/test/new-event.test.tsx 2>&1 | tee -a test.log
+        run: bun test --timeout 20000 --retry=1 apps/web/test/new-event.test.tsx 2>&1 | tee -a test.log
+      # The desktop's windows are drawn with the kit's components, which the web group covers.
       - name: Test (phone and desktop apps)
-        if: (success() || failure()) && (env.SHARED == 'true' || env.MOBILE == 'true' || env.DESKTOP == 'true')
+        if: >-
+          (success() || failure()) &&
+          (env.SHARED == 'true' || env.WEB == 'true' || env.MOBILE == 'true' || env.DESKTOP == 'true')
         timeout-minutes: 5
         run: |
           # Only the apps whose code changed (shared packages change both). The guard on what their tests may pin lives
-          # with the web's tests, which a change to one app alone does not run: it runs here too.
-          paths=(apps/web/test/text-pin-ratchet.test.ts)
+          # with the web's tests, which a change to one app alone does not run: it runs here too. So do the phone tests
+          # that hold it to the kit's icons, the kit's tokens.css and the engine's role icons, which change without it.
+          paths=(
+            apps/web/test/text-pin-ratchet.test.ts
+            apps/mobile/test/status-icons.test.ts
+            apps/mobile/test/features/card-corners.test.ts
+            apps/mobile/test/features/roles.test.ts
+          )
           if [ "$SHARED" = true ] || [ "$MOBILE" = true ]; then paths+=(apps/mobile/test); fi
-          if [ "$SHARED" = true ] || [ "$DESKTOP" = true ]; then paths+=(apps/desktop/test); fi
+          if [ "$SHARED" = true ] || [ "$WEB" = true ] || [ "$DESKTOP" = true ]; then paths+=(apps/desktop/test); fi
           # Shared runners render the apps' windows far slower than a laptop: the web new-event step's limit, not bun's 5 s.
-          bun test --timeout 20000 "${paths[@]}" 2>&1 | tee -a test.log
+          # Each file in a process of its own (--parallel): the phone's rendered tests stand in for react-native, which must
+          # not reach another file. Workers as the web's.
+          cores=$(nproc)
+          workers=$(( cores * 3 / 4 )); [ "$workers" -ge 1 ] || workers=1
+          bun test --parallel="$workers" --timeout 20000 --retry=1 "${paths[@]}" 2>&1 | tee -a test.log
       - if: (success() || failure()) && (env.SHARED == 'true' || env.MOBILE == 'true')
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
       # The phone's made-up workspace (apps/mobile/pictures and the web tests' fakes) is for its picture builds only
-      # (phone.yml): the flag that switches it in is refused in a store build and in any EAS build, and the store
+      # (phone-timing.yml): the flag that switches it in is refused in a store build and in any EAS build, and the store
       # bundle holds none of its files, even one an app file imported by mistake.
       - name: No made-up data in a phone store build
         if: (success() || failure()) && (env.SHARED == 'true' || env.MOBILE == 'true')
@@ -567,6 +895,7 @@ jobs:
       - name: Upload logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        continue-on-error: true
         with:
           name: ci-logs-apps
           path: test.log
@@ -580,22 +909,23 @@ jobs:
   test-desktop-rust:
     name: Test (desktop, Rust)
     needs: changes
-    if: needs.changes.outputs.desktop == 'true'
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: System libraries
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
+        uses: ./.github/actions/apt-packages
+        with:
+          packages: libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
       - *setup-bun
-      - *cache-bun
       - *install
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
       - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: apps/desktop/src-tauri -> target
+          # No other run can read what a pull request or a queue entry saves, and it pushes main's caches out.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Stand-ins for what the app bundles
         working-directory: apps/desktop
         run: |
@@ -610,38 +940,62 @@ jobs:
         working-directory: apps/desktop/src-tauri
         run: cargo test
 
-  # Whole-history secret scan with the pinned gitleaks image (the GitHub action needs a license key
-  # for organization repos; the CLI does not), and the boundaries check: no cloud/ or ee/ imports, no
-  # internal notes in public files. Every change runs this job, docs included; the check needs no install.
+  # Secret scan with the pinned gitleaks image (the GitHub action needs a license key for organization repos; the CLI
+  # does not), and the boundaries check: no cloud/ or ee/ imports, no internal notes in public files. Every change runs
+  # this job, docs included; the check needs no install.
   # --verbose with --redact names each finding's file, line, commit and rule, never its value.
   secrets:
     name: Secret scan and boundaries
+    needs: changes
+    if: needs.changes.outputs.tested != 'true'
     runs-on: ubuntu-latest
-    # main's whole-history scan passed 4.5 minutes on 2026-11-13 and grows with every migration snapshot.
-    timeout-minutes: 15
+    # A tag's whole history takes ten minutes (2026-12-21) and grows with every migration snapshot.
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Bun first: the boundaries check below still runs when the scan fails.
+      - *setup-bun
+      # A branch or a pull request scans the commits it adds to main, a push to main the commits it adds, a release tag
+      # the whole history. Commits and folders come first, then only the files' contents those commits touch: every
+      # branch's whole history took a minute and a half to fetch (2026-12-21). gitleaks says "no leaks" when git cannot
+      # read a file, so the same log is read here first, with nothing left to fetch: one missing file fails the job.
+      - name: Secret scan
+        env:
+          MAIN: ${{ github.event.repository.default_branch }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            git fetch --quiet --no-tags --unshallow origin "$GITHUB_SHA"
+            range=HEAD
+          else
+            git fetch --quiet --no-tags --unshallow --filter=blob:none origin "$GITHUB_SHA" "+refs/heads/$MAIN:refs/remotes/origin/$MAIN"
+            range="origin/$MAIN..HEAD"
+            if [ "$GITHUB_EVENT_NAME" = push ]; then range="$BEFORE..HEAD"; fi
+            git log --raw --no-abbrev --no-renames --format= "$range" | awk '{ print $3; print $4 }' | grep -v '^0*$' | sort -u > "$RUNNER_TEMP/blobs" || true
+            if [ -s "$RUNNER_TEMP/blobs" ]; then
+              git -c fetch.negotiationAlgorithm=noop fetch --quiet --no-tags --no-write-fetch-head --filter=blob:none --stdin origin < "$RUNNER_TEMP/blobs"
+            fi
+            GIT_NO_LAZY_FETCH=1 git log -p -U0 "$range" > /dev/null
+          fi
+          docker run --rm -v "$PWD:/repo" "$GITLEAKS" git --config /repo/.gitleaks.toml --no-banner --redact --verbose --exit-code 1 --log-opts="$range" /repo
+      - name: Boundaries (no cloud/ or ee/ imports, no internal notes in public files)
+        if: success() || failure()
+        run: bun run check:boundaries
+
+  # Main's whole history on every push, also after a commit the merge queue passed: a new rule, or an exception taken
+  # out of .gitleaks.toml, applies to old commits too. The images don't wait for its eleven minutes: the commits a push
+  # adds are scanned above or in the queue. HEAD is named because gitleaks' default is every ref, and the full checkout
+  # fetches every branch: an unmerged branch's made-up test token would turn main red.
+  secrets-history:
+    name: Secret scan (whole history)
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      # Bun first: the boundaries check below still runs when the scan fails.
-      - *setup-bun
-      # main and a release tag scan the whole history (about five minutes); a branch or a pull request scans the
-      # commits it adds to main, which main's own runs have already scanned up to there. HEAD is named because
-      # gitleaks' default is every ref, and the full checkout fetches every branch: an unmerged branch's
-      # made-up test token would turn main red, while that branch's own run is where it belongs.
-      - name: Secret scan
-        env:
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-        run: |
-          range=(--log-opts=HEAD)
-          if [ "$GITHUB_REF_TYPE" = branch ] && [ "$GITHUB_REF_NAME" != "$DEFAULT_BRANCH" ] &&
-            git rev-parse --verify --quiet "origin/$DEFAULT_BRANCH" > /dev/null; then
-            range=(--log-opts="origin/$DEFAULT_BRANCH..HEAD")
-          fi
-          docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f git --config /repo/.gitleaks.toml --no-banner --redact --verbose --exit-code 1 "${range[@]}" /repo
-      - name: Boundaries (no cloud/ or ee/ imports, no internal notes in public files)
-        if: success() || failure()
-        run: bun run check:boundaries
+      - run: docker run --rm -v "$PWD:/repo" "$GITLEAKS" git --config /repo/.gitleaks.toml --no-banner --redact --verbose --exit-code 1 --log-opts=HEAD /repo
 
   # System mode's isolation on real kernels, as root (apps/server/test/runner/isolation.root.test.ts): real
   # agent users, slices, the loopback table and the bind policy, then what each agent reaches, with real Gradle,
@@ -653,7 +1007,7 @@ jobs:
   isolation-root:
     name: Isolation as root (${{ matrix.leg }})
     needs: changes
-    if: needs.changes.outputs.backend == 'true'
+    if: needs.changes.outputs.isolation == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 50
     strategy:
@@ -663,7 +1017,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - *setup-bun
-      - *cache-bun
       - *install
       # What the agents' users run in the bind check, built as the image builds it.
       - name: The runner bundle
@@ -671,7 +1024,8 @@ jobs:
       # The guest's image, Gradle, and the Kotlin plugin's read-only dependency cache, which isolation-vm.sh fetches
       # here with this JDK once per key: the guest's builds run offline.
       - name: The guest's image
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: image
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/isolation-image
           key: isolation-image-${{ matrix.leg }}-${{ hashFiles('scripts/isolation-vm.sh') }}
@@ -679,53 +1033,74 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      - name: QEMU
+        uses: ./.github/actions/apt-packages
+        with:
+          packages: --no-install-recommends qemu-system-x86 qemu-utils genisoimage
       - name: Test as root (in QEMU)
         timeout-minutes: 45
         run: |
-          sudo apt-get -qq update
-          sudo apt-get -qq install -y --no-install-recommends qemu-system-x86 qemu-utils genisoimage > /dev/null
           bun build apps/server/test/runner/isolation.root.test.ts --target=bun --outfile "$RUNNER_TEMP/isolation.root.test.js"
           scripts/isolation-vm.sh "$RUNNER_TEMP/isolation.root.test.js" "$RUNNER_TEMP/agentes-runner.mjs" ~/isolation-image "${{ matrix.leg }}"
+      - name: Keep the guest's image for the next runs
+        if: github.ref == 'refs/heads/main' && steps.image.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/isolation-image
+          key: ${{ steps.image.outputs.cache-primary-key }}
 
   # The image as self-hosters run it: the docker-compose.yml at the repository root with this
   # commit's image, a .env with only the three values it asks for, migrations on boot, the health
   # probe, the first sign-up (the installation's owner), an organization, a second sign-up refused
   # (sign-up is closed by default), the web app, the runner download and install.sh at /install,
   # then an upgrade's steps on the same volumes, the usage report the image prints (`agentes telemetry`),
-  # and the backup profile: a dump and its restore.
+  # and the backup profile: a dump and its restore, then continuous backups and restores to a point.
   # amd64 only, nothing pushed.
-  # Only pushes write the layer cache, which the image build below then reuses: entries scoped to a
-  # branch would crowd main's out of the repository's cache quota.
+  # It reads the layer cache the image build below writes on main, and writes none: that took as long as building the
+  # layers again (4 to 5 minutes, 2026-12-22), and the image build waited for it. The web app inside compiles only what
+  # changed since main last kept its compiled files, as in the browser checks: the same files come out, a minute and a
+  # half sooner. The images that ship compile every file.
   compose:
     name: Image boots with docker compose
     needs: changes
-    if: needs.changes.outputs.image == 'true'
+    if: needs.changes.outputs.image == 'true' && needs.changes.outputs.tested != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       AGENTES_IMAGE: agentes:ci
       AGENTES_BACKUP_IMAGE: agentes-backup:ci
       URL: http://localhost:3000
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The runner's own Docker builds, straight into its image store: a builder in a container took 10 s to start and
+      # 40 s to send the image over (2026-12-22).
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver: docker
+      - *compiled-web
+      # The build's context, there also when nothing was kept.
+      - run: mkdir -p /tmp/react-compiler
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          load: true
+          # Uncompressed: compressing the layers took 53 s (2026-12-21), for an image that goes nowhere.
+          outputs: type=image,compression=uncompressed
           tags: ${{ env.AGENTES_IMAGE }}
+          build-contexts: compiled=/tmp/react-compiler
+          build-args: REACT_COMPILER_CACHE=/compiled
           cache-from: type=gha,scope=app-amd64
-          cache-to: ${{ github.event_name == 'push' && 'type=gha,scope=app-amd64,mode=max' || '' }}
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: deploy/backup
           load: true
           tags: ${{ env.AGENTES_BACKUP_IMAGE }}
           cache-from: type=gha,scope=backup-amd64
-          cache-to: ${{ github.event_name == 'push' && 'type=gha,scope=backup-amd64,mode=max' || '' }}
       - name: Boot and use it
         run: |
           docker image ls "$AGENTES_IMAGE"
+          # Compose reads this file beside the repository's own: Postgres is asked whether it is up every second, not
+          # every five, at each of the eight starts below.
+          printf 'services:\n  postgres:\n    healthcheck:\n      interval: 1s\n      retries: 60\n' > docker-compose.override.yml
           printf 'AGENTES_SECRET=%s\nPOSTGRES_PASSWORD=%s\nPUBLIC_URL=%s\n' \
             "$(openssl rand -base64 48)" "$(openssl rand -hex 16)" "$URL" > .env
           PASSWORD=$(openssl rand -hex 12)
@@ -775,9 +1150,79 @@ jobs:
           docker compose exec -T postgres createdb -U agentes restored
           docker compose exec -T postgres pg_restore -U agentes -d restored --exit-on-error < ci.dump
           docker compose exec -T postgres psql -U agentes -d restored -tAc 'select email from users' | grep -x owner@ci.invalid
+      # Continuous backups as SELF_HOSTING.md turns them on, encrypted to a key made here: pitr refused while
+      # archiving is off; then archiving on (a restart of Postgres), the service's first base backup read from
+      # its read-only mount of the data directory, a row, a restore point, another row, Postgres killed mid-way,
+      # and three restores into the data directory the restore empties: the newest WAL (both rows: no gap across
+      # the kill), a moment between the rows and the restore point (the first row alone each time). The private
+      # key comes in on stdin.
+      - name: Continuous backup and restore to a point
+        run: |
+          sql() { docker compose exec -T postgres psql -U agentes -d agentes -tAc "$1"; }
+          status() { docker compose exec -T backup backup.sh status; }
+          # WAL files waiting in the spool: Postgres's archiving puts them there, the service deletes each once pushed.
+          spooled() { docker compose exec -T backup sh -c 'find /wal-spool -name "[0-9A-F]*" | wc -l'; }
+          rows() { sql 'select string_agg(n::text, $$,$$ order by n) from pitr_check'; }
+          export GNUPGHOME=$RUNNER_TEMP/gnupg
+          mkdir -m 700 "$GNUPGHOME"
+          gpg --batch --passphrase '' --quick-gen-key 'agentes.chat backups' rsa3072 cert,encr never
+          gpg --armor --export > backup-public.asc
+          (umask 077 && gpg --armor --export-secret-keys > backup-private.asc)
+          echo "BACKUP_PGP_PUBLIC_KEY='$(awk 1 ORS='\\n' backup-public.asc)'" >> .env
+          if docker compose run --rm -T -e BACKUP_MODE=pitr backup base 2> refused.txt; then exit 1; fi
+          grep -q 'set POSTGRES_ARCHIVE_MODE=on in .env' refused.txt
+          printf 'BACKUP_MODE=pitr\nPOSTGRES_ARCHIVE_MODE=on\nBACKUP_BASE_HOUR=03\n' >> .env
+          docker compose up -d --wait postgres
+          test "$(sql 'show archive_mode')" = on
+          docker compose up -d backup
+          for _ in $(seq 300); do status 2>/dev/null | jq -e .last_base_backup >/dev/null && break; sleep 1; done
+          status
+          status | jq -e .last_base_backup
+          sql 'create table pitr_check (n int)'
+          sql 'insert into pitr_check values (1)'
+          sql "select pg_create_restore_point('ci-point')"
+          # A moment between the two rows, to the second as --time takes it.
+          sleep 1.1
+          moment=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          sleep 1.1
+          sql 'insert into pitr_check values (2)'
+          docker compose kill -s SIGKILL postgres
+          # `kill` returns before the container is down, and `up` would take it for a running one.
+          docker wait "$(docker compose ps -aq postgres)"
+          docker compose up -d --wait postgres
+          segment=$(sql 'select pg_walfile_name(pg_switch_wal())')
+          archived() { test "$(sql "select coalesce(last_archived_wal >= '$segment', false) from pg_stat_archiver")" = t; }
+          for _ in $(seq 300); do archived && test "$(spooled)" = 0 && break; sleep 1; done
+          archived
+          test "$(spooled)" = 0
+          status | jq -e '.last_wal_pushed != null and .last_base_backup != null'
+          # Encrypted in the bucket: each WAL object starts with an OpenPGP public-key-encrypted session key.
+          docker exec s3 sh -c 'head -c 1 "$(find /tmp/s3/backups/pitr/wal_005 -type f | head -1)"' | od -An -tx1 | grep -q c1
+          docker compose stop agentes backup postgres
+          BACKUP_PGDATA_MODE=rw docker compose run --rm --no-deps -T backup restore --latest < backup-private.asc
+          docker compose up -d --wait postgres
+          test "$(rows)" = 1,2
+          # The new timeline's history goes up before the next restore, which then branches past it.
+          docker compose up -d backup
+          for _ in $(seq 300); do test "$(spooled)" = 0 && break; sleep 1; done
+          test "$(spooled)" = 0
+          # To the moment, from the first base backup along the newest timeline, which still holds the second row.
+          docker compose stop backup postgres
+          BACKUP_PGDATA_MODE=rw docker compose run --rm --no-deps -T backup restore --time "$moment" < backup-private.asc
+          docker compose up -d --wait postgres
+          test "$(rows)" = 1
+          docker compose up -d backup
+          for _ in $(seq 300); do test "$(spooled)" = 0 && break; sleep 1; done
+          test "$(spooled)" = 0
+          docker compose stop backup postgres
+          BACKUP_PGDATA_MODE=rw docker compose run --rm --no-deps -T backup restore --name ci-point < backup-private.asc
+          docker compose up -d --wait postgres
+          test "$(rows)" = 1
+          docker compose up -d --wait agentes
+          curl -fs "$URL/api/health" | jq -e '.status == "ok"'
       - name: Logs
         if: failure()
-        run: docker compose logs --no-color
+        run: docker compose --profile backup logs --no-color
 
   # Images publish only from a green run on a push to main or a version tag, never from a pull
   # request, so a tag a deployment tracks can never point at a build the tests rejected. main → :edge
@@ -797,7 +1242,7 @@ jobs:
   # image.
   build:
     name: Image (${{ matrix.slug }})
-    needs: [changes, check, test-backend, secrets, compose]
+    needs: [changes, static, typecheck, bundle, catalog, browser, test-backend, secrets, compose]
     if: >-
       github.event_name == 'push' && needs.changes.outputs.image == 'true' &&
       (github.ref_type == 'tag' || !github.event.repository.private) &&
@@ -820,6 +1265,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          cleanup: false
       - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
         with:
           registry: ghcr.io
@@ -831,6 +1278,16 @@ jobs:
         id: meta
         with:
           images: ${{ env.APP_IMAGE }}
+      # Kept for the next builds: the layers before the repository's files. The one after them holds the whole app
+      # (740 MB for each processor), changes with every commit, and pushed the other jobs' caches out of the 10 GB GitHub
+      # keeps for a repository.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: base
+          platforms: ${{ matrix.platform }}
+          cache-from: type=gha,scope=app-${{ matrix.slug }}
+          cache-to: type=gha,scope=app-${{ matrix.slug }},mode=max
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         id: app
         with:
@@ -840,8 +1297,6 @@ jobs:
           provenance: mode=max
           sbom: true
           outputs: type=image,name=${{ env.APP_IMAGE }},push-by-digest=true,name-canonical=true,push=true
-          cache-from: type=gha,scope=app-${{ matrix.slug }}
-          cache-to: type=gha,scope=app-${{ matrix.slug }},mode=max
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         id: backup
         with:
@@ -943,7 +1398,7 @@ jobs:
   # `…/releases/download/v1.2.3/install.sh` is an installer the tests passed.
   release-install:
     name: Release install.sh
-    needs: [changes, check, test-backend, test-web, geometry, test-apps, secrets, compose]
+    needs: [changes, static, typecheck, bundle, catalog, browser, test-backend, test-web, geometry, test-apps, secrets, compose]
     if: >-
       github.ref_type == 'tag' && !cancelled() &&
       !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
@@ -968,7 +1423,22 @@ jobs:
   # release-install, which makes the release.
   release-native:
     name: Release the native packages
-    needs: [changes, check, test-backend, test-web, geometry, test-apps, secrets, compose, release-install]
+    needs:
+      [
+        changes,
+        static,
+        typecheck,
+        bundle,
+        catalog,
+        browser,
+        test-backend,
+        test-web,
+        geometry,
+        test-apps,
+        secrets,
+        compose,
+        release-install,
+      ]
     if: >-
       github.ref_type == 'tag' && !cancelled() &&
       !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
@@ -979,7 +1449,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - *setup-bun
-      - *cache-bun
       - *install
       - name: Build the packages
         env:
@@ -1001,21 +1470,28 @@ jobs:
           cd "$RUNNER_TEMP/native"
           gh release upload "$TAG" agentes-native-*.tar.gz native.json native.json.sig --clobber --repo "$GITHUB_REPOSITORY"
 
-  # The one check to require once branch protection is on: red when any job failed or was
-  # cancelled; a skipped job is fine (nothing it covers changed).
+  # The one check main's rules require: red when any job failed or was cancelled. On a pull request a skipped job
+  # is fine (nothing it covers changed); a merge queue entry runs everything, so there every job but main's and
+  # the tags' must pass. Two may be skipped there: the geometry, and the isolation test when `changes`
+  # found nothing of its own.
   done:
     name: CI result
     if: always()
     needs:
       [
         changes,
-        check,
+        static,
+        typecheck,
+        bundle,
+        catalog,
+        browser,
         test-backend,
         test-web,
         geometry,
         test-apps,
         test-desktop-rust,
         secrets,
+        secrets-history,
         isolation-root,
         compose,
         build,
@@ -1028,3 +1504,12 @@ jobs:
     steps:
       - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
         run: exit 1
+      - if: github.event_name == 'merge_group'
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          missed=$(jq -r '.changes.outputs.isolation as $isolation | del(."secrets-history", .build, .publish, ."release-install", ."release-native") | to_entries[] |
+            select(.value.result != "success") |
+            select([.key, .value.result] != ["geometry", "skipped"]) |
+            select([.key, .value.result, $isolation] != ["isolation-root", "skipped", "false"]) | "\(.key): \(.value.result)"' <<<"$NEEDS")
+          if [ -n "$missed" ]; then echo "::error::A merge queue run must run every job:"; echo "$missed"; exit 1; fi

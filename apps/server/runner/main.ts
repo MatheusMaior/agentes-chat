@@ -12,7 +12,7 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
   type AgentScope,
-  browserNeeded,
+  CHROME_NEEDED,
   MACHINE_PROTOCOL_VERSION,
   type RunnerTools,
 } from "@agenteschat/adapters/machine-protocol";
@@ -931,9 +931,8 @@ async function update(): Promise<number> {
   }
   writeFileSync(`${script}.new`, text, { mode: 0o755 });
   renameSync(`${script}.new`, script);
-  // Runners from ADR 0133 on drive the computer's own Google Chrome (Chromium on Linux on ARM, ADR 0153), which this
-  // user can't install.
-  const chrome = findChrome() ? undefined : browserNeeded();
+  // The runner installs Google Chrome itself where it can; on Linux without root, the person does.
+  const chrome = process.platform !== "linux" || findChrome() ? undefined : CHROME_NEEDED;
   if (!serviceStatus()) {
     return printed(
       term,

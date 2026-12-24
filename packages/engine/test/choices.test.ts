@@ -273,6 +273,49 @@ test("a card may mark the option the agent recommends, at most one per question;
   expect(() => validateContent({ kind: "choices", questions: QUESTIONS, goOn: true })).toThrow(ValidationError);
 });
 
+test("asking with a choice card after a nudge doesn't also turn the reply into a question", async () => {
+  f = await setup({
+    blockTools: true,
+    judge: (kind) => (kind === "follow_through" ? "ask" : undefined),
+    reply: (_req, call) => {
+      if (call === 1) return { chunks: ["Preciso da sua decisão sobre o horário do deploy."] };
+      if (call === 2)
+        return { chunks: [], toolUses: [{ name: "ask_choices", input: { title: "Deploy", questions: QUESTIONS } }] };
+      return { chunks: ["Qual horário você prefere?"] };
+    },
+  });
+  const row = await asked();
+  const main = await listMessages(f.db, f.owner.id, f.org.id, f.general.id);
+  expect(main.at(-1)?.meta.artifacts).toEqual([{ id: row.id, title: "Deploy", version: 1 }]);
+  expect(await f.db.select().from(schema.agentQuestions)).toEqual([]);
+  expect((await f.db.select().from(schema.agentRuns))[0]?.status).toBe("done");
+});
+
+for (const goOn of [false, true]) {
+  test(`a promised next step waits for a pick only when the card asks for one (go_on: ${goOn})`, async () => {
+    const promise = "Vou preparar a capa.";
+    f = await setup({
+      blockTools: true,
+      judge: (kind, _id, state) => (kind === "follow_through" && state.reply === promise ? "continue" : undefined),
+      reply: (_req, call) =>
+        call === 1
+          ? {
+              chunks: [],
+              toolUses: [{ name: "ask_choices", input: { title: "Capa", questions: CONCEPTS, go_on: goOn } }],
+            }
+          : { chunks: [call === 2 ? promise : "Preparei a capa clara."] },
+    });
+    await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+      body: "@dev faz a capa",
+    });
+    await drainOutbox(f.db, f.handlers);
+    const main = await listMessages(f.db, f.owner.id, f.org.id, f.general.id);
+    expect(main.filter((m) => m.meta.artifacts)).toHaveLength(1);
+    expect(main.at(-1)?.body).toBe(goOn ? "Preparei a capa clara." : promise);
+    expect(f.provider.calls).toHaveLength(goOn ? 3 : 2);
+  });
+}
+
 test("go_on: the card keeps the recommendation and the agent is told to build it now, not to wait", async () => {
   const results: string[] = [];
   f = await setup({

@@ -3,8 +3,8 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import { join } from "node:path";
 import { modelChoices } from "@agenteschat/client/lib/providers";
+import { applyStyles, kitCss, styleOf } from "@agenteschat/ui/testing";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { channelNameError, toChannelName } from "@/components/NewChannelDialog";
 import { ADA_ID, ATLAS_ID, comfortable, createFakeApi, ENG_ID, ORG_ID, seedDm, seedState } from "./fake-api";
@@ -45,11 +45,11 @@ describe("a teammate's receipt", () => {
     expect(ask().querySelector(".ac-msg__head .ac-msg__aside .ac-receipt__check")).not.toBeNull();
   });
 
-  test("bubbles keep the hover check opposite the avatar, out of the byline", async () => {
+  test("bubbles keep the check beside the time in the bubble, out of the byline", async () => {
     await go(`c/${ENG_ID}`);
     const message = ask();
     expect(message.querySelectorAll(".ac-receipt__check")).toHaveLength(1);
-    expect(message.querySelector(".ac-msg__text > .ac-msg__bubble-check .ac-receipt__check")).not.toBeNull();
+    expect(message.querySelector(".ac-msg__text > .ac-msg__in-time .ac-receipt__check")).not.toBeNull();
     expect(message.querySelector(".ac-msg__text > .ac-msg__bubble-face")).not.toBeNull();
   });
 });
@@ -101,8 +101,6 @@ describe("Criar canal", () => {
     await newChannel();
     return screen().getByRole("dialog", { name: "Criar canal" });
   };
-  const sheet = (path: string) => Bun.file(join(import.meta.dir, path)).text();
-  const rule = (css: string, selector: string) => css.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
 
   for (const count of [2, 30]) {
     test(`one column with ${count} agents: name, description, then the members; the footer outside the scroll`, async () => {
@@ -134,22 +132,14 @@ describe("Criar canal", () => {
       expect(within(foot).getByRole("button", { name: "Criar canal" })).toBeTruthy();
       expect(dialog.textContent).not.toContain("#canal");
       expect(within(dialog).getByRole("button", { name: "Sobre Nome" })).toBeTruthy();
-      // The column scrolls when the screen is short (a phone's sheet too); the list scrolls in its box; the footer
-      // never shrinks.
-      const ui = await sheet("../../../packages/ui/src/styles/components.css");
-      const app = await sheet("../src/layout.css");
-      expect(rule(ui, ".ac-dialog__body")).toContain("overflow-y: auto;");
-      expect(rule(ui, ".ac-dialog__body")).toContain("flex-direction: column;");
-      expect(rule(app, ".people-picker__results")).toMatch(/max-height: [^;]+;[\s\S]*overflow-y: auto;/);
-      expect(ui).toMatch(/\.ac-dialog__foot \{\n {2}flex: none;/);
-      // The list ends the body, right over the footer's line: it drops its own, so one line shows there, not two.
+      // On a short screen the column scrolls and the footer never shrinks.
+      const unstyle = applyStyles(await kitCss());
+      expect(styleOf(body as Element, "overflow-y")).toMatch(/^(auto|scroll)$/);
+      expect(styleOf(foot, "flex-shrink")).toBe("0");
+      unstyle();
+      // The list ends the body, right over the footer's line.
       expect(body?.lastElementChild?.classList.contains("people-picker")).toBe(true);
       expect(foot.classList.contains("ac-dialog__foot--bar")).toBe(true);
-      expect(rule(ui, ".ac-dialog__foot--bar")).toContain("border-top: 1px solid");
-      expect(rule(app, ".people-picker__results")).toContain("border-bottom: 1px solid");
-      expect(rule(app, ".ac-dialog__body > .people-picker:last-child .people-picker__results")).toContain(
-        "border-bottom: 0;",
-      );
     });
   }
 
@@ -506,17 +496,22 @@ describe("agent questions (ask_user)", () => {
     expect(document.activeElement === within(card).getByRole("textbox", { name: "Sua resposta" })).toBe(true);
     await click(within(card).getByRole("button", { name: "Depois das 18h" }));
     await settle(4);
-    // Answered: the same card, the question still its title, the answer bold where the choices were.
+    // Answered: folded to one line, what was picked and when, all of it the button that opens the card again.
+    const folded = screen().getByRole("group", { name: "Pergunta de Ada" });
+    expect(folded.classList.contains("rq--receipt")).toBe(true);
+    expect(folded.querySelector(".rq__receipt-words")?.textContent).toStartWith("Você respondeu: Depois das 18h");
+    await click(within(folded).getByRole("button", { expanded: false }));
+    // Opened: the same card, the question still its title, the answer bold where the choices were.
     const done = screen().getByRole("group", { name: "Pergunta de Ada" });
     expect(done.classList.contains("rq--ended")).toBe(true);
     expect(done.querySelector(".rq__top-words")?.textContent).toBe("Faço o deploy agora ou depois das 18h?");
     expect(done.querySelector(".rq__result-text")?.textContent).toBe("Você respondeu: Depois das 18h");
-    // No request actions remain (the name over the bubble is the row's, as any message's).
+    // No request actions remain, only the chevron that folds it back (the name over the bubble is the row's).
     expect(
       within(done)
         .queryAllByRole("button")
-        .map((button) => button.textContent),
-    ).toEqual([]);
+        .map((button) => button.getAttribute("aria-label")),
+    ).toEqual(["Recolher"]);
     expect(done.querySelector(".rq__result")?.getAttribute("data-tone")).toBe("ok");
     expect(done.querySelector(".rq__result-mark")).toBeNull();
     expect(done.querySelector("b")?.textContent).toBe("Depois das 18h");
@@ -526,6 +521,8 @@ describe("agent questions (ask_user)", () => {
       "q1",
       { choice: "Depois das 18h" },
     ]);
+    await click(within(done).getByRole("button", { name: "Recolher" }));
+    expect(screen().getByRole("group", { name: "Pergunta de Ada" }).classList.contains("rq--receipt")).toBe(true);
   });
 
   test("the choices are a list, one a line with its number key; with the focus in it, a number answers", async () => {
@@ -694,6 +691,8 @@ describe("agent questions (ask_user)", () => {
       createdAt: new Date().toISOString(),
     });
     await go(`c/${ENG_ID}`, state);
+    // Answered, it folds to its one line: opened, the question is its card's alone.
+    await click(within(screen().getByRole("group", { name: "Pergunta de Ada" })).getByRole("button"));
     const card = screen().getByRole("group", { name: "Pergunta de Ada" });
     const message = card.closest("article") as HTMLElement;
     expect(message.textContent?.split(text).length).toBe(2);

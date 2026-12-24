@@ -1,5 +1,6 @@
 import { type DriveLinkTarget, useDriveLink } from "@agenteschat/client";
 import { errorText, knownErrorText } from "@agenteschat/client/lib/errors";
+import { clockHour } from "@agenteschat/client/lib/format";
 import { Button, Icon, Input, Locked, Skeleton, SkeletonGroup, Switch } from "@agenteschat/ui";
 import { useId, useRef } from "react";
 import { useTranslation } from "react-i18next";
@@ -100,7 +101,7 @@ export function PublicLink({ artifactId }: DriveLinkTarget) {
                     when: new Date(link.expiresAt).toLocaleString(i18n.language, {
                       day: "numeric",
                       month: "short",
-                      hour: "2-digit",
+                      hour: clockHour(i18n.language),
                       minute: "2-digit",
                     }),
                   })}

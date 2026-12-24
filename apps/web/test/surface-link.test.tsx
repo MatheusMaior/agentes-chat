@@ -37,15 +37,15 @@ const link = (over: Partial<SurfaceLink> = {}): SurfaceLink => ({
   ...over,
 });
 
-/** Configurações › Notificações, with the server bridging `name`, for someone also in each of `others`. */
-async function notifications(
+/** Configurações › Sua conta › Contas vinculadas, with the server bridging `name`, for someone also in each of `others`. */
+async function linkedAccounts(
   surface: NonNullable<ReturnType<typeof seedState>["surface"]> | undefined,
   others: { id: string; name: string }[] = [],
 ) {
   const state = seedState();
   state.surface = surface;
   state.me?.organizations.push(...others.map((o) => ({ ...o, role: "member" as const })));
-  const app = await renderApp(`/org/${ORG_ID}/settings/notifications`, { api: createFakeApi(state) });
+  const app = await renderApp(`/org/${ORG_ID}/settings/links`, { api: createFakeApi(state) });
   await settle(6);
   const row = () => document.querySelector("#notice-surface-help, #notice-surface-status")?.closest(".ac-setrow");
   return { state, app, row: () => (row() as HTMLElement | undefined) ?? null };
@@ -59,20 +59,165 @@ const dialogOf = (name: string | RegExp) => screen().getByRole("dialog", { name 
 const calls = (state: ReturnType<typeof seedState>, method: string) =>
   state.calls.filter((c) => c.method === method).map((c) => c.args);
 
-describe("the outside chat app's row in Notificações", () => {
+describe("the outside chat app's row in Contas vinculadas", () => {
+  test("a surface whose replies stay in the app: its own words, its own code, no unread reminder", async () => {
+    const { state, app } = await linkedAccounts({ name: "Example Social", reply: "app", links: [] });
+    const help = document.getElementById("notice-surface-example-social-help");
+    expect(help?.textContent).toBe("Seu braço direito pode receber pedidos dos seus posts no Example Social");
+    const r = help?.closest(".ac-setrow") as HTMLElement;
+    await click(within(r).getByRole("button", { name: "Vincular" }));
+    // The emailed links are the chat surface's: this one opens in place, with no `?link`.
+    expect(app.router.state.location.search).not.toHaveProperty("link");
+    expect(calls(state, "surfaces.mintCode")).toEqual([[ORG_ID, "example social"]]);
+    const dialog = dialogOf("Fale com seu braço direito pelo Example Social");
+    expect(dialog.textContent).toContain("Abra a página e entre com o Example Social");
+    cleanup();
+
+    const active = link({ status: "active", expiresAt: null, confirmedAt: new Date().toISOString() });
+    await linkedAccounts({ name: "Example Social", reply: "app", links: [active] });
+    expect(document.getElementById("notice-surface-example-social-help")?.textContent).toBe(
+      "Seu braço direito recebe aqui os posts que mencionam nossa conta no Example Social. As respostas ficam no agentes.chat.",
+    );
+    expect(document.getElementById("notice-surface-nudge-help")).toBeNull();
+  });
+
+  test("back from the surface's own sign-in page: its dialog in Contas vinculadas, on what happened there", async () => {
+    const X = "\u{1D54F}";
+    const surface = { id: "social", name: X, reply: "app" as const, links: [] as SurfaceLink[] };
+    for (const [result, line] of [
+      ["denied", `Você não permitiu no ${X}, então nada foi vinculado. Abra de novo quando quiser.`],
+      ["expired", `Esse login expirou antes de terminar. Abra o ${X} de novo para recomeçar.`],
+      ["failed", `O ${X} não terminou o login. Abra de novo para tentar outra vez.`],
+    ] as const) {
+      const state = seedState();
+      state.surface = surface;
+      const app = await renderApp(`/surface-link?surface=social&result=${result}`, { api: createFakeApi(state) });
+      await settle(6);
+      expect(app.router.state.location.pathname).toBe(`/org/${ORG_ID}/settings/links`);
+      const dialog = dialogOf(`Fale com seu braço direito pelo ${X}`);
+      expect(dialog.querySelector(".ac-alert")?.textContent).toBe(line);
+      // Its sign-in page brings the person back here: it opens in this tab, with no code to type or scan.
+      const open = within(dialog).getByRole("link", { name: `Abrir o ${X}` });
+      expect(open.getAttribute("target")).toBeNull();
+      expect(dialog.querySelector(".phone-code__qr, .surface-link__code")).toBeNull();
+      // Closed, the address forgets it, so a reload doesn't open it again.
+      await click(within(dialog).getByRole("button", { name: "Fechar" }));
+      expect(app.router.state.location.search).not.toHaveProperty("surface");
+      expect(app.router.state.location.search).not.toHaveProperty("result");
+      cleanup();
+    }
+
+    // Waiting on the confirm: the account with its picture, loaded with no referrer.
+    const state = seedState();
+    const avatarUrl = "https://images.example.com/ana_400x400.jpg";
+    state.surface = { ...surface, links: [link({ display: "@ana_example", profileName: "Ana Example", avatarUrl })] };
+    await renderApp("/surface-link?surface=social&result=pending", { api: createFakeApi(state) });
+    await settle(6);
+    const confirm = dialogOf(`Este é o seu ${X}?`);
+    const img = confirm.querySelector(".surface-sender .ac-mediarow__face img");
+    expect(img?.getAttribute("src")).toBe(avatarUrl);
+    expect(img?.getAttribute("referrerpolicy")).toBe("no-referrer");
+    // The kit's face line: the name and the handle on one line beside it.
+    expect(confirm.querySelector(".surface-sender .ac-mediarow__head")?.textContent).toBe("Ana Example@ana_example");
+    await click(within(confirm).getByRole("button", { name: "Sim, vincular" }));
+    await click(within(dialogOf(`${X} vinculado`)).getByRole("button", { name: "Pronto" }));
+    // Linked: the picture beside the handle on the row, the surface's mark leading it.
+    const help = document.getElementById("notice-surface-social-help");
+    const status = document.getElementById("notice-surface-social-status");
+    expect(status?.querySelector("img")?.getAttribute("src")).toBe(avatarUrl);
+    expect(status?.textContent).toBe("@ana_example · Ana Example");
+    expect(help?.closest(".ac-setrow")?.querySelector(".ac-setrow__title")?.textContent).toBe(X);
+  });
+
+  test("back waiting on a confirm: no code while the list loads; a confirm no longer waiting says it expired", async () => {
+    const X = "\u{1D54F}";
+    const surface = { id: "social", name: X, reply: "app" as const, links: [] as SurfaceLink[] };
+    const waiting = seedState();
+    waiting.surface = { ...surface, links: [link({ display: "@ana_example" })] };
+    await renderApp("/surface-link?surface=social&result=pending", { api: createFakeApi(waiting) });
+    await settle(6);
+    expect(dialogOf(`Este é o seu ${X}?`)).toBeTruthy();
+    // The first step never showed before the list came: no code was made for it.
+    expect(calls(waiting, "surfaces.mintCode")).toEqual([]);
+    cleanup();
+
+    const gone = seedState();
+    gone.surface = surface;
+    await renderApp("/surface-link?surface=social&result=pending", { api: createFakeApi(gone) });
+    await settle(6);
+    expect(dialogOf(`Fale com seu braço direito pelo ${X}`).querySelector(".ac-alert")?.textContent).toBe(
+      `Esse login expirou antes de terminar. Abra o ${X} de novo para recomeçar.`,
+    );
+  });
+
+  test("in the desktop app, the sign-in page opens in the browser and the dialog waits for the confirm", async () => {
+    const X = "\u{1D54F}";
+    const win = window as { __agentesDesktop?: unknown };
+    win.__agentesDesktop = { version: "0.6.0" };
+    try {
+      const state = seedState();
+      state.surface = { id: "social", name: X, reply: "app", links: [] };
+      const app = await renderApp("/surface-link?surface=social&result=denied", { api: createFakeApi(state) });
+      await settle(6);
+      const dialog = dialogOf(`Fale com seu braço direito pelo ${X}`);
+      const open = within(dialog).getByRole("link", { name: `Abrir o ${X}` });
+      expect(open.getAttribute("target")).toBe("_blank");
+      open.addEventListener("click", (e) => e.preventDefault());
+      await click(open);
+      expect(dialog.textContent).toContain("Isto avança sozinho quando você entrar.");
+      // Signed in on the network meanwhile: reading the links again brings the confirm step.
+      state.surface = { ...state.surface, links: [link({ display: "@ana_example" })] };
+      await reload(app);
+      expect(dialogOf(`Este é o seu ${X}?`)).toBeTruthy();
+    } finally {
+      delete win.__agentesDesktop;
+    }
+  });
+
+  test("⌘K lists Contas vinculadas only for an account some surface lets link", async () => {
+    for (const [allowed, listed] of [
+      [true, true],
+      [false, false],
+    ] as const) {
+      const state = seedState();
+      state.surface = { name: "Example Chat", allowed, links: [] };
+      await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
+      await settle(6);
+      await act(async () => fireEvent.keyDown(window, { key: "k", metaKey: true }));
+      const palette = screen().getByRole("combobox", { name: "Ir para, ou pedir a um agente" });
+      await act(async () => fireEvent.change(palette, { target: { value: "Contas vinculadas" } }));
+      await settle(2);
+      expect(
+        screen()
+          .queryAllByRole("option")
+          .some((o) => o.textContent?.startsWith("Contas vinculadas")),
+      ).toBe(listed);
+      cleanup();
+    }
+  });
+
+  test("signed out, back from the surface's sign-in page: sign-in first, then the same place", async () => {
+    const state = seedState();
+    state.me = null;
+    const app = await renderApp("/surface-link?surface=social&result=denied", { api: createFakeApi(state) });
+    await settle(4);
+    expect(app.router.state.location.pathname).toBe("/login");
+    expect(app.router.state.location.search).toMatchObject({ redirect: "/surface-link?surface=social&result=denied" });
+  });
+
   test("hidden where the server bridges none, and for an account it may not link", async () => {
-    const none = await notifications(undefined);
+    const none = await linkedAccounts(undefined);
     expect(none.row()).toBeNull();
     expect(calls(none.state, "surfaces.list")).toHaveLength(0);
     expect(document.body.textContent).not.toContain("Example Chat");
     cleanup();
-    const closed = await notifications({ name: "Example Chat", allowed: false, links: [] });
+    const closed = await linkedAccounts({ name: "Example Chat", allowed: false, links: [] });
     expect(closed.row()).toBeNull();
     expect(calls(closed.state, "surfaces.list")).toHaveLength(1);
   });
 
   test("none: Vincular opens the code, its QR, its time and the three steps, then waits and confirms", async () => {
-    const { state, app, row } = await notifications({ name: "Example Chat", links: [] });
+    const { state, app, row } = await linkedAccounts({ name: "Example Chat", links: [] });
     const r = row() as HTMLElement;
     expect(r.querySelector(".ac-setrow__title")?.textContent).toBe("Example Chat");
     // What linking does is the ⓘ's, as on the rows beside it; nothing under the name while nothing is linked, and the
@@ -137,7 +282,7 @@ describe("the outside chat app's row in Notificações", () => {
   });
 
   test("a sender waiting: the row opens the dialog at its confirm step, and Não sou eu cancels it for a new code", async () => {
-    const { state, row } = await notifications({ name: "Example Chat", links: [link()] });
+    const { state, row } = await linkedAccounts({ name: "Example Chat", links: [link()] });
     const r = row() as HTMLElement;
     expect(r.tagName).toBe("BUTTON");
     expect(r.textContent).toContain("Um remetente espera a sua confirmação");
@@ -158,8 +303,10 @@ describe("the outside chat app's row in Notificações", () => {
   test("a sender who asked from the chat app: the email's link opens the confirm step, which takes the two digits", async () => {
     const state = seedState();
     state.surface = { name: "Example Chat", digits: "42", links: [link({ asked: true })] };
-    await renderApp(`/org/${ORG_ID}/settings/notifications?link=asked`, { api: createFakeApi(state) });
+    // The email names Notificações, where linking was before: it opens Contas vinculadas.
+    const app = await renderApp(`/org/${ORG_ID}/settings/notifications?link=asked`, { api: createFakeApi(state) });
     await settle(6);
+    expect(app.router.state.location.pathname).toBe(`/org/${ORG_ID}/settings/links`);
     const dialog = dialogOf("Este é o seu Example Chat?");
     expect(calls(state, "surfaces.mintCode")).toEqual([]);
     expect(dialog.querySelector(".surface-sender")?.textContent).toBe(
@@ -200,7 +347,7 @@ describe("the outside chat app's row in Notificações", () => {
       "Esse pedido já expirou (vale 10 minutos). Peça de novo no Example Chat, ou vincule por aqui:",
     );
     cleanup();
-    const { app } = await notifications({ name: "Example Chat", links: [] });
+    const { app } = await linkedAccounts({ name: "Example Chat", links: [] });
     await click(screen().getByRole("button", { name: "Vincular" }));
     expect(app.router.state.location.search).toMatchObject({ link: 1 });
     expect(dialogOf(/Fale com/).textContent).not.toContain("expirou");
@@ -250,7 +397,7 @@ describe("the outside chat app's row in Notificações", () => {
     state.surface = { name: "Example Chat", links: [link({ orgId: "org-other", orgName: "Northwind" })] };
     const hand = state.agents.find((a) => a.builtin === "right_hand");
     if (hand) state.agentsOf = { "org-other": [{ ...hand, id: "agent-iris", name: "Iris" }] };
-    await renderApp(`/org/${ORG_ID}/settings/notifications`, { api: createFakeApi(state) });
+    await renderApp(`/org/${ORG_ID}/settings/links`, { api: createFakeApi(state) });
     await settle(6);
     await click(document.querySelector("#notice-surface-status")?.closest(".ac-setrow") as HTMLElement);
     const consent = dialogOf("Este é o seu Example Chat?").querySelector(".surface-link > p:last-child");
@@ -258,7 +405,7 @@ describe("the outside chat app's row in Notificações", () => {
   });
 
   test("confirmed on another device while the code shows: the dialog says linked, and makes no other code", async () => {
-    const { state, app } = await notifications({ name: "Example Chat", links: [] });
+    const { state, app } = await linkedAccounts({ name: "Example Chat", links: [] });
     await click(screen().getByRole("button", { name: "Vincular" }));
     expect(dialogOf(/Fale com/).textContent).toContain("Seu código KQ7M-3XP1");
     state.surface?.links.push(link({ status: "active", expiresAt: null, confirmedAt: new Date().toISOString() }));
@@ -268,7 +415,7 @@ describe("the outside chat app's row in Notificações", () => {
   });
 
   test("a sender linked to another account too: the confirm step says so, and unlinking says only this account's link ends", async () => {
-    const waiting = await notifications({ name: "Example Chat", links: [link({ shared: true })] });
+    const waiting = await linkedAccounts({ name: "Example Chat", links: [link({ shared: true })] });
     await click(waiting.row() as HTMLElement);
     const confirm = dialogOf("Este é o seu Example Chat?");
     // Between who may link and the consent, which stays the last line above Confirm.
@@ -279,7 +426,7 @@ describe("the outside chat app's row in Notificações", () => {
     ]);
     cleanup();
 
-    const linked = await notifications({
+    const linked = await linkedAccounts({
       name: "Example Chat",
       links: [link({ status: "active", shared: true, expiresAt: null, confirmedAt: new Date().toISOString() })],
     });
@@ -289,7 +436,7 @@ describe("the outside chat app's row in Notificações", () => {
     );
     cleanup();
     // Not shared: the words are the usual ones.
-    const alone = await notifications({
+    const alone = await linkedAccounts({
       name: "Example Chat",
       links: [link({ status: "active", expiresAt: null, confirmedAt: new Date().toISOString() })],
     });
@@ -300,7 +447,7 @@ describe("the outside chat app's row in Notificações", () => {
   });
 
   test("linked: Desvincular asks first, then the row goes back to Vincular", async () => {
-    const { state, row } = await notifications({
+    const { state, row } = await linkedAccounts({
       name: "Example Chat",
       links: [link({ status: "active", expiresAt: null, confirmedAt: new Date().toISOString() })],
     });
@@ -313,7 +460,7 @@ describe("the outside chat app's row in Notificações", () => {
   });
 
   test("linked: the unread reminder, on by default; its delay and quiet hours save at once (ADR 0234)", async () => {
-    const { state } = await notifications({
+    const { state } = await linkedAccounts({
       name: "Example Chat",
       links: [link({ status: "active", expiresAt: null, confirmedAt: new Date().toISOString() })],
     });
@@ -325,7 +472,7 @@ describe("the outside chat app's row in Notificações", () => {
     await act(async () => fireEvent.keyDown(after, { key: "Enter" }));
     await click(screen().getByRole("option", { name: "8 h" }));
     expect(screen().getByRole("combobox", { name: "De" }).textContent).toBe("22:00");
-    expect(screen().getByRole("combobox", { name: "Até" }).textContent).toBe("8:00");
+    expect(screen().getByRole("combobox", { name: "Até" }).textContent).toBe("08:00");
     await click(toggle);
     expect(calls(state, "surfaces.setNudge")).toEqual([
       ["link-1", { afterHours: 8 }],
@@ -337,12 +484,12 @@ describe("the outside chat app's row in Notificações", () => {
   test("linked, in several workspaces: Responde em shows the one that answers and changes it at once", async () => {
     const active = link({ status: "active", expiresAt: null, confirmedAt: new Date().toISOString() });
     // One workspace, and it answers: nothing to choose.
-    const alone = await notifications({ name: "Example Chat", links: [active] });
+    const alone = await linkedAccounts({ name: "Example Chat", links: [active] });
     expect(document.getElementById("notice-surface-workspace-help")).toBeNull();
     expect(alone.row()).toBeTruthy();
     cleanup();
 
-    const { state } = await notifications({ name: "Example Chat", links: [{ ...active }] }, [
+    const { state } = await linkedAccounts({ name: "Example Chat", links: [{ ...active }] }, [
       { id: "org-other", name: "Northwind" },
     ]);
     const row = document.getElementById("notice-surface-workspace-help")?.closest(".ac-setrow") as HTMLElement;
@@ -380,7 +527,7 @@ describe("the outside chat app's row in Notificações", () => {
     cleanup();
 
     // The workspace that answered is gone: the one left is offered, and the select says to choose.
-    await notifications({ name: "Example Chat", links: [{ ...active, orgId: null, orgName: null }] });
+    await linkedAccounts({ name: "Example Chat", links: [{ ...active, orgId: null, orgName: null }] });
     expect(screen().getByRole("combobox", { name: "Responde em" }).textContent).toBe("Escolha um workspace");
     cleanup();
 
@@ -393,7 +540,7 @@ describe("the outside chat app's row in Notificações", () => {
       { orgId: ORG_ID, name: "Acme" },
       { orgId: "org-other", name: "Northwind" },
     ];
-    await notifications({ name: "Example Chat", links: [{ ...active }], workspaces: reachable }, others);
+    await linkedAccounts({ name: "Example Chat", links: [{ ...active }], workspaces: reachable }, others);
     const offered = screen().getByRole("combobox", { name: "Responde em" });
     offered.focus();
     await act(async () => fireEvent.keyDown(offered, { key: "Enter" }));
@@ -404,33 +551,13 @@ describe("the outside chat app's row in Notificações", () => {
     ).toEqual(["Acme", "Northwind"]);
     cleanup();
     // Answered in the link's own alone: nothing to choose, whatever else the person is a member of.
-    await notifications({ name: "Example Chat", links: [{ ...active }], workspaces: reachable.slice(0, 1) }, others);
+    await linkedAccounts({ name: "Example Chat", links: [{ ...active }], workspaces: reachable.slice(0, 1) }, others);
     expect(document.getElementById("notice-surface-workspace-help")).toBeNull();
-  });
-
-  test("linked: nothing asks for a second secret, in the settings or by an old link to them", async () => {
-    await notifications({
-      name: "Example Chat",
-      links: [link({ status: "active", expiresAt: null, confirmedAt: new Date().toISOString() })],
-    });
-    expect(document.body.textContent).not.toMatch(/\bPINs?\b/);
-    cleanup();
-
-    // Where a page from the chat used to send people: the settings, with nothing opened over them.
-    const state = seedState();
-    state.surface = {
-      name: "Example Chat",
-      links: [link({ status: "active", expiresAt: null, confirmedAt: new Date().toISOString() })],
-    };
-    await renderApp(`/org/${ORG_ID}/settings/notifications?pin=1`, { api: createFakeApi(state) });
-    await settle(6);
-    expect(screen().queryByRole("dialog")).toBeNull();
-    expect(document.body.textContent).not.toMatch(/\bPINs?\b/);
   });
 
   test("each failure says what happened with one way out", async () => {
     // A code the server won't make here: its cause, and only Fechar, since a retry can't pass.
-    const final = await notifications({
+    const final = await linkedAccounts({
       name: "Example Chat",
       links: [],
       mintError: new ApiError(409, "surface.no_assistant", "no assistant"),
@@ -444,7 +571,7 @@ describe("the outside chat app's row in Notificações", () => {
     cleanup();
 
     // One that may pass later: Tentar de novo.
-    const mint = await notifications({
+    const mint = await linkedAccounts({
       name: "Example Chat",
       links: [],
       mintError: new ApiError(429, "rate_limited", "slow down"),
@@ -458,7 +585,7 @@ describe("the outside chat app's row in Notificações", () => {
     cleanup();
 
     // The sender is linked to as many accounts as it can be: once one is unlinked, a new code is the way on.
-    const full = await notifications({
+    const full = await linkedAccounts({
       name: "Example Chat",
       links: [link({ shared: true })],
       confirmError: new ApiError(409, "surface.accounts_full", "full"),
@@ -478,7 +605,7 @@ describe("the outside chat app's row in Notificações", () => {
     cleanup();
 
     // No longer in that workspace: only Fechar, the words say where to go.
-    const gone = await notifications({
+    const gone = await linkedAccounts({
       name: "Example Chat",
       links: [link()],
       confirmError: new ApiError(409, "surface.no_workspace", "gone"),
@@ -493,7 +620,7 @@ describe("the outside chat app's row in Notificações", () => {
   });
 
   test("worst case: long names, a display with nothing to break at, right-to-left words, in German", async () => {
-    const worst = await notifications({
+    const worst = await linkedAccounts({
       name: LONG_SURFACE,
       links: [link({ display: LONG_HANDLE, profileName: LONG_PROFILE, orgName: LONG_WORKSPACE })],
     });
@@ -506,7 +633,7 @@ describe("the outside chat app's row in Notificações", () => {
     expect(dialog.querySelectorAll(".surface-sender bdi")).toHaveLength(2);
     cleanup();
 
-    const code = await notifications({ name: LONG_SURFACE, links: [] });
+    const code = await linkedAccounts({ name: LONG_SURFACE, links: [] });
     await showIn(code.app.services, "de");
     await click(
       within(code.row() as HTMLElement)
@@ -516,7 +643,7 @@ describe("the outside chat app's row in Notificações", () => {
     expect(screen().getByRole("dialog").textContent).toContain(LONG_SURFACE);
     cleanup();
 
-    const active = await notifications({
+    const active = await linkedAccounts({
       name: LONG_SURFACE,
       links: [link({ status: "active", display: LONG_HANDLE, profileName: LONG_PROFILE, expiresAt: null })],
     });
@@ -524,7 +651,28 @@ describe("the outside chat app's row in Notificações", () => {
     expect(document.getElementById("notice-surface-status")?.textContent).toBe(`${LONG_HANDLE} · ${LONG_PROFILE}`);
     cleanup();
 
-    const spaced = await notifications({
+    // With a picture: beside the same words, in the confirm step and on the row.
+    const face = "https://images.example.com/x.jpg";
+    const pictured = await linkedAccounts({
+      name: LONG_SURFACE,
+      links: [link({ display: LONG_HANDLE, profileName: LONG_PROFILE, orgName: LONG_WORKSPACE, avatarUrl: face })],
+    });
+    await showIn(pictured.app.services, "de");
+    await click(pictured.row() as HTMLElement);
+    const withFace = screen().getByRole("dialog");
+    expect(withFace.querySelector(".ac-mediarow__face img")?.getAttribute("src")).toBe(face);
+    expect(withFace.querySelectorAll(".surface-sender bdi")).toHaveLength(2);
+    cleanup();
+    await linkedAccounts({
+      name: LONG_SURFACE,
+      links: [
+        link({ status: "active", display: LONG_HANDLE, profileName: LONG_PROFILE, expiresAt: null, avatarUrl: face }),
+      ],
+    });
+    expect(document.querySelector("#notice-surface-status img")?.getAttribute("src")).toBe(face);
+    cleanup();
+
+    const spaced = await linkedAccounts({
       name: LONG_SURFACE,
       links: [link({ status: "active", display: LONG_DISPLAY, profileName: LONG_PROFILE, expiresAt: null })],
     });
@@ -542,7 +690,7 @@ describe("the outside chat app's row in Notificações", () => {
       }
     } as unknown as typeof Image;
     try {
-      await notifications({ name: "Examplechat", links: [] });
+      await linkedAccounts({ name: "Examplechat", links: [] });
       await settle(4);
       const glyphOf = (id: string) =>
         document.getElementById(id)?.closest(".ac-setrow")?.querySelector<SVGElement>(".ac-setrow__lead > svg");
@@ -555,7 +703,7 @@ describe("the outside chat app's row in Notificações", () => {
       expect(document.querySelector(".ac-setrow__lead .connector-icon")).toBeNull();
       const width = mark?.style.width;
       cleanup();
-      await notifications({ name: "Example Chat", links: [] });
+      await linkedAccounts({ name: "Example Chat", links: [] });
       await settle(4);
       expect(glyphOf("notice-surface-help")?.querySelector("image")).toBeNull();
       expect(glyphOf("notice-surface-help")?.style.width).toBe(width ?? "");
@@ -565,7 +713,7 @@ describe("the outside chat app's row in Notificações", () => {
   });
 
   test("at the longest name, in every language: the steps leave the name to the button under them", async () => {
-    const { app, row } = await notifications({ name: LONG_SURFACE, links: [] });
+    const { app, row } = await linkedAccounts({ name: LONG_SURFACE, links: [] });
     await click(
       within(row() as HTMLElement)
         .getAllByRole("button")
@@ -587,7 +735,7 @@ describe("the outside chat app's row in Notificações", () => {
   // The asked confirm step at its worst, for CI's geometry check: the longest name in its two lines, the longest
   // sender, every language's words around the two boxes.
   test("at the longest name, in every language: an asked link's confirm keeps its two boxes and names the app", async () => {
-    const { app, row } = await notifications({
+    const { app, row } = await linkedAccounts({
       name: LONG_SURFACE,
       links: [link({ asked: true, display: LONG_HANDLE, profileName: LONG_PROFILE, orgName: LONG_WORKSPACE })],
     });
@@ -608,7 +756,7 @@ describe("the outside chat app's row in Notificações", () => {
 
   // The same step for a sender linked to another account too: one more line, which names the app in every language.
   test("at the longest name, in every language: an asked link of a shared sender says so before the digits", async () => {
-    const { app, row } = await notifications({
+    const { app, row } = await linkedAccounts({
       name: LONG_SURFACE,
       links: [
         link({ asked: true, shared: true, display: LONG_HANDLE, profileName: LONG_PROFILE, orgName: LONG_WORKSPACE }),
@@ -646,16 +794,12 @@ describe("the outside chat app's row in Notificações", () => {
         }),
       ],
     ]) {
-      const { app, row } = await notifications({ name: LONG_SURFACE, links }, [
+      const { app, row } = await linkedAccounts({ name: LONG_SURFACE, links }, [
         { id: "org-long", name: LONG_WORKSPACE },
       ]);
       for (const lang of LOCALE_CODES) {
         await showIn(app.services, lang);
-        const phone = document.getElementById("notice-phone-help")?.closest(".ac-setrow");
-        for (const r of [phone, row()]) {
-          expect(r?.querySelector(".ac-setrow__end > .ac-btn:last-child")).toBeTruthy();
-        }
-        expect(document.getElementById("notice-phone-status")).toBeNull();
+        expect(row()?.querySelector(".ac-setrow__end > .ac-btn:last-child")).toBeTruthy();
         expect(document.getElementById("notice-surface-status")?.textContent ?? null).toBe(
           links.length ? `${LONG_DISPLAY} · ${LONG_PROFILE}` : null,
         );
@@ -713,6 +857,34 @@ describe("a message written on the outside chat app", () => {
     expect(tip(tags[1])).toBe("Walter encaminhou isto do Example Chat. As palavras são de outra pessoa.");
   });
 
+  test("a forwarded message with its post's address opens the post and keeps the quote glyph", async () => {
+    const state = seeded("comfortable");
+    state.messages.push({
+      ...(state.messages[1] as Message),
+      id: "m4",
+      createdAt: new Date().toISOString(),
+      meta: {
+        via: {
+          kind: "surface",
+          surface: "example chat",
+          linkId: "link-1",
+          forwarded: true,
+          url: "https://chat.example.com/post/4",
+        },
+      },
+    });
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
+    await settle(8);
+    const [plain, forwarded, , linked] = marks();
+    expect(linked?.tagName).toBe("A");
+    expect(linked?.getAttribute("href")).toBe("https://chat.example.com/post/4");
+    expect(linked?.querySelector(".ac-msg__via-label")?.textContent).toBe("encaminhada via Example Chat");
+    const glyph = (tag: HTMLElement | undefined) => tag?.querySelector("svg")?.innerHTML;
+    expect(glyph(linked)).toBeTruthy();
+    expect(glyph(linked)).toBe(glyph(forwarded));
+    expect(glyph(linked)).not.toBe(glyph(plain));
+  });
+
   test("my own rows show it in every look, grouped ones too, never only to screen readers", async () => {
     for (const style of ["bubbles", "comfortable", "left"] as const) {
       await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(seeded(style)) });
@@ -724,6 +896,114 @@ describe("a message written on the outside chat app", () => {
       cleanup();
     }
   });
+});
+
+test("the posts a public surface's message replied to or quoted show as quotes on it, with nothing to open", async () => {
+  for (const style of ["bubbles", "comfortable"] as const) {
+    const state = withChatPrefs(seedState(), { channelStyle: style, dmStyle: style });
+    state.messages = [
+      {
+        id: "m-post",
+        channelId: ENG_ID,
+        threadId: null,
+        author: { type: "person", id: state.me?.user.id ?? "" },
+        body: "send it to Bea please",
+        mentionedAgentIds: [],
+        agentRunId: null,
+        createdAt: new Date(Date.now() - 60_000).toISOString(),
+        meta: {
+          via: { kind: "surface", surface: "example social", linkId: "link-9" },
+          outsideContext: [{ kind: "quoted", author: "@someone_else", text: "Our launch is on Friday." }],
+        },
+      } as Message,
+    ];
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
+    await settle(8);
+    const quote = document.querySelector(".msg-quote--outside");
+    expect(quote?.tagName).toBe("SPAN");
+    expect(quote?.textContent).toBe("@someone_elseOur launch is on Friday.");
+    expect(quote?.querySelector("a")).toBeNull();
+    cleanup();
+  }
+});
+
+test("a public post's via line opens the post, its quote the post it quoted and the handle its author's profile", async () => {
+  const state = withChatPrefs(seedState(), { channelStyle: "comfortable", dmStyle: "comfortable" });
+  state.messages = [
+    {
+      id: "m-post",
+      channelId: ENG_ID,
+      threadId: null,
+      author: { type: "person", id: state.me?.user.id ?? "" },
+      body: "send it to Bea please",
+      mentionedAgentIds: [],
+      agentRunId: null,
+      createdAt: new Date(Date.now() - 60_000).toISOString(),
+      meta: {
+        via: {
+          kind: "surface",
+          surface: "example social",
+          linkId: "link-9",
+          url: "https://social.example.com/walter/status/1001",
+        },
+        outsideContext: [
+          {
+            kind: "quoted",
+            author: "@someone_else",
+            text: "Our launch is on Friday.",
+            url: "https://social.example.com/someone_else/status/900",
+          },
+        ],
+      },
+    } as Message,
+    // The worst a service may send: the longest handle and post, the longest address, a name that is no handle of
+    // the address (no profile link), in a script that runs right to left.
+    {
+      id: "m-post-worst",
+      channelId: ENG_ID,
+      threadId: null,
+      author: { type: "person", id: state.me?.user.id ?? "" },
+      body: "",
+      mentionedAgentIds: [],
+      agentRunId: null,
+      createdAt: new Date(Date.now() - 30_000).toISOString(),
+      meta: {
+        via: {
+          kind: "surface",
+          surface: "example social",
+          linkId: "link-9",
+          url: `https://social.example.com/walter/status/${"9".repeat(470)}`,
+        },
+        outsideContext: [
+          {
+            kind: "replied_to",
+            author: `@${"aleksandra_wisniewska_kowalczyk_".repeat(2)}`,
+            text: `${"Bartholomew asked whether the northwind-industries-holdings rollout slips to the next quarter. ".repeat(40)}`,
+            url: `https://social.example.com/${"aleksandra_wisniewska_kowalczyk_".repeat(2)}/status/1`,
+          },
+          {
+            kind: "quoted",
+            author: "@فريق_المبيعات",
+            text: "إطلاقنا يوم الجمعة 🚀",
+            url: "https://social.example.com/i/web/status/2",
+          },
+        ],
+      },
+    } as Message,
+  ];
+  await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
+  await settle(8);
+  const worst = [...document.querySelectorAll<HTMLAnchorElement>(".msg-quote--outside a")].slice(2);
+  expect(worst.map((a) => a.className)).toEqual(["msg-quote__who", "msg-quote__excerpt", "msg-quote__excerpt"]);
+  const via = document.querySelector<HTMLAnchorElement>("a.ac-msg__via");
+  expect(via?.getAttribute("href")).toBe("https://social.example.com/walter/status/1001");
+  expect([via?.target, via?.rel]).toEqual(["_blank", "noopener noreferrer"]);
+  expect(via?.getAttribute("aria-description")).toBe("Enviada por Walter pelo Example social");
+  const links = [...document.querySelectorAll<HTMLAnchorElement>(".msg-quote--outside a")].slice(0, 2);
+  expect(links.map((a) => [a.textContent, a.getAttribute("href"), a.rel])).toEqual([
+    ["@someone_else", "https://social.example.com/someone_else", "noopener noreferrer"],
+    ["Our launch is on Friday.", "https://social.example.com/someone_else/status/900", "noopener noreferrer"],
+  ]);
 });
 
 describe("the linked email's undo", () => {

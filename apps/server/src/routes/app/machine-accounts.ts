@@ -32,6 +32,7 @@ import { createRoute, z } from "@hono/zod-openapi";
 import { apiError, errorResponse } from "../../http/errors";
 import {
   type AppDeps,
+  aiCheckOf,
   body,
   createAppRouter,
   errors,
@@ -46,6 +47,7 @@ import {
   AccountKind,
   AccountPermissions,
   AccountRights,
+  AgentSetupBefore,
   BrainUnavailable,
   Credential,
   MachineAccount,
@@ -704,7 +706,7 @@ export function machineAccountRoutes(deps: AppDeps) {
       security,
       summary: "Take agents off an AI account (its Agentes page)",
       description:
-        "Each agent goes where it would if the account were removed (`to`): another account of the same owner, kind and computer, first in the order of use, else its computer's own sign-in, else the API. Whoever manages the account takes any agent off it; anyone else only the agents they own or manage (else `skipped` with `not_allowed`). One not on the account: `skipped` with `not_on_account`. `preview`: what would happen, nothing changed. Audited per agent as `agent.brain` (`via: account`).",
+        "Each agent goes where it would if the account were removed (`to`): another account of the same owner, kind and computer, first in the order of use, else its computer's own sign-in, else the API; `none` when that leaves it with no AI (the computer is signed out, no key). Whoever manages the account takes any agent off it; anyone else only the agents they own or manage (else `skipped` with `not_allowed`). One not on the account: `skipped` with `not_on_account`. `preview`: what would happen, nothing changed. Audited per agent as `agent.brain` (`via: account`).",
       request: {
         params: PlanParams,
         body: body(
@@ -727,8 +729,12 @@ export function machineAccountRoutes(deps: AppDeps) {
                     z.object({ kind: z.literal("account"), accountId: z.uuid(), name: z.string() }),
                     z.object({ kind: z.literal("own") }),
                     z.object({ kind: z.literal("api") }),
+                    z.object({ kind: z.literal("none") }),
                   ])
                   .optional(),
+                before: AgentSetupBefore.optional().openapi({
+                  description: "Moved: what it thought with before, a setup that puts it back (`remember: false`).",
+                }),
               }),
             ),
           }),
@@ -738,8 +744,9 @@ export function machineAccountRoutes(deps: AppDeps) {
     }),
     async (c) => {
       const { orgId, accountId } = c.req.valid("param");
+      const ai = aiCheckOf(deps);
       const results = await releaseAccountAgents(
-        { db, pubsub },
+        { db, pubsub, ...(ai ? { ai } : {}) },
         c.get("user").id,
         orgId,
         accountId,

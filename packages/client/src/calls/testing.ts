@@ -17,7 +17,11 @@ export class FakePeer<T = FakeTrack> implements SfuPeer<T> {
   closed = false;
   /** Every `setConfiguration`, newest last. */
   configured: unknown[] = [];
+  /** What `getStats` reports (an `RTCStatsReport`'s values). */
+  stats: Record<string, unknown>[] = [];
   transceivers: (SfuTransceiver<T> & { mid: string | null; stopped: boolean; sent: T | null })[] = [];
+  /** The ICE candidates found so far (`foundRoute`), kept in every later description as a browser does. */
+  private routes = "";
   private nextMid = 0;
   private listeners = new Map<string, Set<() => void>>();
   /** Receive tracks for the server's offers; the default is a plain `FakeTrack`. */
@@ -51,7 +55,7 @@ export class FakePeer<T = FakeTrack> implements SfuPeer<T> {
   }
   async setLocalDescription(d: { type: string; sdp?: string }) {
     for (const t of this.transceivers) t.mid ??= String(this.nextMid++);
-    this.localDescription = { type: d.type, sdp: d.sdp ?? "" };
+    this.localDescription = { type: d.type, sdp: `${d.sdp ?? ""}${this.routes}` };
   }
   async setRemoteDescription(d: { type: string; sdp: string }) {
     if (d.type !== "offer") return;
@@ -83,12 +87,25 @@ export class FakePeer<T = FakeTrack> implements SfuPeer<T> {
   removeEventListener(type: string, cb: () => void) {
     this.listeners.get(type)?.delete(cb);
   }
+  async getStats() {
+    return new Map(this.stats.map((s, i) => [String(i), s]));
+  }
   setConfiguration(configuration: unknown) {
     this.configured.push(configuration);
   }
+  private emit(type: string) {
+    for (const cb of this.listeners.get(type) ?? []) cb();
+  }
   setConnection(state: string) {
     this.connectionState = state;
-    for (const cb of this.listeners.get("connectionstatechange") ?? []) cb();
+    this.emit("connectionstatechange");
+  }
+  /** One more ICE candidate found, of type `typ`. */
+  foundRoute(typ: "host" | "srflx" | "relay") {
+    const line = `\r\na=candidate:1 1 udp 1 192.0.2.1 9 typ ${typ}`;
+    this.routes += line;
+    if (this.localDescription) this.localDescription.sdp += line;
+    this.emit("icecandidate");
   }
   close() {
     this.closed = true;
@@ -114,8 +131,20 @@ export function fakeSfuServer(initial: CallTrack[] = []) {
     failNext: null as null | { op: string; code: string },
     /** The next subscribe's tracks fail on the media server (a track it doesn't know yet). */
     failTracks: false,
-    /** Who this device is: its state's hand becomes its marks. */
+    /** Who this device is: its state's hand and weak connection become its marks, its published tracks join the list. */
     me: "u:me",
+    /** A state sets my microphone's mute from its `mic`, as the media server does. */
+    stateMutes: false,
+    /** Tracks of mine the next open leaves out of the list, as if the media server lost them. */
+    dropOnOpen: [] as CallTrack["name"][],
+    mids: new Map<string, CallTrack["name"]>(),
+    publish(tracks: { mid: string; name: CallTrack["name"]; layers?: CallTrack["layers"] }[]) {
+      for (const t of tracks) {
+        s.mids.set(t.mid, t.name);
+        s.tracks = s.tracks.filter((x) => !(x.identity === s.me && x.name === t.name));
+        s.tracks.push({ identity: s.me, name: t.name, gen: s.version, muted: false, layers: t.layers ?? [] });
+      }
+    },
     marks: {} as Record<string, Partial<CallMarks>>,
     list(): CallMediaList {
       return {
@@ -139,6 +168,9 @@ export function fakeSfuServer(initial: CallTrack[] = []) {
       switch (req.op) {
         case "open":
           s.sessions++;
+          s.tracks = s.tracks.filter((t) => t.identity !== s.me);
+          s.publish((req.tracks ?? []).filter((t) => !s.dropOnOpen.includes(t.name)));
+          s.dropOnOpen = [];
           return {
             op: "open",
             sessionId: `s${s.sessions}`,
@@ -146,8 +178,13 @@ export function fakeSfuServer(initial: CallTrack[] = []) {
             ...s.list(),
           };
         case "publish":
-        case "unpublish":
+          s.publish(req.tracks);
           return { op: req.op, answer: { type: "answer", sdp: "sfu-answer" } };
+        case "unpublish": {
+          const names = req.mids.flatMap((mid) => s.mids.get(mid) ?? []);
+          s.tracks = s.tracks.filter((t) => !(t.identity === s.me && names.includes(t.name)));
+          return { op: req.op, answer: { type: "answer", sdp: "sfu-answer" } };
+        }
         case "subscribe": {
           if (s.failTracks) {
             s.failTracks = false;
@@ -164,12 +201,20 @@ export function fakeSfuServer(initial: CallTrack[] = []) {
             tracks,
           };
         }
-        case "state":
-          if (req.hand !== undefined && (s.marks[s.me]?.hand ?? null) !== req.hand) {
-            s.marks = { ...s.marks, [s.me]: { hand: req.hand } };
+        case "state": {
+          const myMic = s.stateMutes ? s.tracks.find((t) => t.identity === s.me && t.name === "mic") : undefined;
+          if (myMic && myMic.muted === req.mic) {
+            myMic.muted = !req.mic;
+            s.version++;
+          }
+          const was = s.marks[s.me];
+          const hand = req.hand === undefined ? (was?.hand ?? null) : req.hand;
+          if ((was?.hand ?? null) !== hand || (was?.weak ?? false) !== (req.weak ?? false)) {
+            s.marks = { ...s.marks, [s.me]: { hand, ...(req.weak ? { weak: true } : {}) } };
             s.version++;
           }
           return { op: "state", ...s.list() };
+        }
         default:
           return { op: req.op } as MediaResponse;
       }
@@ -193,36 +238,48 @@ export const MARK_SCENARIOS: {
     name: "a person's raised hand",
     identity: "u:ana",
     sfu: { hand: 1_765_000_000_000 },
-    shows: { hand: 1_765_000_000_000, quiet: false, screen: false, camera: true, scene: null },
+    shows: { hand: 1_765_000_000_000, weak: false, quiet: false, screen: false, camera: true, scene: null },
+  },
+  {
+    name: "a person on a weak connection, their hand still up",
+    identity: "u:ana",
+    sfu: { hand: 1_765_000_000_000, weak: true },
+    shows: { hand: 1_765_000_000_000, weak: true, quiet: false, screen: false, camera: true, scene: null },
+  },
+  {
+    name: "an agent marked weak: its connection is the service's own, so no tile says it",
+    identity: "a:ada",
+    sfu: { weak: true },
+    shows: { hand: null, weak: true, quiet: false, screen: false, camera: true, scene: null },
   },
   {
     name: "a person's hand back down",
     identity: "u:ana",
     sfu: { hand: null },
-    shows: { hand: null, quiet: false, screen: false, camera: true, scene: null },
+    shows: { hand: null, weak: false, quiet: false, screen: false, camera: true, scene: null },
   },
   {
     name: "an agent quieted from its tile's menu",
     identity: "a:ada",
     sfu: { hand: null, quiet: true, screen: false, camera: true, scene: null },
-    shows: { hand: null, quiet: true, screen: false, camera: true, scene: null },
+    shows: { hand: null, weak: false, quiet: true, screen: false, camera: true, scene: null },
   },
   {
     name: "an agent with its hand up, showing its computer's screen",
     identity: "a:ada",
     sfu: { hand: 1_765_000_000_500, quiet: false, screen: true, camera: true, scene: null },
-    shows: { hand: 1_765_000_000_500, quiet: false, screen: true, camera: true, scene: null },
+    shows: { hand: 1_765_000_000_500, weak: false, quiet: false, screen: true, camera: true, scene: null },
   },
   {
     name: "an agent's camera turned off, in the room it moved to",
     identity: "a:ada",
     sfu: { hand: null, quiet: false, screen: false, camera: false, scene: "cabin" },
-    shows: { hand: null, quiet: false, screen: false, camera: false, scene: "cabin" },
+    shows: { hand: null, weak: false, quiet: false, screen: false, camera: false, scene: "cabin" },
   },
   {
     name: "an agent with nothing to show",
     identity: "a:ada",
     sfu: {},
-    shows: { hand: null, quiet: false, screen: false, camera: true, scene: null },
+    shows: { hand: null, weak: false, quiet: false, screen: false, camera: true, scene: null },
   },
 ];

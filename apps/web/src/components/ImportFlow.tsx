@@ -46,7 +46,6 @@ import {
 } from "@/components/ImportSheet";
 import { arrivals } from "@/components/lodi-cursor/arrivals";
 import { useOrg } from "@/components/org-context";
-import { holdReload } from "@/lib/app-version";
 import {
   type AgentFile,
   type ImportFile,
@@ -88,6 +87,7 @@ import {
   picksOf,
   todoLine,
 } from "@/lib/import-flow";
+import { useLeaveGuard } from "@/lib/leave-guard";
 import { hasFiles } from "@/lib/obsidian";
 import { useTheme } from "@/lib/theme";
 import { useToast } from "@/lib/toast";
@@ -182,16 +182,7 @@ export function useImportFlow(orgId: string | null, startCard: ImportCard | null
   const agentIds = useRef(new Map<string, string>());
   // Closing the page stops the copy (the browser sends each file): ask first.
   const copying = !!copy?.running;
-  useEffect(() => {
-    if (!copying) return;
-    const ask = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener("beforeunload", ask);
-    const release = holdReload();
-    return () => {
-      window.removeEventListener("beforeunload", ask);
-      release();
-    };
-  }, [copying]);
+  useLeaveGuard(copying);
   // Agents whose files were sent to the Drive, so a later apply (a retry) sends only those it brought.
   const sent = useRef(new Set<string>());
   // Connect with MCP or Prompt only, per source, once the person picks one (until then, the source's default).

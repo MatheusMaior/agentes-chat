@@ -1,9 +1,12 @@
 import {
+  allSurfaces,
   confirmLink,
+  linkSurface,
   listLinks,
   mintLinkCode,
   removeLink,
   requireSurface,
+  type SurfaceConfig,
   setNudge,
   surfaceAllowed,
   surfaceOn,
@@ -55,6 +58,10 @@ const SurfaceLink = z
       .nullable()
       .openapi({ description: "What the surface shows of the sender: shown, never trusted." }),
     profileName: z.string().nullable().openapi({ description: "The sender's own name on the surface. Untrusted." }),
+    avatarUrl: z.string().nullable().openapi({
+      description:
+        "The sender's picture on the surface (`https://`), loaded directly with no referrer. Null: none was sent, show initials.",
+    }),
     orgId: z.uuid().nullable(),
     orgName: z.string().nullable(),
     createdAt: z.string(),
@@ -71,6 +78,21 @@ const SurfaceLink = z
     nudge: Nudge,
   })
   .openapi("SurfaceLink");
+
+const Workspaces = z.array(z.object({ orgId: z.uuid(), name: z.string() }));
+const Surface = z
+  .object({
+    id: z.string().openapi({ description: "The surface's id: what a message's `meta.via.surface` names." }),
+    name: z.string(),
+    reply: z.enum(["chat", "app"]).openapi({
+      description:
+        "Where the assistant's answers to what I send from there are read: `chat` on the surface (with the unread nudge), `app` here alone (a public place, ADR 0322).",
+    }),
+    allowed: z.boolean().openapi({ description: "Whether I may link it: decides whether the apps offer its row." }),
+    links: z.array(SurfaceLink),
+    workspaces: Workspaces,
+  })
+  .openapi("Surface");
 
 const LinkParams = z.object({ id: z.uuid().openapi({ param: { name: "id", in: "path" } }) });
 const off = errorResponse("Outside chat surfaces are off on this server (`surface.off`)");
@@ -90,6 +112,14 @@ export function surfaceRoutes(deps: AppDeps) {
     pubsub: adapters.pubsub,
     publicUrl: adapters.email.delivers === true ? deps.config.PUBLIC_URL : null,
   };
+  /**
+   * The link's surface (the chat surface for a link that isn't theirs) is one the person may not link now
+   * (`SURFACE_ONLY`, a surface's `only`).
+   */
+  const notAllowed = async (user: { id: string; email: string }, linkId: string) => {
+    const surface: SurfaceConfig | null = (await linkSurface(db, user.id, linkId)) ?? surfaceOn();
+    return surface !== null && !surfaceAllowed(user.email, surface);
+  };
 
   app.openapi(
     createRoute({
@@ -97,16 +127,17 @@ export function surfaceRoutes(deps: AppDeps) {
       path: "/me/surface-links",
       tags,
       security,
-      summary: "The outside chat surface this server bridges to, whether I may link it, and my links",
+      summary: "The outside chat surfaces this server bridges to, whether I may link each, and my links",
       description:
-        "`surface` is null and `allowed` false when the bridge is off. `allowed` decides whether the apps offer linking. `links`: active first, then pending ones younger than 10 minutes. `workspaces`: with an active link, the workspaces it can answer in (mine, whose assistant may talk to me), which are the ones `PUT /me/surface-links/{id}/workspace` takes.",
+        "`surfaces`: one entry per surface (ADR 0322), each with whether I may link it (`allowed`, which decides whether the apps offer its row), my links on it (active first, then pending ones younger than 10 minutes) and, with an active link, the workspaces it can answer in (mine, whose assistant may talk to me), which are the ones `PUT /me/surface-links/{id}/workspace` takes. `surface`, `allowed`, `links` and `workspaces` repeat the entry of the surface whose replies are read there, for apps from before: `surface` is null and `allowed` false when there is none.",
       responses: {
         200: json(
           z.object({
+            surfaces: z.array(Surface),
             surface: z.object({ name: z.string() }).nullable(),
             allowed: z.boolean(),
             links: z.array(SurfaceLink),
-            workspaces: z.array(z.object({ orgId: z.uuid(), name: z.string() })),
+            workspaces: Workspaces,
           }),
         ),
         401: errors[401],
@@ -114,12 +145,33 @@ export function surfaceRoutes(deps: AppDeps) {
     }),
     async (c) => {
       const user = c.get("user");
-      const surface = surfaceOn();
-      if (!surface) return c.json({ surface: null, allowed: false, links: [], workspaces: [] }, 200);
-      const links = await listLinks(db, user.id);
-      // Only a linked account chooses where it is answered, so only it pays for the list.
-      const workspaces = links.some((l) => l.status === "active") ? await surfaceWorkspaces(db, user.id) : [];
-      return c.json({ surface: { name: surface.name }, allowed: surfaceAllowed(user.email), links, workspaces }, 200);
+      const entries = [];
+      // Only a linked account chooses where it is answered, so only it pays for the list, once.
+      let workspaces: { orgId: string; name: string }[] | null = null;
+      for (const surface of allSurfaces()) {
+        const links = await listLinks(db, user.id, surface);
+        const linked = links.some((l) => l.status === "active");
+        if (linked) workspaces ??= await surfaceWorkspaces(db, user.id);
+        entries.push({
+          id: surface.id,
+          name: surface.name,
+          reply: surface.reply ?? ("chat" as const),
+          allowed: surfaceAllowed(user.email, surface),
+          links,
+          workspaces: linked ? (workspaces ?? []) : [],
+        });
+      }
+      const chat = entries.find((e) => e.id === surfaceOn()?.id);
+      return c.json(
+        {
+          surfaces: entries,
+          surface: chat ? { name: chat.name } : null,
+          allowed: chat?.allowed ?? false,
+          links: chat?.links ?? [],
+          workspaces: chat?.workspaces ?? [],
+        },
+        200,
+      );
     },
   );
 
@@ -131,8 +183,11 @@ export function surfaceRoutes(deps: AppDeps) {
       security,
       summary: "A code to type on the outside chat surface, linking it to me in this workspace",
       description:
-        "Works for 10 minutes, once; earlier codes keep working until they expire. `openUrl` opens the surface with the code typed.",
-      request: { params: OrgParams },
+        "Works for 10 minutes, once, on that surface alone; earlier codes keep working until they expire. `openUrl` opens the surface with the code typed. `surface`: one of `GET /me/surface-links`'s `surfaces[].id`; left out, the surface whose replies are read there.",
+      request: {
+        params: OrgParams,
+        body: { ...body(z.object({ surface: z.string().max(32).optional() })), required: false },
+      },
       responses: {
         201: json(z.object({ code: z.string(), openUrl: z.string(), expiresAt: z.string() })),
         401: errors[401],
@@ -145,14 +200,14 @@ export function surfaceRoutes(deps: AppDeps) {
     async (c) => {
       const { orgId } = c.req.valid("param");
       const user = c.get("user");
-      requireSurface();
-      if (!surfaceAllowed(user.email)) {
+      const surface = requireSurface(c.req.valid("json")?.surface);
+      if (!surfaceAllowed(user.email, surface)) {
         return apiError(c, 403, "surface.not_allowed", "Linking isn't open to this account yet");
       }
       if (!(await adapters.rateLimiter.consume(`surface-code:${user.id}`, CODES_PER_HOUR)).allowed) {
         return apiError(c, 429, "rate_limited", "Too many codes. Try again later.");
       }
-      const minted = await mintLinkCode(db, user.id, orgId);
+      const minted = await mintLinkCode(db, user.id, orgId, surface);
       return c.json({ ...minted, expiresAt: minted.expiresAt.toISOString() }, 201);
     },
   );
@@ -184,7 +239,8 @@ export function surfaceRoutes(deps: AppDeps) {
     async (c) => {
       const { id } = c.req.valid("param");
       const user = c.get("user");
-      if (surfaceOn() && !surfaceAllowed(user.email)) {
+      if (allSurfaces().length === 0) requireSurface();
+      if (await notAllowed(user, id)) {
         return apiError(c, 403, "surface.not_allowed", "Linking isn't open to this account yet");
       }
       return c.json(await confirmLink(linkDeps, user.id, id, c.req.valid("json").digits), 200);
@@ -212,8 +268,8 @@ export function surfaceRoutes(deps: AppDeps) {
     async (c) => {
       const { id } = c.req.valid("param");
       const user = c.get("user");
-      requireSurface();
-      if (!surfaceAllowed(user.email)) {
+      if (allSurfaces().length === 0) requireSurface();
+      if (await notAllowed(user, id)) {
         return apiError(c, 403, "surface.not_allowed", "Linking isn't open to this account yet");
       }
       const { view } = await switchLinkWorkspace(linkDeps, { userId: user.id }, id, c.req.valid("json").orgId);
@@ -261,7 +317,7 @@ export function surfaceRoutes(deps: AppDeps) {
     }),
     async (c) => {
       const { id } = c.req.valid("param");
-      requireSurface();
+      if (allSurfaces().length === 0) requireSurface();
       await removeLink(linkDeps, c.get("user").id, id);
       return c.body(null, 204);
     },

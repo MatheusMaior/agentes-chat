@@ -225,6 +225,11 @@ test("the organization: a computer agent signed out has no AI, for a chat and fo
   expect(await agents()).toEqual([
     { agentId: f.agent.id, state: "no_ai", reason: "not_signed_in", own: "claude_code" },
   ]);
+  // Codex's own sign-in, out by its own last word: shown the same, while its messages still go to it.
+  await set({ brain: "codex" });
+  status = statusOf({ executors: { codex: { version: "codex-cli 0.170.0", loggedIn: false } } });
+  expect(await agents()).toEqual([{ agentId: f.agent.id, state: "no_ai", reason: "not_signed_in", own: "codex" }]);
+  expect(await orgHasAi(deps, f.org.id)).toBe(true);
 });
 
 describe("who picks the agents (ADR 0074)", () => {
@@ -284,22 +289,25 @@ describe("who picks the agents (ADR 0074)", () => {
     });
     const jev = routingOf({ jev: { key } });
     const jevLine: AiRouting = { by: "jev", mine: "jev", model: null, noSmallModel: null };
-    expect(await who(jev)).toEqual({ apiKey: true, routing: jevLine });
+    expect(await who(jev)).toEqual({
+      apiKey: true,
+      routing: jevLine,
+      checks: { by: "jev", model: null, plan: null },
+    });
     // Three outages in a row skip Jev for a minute: no screen says so.
     for (const _ of [1, 2, 3]) key.report("down");
     expect(key.usable()).toBe(false);
     expect((await who(jev)).routing).toEqual(jevLine);
     key.report("no_credit");
-    expect((await who(jev)).routing).toEqual({
-      by: "model",
-      mine: "model",
-      model: "claude-haiku-5-5",
-      noSmallModel: null,
+    expect(await who(jev)).toMatchObject({
+      routing: { by: "model", mine: "model", model: "claude-haiku-5-5", noSmallModel: null },
+      checks: { by: "model", model: "claude-haiku-5-5", plan: null },
     });
     clock += 1;
     expect(await who(null)).toEqual({
       apiKey: true,
       routing: { by: "off", mine: "off", model: null, noSmallModel: null },
+      checks: null,
     });
   });
 
@@ -310,8 +318,14 @@ describe("who picks the agents (ADR 0074)", () => {
     expect(await who(routing)).toEqual({
       apiKey: false,
       routing: { by: "plans", mine: "plan", model: null, noSmallModel: null },
+      checks: { by: "plan", model: null, plan: "claude" },
     });
-    expect((await who(routing, bruna.id)).routing).toMatchObject({ by: "plans", mine: "rules" });
+    // A teammate's replies are checked on the plan the agent thinks with.
+    expect(await who(routing, bruna.id)).toMatchObject({
+      routing: { by: "plans", mine: "rules" },
+      checks: { by: "plan", plan: null },
+    });
+    expect((await who(routingOf({}, { online: false }))).checks).toMatchObject({ by: "off" });
     expect((await who(routingOf({}, { online: false }))).routing).toMatchObject({ by: "rules", mine: "rules" });
     expect((await who(routingOf({}, { protocol: ROUTE_PROTOCOL - 1 }))).routing.by).toBe("rules");
     // The runner refuses routes on Windows, and with that CLI switched off.
@@ -325,15 +339,18 @@ describe("who picks the agents (ADR 0074)", () => {
         publicUrl: "https://app.agentes.chat",
       },
     });
-    expect((await who(cloud)).routing.by).toBe("rules");
+    expect(await who(cloud)).toMatchObject({ routing: { by: "rules" }, checks: { by: "off" } });
     await f.db.update(schema.machineAccounts).set({ provider: "zai" }).where(eq(schema.machineAccounts.id, accountId));
     expect((await who(routing)).routing).toMatchObject({ by: "rules", mine: "rules" });
   });
 
-  test("a new installation never picks on a person's plan: the rules", async () => {
+  test("a new installation never picks on a person's plan: the rules; replies are still checked on it", async () => {
     f = await setup();
     await plans(false);
-    expect((await who(routingOf({}))).routing).toMatchObject({ by: "rules", mine: "rules" });
+    expect(await who(routingOf({}))).toMatchObject({
+      routing: { by: "rules", mine: "rules" },
+      checks: { by: "plan", plan: "claude" },
+    });
   });
 
   test("the computer's own sign-in counts only when made with a plan", async () => {
@@ -359,6 +376,7 @@ describe("who picks the agents (ADR 0074)", () => {
     expect(await who(routingOf({}))).toEqual({
       apiKey: true,
       routing: { by: "rules", mine: "rules", model: null, noSmallModel: "moonshot" },
+      checks: { by: "off", model: null, plan: null },
     });
   });
 });

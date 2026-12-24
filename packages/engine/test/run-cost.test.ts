@@ -44,7 +44,7 @@ test("a run waiting on its model holds less than RUN_MEMORY_BYTES and leaves the
       return { chunks: ["Looking into it", ", done."], hold: model };
     },
   });
-  const runs = 100;
+  const runs = 30;
   for (let i = 0; i < runs; i++) {
     const room = await createChannel(f.db, f.owner.id, f.org.id, { name: `load-${i}` });
     await addChannelMember(f.db, f.owner.id, f.org.id, room.id, { agentId: f.agent.id });

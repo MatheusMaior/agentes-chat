@@ -55,6 +55,64 @@ test("a step whose lost answer can't be replayed is sent once; a heartbeat is re
   expect(down.asked).toHaveLength(3);
 });
 
+test("a step with an offer waits out a slow media server instead of giving up on an answer it may already have", async () => {
+  const voice = createVoiceService({
+    url: "http://voice.example.com/",
+    token: "voice-test-token",
+    fetch: ((_url: string | URL | Request, init?: RequestInit) =>
+      new Promise<Response>((resolve, reject) => {
+        const answered = setTimeout(() => resolve(Response.json({ op: "open", sessionId: "s1" })), 5_600);
+        init?.signal?.addEventListener("abort", () => {
+          clearTimeout(answered);
+          reject(init.signal?.reason);
+        });
+      })) as typeof fetch,
+  });
+  const opened = await voice?.media("o", "c", step({ op: "open" }));
+  expect(opened).toMatchObject({ op: "open", sessionId: "s1" });
+}, 10_000);
+
+test("a seat in an outside meeting: a service without the route offers none, and nobody knocks twice", async () => {
+  const seat = {
+    seatId: "m1",
+    link: "https://meet.google.com/abc-defg-hij",
+    key: "meet:/abc-defg-hij",
+    platform: "meet" as const,
+    name: "Lodi AI",
+    viewUrl: "https://app.example.com/meeting/m1",
+    token: "t",
+    maxMs: 1000,
+    hello: "Hi, I'm Lodi, an AI.",
+  };
+  const older = service(() => new Response("no route", { status: 404 }));
+  expect(await older.voice.startSeat("o", "c", seat)).toBe("off");
+  expect(await older.voice.endSeat("o", "c", "m1")).toBe("gone");
+  expect(older.asked).toEqual(["/v1/calls/c/seat", "/v1/calls/c/seat/m1"]);
+  const down = service(() => new Response("down", { status: 503 }));
+  const failed = await down.voice.startSeat("o", "c", seat).catch((e: unknown) => String(e));
+  expect(failed).not.toContain("abc-defg-hij");
+  expect(down.asked).toHaveLength(1);
+});
+
+test("a seat refused: each cause is told apart, and a refusal with none is a full house", async () => {
+  const seat = {
+    seatId: "m1",
+    link: "https://meet.google.com/abc-defg-hij",
+    key: "meet:/abc-defg-hij",
+    platform: "meet" as const,
+    name: "Lodi AI",
+    viewUrl: "https://app.example.com/meeting/m1",
+    token: "t",
+    maxMs: 1000,
+    hello: "Hi, I'm Lodi, an AI.",
+  };
+  const said = (body: string) => service(() => new Response(body, { status: 409 })).voice.startSeat("o", "c", seat);
+  for (const code of ["seats_busy", "workspace_busy", "capped", "already_there"]) {
+    expect(await said(JSON.stringify({ code }))).toBe(code as never);
+  }
+  for (const other of ["busy", "null", '{"code":"new_cause"}']) expect(await said(other)).toBe("seats_busy");
+});
+
 const ORG = "0193a3a0-0000-7000-8000-000000000001";
 
 test("the voice list and a voice's sample are asked for the workspace: each may have its own voices", async () => {
@@ -92,10 +150,48 @@ function serviceAnswering(status: number, body?: unknown) {
   });
 }
 
+test("what an agent's work is on goes to its seat in the call; a service that doesn't know the route changes nothing", async () => {
+  const asked: { url: string; body: unknown }[] = [];
+  const voice = createVoiceService({
+    url: "https://voice.example.com/",
+    token: "test-token-not-real",
+    fetch: (async (url: string, init: RequestInit) => {
+      asked.push({ url, body: JSON.parse(String(init.body)) });
+      return Response.json({ error: "no such route" }, { status: 404 });
+    }) as unknown as typeof fetch,
+  });
+  await voice?.agentNow("org", CALL, "agent", { step: null, page: { title: "Dashboard", host: "example.com" } });
+  expect(asked).toEqual([
+    {
+      url: `https://voice.example.com/v1/calls/${CALL}/agents/agent/now`,
+      body: { step: null, page: { title: "Dashboard", host: "example.com" } },
+    },
+  ]);
+  await expect(serviceAnswering(400)?.agentNow("org", CALL, "agent", { step: null })).rejects.toThrow();
+});
+
 test("people: the room's count; no room is nobody; anything unclear is null, never 0", async () => {
   expect(await serviceAnswering(200, { people: 2 })?.people("org", CALL)).toBe(2);
   expect(await serviceAnswering(404, { error: "no such call" })?.people("org", CALL)).toBe(0);
   // An older service with no such route, or one that answers without a count.
   expect(await serviceAnswering(405)?.people("org", CALL)).toBeNull();
   expect(await serviceAnswering(200, {})?.people("org", CALL)).toBeNull();
+});
+
+test("say: the words, and whose ask they answer when core knows", async () => {
+  const bodies: unknown[] = [];
+  const voice = createVoiceService({
+    url: "https://voice.example.com/",
+    token: "test-token-not-real",
+    fetch: (async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)));
+      return Response.json({});
+    }) as unknown as typeof fetch,
+  });
+  await voice?.say("org", CALL, "agent", "It is done.", "v1", { unposted: true, askedBy: "u:abc" });
+  await voice?.say("org", CALL, "agent", "It is done.");
+  expect(bodies).toEqual([
+    { text: "It is done.", voiceId: "v1", unposted: true, askedBy: "u:abc" },
+    { text: "It is done." },
+  ]);
 });

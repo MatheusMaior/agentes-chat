@@ -267,6 +267,47 @@ describe("GIFs and stickers in the conversation", () => {
   });
 });
 
+describe("in Bolhas, what someone sent with no words", () => {
+  test("holds its time under it, always seen, as their words do: a GIF, a sticker, a file; mine keeps the hover", async () => {
+    const state = withChatPrefs(seedState(), { channelStyle: "bubbles" });
+    const api = createFakeApi(state);
+    const { id } = await api.artifacts.upload(ORG_ID, new File(["x"], "plano.pdf", { type: "application/pdf" }));
+    const file = { artifacts: [{ id, version: 1, title: "plano.pdf", kind: "file" }] };
+    const send = (key: string, userId: string, meta: object, body = "") =>
+      state.messages.push({
+        id: key,
+        channelId: ENG_ID,
+        threadId: null,
+        author: { type: "person", id: userId },
+        body,
+        mentionedAgentIds: [],
+        agentRunId: null,
+        meta: meta as never,
+        createdAt: minutesAgo(1),
+      });
+    send("words", "u-joao", {}, "Segue o plano.");
+    send("gif", "u-joao", { media: GIF_MEDIA });
+    send("sticker", "u-joao", { media: { kind: "sticker", agentId: ADA_ID, mood: "celebrate" } });
+    send("file", "u-joao", file);
+    send("both", "u-joao", file, "Com o orçamento.");
+    send("mine", "u-walter", file);
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(10);
+    const time = row("words").querySelector(".ac-msg__text > .ac-msg__in-time time")?.textContent;
+    expect(time).toContain(":");
+    for (const key of ["gif", "sticker", "file"]) {
+      expect(row(key).querySelector(".ac-msg__stamp > .ac-msg__in-time time")?.textContent).toBe(time as string);
+      // Said once, and nowhere it has to be looked for.
+      expect(row(key).querySelectorAll(".ac-msg__time time")).toHaveLength(1);
+    }
+    // Sent with words, the bubble has it, and the file under it none of its own.
+    expect(row("both").querySelectorAll("time")).toHaveLength(1);
+    expect(row("both").querySelector(".ac-msg__text > .ac-msg__in-time time")?.textContent).toBe(time as string);
+    expect(row("mine").querySelector(".ac-msg__in-time")).toBeNull();
+    expect(row("mine").querySelector(".ac-msg__bubble-time time")?.textContent).toBe(time as string);
+  });
+});
+
 describe("Responder on a media-only message that just arrived", () => {
   // The live echo starts the message's thread list: it holds the message, so the panel never opens empty.
   const kinds = [
@@ -274,7 +315,7 @@ describe("Responder on a media-only message that just arrived", () => {
     ["a sticker", { media: { kind: "sticker", agentId: ADA_ID, mood: "love" } }, "canvas[role=img]"],
     // One picture or one PDF alone opens its comments instead (file-comments.test.tsx): two pictures, a zip.
     ["two images", "image", ".artifact-tile[data-media] img"],
-    ["a file", "file", ".artifact-tile[data-kind='file']"],
+    ["a file", "file", ".artifact-item"],
     ["a voice message", { voice: { clipId: "clip-1", durationMs: 4000, peaks: [0.2, 0.6, 0.4] } }, ".ac-voice"],
   ] as const;
   for (const [what, meta, selector] of kinds) {
@@ -505,16 +546,21 @@ describe("a message with many files", () => {
     ).toBeTruthy();
   });
 
-  test("past six: five tiles and a '+ N arquivos' tile, which opens the viewer on the sixth, to page through all", async () => {
-    const { ids } = await withFiles(Array.from({ length: 9 }, (_, i) => [`notas-${i + 1}.txt`, "text/plain"]));
+  test("past six: five rows and a '+ N arquivos' one, which lists them all and asks for no more details", async () => {
+    const { ids, asked } = await withFiles(
+      Array.from({ length: 9 }, (_, i) => [`notas-${i + 1}.txt`, "text/plain"]),
+      "As notas",
+    );
     expect(tiles()).toBe(6);
     await click(within(row("m-files")).getByRole("button", { name: "+ 4 arquivos" }));
+    await settle(4);
+    const list = screen().getByRole("dialog", { name: "9 arquivos" });
+    expect([...asked].sort()).toEqual(ids.slice(0, 5).sort());
+    await click(within(list).getByRole("button", { name: /notas-9\.txt/ }));
     await settle(6);
-    const viewer = screen().getByRole("dialog", { name: /notas-6\.txt/ });
-    expect(within(viewer).getByText("6 de 9")).toBeTruthy();
+    expect(screen().getByRole("dialog", { name: /notas-9\.txt/ })).toBeTruthy();
     // The message itself keeps its fold.
     expect(tiles()).toBe(6);
-    expect(ids).toHaveLength(9);
   });
 
   test("six files show all six; no '+ 1'", async () => {
@@ -549,4 +595,30 @@ describe("a message with many files", () => {
       undo();
     }
   });
+});
+
+test("in Bolhas a picture alone keeps a bubble's anatomy: the name over it, the face in its column beside it", async () => {
+  const state = withChatPrefs(seedState(), { channelStyle: "bubbles" });
+  const api = createFakeApi(state);
+  const id = (await api.artifacts.upload(ORG_ID, new File([new Uint8Array([1])], "vista.png", { type: "image/png" })))
+    .id;
+  state.messages.push({
+    id: "m-picture",
+    channelId: ENG_ID,
+    threadId: null,
+    author: { type: "person" as const, id: "u-joao" },
+    body: "",
+    mentionedAgentIds: [],
+    agentRunId: null,
+    meta: { artifacts: [{ id, version: 1 }] },
+    createdAt: minutesAgo(1),
+  });
+  await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+  await settle(10);
+  const picture = row("m-picture");
+  expect(picture.dataset.run).toBe("solo");
+  expect(picture.hasAttribute("data-bubble-face")).toBe(true);
+  expect(picture.querySelector(".ac-msg__bubble-head .ac-msg__name")?.textContent).toBe("João");
+  expect(picture.querySelector(".ac-msg__bubble-head .ac-msg__avatar")).toBeNull();
+  expect(picture.querySelectorAll(".ac-msg__bubble-face")).toHaveLength(1);
 });

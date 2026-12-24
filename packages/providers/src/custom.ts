@@ -1,6 +1,6 @@
 import OpenAI from "openai";
 import { createAnthropicProvider } from "./anthropic";
-import { modelInfo, parseCustomModel } from "./catalog";
+import { endpointReadsImages, modelInfo, parseCustomModel } from "./catalog";
 import { type ModelLimits, readModelLimits } from "./model-limits";
 import { openAIImages } from "./openai";
 import { createOpenRouterProvider } from "./openrouter";
@@ -65,7 +65,7 @@ export function endpointOutputLimit(body: unknown, model: string): number | null
 }
 
 /** A response's body as JSON, read up to `max` bytes: a longer one fails. */
-async function cappedJson(res: Response, max: number): Promise<unknown> {
+export async function cappedJson(res: Response, max: number): Promise<unknown> {
   const reader = res.body?.getReader();
   if (!reader) return null;
   const chunks: Uint8Array[] = [];
@@ -187,12 +187,6 @@ export function endpointHeaders(baseURL: string, session: string, version = "dev
 }
 
 /**
- * Claude reads images wherever it is served (Amazon Bedrock's runtime and Mantle, a gateway): its ids all name it
- * (`global.anthropic.claude-sonnet-5-5`). Another company's model on an Anthropic-compatible endpoint isn't trusted to.
- */
-const readsImages = (model: string) => /claude/i.test(model);
-
-/**
  * The adapter for every workspace endpoint, registered once as `custom`: each call names its endpoint
  * (`StreamOptions.endpoint`) and goes through the catalog's own adapters with that address, Anthropic's in its
  * compatible mode or the Chat Completions one OpenRouter uses. The endpoint's model id is sent, the full
@@ -218,7 +212,11 @@ export function createCustomProvider(
           ? createAnthropicProvider({
               id: "custom",
               baseURL: endpoint.baseURL,
-              compat: { toolChoiceAny: false, images: readsImages(parsed.model), efforts: info?.efforts },
+              compat: {
+                toolChoiceAny: false,
+                images: info?.images ?? endpointReadsImages(endpoint.style, parsed.model),
+                efforts: info?.efforts,
+              },
               fetch: http,
               maxRetries: options.maxRetries,
             })

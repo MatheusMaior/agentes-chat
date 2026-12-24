@@ -1,3 +1,4 @@
+import type { Href } from "expo-router";
 import { sectionSheetHref, withPath } from "@/features/dock/logic";
 import { placeNow } from "@/features/dock/sheets";
 import { appLinkFromUrl, liveActivityLinkHref } from "@/features/links/app-links";
@@ -6,6 +7,8 @@ import { openOwnPage } from "@/features/links/own-page";
 import { rememberLink } from "@/features/links/pending";
 import { firstRunReturn, onboardingNow } from "@/features/onboarding/draft";
 import { SHARE_ROUTE } from "@/features/share/inbox";
+import { somethingHeld } from "@/features/shared/hold-screen";
+import { router } from "@/ui/navigation";
 
 /** The app's own scheme, before the path a URL in it carries (`agenteschat://chat/<id>`). */
 const OWN_SCHEME = /^agenteschat:\/\/\/?/i;
@@ -16,11 +19,16 @@ const OWN_SCHEME = /^agenteschat:\/\/\/?/i;
  * opens its sheet. A URL from outside is followed by expo-router itself, never by the app's router
  * (`@/ui/navigation`), so in one action: the sheet is never closed first with the link followed after it. As a link
  * from outside, it goes back down to a screen already open on its way, a tab's root included, and a conversation takes
- * the place of one in front under the sheet, as it does with no sheet up.
+ * the place of one in front under the sheet, as it does with no sheet up. That one action would take the sheet with
+ * what isn't saved in it: then the app's router follows it, which asks first, and the URL opens nothing by itself.
  */
 function placed(href: string): string {
   const place = placeNow(href);
-  if (place.kind === "base" || place.kind === "leave") return String(withPath(href, place.path));
+  if (place.kind === "base" || place.kind === "leave") {
+    if (!somethingHeld()) return String(withPath(href, place.path));
+    router.navigate(href as Href);
+    return "";
+  }
   if (place.kind === "sheet") return String(withPath(href, sectionSheetHref(place.section)));
   return href;
 }

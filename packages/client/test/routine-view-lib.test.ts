@@ -118,6 +118,12 @@ describe("a routine's runs", () => {
       name: "u-x",
     });
     expect(say(run({ status: "canceled", code: "stopped" })).key).toBe("routines.code.stopped");
+    // The plan's owner said No to this one firing: by whom.
+    expect(say(run({ status: "canceled", code: "declined", codeParams: { by: "u-joao" } }))).toEqual({
+      key: "routines.code.declinedBy",
+      values: { name: "João" },
+    });
+    expect(say(run({ status: "canceled", code: "declined" })).key).toBe("routines.code.declined");
     // A code the app doesn't know: the status's own words.
     expect(say(run({ status: "failed", code: "brand_new" }))).toEqual({ key: "routines.outcome.failed", values: {} });
     expect(say(run({ status: "skipped" })).key).toBe("routines.outcome.skipped");

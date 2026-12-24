@@ -1460,6 +1460,12 @@ body[data-window="popover"] {
   gap: var(--space-2);
   flex-wrap: wrap;
 }
+/* With its ⓘ, the title flows as text so the ⓘ follows its last word (`.ac-hintline`). Said here too: where the kit
+   sits in a cascade layer (the site's build), this sheet's flex above would win over the kit and put the ⓘ on a line
+   of its own under the title. */
+.ac-hintline > .dk-crow__title {
+  display: inline;
+}
 /* A chip on a title's line: 8px after the title, or 4px after its ⓘ's glyph (the ⓘ takes no room of its own). The
    chip, not the ⓘ, ends the line. */
 .dk-crow .ac-hintline > .ac-chip {

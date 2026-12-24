@@ -438,10 +438,10 @@
       "warn": "확인 필요"
     },
     "fail": {
+      "computer": "이 {{device}}에서 agentes.chat에 연결할 수 없어요.",
       "start": "이 {{device}}에서 agentes.chat이 시작되지 않았어요.",
       "database": "데이터베이스가 준비되지 않았어요.",
-      "account": "계정이 만들어지지 않았어요.",
-      "computer": "이 {{device}}에서 agentes.chat에 연결할 수 없어요."
+      "account": "계정이 만들어지지 않았어요."
     },
     "reason": {
       "https": "Tailscale 네트워크에서 HTTPS가 꺼져 있어요",
@@ -457,6 +457,9 @@
     "operatorRun": "터미널에서 한 번만 권한을 주세요:",
     "turnOn": "켜기",
     "copyDetails": "세부 정보 복사",
+    "foreign": "{{folder}}에 다른 앱이 만든 데이터베이스가 있습니다. agentes.chat은 그대로 둡니다.",
+    "newDatabase": "새 데이터베이스로 시작",
+    "help": "도움이 필요하신가요? <report>보고서를 보내거나</report> <issues>GitHub에 문의하세요</issues>.",
     "slow": "예상보다 조금 더 걸리고 있어요",
     "notifyFailed": "이 {{device}}에 agentes.chat 설정을 마치지 못했어요",
     "notifyFailedBody": "agentes.chat을 열어 무슨 일이 있었는지 확인하세요.",
@@ -621,6 +624,7 @@
     "linkBody": "요청한 적이 없다면 나중에를 선택하세요.",
     "waiting": "{{by}}님이 들여보내 주기를 기다리는 중…",
     "done": "{{org}}에 연결됨",
+    "already": "이 {{device}}는 이미 {{org}}에 연결되어 있어요",
     "doneLead": "이제 에이전트가 이 {{device}}에서 일할 수 있어요.",
     "share": "워크스페이스 전체가 쓰게 하기",
     "internet": "에이전트가 이 컴퓨터의 인터넷을 써요",
@@ -645,7 +649,9 @@
     "ready": {
       "title": "이 {{device}}를 {{org}}의 에이전트용으로 준비할까요?",
       "browser": "에이전트 전용 브라우저",
-      "browserDesc": "내 로그인 정보와 비밀번호 없이요.",
+      "browserDesc": "내 로그인 정보와 비밀번호 없이요. 기기에서 내 Chrome을 연결하면 내가 부탁할 때 쓸 수 있어요.",
+      "apps": "어떤 브라우저로도 안 될 때는 내 앱으로",
+      "appsDesc": "에이전트는 시스템의 손쉬운 사용 기능으로 앱을 다뤄요. 내 마우스나 키보드는 쓰지 않아요.",
       "code": "명령과 코딩 도구",
       "codeOne": "{{tool}}이(가) 이미 있어요. 내 사용자로 실행돼요.",
       "codeTwo": "{{a}}와(과) {{b}}이(가) 이미 있어요. 내 사용자로 실행돼요.",
@@ -658,11 +664,12 @@
       "allow": "준비하기"
     },
     "prepare": {
-      "title": "macOS가 세 가지를 한 번만 물어봐요",
+      "title": "macOS가 네 가지를 한 번만 물어봐요",
       "notifications": "알림",
       "notificationsDesc": "에이전트가 나를 필요로 할 때.",
       "screenDesc": "에이전트가 화면에서 하는 일을 볼 수 있도록.",
       "diskDesc": "허용한 폴더를 macOS가 다시 묻지 않고 열 수 있도록.",
+      "accessibilityDesc": "에이전트가 내 마우스나 키보드 없이 앱을 쓸 수 있도록.",
       "waitList": "열린 시스템 설정에서 목록의 agentes.chat을 켜세요.",
       "waitNotifications": "열린 시스템 설정에서 agentes.chat의 알림을 허용하세요.",
       "later": "나중에 하기"
@@ -676,6 +683,7 @@
     "screenAgain": "macOS가 한 달에 한 번쯤 다시 물어요. 허용을 선택하세요.",
     "disk": "전체 디스크 접근 권한",
     "diskDesc": "폴더마다 macOS가 묻지 않아도 에이전트가 파일을 열 수 있어요.",
+    "accessibility": "손쉬운 사용",
     "notifications": "알림",
     "notificationsDesc": "에이전트가 나를 필요로 할 때, 그리고 이 {{device}}에서 무언가 멈췄을 때 알려 줘요.",
     "diskHow": "설정 목록에서 agentes.chat을 켜거나 +로 추가하세요.",
@@ -720,6 +728,20 @@
         "body": "여기서 agentes.chat을 다시 시작하면 휴대폰과 팀을 위해 깨어 있어요."
       }
     }
+  },
+  "programs": {
+    "title": "에이전트용으로 무엇을 설치할까요?",
+    "lead": "나중에 폴더 및 도구에서도 설치할 수 있어요.",
+    "tools": "개발 도구",
+    "desktop": "에이전트용 가상 데스크톱",
+    "install": "설치 후 계속",
+    "installed": "{{name}} 설치를 완료했습니다.",
+    "permission": "{{manager}}로 설치하려면 시스템에서 권한을 요청할 수 있어요.",
+    "manual": "시스템에서 설치하세요.",
+    "checkFailed": "이 {{device}}의 프로그램을 확인할 수 없어요.",
+    "failed": "아직 사용할 수 없어요. 다시 시도하거나 나중에 설치하세요.",
+    "wait": "지금 계속하면 진행 중인 설치만 완료돼요.",
+    "leave": "기다리지 않고 계속"
   },
   "tools": {
     "accessHelp": "스위치로 에이전트가 쓸 수 있는 도구를 선택하세요. 설치해도 권한은 바뀌지 않아요.",
@@ -1270,20 +1292,10 @@
     "requests": "접근 요청",
     "bringAllToFront": "모두 앞으로 가져오기",
     "help": "도움말",
+    "contactUs": "문의하기",
+    "helpCenter": "도움말 센터",
+    "sendFeedback": "피드백 보내기",
+    "whatsNew": "새로운 기능",
     "downloaded": "다운로드 완료"
-  },
-  "programs": {
-    "title": "에이전트용으로 무엇을 설치할까요?",
-    "lead": "나중에 폴더 및 도구에서도 설치할 수 있어요.",
-    "tools": "개발 도구",
-    "desktop": "에이전트용 가상 데스크톱",
-    "install": "설치 후 계속",
-    "permission": "{{manager}}로 설치하려면 시스템에서 권한을 요청할 수 있어요.",
-    "manual": "시스템에서 설치하세요.",
-    "checkFailed": "이 {{device}}의 프로그램을 확인할 수 없어요.",
-    "failed": "아직 사용할 수 없어요. 다시 시도하거나 나중에 설치하세요.",
-    "wait": "지금 계속하면 진행 중인 설치만 완료돼요.",
-    "leave": "기다리지 않고 계속",
-    "installed": "{{name}} 설치를 완료했습니다."
   }
 }

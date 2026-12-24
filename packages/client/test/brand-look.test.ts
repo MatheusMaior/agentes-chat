@@ -9,6 +9,11 @@ describe("a service's look in the connectors store", () => {
       colors: ["#A259FF", "#F24E1E", "#1ABCFE", "#0ACF83", "#FF7262"],
     });
     expect(brandLook("/brands/canva.svg", null)).toMatchObject({ mark: "/brands/canva.svg", own: true });
+    expect(brandLook("/brands/maestri.png", null)).toEqual({
+      mark: "/brands/maestri.png",
+      own: true,
+      colors: ["#4E298E", "#7842E1", "#3299D9"],
+    });
   });
 
   test("any other brand: its brand color, a lighter and a deeper one; none, our sky's blues", () => {

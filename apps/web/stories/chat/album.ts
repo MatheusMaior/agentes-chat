@@ -65,7 +65,7 @@ export function tallPhotoConversation(state: FakeState) {
   return state;
 }
 
-/** One conversation for the web and phone, with every distinct crop and the overflow count. */
+/** One conversation with every distinct crop and the overflow count. */
 export function albumConversation(state: FakeState) {
   withChatPrefs(state, { channelStyle: "bubbles" });
   const me = { type: "person", id: "u-walter" } as const;

@@ -64,21 +64,65 @@ test("Threads: while picking, a place's box picks its threads at once, and a row
   expect(within(bar).getByText("1 selecionada")).toBeTruthy();
 });
 
-test("Threads: closing one whose agent waits on an answer asks about its work first, as the task manager lists it", async () => {
-  const api = createFakeApi(seedState());
+async function threadWithWork() {
+  const state = seedState();
+  state.activeRuns = {};
+  const api = createFakeApi(state);
   const base = { channelId: ENG_ID, firstMessageId: "m1", lastMessageId: "m1" };
-  await api.threads.create(ORG_ID, { ...base, title: "Deploy da sexta", wait: "input" } as Parameters<
+  const thread = await api.threads.create(ORG_ID, { ...base, title: "Deploy da sexta", wait: "input" } as Parameters<
     typeof api.threads.create
   >[1]);
+  const stops: string[] = [];
+  api.code.conversationTasks = async () => [{ id: "task", agentId: "ada", threadId: thread.id, state: "waiting" }];
+  api.code.act = async (_, id, { action }) => {
+    stops.push(action);
+    return {
+      id,
+      provider: "t3",
+      title: "Deploy",
+      threadId: thread.id,
+      state: stops.length === 1 ? "working" : "stopped",
+      project: "Shop",
+      text: null,
+      url: null,
+      prUrl: null,
+      prState: null,
+      ci: null,
+      canControl: true,
+      updatedAt: new Date().toISOString(),
+    };
+  };
   await renderApp(`/org/${ORG_ID}/threads`, { api });
   await settle(6);
+  const ask = async (action: RegExp) => {
+    await act(async () => fireEvent.click(screen().getByRole("checkbox", { name: "Selecionar Deploy da sexta" })));
+    const bar = screen().getByRole("toolbar", { name: "Threads selecionadas" });
+    await act(async () => fireEvent.click(within(bar).getByRole("button", { name: action })));
+    return screen().getByRole("dialog", { name: "1 thread tem trabalho rodando" });
+  };
+  return { ask, stops, current: () => api.threads.get(ORG_ID, thread.id) };
+}
 
-  await act(async () => fireEvent.click(screen().getByRole("checkbox", { name: "Selecionar Deploy da sexta" })));
-  const bar = screen().getByRole("toolbar", { name: "Threads selecionadas" });
-  await act(async () => fireEvent.click(within(bar).getByRole("button", { name: /^Fechar/ })));
-  const ask = screen().getByRole("dialog", { name: "1 thread tem trabalho rodando" });
-  await act(async () => fireEvent.click(within(ask).getByRole("button", { name: "Deixar terminar e fechar" })));
+test("Threads: closing one whose agent waits on an answer asks about its work first and can leave it running", async () => {
+  const { ask, stops, current } = await threadWithWork();
+  const dialog = await ask(/^Fechar/);
+  await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Deixar terminar e fechar" })));
   await settle(4);
-  const [listed] = (await api.threads.list(ORG_ID, { tab: "all" })).threads;
-  expect(listed?.state).toBe("closed");
+  expect(stops).toEqual([]);
+  expect((await current()).state).toBe("closed");
+});
+
+test("Threads: a pending remote stop leaves the thread open and a confirmed stop allows archiving", async () => {
+  const { ask, stops, current } = await threadWithWork();
+  const close = await ask(/^Fechar/);
+  await act(async () => fireEvent.click(within(close).getByRole("button", { name: "Parar e fechar" })));
+  await settle(4);
+  expect(stops).toEqual(["stop"]);
+  expect((await current()).state).toBe("open");
+  expect(screen().getByText(/Não deu para parar/)).toBeTruthy();
+  const archive = await ask(/^Arquivar/);
+  await act(async () => fireEvent.click(within(archive).getByRole("button", { name: "Parar e arquivar" })));
+  await settle(4);
+  expect(stops).toEqual(["stop", "stop"]);
+  expect((await current()).state).toBe("archived");
 });

@@ -112,7 +112,30 @@ export const captchaAttempts = pgTable(
     reconciliationRequired: boolean().notNull().default(false),
     reconciliationReviewedAt: timestamp({ withTimezone: true }),
     maximumChargeNanoUsd: bigint({ mode: "number" }).notNull().default(0),
-    descriptor: jsonb().$type<{ request?: { disclosures?: unknown } }>().notNull().default({}),
+    /**
+     * `form`: the runner's summary of the widget's form (no field values); `decision`: whether it is sent and through
+     * which control (and the form's fingerprint it was made on), made before any provider is paid, with a bounded
+     * reason, never the instruction, Jev's raw answer, a token or a user agent; `providers`: the order its ordinals go
+     * through, fixed at its first attempt; `submission`: what the target did after the one send (the runner's
+     * observation); `score`: a reCAPTCHA v3 assessment the fresh read gave (null: not read).
+     */
+    descriptor: jsonb()
+      .$type<{
+        request?: { disclosures?: unknown };
+        form?: unknown;
+        decision?: {
+          outcome: "submit_once" | "manual_required";
+          reason?: string;
+          control?: number | null;
+          formFingerprint?: string;
+          at: string;
+        };
+        providers?: string[];
+        submission?: "navigated" | "changed" | "unchanged";
+        score?: { value: number | null; minimum: number; actionMatched: boolean | null };
+      }>()
+      .notNull()
+      .default({}),
     deadlineAt: timestamp({ withTimezone: true }).notNull(),
     submittedAt: timestamp({ withTimezone: true }),
     appliedAt: timestamp({ withTimezone: true }),
@@ -149,4 +172,28 @@ export const captchaBudgetMonths = pgTable(
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.orgId, t.periodStart] }), index("captcha_budget_months_period").on(t.periodStart)],
+);
+
+/**
+ * How often `browser_solve` ended before any attempt existed, per agent, UTC day, normalized reason and challenge kind
+ * (`''`: none named): no active challenge, an unsupported or ambiguous one, no form to send, a policy refusal. Counts
+ * only: never a URL, a page's words or a token.
+ */
+export const captchaOutcomeDays = pgTable(
+  "captcha_outcome_days",
+  {
+    orgId: uuid()
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    agentId: uuid().notNull(),
+    day: date({ mode: "string" }).notNull(),
+    reason: text().notNull(),
+    kind: text().notNull().default(""),
+    count: integer().notNull().default(0),
+  },
+  (t) => [
+    primaryKey({ columns: [t.orgId, t.agentId, t.day, t.reason, t.kind] }),
+    foreignKey({ columns: [t.orgId, t.agentId], foreignColumns: [agents.orgId, agents.id] }).onDelete("cascade"),
+    index("captcha_outcome_days_day").on(t.day),
+  ],
 );

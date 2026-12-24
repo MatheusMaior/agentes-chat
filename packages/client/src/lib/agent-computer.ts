@@ -21,7 +21,7 @@ import {
 import { maintenanceLine, maintenanceOf } from "./computer-maintenance";
 import { clockAt, lowerFirst } from "./format";
 import { agentGrammar } from "./grammar";
-import { type ComputerKind, type ComputerState, computerKind, isPaused } from "./machines";
+import { type ComputerShape, type ComputerState, computerShape, isPaused } from "./machines";
 import { endSentence } from "./text";
 
 /*
@@ -168,9 +168,12 @@ export function entryState(f: AgentComputerFacts, nowMs = Date.now()): EntryStat
 export const entryButton = (s: EntryState): "help" | "choose" | "open" =>
   s.kind === "needsYou" ? "help" : s.kind === "noComputer" ? "choose" : "open";
 
-/** The entry's portrait: the workspace's computer drawn as a server, a connected one by its system. */
-export const entryKind = (edition: Edition, machine: Pick<Machine, "kind" | "os"> | null): ComputerKind =>
-  edition === "cloud" || machine?.kind === "managed" ? WORKSPACE_COMPUTER_KIND : computerKind(machine?.os);
+/** The entry's portrait: the workspace's computer drawn as a server, a connected one by its shape. */
+export const entryKind = (
+  edition: Edition,
+  machine: Pick<Machine, "kind" | "os" | "model" | "formFactor"> | null,
+): ComputerShape =>
+  edition === "cloud" || machine?.kind === "managed" ? WORKSPACE_COMPUTER_KIND : computerShape(machine);
 
 /** The portrait's light: dimmed while it is prepared, dark when it doesn't answer, paused while held or paused. */
 export function entryPortrait(s: EntryState, setup: SetupView | null): ComputerState {

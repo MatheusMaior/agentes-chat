@@ -369,3 +369,18 @@ was cramped. On the phone the requests over the message field now read:
 
 Code: phone `features/chat/AskDock.tsx`, `ask-dock-parts.tsx` (`dockFill`), `asks.tsx` (`AskCard` in the dock),
 `screen/ChatDock.tsx`.
+
+## Addendum 2026-12-19 — read the reason before deciding
+
+A pending approval shows the agent's full explanation under the action on the web and the phone, including above
+the composer. On a shared card each pending action carries its own explanation before the group decision. Opening
+details shows the exact action without repeating the explanation. The routine digest groups requests only when
+the agent, title and explanation match. Its existing control still reveals any further rows.
+
+An access request (`request_permission`) gives the agent a permission until it is revoked. The card and review
+say so independently of the agent's explanation of the first use. A connector grant covers all its tools under the
+existing approval rules. The hint for a one-time action does not apply.
+
+In a conversation the compact line pointing to the request above the composer keeps the action and its link
+together when they fit. When a live approval arrives before its message, the message takes over the same request.
+A slot belongs to that particular registration so a late detach cannot clear its replacement.

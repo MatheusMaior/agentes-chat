@@ -270,11 +270,20 @@ test("statStart reads the start time past a name with spaces and parentheses; a 
 const stat = (state: string, started: string) =>
   `4242 (a (b)\n) Z * c) ${state} ${Array.from({ length: 18 }, (_, i) => i + 4).join(" ")} ${started} 23 24 25\n`;
 
+/** A lock's wait on `file`, its 5 s between looks made 0.2 s. */
+function quickWait(hold: Parameters<typeof lockCommand>[0], file: string) {
+  const wait = lockCommand(hold, Date.now()).slice(5);
+  expect(wait[2]).toContain("/bin/sleep 5;");
+  wait[2] = wait[2]?.replace("/bin/sleep 5;", "/bin/sleep 0.2;") ?? "";
+  const held = wait[3];
+  wait[3] = file;
+  return { wait, held };
+}
+
 /** Starts the program's wait on a stat file of the test's; `done()` says whether it ended. */
 function programWait(file: string, started: string) {
-  const wait = lockCommand({ uid: 1, pid: { pid: 4242, started } }, Date.now()).slice(5);
-  expect(wait[3]).toBe("/proc/4242/stat");
-  wait[3] = file;
+  const { wait, held } = quickWait({ uid: 1, pid: { pid: 4242, started } }, file);
+  expect(held).toBe("/proc/4242/stat");
   let ended = false;
   void Bun.spawn(wait).exited.then(() => {
     ended = true;
@@ -293,7 +302,7 @@ test("the program's wait ends with the program: gone, a zombie, or its pid now a
   ]) {
     writeFileSync(file, stat("S", "777"));
     const done = programWait(file, "777");
-    await Bun.sleep(1500);
+    await Bun.sleep(500);
     expect(done()).toBe(false);
     end();
     await waitFor(done, 5000);
@@ -305,14 +314,13 @@ test("the browser's wait ends a few looks after its slice is empty", async () =>
   dirs.push(dir);
   const events = path.join(dir, "cgroup.events");
   writeFileSync(events, "populated 1\nfrozen 0\n");
-  const wait = lockCommand({ uid: 1, browser: true }, Date.now()).slice(5);
-  wait[3] = events;
+  const { wait } = quickWait({ uid: 1, browser: true }, events);
   const waiting = Bun.spawn(wait);
   let done = false;
   void waiting.exited.then(() => {
     done = true;
   });
-  await Bun.sleep(2500);
+  await Bun.sleep(700);
   expect(done).toBe(false);
   writeFileSync(events, "populated 0\nfrozen 0\n");
   await waitFor(() => done, 12_000);

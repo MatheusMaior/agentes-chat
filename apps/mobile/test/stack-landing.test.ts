@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { appLinkFromUrl, ownLinkHref } from "../src/features/links/app-links";
 import { isStill, landsOnRoot, STILL_PARAM, stillHref, withConversationUnder } from "../src/features/links/landing";
-import { MAIN, mainLayout, ownOptionsOf, pushedByDefault } from "./main-stack";
+import { MAIN, mainLayout, ownOptionsOf } from "./main-stack";
 
 const ROOT = join(import.meta.dir, "..");
 const read = (path: string) => readFileSync(join(ROOT, path), "utf8");
@@ -13,12 +13,6 @@ const files = (dir: string): string[] =>
   );
 
 describe("the app's stack: every screen pushed with its bar and a way back, unless it is listed", () => {
-  test("a screen nobody listed comes in with the bar, the back button and the push", () => {
-    // It opened with no bar, no back and no slide while every screen had to be declared.
-    expect(pushedByDefault("key-for-all/[id]")).toBe(true);
-    expect(mainLayout()).toContain("const options = own[route.name] ?? page;");
-  });
-
   test("what the layout lists is a screen that exists, with options of its own", () => {
     const layout = mainLayout();
     const own = layout.slice(layout.indexOf("const own:"), layout.indexOf("return ({ route }"));
@@ -124,13 +118,6 @@ describe("a web link", () => {
     expect(read("app/+native-intent.tsx")).toContain("appLinkFromUrl(path, workspaceOnScreen())");
     expect(read("app/(app)/_layout.tsx")).toContain("noteWorkspaceOnScreen(orgId);");
   });
-
-  test("one that waits has the bar's back, and gives up after a while as one that failed", () => {
-    const link = read("app/(app)/(main,sheet)/link.tsx");
-    expect(link).toContain("const LINK_WAIT_MS = 10_000;");
-    expect(link).toContain("failedRef.current(new NetworkError(");
-    expect(ownOptionsOf("link")).toBe('{ ...solid, animation: "none" },');
-  });
 });
 
 describe("a thread opened from anywhere else has its conversation under it", () => {
@@ -158,13 +145,5 @@ describe("a thread opened from anywhere else has its conversation under it", () 
     const channel = { key: "c", name: CHAT, params: { channelId: "c1", m: "x" } };
     expect(withConversationUnder([tabs, channel, thread], "t", "c1", "r1")).toBeNull();
     expect(withConversationUnder([tabs, thread], "gone", "c1", "r1")).toBeNull();
-  });
-
-  test("the conversation screen puts it there for a channel's or a DM's thread only", () => {
-    const route = read("app/(app)/(main,sheet)/chat/[channelId].tsx");
-    expect(route).toContain("useConversationUnder(channelId, listed ? threadId : null);");
-    expect(read("src/ui/navigation.tsx")).toContain(
-      'navigation.dispatch({ type: "RESET", payload: { index: state.index + 1, routes } });',
-    );
   });
 });

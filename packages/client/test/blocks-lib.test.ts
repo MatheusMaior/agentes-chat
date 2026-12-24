@@ -183,10 +183,33 @@ describe("one state for everyone (ADR 0113)", () => {
     expect(newerBlockState(undefined, block)).toBe(block);
   });
 
-  test("the kit shares a value only after the person touched the page, and takes everyone's from the app", () => {
-    expect(BLOCK_KIT_JS).toContain('post({type:"state",state:state,used:used})');
-    expect(BLOCK_KIT_JS).toContain("draw:function(name,options)");
-    expect(BLOCK_KIT_JS).toContain('if(m.state&&typeof m.state==="object"){Object.assign(state,m.state)');
+  test("the kit says a value or a draw is the person's only after they touched the page", async () => {
+    const kit = startKit();
+    kit.agentes.set("a", 1);
+    kit.agentes.draw("nome", ["Bento", "Ada"]);
+    await kit.settled();
+    expect(kit.posts.filter((p) => p.type === "state" || p.type === "draw").map((p) => p.used)).toEqual([false, false]);
+    kit.fire("pointerdown");
+    kit.agentes.set("a", 2);
+    kit.agentes.draw("nome", ["Bento", "Ada"]);
+    await kit.settled();
+    expect(kit.of("state").at(-1)).toMatchObject({ state: { a: 2 }, used: true });
+    expect(kit.of("draw").at(-1)).toMatchObject({ used: true });
+  });
+
+  test("the kit takes everyone's state from the app, on the web and on the phone", async () => {
+    const web = startKit();
+    const drawn: unknown[] = [];
+    web.agentes.on((s) => drawn.push(s.a));
+    web.fire("message", { source: web.parent, data: { state: { a: 7 } } });
+    await web.settled();
+    expect(drawn.at(-1)).toBe(7);
+    // A page inside the block is not the app.
+    web.fire("message", { source: {}, data: { state: { a: 8 } } });
+    expect(web.agentes.state.a).toBe(7);
+    const phone = startKit();
+    phone.fromPhone({ state: { a: 7 } });
+    expect(phone.agentes.state.a).toBe(7);
   });
 });
 
@@ -195,7 +218,9 @@ describe("one state for everyone (ADR 0113)", () => {
  * DOM is needed.
  */
 function startKit() {
-  const posts: { type: string; message?: string }[] = [];
+  const posts: { type: string; message?: string; used?: boolean }[] = [];
+  const heard: [type: string, listener: (event: unknown) => void][] = [];
+  const parent = {};
   const window: Record<string, unknown> = {
     __block: { state: {} },
     ReactNativeWebView: { postMessage: (data: string) => posts.push(JSON.parse(data)) },
@@ -209,14 +234,35 @@ function startKit() {
     body: { getBoundingClientRect: () => ({ height: 10 }) },
     querySelectorAll: () => [],
   };
-  const run = new Function("window", "document", "customElements", "HTMLElement", "addEventListener", BLOCK_KIT_JS);
-  run(window, document, { define() {} }, class {}, () => {});
+  const run = new Function(
+    "window",
+    "document",
+    "customElements",
+    "HTMLElement",
+    "addEventListener",
+    "parent",
+    BLOCK_KIT_JS,
+  );
+  const listen = (type: string, listener: (event: unknown) => void) => heard.push([type, listener]);
+  run(window, document, { define() {} }, class {}, listen, parent);
   const agentes = window.agentes as {
+    state: Record<string, unknown>;
     set: (name: string, value: unknown) => void;
+    draw: (name: string, options: string[]) => void;
     on: (f: (s: Record<string, number | undefined>) => void) => void;
   };
   const settled = () => new Promise((done) => setTimeout(done, 20));
-  return { agentes, settled, of: (type: string) => posts.filter((p) => p.type === type) };
+  return {
+    agentes,
+    settled,
+    posts,
+    parent,
+    fire: (type: string, event: unknown = {}) => {
+      for (const [t, listener] of heard) if (t === type) listener(event);
+    },
+    fromPhone: window.__agentesHost as (message: unknown) => void,
+    of: (type: string) => posts.filter((p) => p.type === type),
+  };
 }
 
 describe("a page can't hang on its own redraws", () => {

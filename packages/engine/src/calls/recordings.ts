@@ -17,7 +17,8 @@ import { insertMessage, messageView } from "../messages";
 import { can } from "../organizations";
 import { enqueue } from "../outbox";
 import { personLocale } from "../requester";
-import { type CallsDeps, callFor, callRoomTitle, callView, publishCall, voiceConfig } from "./calls";
+import { seesSharedSeat } from "../right-hand";
+import { type CallsDeps, callFor, callRoomTitle, callView, outsideMeetingOf, publishCall, voiceConfig } from "./calls";
 import { callRecapOf, recapAuthor } from "./recap";
 import type {
   CallJoin,
@@ -125,14 +126,21 @@ async function tell(
 const actorOf = (userId: string | null, agentId?: string | null): CallRecordingEvent["by"] =>
   agentId ? { kind: "agent", id: agentId } : userId ? { kind: "person", id: userId } : null;
 
-async function requireRecorder(deps: Deps, userId: string, orgId: string, callId: string) {
+/**
+ * Who may start or stop the call's recording: someone in it with the role's permission. In it is their seat in the
+ * call, on whichever of their devices: a device on its way counts as for its media steps. `heard`: an agent moves the
+ * recording for a person the voice service just heard speak in the call, which proves them there.
+ */
+async function requireRecorder(deps: Deps, userId: string, orgId: string, callId: string, heard = false) {
   const { call, membership } = await callFor(deps, userId, orgId, callId);
   if (call.state !== "live") throw new ConflictError("This call has ended", "call.ended");
   const [me] = await deps.db
     .select({ state: callParticipants.state })
     .from(callParticipants)
     .where(and(eq(callParticipants.callId, call.id), eq(callParticipants.userId, userId)));
-  if (me?.state !== "in") throw new ForbiddenError("Join the call to record it", "call.not_in");
+  if (!heard && me?.state !== "in" && me?.state !== "joining") {
+    throw new ForbiddenError("Join the call to record it", "call.not_in");
+  }
   if (!can(membership, "record_calls")) {
     throw new ForbiddenError("Your role can't record calls. An admin can allow it in Roles.", "recording.forbidden");
   }
@@ -151,7 +159,11 @@ export async function startRecording(
   input: { captions: boolean; theme: "light" | "dark"; agentId?: string },
 ): Promise<CallRecordingView> {
   const { db } = deps;
-  const call = await requireRecorder(deps, userId, orgId, callId);
+  const call = await requireRecorder(deps, userId, orgId, callId, Boolean(input.agentId));
+  // People from outside agreed to nothing here.
+  if (await outsideMeetingOf(db, call)) {
+    throw new ConflictError("A meeting with people from outside isn't recorded.", "meeting.not_recorded");
+  }
   const config = await voiceConfig(deps);
   if (!deps.recordings || config.recording !== "on") {
     throw new ConflictError("Call recording isn't turned on here.", "recording.off");
@@ -243,7 +255,7 @@ export async function stopRecording(
   recordingId: string,
   agentId?: string,
 ): Promise<CallRecordingView> {
-  const call = await requireRecorder(deps, userId, orgId, callId);
+  const call = await requireRecorder(deps, userId, orgId, callId, Boolean(agentId));
   const [row] = await deps.db
     .select()
     .from(callRecordings)
@@ -645,6 +657,32 @@ export async function recorderAuth(deps: Pick<CallsDeps, "db" | "now">, token: s
   const [call] = await deps.db.select().from(calls).where(eq(calls.id, row.callId));
   if (call?.state !== "live") throw refuse();
   return { recording: row, call };
+}
+
+/**
+ * The recording view's look at the computer of an agent in the call, watch only, as the person who started the
+ * recording: their own right to watch that computer still decides what the film shows.
+ */
+export async function recorderAgentViewer(deps: Pick<CallsDeps, "db" | "now">, token: string, agentId: string) {
+  const { recording, call } = await recorderAuth(deps, token);
+  const refuse = () =>
+    new ForbiddenError("This recording can't show that agent's computer", "recording.agent_not_in_call");
+  if (!/^[0-9a-f-]{36}$/i.test(agentId)) throw refuse();
+  const [inCall] = await deps.db
+    .select({ id: callParticipants.id })
+    .from(callParticipants)
+    .where(
+      and(
+        eq(callParticipants.callId, call.id),
+        eq(callParticipants.agentId, agentId),
+        eq(callParticipants.state, "in"),
+      ),
+    );
+  if (!inCall || !recording.startedByUserId) throw refuse();
+  const userId = recording.startedByUserId;
+  // The right hand's screen in a call others are in is its shared place (ADR 0175): the starter's own stays theirs.
+  const shared = await seesSharedSeat(deps.db, call.orgId, call.channelId, userId, agentId);
+  return { userId, orgId: call.orgId, recording: call.id, shared };
 }
 
 /** What the recording view loads: the call as everyone sees it, how to draw it, and a hidden, receive-only join. */

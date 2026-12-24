@@ -1,4 +1,5 @@
 import { afterAll, afterEach, describe, expect, setSystemTime, test } from "bun:test";
+import { applyStyles, pastListEdge, styleOf } from "../testing";
 import { setupDom } from "../testing/dom";
 
 setupDom();
@@ -60,6 +61,28 @@ describe("VideoPlayer", () => {
     cleanup();
     player({ variant: "viewer" });
     expect(document.querySelector("video")?.getAttribute("src")).toBe("/f?version=2#t=0.001");
+  });
+
+  test.each([
+    [400, true],
+    [800, false],
+  ])("in a list that scrolls, a tile %i px past its edge: loads its first frame %p", (away, loads) => {
+    const edge = pastListEdge(away);
+    try {
+      render(
+        <section style={{ overflowY: "auto", padding: 16 }}>
+          <VideoPlayer src="/f" name="abertura.mp4" labels={labels} />
+        </section>,
+      );
+      const loaded = () => document.querySelector("video")?.hasAttribute("src");
+      expect(loaded()).toBe(loads);
+      // Loaded once near, it stays so however far it goes.
+      act(() => edge.scroll(400));
+      act(() => edge.scroll(800));
+      expect(loaded()).toBe(true);
+    } finally {
+      edge.undo();
+    }
   });
 
   test("stopped: the first frame, a play key named after the file, its length, and the corner group", () => {
@@ -270,21 +293,28 @@ describe("full screen", () => {
   });
 
   test("a chat tile keeps its fixed box only outside full screen, where the video then fills the screen whole", () => {
-    expect(rule(".ac-video--tile .ac-video__media")).toBe("");
-    const box = rule(".ac-video--tile:not([data-full]) .ac-video__media");
-    expect(box).toContain("width: 320px");
-    expect(box).toContain("height: 180px");
-    const media = rule(".ac-video__media");
-    expect(media).toContain("width: 100%");
-    expect(media).toContain("height: 100%");
-    expect(media).toContain("object-fit: contain");
-    // The tile's compact bar and its missing total time stay in the chat too.
-    expect(rule(".ac-video--tile .ac-video__bar")).toBe("");
-    expect(rule(".ac-video--tile .ac-video__total")).toBe("");
-    expect(rule(".ac-video--tile:not([data-full]) .ac-video__total")).toContain("display: none");
-    // The viewer and menus the corner opens would land behind the full screen.
-    expect(rule(".ac-video[data-full] .ac-video__acts")).toContain("display: none");
-    expect(rule(".ac-video[data-full]")).toContain("box-shadow: none");
+    // A player with room for every part.
+    const undo = applyStyles(css, { container: 480 });
+    try {
+      // With the size the server read, and without.
+      for (const ratio of [undefined, 9 / 16]) {
+        player({ ratio, onOpen: () => undefined });
+        const root = document.querySelector(".ac-video") as HTMLElement;
+        const of = (part: string, property: string) => styleOf(root.querySelector(part) as Element, property);
+        /** Out of the player. */
+        const taken = (part: string) => of(part, "display") === "none";
+        expect(of(".ac-video__media", "width")).not.toBe("100%");
+        expect([taken(".ac-video__acts"), taken(".ac-video__total")]).toEqual([false, true]);
+        root.setAttribute("data-full", "");
+        const whole = ["width", "height", "object-fit"].map((p) => of(".ac-video__media", p));
+        expect([ratio, ...whole]).toEqual([ratio, "100%", "100%", "contain"]);
+        // The viewer and the menus the corner opens would land behind the full screen; the total time has its room.
+        expect([taken(".ac-video__acts"), taken(".ac-video__total")]).toEqual([true, false]);
+        cleanup();
+      }
+    } finally {
+      undo();
+    }
   });
 
   test("a tile whose size the server read has the video's shape from the first paint, an upright one upright", () => {

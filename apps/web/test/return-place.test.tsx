@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
@@ -105,6 +105,43 @@ describe("back in a conversation kept open", () => {
     await app.go(GENERAL_ID);
     expect(list()).toBe(el);
     expect(el.scrollTop).toBe(1200);
+  });
+
+  test("took the round button from far up, then scrolled up to read: the same place, no glide again", async () => {
+    // The test DOM asks for reduced motion: from far up, the round button lands a screen above the end and glides.
+    const real = window.matchMedia.bind(window);
+    const media = spyOn(window, "matchMedia").mockImplementation((query: string) =>
+      query.includes("reduce")
+        ? ({
+            matches: false,
+            media: query,
+            addEventListener() {},
+            removeEventListener() {},
+          } as unknown as MediaQueryList)
+        : real(query),
+    );
+    try {
+      const app = await open();
+      const el = layout();
+      await scrollUpTo(el, 0);
+      const glides: number[] = [];
+      el.scrollTo = ((o: ScrollToOptions) => {
+        if (o.behavior === "smooth") glides.push(el.scrollTop);
+      }) as typeof el.scrollTo;
+      const button = document.querySelector<HTMLElement>(
+        ".channel__latest-btn[aria-label='Ir para as mensagens mais recentes']",
+      );
+      await act(async () => button && fireEvent.click(button));
+      await settle(6);
+      expect(glides).toEqual([el.scrollHeight - 1000]);
+      await scrollUpTo(el, 1200);
+      await leave(app, el);
+      await app.go(GENERAL_ID);
+      expect(el.scrollTop).toBe(1200);
+      expect(glides.length).toBe(1);
+    } finally {
+      media.mockRestore();
+    }
   });
 
   test("scrolled up to read, and a message came meanwhile: at the end", async () => {

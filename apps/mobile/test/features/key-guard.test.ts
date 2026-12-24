@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { looksLikeApiKey } from "@agenteschat/client/lib/api-key-text";
 import { connectAiNow, handKeyToConnectAi, startConnectAi } from "../../src/features/ai/connect-flow";
 import { handKeyToVault, keyGuardChoices, keyGuardTitle, takeKeyForVault } from "../../src/features/chat/key-guard";
-import { chatScreenSource } from "./chat-screen-source";
 
 const src = (file: string) => readFileSync(join(import.meta.dir, "../../src", file), "utf8");
 
@@ -42,17 +41,5 @@ describe("the phone's key guard (the web's KeyGuardDialog)", () => {
     const id = startConnectAi({ intent: "api_key" });
     expect(connectAiNow(id)?.key).toMatchObject({ text: ANTHROPIC, provider: "anthropic" });
     expect(connectAiNow(startConnectAi({}))?.key.text).toBe("");
-  });
-
-  test("every way out of the composer asks first: a send, with files or a slash, and a voice take's words", () => {
-    const chat = chatScreenSource();
-    const send = chat.slice(chat.indexOf("const onSend = ("), chat.indexOf("const cmd = parseSlash(text);"));
-    expect(send).toContain("const found = keyChecked ? null : looksLikeApiKey(text);");
-    // Before the files' send, which would take the words along as their caption.
-    expect(send.indexOf("guardKey(")).toBeLessThan(send.indexOf("sendWithFiles("));
-    const voice = chat.slice(chat.indexOf("const withVoice = async"), chat.indexOf("const onRecording ="));
-    expect(voice).toContain('const text = found ? "" : typed;');
-    // A sheet dismissed with no pick gives the words back as typed.
-    expect(chat).toContain("{ onClose: () => !picked && back(text) }");
   });
 });

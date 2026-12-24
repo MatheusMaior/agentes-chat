@@ -2,17 +2,19 @@ import { describe, expect, test } from "bun:test";
 import type { AccountAudience, AccountOrderGroup, AiHubAccount } from "@agenteschat/client";
 import type { AiChoiceRow } from "@agenteschat/client/lib/ai-choice";
 import {
+  agentLine,
   audienceLabel,
   audienceOf,
+  choiceInLine,
   choiceText,
-  hubAccounts,
-  hubLine,
   hubState,
+  hubStop,
   hubTitle,
   mayChange,
   orderDropOf,
   orderRows,
   withModel,
+  withPicks,
 } from "../../src/features/ai/hub";
 import { sectionsOf } from "../../src/features/shared/picker-sections";
 import { reorderTarget } from "../../src/ui/reorder";
@@ -47,12 +49,9 @@ const week = (used: number) => ({
 });
 
 describe("an account's lines", () => {
-  test("name alone, then plan and whose, the maker first on its detail", async () => {
+  test("the name alone: the one given, else the viewer's email, else its maker", async () => {
     const t = await translator("pt-BR");
-    const a = account();
-    expect(hubTitle(t, a)).toBe("Trabalho");
-    expect(hubLine(t, a)).toBe("Max · de Walter");
-    expect(hubLine(t, a, true)).toBe("Claude · Max · de Walter");
+    expect(hubTitle(t, account())).toBe("Trabalho");
     // The viewer's own unnamed account goes by its email, never the automatic "Claude 2".
     expect(hubTitle(t, account({ named: false, mine: true, label: "Claude 2", email: "ana@example.com" }))).toBe(
       "ana@example.com",
@@ -94,19 +93,34 @@ describe("an account's lines", () => {
     expect(hubState(t, "pt-BR", only, NOW)).toEqual({ text: "Só Walter usa", tone: "muted" });
   });
 
-  test("one row per account, by maker, the viewer's own first", () => {
-    const rows = hubAccounts(
-      {
-        accounts: [
-          account({ id: "c1", kind: "codex" }),
-          account({ id: "a1" }),
-          account({ id: "a1b", sameAs: "a1" }),
-          account({ id: "a2", mine: true, ownerId: "me" }),
-        ],
-      },
-      "me",
-    );
-    expect(rows.map((a) => a.id)).toEqual(["a2", "a1", "c1"]);
+  test("why it takes no agent of theirs, in the place of its meter; nothing while they may use it", async () => {
+    const t = await translator("pt-BR");
+    const cannot = (useReason: "owner_only" | "not_allowed") => ({ ...account().rights, canUse: false, useReason });
+    expect(hubStop(t, account())).toBeNull();
+    expect(hubStop(t, account({ status: "signed_out" }))).toEqual({ text: "Desconectado", tone: "amber" });
+    const hold = { at: NOW.toISOString(), appealUrl: null };
+    expect(hubStop(t, account({ hold }))).toEqual({ text: "Em espera", tone: "danger" });
+    expect(hubStop(t, account({ rights: cannot("owner_only") }))).toEqual({ text: "Só Walter usa", tone: "muted" });
+    expect(hubStop(t, account({ rights: cannot("not_allowed") }))?.text).toBe("Não liberada para os seus agentes");
+  });
+});
+
+describe("Agentes", () => {
+  test("each row says its AI by name, amber with none; the right hand's is the viewer's own", async () => {
+    const t = await translator("pt-BR");
+    const line = (over: Partial<Parameters<typeof agentLine>[1]>) =>
+      agentLine(t, { hand: false, none: false, text: "Claude · Trabalho", ...over });
+    expect(line({})).toEqual({ text: "Claude · Trabalho", tone: "faint" });
+    expect(line({ none: true })).toEqual({ text: "Sem IA", tone: "amber" });
+    expect(line({ hand: true })).toEqual({ text: "Claude · Trabalho · Só na sua conversa", tone: "faint" });
+    expect(line({ hand: true, none: true })).toEqual({ text: "Sem IA", tone: "amber" });
+  });
+
+  test("Selecionar todos checks or lets go of the ones shown, the others as they were", () => {
+    const all = withPicks(new Set(["ada"]), ["bento", "cora"], true);
+    expect([...all]).toEqual(["ada", "bento", "cora"]);
+    expect([...withPicks(all, ["ada", "cora"], false)]).toEqual(["bento"]);
+    expect([...withPicks(new Set(), [], true)]).toEqual([]);
   });
 });
 
@@ -198,6 +212,15 @@ describe("the one choice", () => {
       label: "Claude da Acme",
       sub: "Chave de API · padrão do workspace",
     });
+    // ChatGPT's sign-in never says an email: its maker under the title, and in its place inside a sentence.
+    const chatgpt = account({ kind: "codex", label: "ChatGPT", named: false, mine: true, email: null, plan: "plus" });
+    expect(choiceText(t, row({ account: chatgpt }), "pt-BR", NOW)).toMatchObject({
+      label: "Conta sem nome",
+      sub: "ChatGPT · Plus",
+    });
+    expect(choiceInLine(t, row({ account: chatgpt }), "pt-BR")).toBe("ChatGPT");
+    expect(choiceInLine(t, row({}), "pt-BR")).toBe("Trabalho");
+    expect(choiceInLine(t, key, "pt-BR")).toBe("Claude da Acme");
     // Lodi's A do workspace names the key it thinks with.
     const workspace = row({
       key: "workspace",

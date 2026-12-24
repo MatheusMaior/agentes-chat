@@ -18,6 +18,7 @@ const sizeOf = (size: LogoSize | "row") => (size === "row" ? ROW : LOGO_SIZES[si
 
 /** The phone's own copies of the image marks (assets/images/brands/README.md). */
 const MARK_IMAGES: Partial<Record<MarkId, number>> = {
+  maestri: require("../../assets/images/brands/maestri.png"),
   gemini: require("../../assets/images/brands/gemini.png"),
   soniox: require("../../assets/images/brands/soniox.png"),
   vscode: require("../../assets/images/brands/vscode.png"),
@@ -50,7 +51,7 @@ export function ProviderLogo({ id, size = "tile", off = false, label }: Provider
     <View
       {...(label
         ? { accessible: true, accessibilityRole: "image" as const, accessibilityLabel: label }
-        : { accessible: false, importantForAccessibility: "no-hide-descendants" as const })}
+        : { accessible: false, "aria-hidden": true })}
       style={[
         { width: box, height: box, alignItems: "center", justifyContent: "center", opacity: off ? 0.5 : 1 },
         tile ? { borderRadius: Math.round(box / 3), backgroundColor: colors.sunken } : null,
@@ -98,7 +99,7 @@ export function ProviderStack({ ids, label }: { ids: readonly string[]; label?: 
     <View
       {...(label
         ? { accessible: true, accessibilityRole: "image" as const, accessibilityLabel: label }
-        : { accessible: false, importantForAccessibility: "no-hide-descendants" as const })}
+        : { accessible: false, "aria-hidden": true })}
       style={{ flexDirection: "row" }}
     >
       {stackChips(ids).map((chip) => (

@@ -4,7 +4,13 @@ import Svg, { Path } from "react-native-svg";
 /** The sign-in providers' marks, the web's (`SocialButtons.tsx`): Google in its colors, GitHub and Apple in the text's. */
 export function SocialMark({ provider, color, size = 20 }: { provider: SignInProvider; color: string; size?: number }) {
   return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" accessibilityElementsHidden importantForAccessibility="no">
+    <Svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    >
       {provider === "google" ? (
         <>
           <Path

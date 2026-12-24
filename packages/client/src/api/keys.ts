@@ -25,6 +25,8 @@ export const keys = {
   invitation: (token: string) => ["invitation", token] as const,
   invitationState: (token: string) => ["invitation", token, "state"] as const,
   org: (orgId: string) => ["org", orgId] as const,
+  conversationCoding: (orgId: string, channelId: string) => ["org", orgId, "conversation-coding", channelId] as const,
+  codingTask: (orgId: string, id: string) => ["org", orgId, "coding-task", id] as const,
   /** The workspace's first-screen read (`GET …/boot`, ADR 0268): when it last landed; it writes each list's own key. */
   boot: (orgId: string) => ["org", orgId, "boot"] as const,
   members: (orgId: string) => ["org", orgId, "members"] as const,
@@ -338,6 +340,16 @@ export const keys = {
   widgetSuggestions: (orgId: string, agentId: string) => ["org", orgId, "dashboards", "suggestions", agentId] as const,
   widgetPinnable: (orgId: string) => ["org", orgId, "dashboards", "pinnable"] as const,
 };
+
+/** The lists that say which AI each agent thinks with (`credentials` takes `aiStatus` along): read again once one changes. */
+export const aiLists = (orgId: string) => [
+  keys.agents(orgId),
+  keys.agentPages(orgId),
+  keys.credentials(orgId),
+  keys.aiAccounts(orgId),
+  keys.planUsage(orgId),
+  [...keys.missions(orgId), "eligible"],
+];
 
 /** `keys.me` as the query cache names it, for telling its events apart. */
 export const ME_HASH = hashKey(keys.me);

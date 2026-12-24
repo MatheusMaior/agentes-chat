@@ -77,6 +77,7 @@ export const HomeRow = memo(function HomeRow({
   }, [pinLabel, row, muted, c, t, holdActions, onMute]);
   const view = (
     <ConversationItem
+      roomy
       row={row}
       facts={facts}
       divider={divider}

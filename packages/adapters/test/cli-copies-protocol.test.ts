@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import {
   CLI_COPIES_PROTOCOL,
   CLI_NAMES,
+  CLI_RELEASES_PROTOCOL,
   FETCH_NAMES,
   MACHINE_OPS,
   MACHINE_PROTOCOL_VERSION,
@@ -14,6 +15,7 @@ import {
 
 test("the protocol says it", () => {
   expect(MACHINE_PROTOCOL_VERSION).toBeGreaterThanOrEqual(CLI_COPIES_PROTOCOL);
+  expect(MACHINE_PROTOCOL_VERSION).toBeGreaterThanOrEqual(CLI_RELEASES_PROTOCOL);
   expect(MACHINE_OPS).toContain("cli.fetch");
 });
 
@@ -79,6 +81,11 @@ test("the server's pins and the retry op reach the runner", () => {
     type: "clis.pins",
   });
   expect(parseServerFrame(JSON.stringify({ type: "clis.pins", pins: "x" }))).toBeNull();
+  // ADR 0327: the CLIs whose pin is a vendor release the server moved to.
+  expect(
+    parseServerFrame(JSON.stringify({ type: "clis.pins", pins: { claude: {} }, released: ["claude"] })),
+  ).toMatchObject({ released: ["claude"] });
+  expect(parseServerFrame(JSON.stringify({ type: "clis.pins", pins: { claude: {} }, released: "claude" }))).toBeNull();
   expect(parseServerFrame(JSON.stringify({ type: "request", id: "1", op: "cli.fetch", cli: "codex" }))).toMatchObject({
     op: "cli.fetch",
   });

@@ -263,7 +263,7 @@ function DriveBody({ highlightId = null, folderId = null }: { highlightId?: stri
               {/* A file on its way in holds a card's place above the days, so a large one shows it's going. */}
               {uploader.uploading !== null ? (
                 <Animated.View {...fade} style={[styles.row, styles.uploading]}>
-                  <UploadingCard name={uploader.uploading} />
+                  <UploadingCard file={uploader.uploading} onCancel={uploader.cancel} />
                   {columns === 2 ? <View style={styles.spacer} /> : null}
                 </Animated.View>
               ) : null}

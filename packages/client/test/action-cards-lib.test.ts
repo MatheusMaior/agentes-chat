@@ -25,7 +25,6 @@ import {
   installSkillSource,
   inviteDone,
   mayApplyCard,
-  mayContinueStretch,
   memberRowDone,
   memberRowNeeds,
   memberRowsBlocked,
@@ -41,14 +40,12 @@ import {
   ruleChoicePicked,
   settingKey,
   skillUpdateState,
-  stretchCardOf,
-  stretchCardText,
-  stretchPauseMessageOf,
   suggestedAiText,
 } from "../src/lib/action-cards";
 import { actionTextValues } from "../src/lib/actions";
 import { appPagePath } from "../src/lib/app-pages";
 import { hasWordsFor } from "../src/lib/errors";
+import { serverBody } from "../src/lib/message-body";
 import { routineWhen, skillText } from "../src/lib/package-choices";
 
 const HOUR = 3_600_000;
@@ -245,54 +242,24 @@ test("a proposed agent's settings show on its card: who talks to it as the creat
   ]);
 });
 
-test("a stretch's pause card (ADR 0089): read safely, said with the agents' names, Continuar for the right people", () => {
-  const raw = {
-    kind: "stretch_paused",
-    stretchId: "s1",
-    state: "paused",
-    reason: "runs",
-    limit: 50,
-    forUserId: "u-ana",
-    agentIds: ["ada", "theo"],
-    held: [{ agentId: "ada", messageId: "m9", trigger: "mention" }],
-    continuedByUserId: null,
-    continuedAt: null,
+test("an older pause card (ADR 0089) is no card: its message reads as a plain past line, with no button", () => {
+  const meta = {
+    bodyCode: "stretch_paused_runs",
+    bodyParams: { agents: "Ada, Theo", count: 2 },
+    actionCard: {
+      kind: "stretch_paused",
+      stretchId: "s1",
+      state: "paused",
+      reason: "runs",
+      limit: 50,
+      agentIds: ["ada"],
+    },
   };
-  const card = stretchCardOf({ actionCard: raw });
-  expect(card).toMatchObject({ kind: "stretch_paused", state: "paused", reason: "runs", limit: 50 });
-  expect(actionCardOf({ actionCard: raw })?.kind).toBe("stretch_paused");
-  expect(stretchCardOf({ actionCard: { kind: "stretch_paused" } })).toBeNull();
-  if (!card) throw new Error("no card");
-  const t = ((key: string, values?: Record<string, unknown>) =>
-    key === "format.list"
-      ? new Intl.ListFormat("pt-BR").format(values?.names as string[])
-      : `${key}:${JSON.stringify(values)}`) as unknown as TFunction;
-  expect(stretchCardText(t, card, ["Ada", "Theo"])).toBe(
-    'chat.body.stretch_paused_runs:{"agents":"Ada e Theo","count":2}',
+  expect(actionCardOf(meta)).toBeNull();
+  const t = ((key: string) => key) as unknown as TFunction;
+  expect(serverBody(t, "Ada and Theo paused to check with you before going on.", meta)).toBe(
+    "chat.body.stretch_paused_runs",
   );
-  const spend = { ...card, reason: "spend" as const, limit: 20, agentIds: ["ada"] };
-  expect(stretchCardText(t, spend, ["Ada"])).toBe(
-    'chat.body.stretch_paused_spend:{"agents":"Ada","count":1,"percent":20}',
-  );
-  expect(stretchCardText(t, spend, ["Ada"], "US$ 10")).toBe(
-    'chat.body.stretch_paused_spend:{"agents":"Ada","count":1,"percent":20,"context":"cost","amount":"US$ 10"}',
-  );
-  const owner = (id: string) => (id === "theo" ? "u-bia" : null);
-  expect(mayContinueStretch(card, "u-ana", owner, false)).toBe(true);
-  expect(mayContinueStretch(card, "u-bia", owner, false)).toBe(true);
-  expect(mayContinueStretch(card, "u-caio", owner, false)).toBe(false);
-  expect(mayContinueStretch(card, "u-caio", owner, true)).toBe(true);
-  expect(mayContinueStretch(card, null, owner, false)).toBe(false);
-  // The inbox row that tells of the card: Continuar there while it is open.
-  const row = {
-    kind: "agent_reply" as const,
-    doneAt: null,
-    latest: { meta: { bodyCode: "stretch_paused_runs" } },
-    source: { messageId: "m-card" },
-  };
-  expect(stretchPauseMessageOf(row)).toBe("m-card");
-  expect(stretchPauseMessageOf({ ...row, doneAt: "2026-12-15T10:00:00Z" })).toBeNull();
-  expect(stretchPauseMessageOf({ ...row, latest: { text: "Pronto." } })).toBeNull();
 });
 
 test("connect-an-app and invite cards: read from the message, a plain http address dropped, done from live data", () => {

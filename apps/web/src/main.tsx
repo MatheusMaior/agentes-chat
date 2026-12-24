@@ -23,7 +23,6 @@ import { AppProviders, type AppServices } from "./app/providers";
 import { createQueryClient } from "./app/query-client";
 import { backToSignIn } from "./app/unauthorized";
 import { createBetterAuthClient } from "./auth/better-auth";
-import { copyPillAddresses } from "./chat/link-pill-copy";
 import { mountWindowButtons } from "./components/DesktopWindowButtons";
 import { ErrorScreen } from "./components/ErrorScreen";
 import { onUnknownHost, showUnknownHost } from "./components/UnknownHost";
@@ -38,7 +37,7 @@ import {
   fetchIndexHtml,
   loadedBuild,
   loadedEntry,
-  reloadForNewVersion,
+  reloadForMissingFile,
   reloadOnNavigation,
   reloadWhenSafe,
   startVersionWatch,
@@ -58,6 +57,7 @@ import {
 import { dropKeylessKeyEvents, tolerateForeignDomEdits } from "./lib/dom-guard";
 import { announceConfirmation, emailConfirmedToast } from "./lib/email-confirmation";
 import { catchEarlyErrors, reportError, setErrorScope, startErrorReports } from "./lib/error-reports";
+import { askStylesAgain } from "./lib/missed-styles";
 import { pageScrollReset } from "./lib/page-scroll";
 import { rememberPublicUrl } from "./lib/public-origin";
 import { forgetEndedSignIn } from "./lib/relay-retry";
@@ -69,6 +69,7 @@ import { STORAGE_KEYS, sessionStore } from "./lib/storage";
 import { createToastStore } from "./lib/toast";
 import { startVitals } from "./lib/vitals";
 import { withWebPushSignOut } from "./lib/web-push";
+import { onMeetingView } from "./meeting/handle";
 import { onRecordingView } from "./recorder/handle";
 import { routeTree } from "./routeTree.gen";
 
@@ -84,6 +85,8 @@ if (onUnknownHost()) {
 // The hidden page the call recorder films: the call's stage alone, reaching only the recorder's routes.
 // The view and the call stage it films load only on that page, never with the app.
 if (onRecordingView()) await (await import("./recorder/boot")).showRecordingView();
+// The two an outside meeting's guest plays into it: its agent's face, and what the meeting is shown.
+if (onMeetingView()) await (await import("./meeting/boot")).showMeetingView();
 // Errors from the very start wait for the server to say where reports go (ADR 0104), asked before anything that can
 // fail to load (the locale's chunk): a boot that breaks is reported too.
 catchEarlyErrors();
@@ -263,7 +266,6 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") void checkAppVersion();
 });
 window.addEventListener("online", () => void checkAppVersion());
-document.addEventListener("copy", copyPillAddresses);
 holdSelectionsToWords();
 setInterval(() => void checkAppVersion(), VERSION_CHECK_MS);
 
@@ -343,7 +345,8 @@ const renderError = (error: unknown) => {
 };
 
 // A page's code from before a deploy is gone: the new version, with the boot sky in between (ErrorScreen).
-window.addEventListener("vite:preloadError", () => void reloadForNewVersion());
+window.addEventListener("vite:preloadError", () => void reloadForMissingFile());
+askStylesAgain();
 
 // The account the address names comes first, however long its answer takes: the page never opens as another one.
 void arrived

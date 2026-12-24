@@ -164,6 +164,53 @@ test("another agent reads what already waits on the person, only while something
   expect(system).toContain('- Dev, here: "Qual ambiente?"');
 });
 
+test("only the same thread's questions are quoted as here, even with older waits in the same channel", async () => {
+  f = await setup({ askUser: true, reply });
+  const ops = await createAgent(
+    f.db,
+    f.owner.id,
+    f.org.id,
+    {
+      name: "Ops",
+      handle: "ops",
+      role: "DevOps",
+      instructions: "Review the deployment.",
+      credentialId: f.credential.id,
+    },
+    { model: "claude-sonnet-5-5" },
+  );
+  await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { agentId: ops.id });
+  const root = await post("A janela de implantação");
+  await postPersonMessage(deps(), f.owner.id, f.org.id, f.general.id, { body: "@dev deploy it", threadId: root.id });
+  await drainOutbox(f.db, f.handlers);
+  const [question] = (await listWaiting(deps(), f.owner.id, f.org.id)).items;
+  expect(question?.source.threadId).toBe(root.id);
+  await post("@ops hello on main");
+  await drainOutbox(f.db, f.handlers);
+  const main = systemOf("@ops hello on main");
+  expect(main).toContain("- 1 in other conversations");
+  expect(main).not.toContain('- Dev, here: "Qual ambiente?"');
+  for (let i = 0; i < 10; i++)
+    await f.db.insert(schema.notifications).values({
+      orgId: f.org.id,
+      userId: f.owner.id,
+      kind: "agent_question",
+      groupKey: `main:${i}`,
+      waiting: true,
+      actors: [{ type: "agent", id: f.agent.id }],
+      source: { channelId: f.general.id },
+      latest: { text: `Pendência ${i}?` },
+      createdAt: new Date(2020, 0, 1 + i),
+      updatedAt: new Date(2020, 0, 1 + i),
+    });
+  await postPersonMessage(deps(), f.owner.id, f.org.id, f.general.id, { body: "@ops hello inside", threadId: root.id });
+  await drainOutbox(f.db, f.handlers);
+  const inside = systemOf("@ops hello inside");
+  expect(inside).toContain('- Dev, here: "Qual ambiente?"');
+  expect(inside).toContain("8 or more in other conversations");
+  expect(inside).not.toContain("Pendência 0?");
+});
+
 test("what was asked in another conversation is counted, never quoted", () => {
   const block = waitingOnPersonBlock(
     [

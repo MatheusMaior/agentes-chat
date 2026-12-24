@@ -43,6 +43,7 @@ test("a slow turn and a failed one are reports grouped by what they are, with th
       slow: [{ stage: "init", ms: 9100, budgetMs: 8000, cause: "warm_mismatch", turn: 1 }],
     }),
     async (id) => (id === MACHINE ? 90 : undefined),
+    async (id) => (id === RUN ? "claude 2.1.354" : undefined),
   );
   expect(errors.reports).toHaveLength(2);
   const [slow, broke] = errors.reports;
@@ -73,7 +74,13 @@ test("a slow turn and a failed one are reports grouped by what they are, with th
     level: "error",
     fingerprint: ["brain_turn_failed", "claude_code", "claude_failed"],
   });
-  expect(broke?.tags).toMatchObject({ code: "claude_failed", brain: "claude_code" });
+  // Its CLI and version (`agent_runs.cli`): a new release's failures are told apart.
+  expect(broke?.tags).toMatchObject({
+    code: "claude_failed",
+    brain: "claude_code",
+    cli: "claude",
+    cli_version: "2.1.354",
+  });
 });
 
 test("a CLI log line as a runner sent it is scrubbed again before it is reported", async () => {

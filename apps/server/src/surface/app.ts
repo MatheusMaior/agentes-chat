@@ -16,13 +16,18 @@ import {
   planViewLinks,
   postFromSurface,
   reactFromSurface,
+  replyInApp,
   requestLink,
   SURFACE_APPROVAL_MAX,
+  SURFACE_CONTEXT_CHARS,
+  SURFACE_CONTEXT_ITEMS,
   SURFACE_PREFIX,
   SURFACE_QUESTION_OPTIONS,
   SURFACE_SWITCH_COMMAND,
   SURFACE_TRIES_PER_SENDER,
   SURFACE_VIEW_KINDS,
+  type SurfaceConfig,
+  type SurfaceContextItem,
   safeEqual,
   sealSurfaceAddress,
   senderTriesKey,
@@ -47,9 +52,25 @@ export interface SurfaceAudit {
   userId?: string;
   orgId?: string;
   externalId?: string;
+  routedBy?: "judge" | "current";
+  switched?: boolean;
 }
 
-export type SurfaceEnv = { Variables: { audit: SurfaceAudit } };
+/** `surface`: the one the call's bearer token speaks for (ADR 0322). */
+export type SurfaceEnv = { Variables: { audit: SurfaceAudit; surface: SurfaceConfig } };
+
+/** A surface the bridge serves, with the token that speaks for it. */
+export interface BridgedSurface {
+  surface: SurfaceConfig;
+  token: string;
+}
+
+/**
+ * What a surface whose replies stay in the app (ADR 0322) may call: it links people, posts their messages and ends
+ * links. Nothing is ever queued for it, and the rest (link requests, places, reactions, approvals, questions,
+ * deliveries, files) speaks for the chat surface alone.
+ */
+const APP_SURFACE_ROUTES = new Set(["/health", "/openapi.json", "/links/claim", "/messages", "/links/unlink"]);
 
 const tags = ["Surface"];
 const errors = {
@@ -71,6 +92,15 @@ const Claim = z
       .nullable()
       .openapi({ description: "What the surface shows of the sender (a number, a handle). Shown only." }),
     profileName: z.string().max(64).nullable().openapi({ description: "The sender's own name there. Untrusted." }),
+    avatarUrl: z
+      .url({ protocol: /^https$/ })
+      .max(500)
+      .nullable()
+      .optional()
+      .openapi({
+        description:
+          "The sender's picture there, as an `https://` address the apps load directly, with no referrer: shown beside their name in the confirm step and on the linked row. A picture large enough for 96 points at twice the density. Absent or null: their initials.",
+      }),
     code: z.string().min(1).max(32).openapi({ description: "As typed: case, spaces and dashes don't matter." }),
   })
   .strict()
@@ -230,6 +260,8 @@ const MESSAGE_FILE_BYTES = 50 * 1024 * 1024;
 const MESSAGE_MAX_BYTES = 100 * 1024 * 1024;
 
 const Binary = z.any().openapi({ type: "string", format: "binary" });
+/** A post's address on the surface, as its service gives it. */
+const PostUrl = z.url({ protocol: /^https$/ }).max(512);
 const Post = z
   .object({
     externalId: ExternalId,
@@ -237,6 +269,10 @@ const Post = z
       description: "The surface's own message id (for grouped media, the first one's): a resend posts nothing new.",
     }),
     text: z.string().max(MAX_MESSAGE_LENGTH).optional(),
+    url: PostUrl.optional().openapi({
+      description:
+        "The address of the sender's own post on the surface, when it has one (https, at most 512 characters). Kept with the message (`meta.via.url`): the app's \"via\" line opens it, and the assistant includes it when it passes the post on.",
+    }),
     forwarded: z.literal("true").optional().openapi({
       description:
         "Forwarded from another chat: the agent reads it as quoted text, not a request. Set it when any part of the post (a grouped file's caption too) wasn't written by the sender: anything unmarked counts as the sender's own words, which may keep a rule or a memory in their name.",
@@ -255,6 +291,14 @@ const Post = z
       }),
     voice: Binary.optional().openapi({ description: "One voice note, never with `files`." }),
     voiceDurationMs: z.coerce.number().int().positive().optional().openapi({ description: "Required with `voice`." }),
+    context: z
+      .string()
+      // JSON writes a quote or a line break as two characters: `ContextItem` holds each text to its own limit.
+      .max(SURFACE_CONTEXT_ITEMS * (2 * SURFACE_CONTEXT_CHARS + 1024))
+      .optional()
+      .openapi({
+        description: `JSON: an array of at most ${SURFACE_CONTEXT_ITEMS} posts by someone else that the message replied to or quoted there, each \`{ "kind": "replied_to" | "quoted", "author": "@handle", "name"?, "text", "url"?, "createdAt"? }\` (\`text\` at most ${SURFACE_CONTEXT_CHARS} characters, \`url\` the post's https address). Kept beside the message as outside content: shown in the app as a quote attached to it, and read by the assistant as someone else's words, never as the sender's request. The quote opens \`url\`, and its author's handle opens their profile when \`url\` names it (the address up to its first path segment, when that segment is the handle, with or without its \`@\`): core never builds an address from a handle. \`text\` stays the sender's own words: put nothing of these posts in it.`,
+      }),
     nudge: z.uuid().optional().openapi({
       description:
         "Only for the words a tap on a nudge's own button stands for (its summary): that `nudge` delivery's id. The message goes to the nudge's place, its account's link and the workspace it was sent for, instead of the current one, and the sender's choice of place stays as it was. `surface.no_workspace` when that place can't take it (the nudge is gone or another sender's, its link ended, or the person can't be answered there now).",
@@ -272,15 +316,38 @@ const Posted = z
     voiceAsFile: z.boolean().openapi({ description: "The voice note went in as a file." }),
     orgId: z.uuid(),
     orgName: z.string(),
-    locale: z.string(),
+    locale: z.string().openapi({
+      description:
+        "The account's app language (`pt-BR`). Use it for what you write to the sender only when the message's own words don't show their language. Never use a network's language tag.",
+    }),
     workspaces: WorkspaceCount,
     ...amongAccounts,
+    workspace: z
+      .object({
+        id: z.uuid(),
+        name: z.string().openapi({ description: "As its owner named it. Untrusted." }),
+        linkId: z.uuid().openapi({
+          description:
+            "The sender's link that is current after this message: another of their linked accounts' link when the message moved them to that account's workspace.",
+        }),
+        switched: z.boolean().openapi({
+          description:
+            'The message looked like it was about another of the sender\'s places than the one they talked to, so core posted it there and the sender talks to that one now, as after `PUT /links/{linkId}/workspace`. A chat may tell the person in a line of its own ("Now in Acme"); a public surface never names a workspace.',
+        }),
+      })
+      .openapi({
+        description:
+          "Where the message went. For a sender who can talk to several workspaces, core picks the one the message is about when it is clear, and otherwise keeps the current one.",
+      }),
     keyHidden: z.literal(true).optional().openapi({
       description:
         "A key in `text` was taken out before core kept the message. Keep nothing of the text either (no digest, no copy): the person's own chat still shows it. Absent: none was.",
     }),
   })
-  .openapi("SurfacePosted");
+  .openapi("SurfacePosted", {
+    description:
+      "On a surface whose replies stay in the app (a public network), put nothing of this answer (`orgName`, `workspaces`, the account, or any other field) into anything posted publicly: a public acknowledgement is built from the sender's own words only.",
+  });
 
 const Workspace = z.object({
   orgId: z.uuid(),
@@ -544,10 +611,31 @@ const Answered = z
 const Health = z
   .object({
     ok: z.literal(true),
-    surface: z.string().openapi({ description: "This server's `SURFACE_NAME`." }),
+    surface: z.string().openapi({ description: "The name of the surface this token speaks for." }),
     version: z.string(),
   })
   .openapi("SurfaceHealth");
+
+const ContextItem = z
+  .object({
+    kind: z.enum(["replied_to", "quoted"]),
+    author: z.string().min(1).max(64),
+    name: z.string().max(64).nullish(),
+    text: z.string().max(SURFACE_CONTEXT_CHARS),
+    url: PostUrl.nullish(),
+    createdAt: z.iso.datetime({ offset: true }).nullish(),
+  })
+  .strict();
+
+/** `POST /messages`'s `context` part read, or null when it isn't the posts the contract describes. */
+function contextOf(raw: string): SurfaceContextItem[] | null {
+  try {
+    const parsed = z.array(ContextItem).max(SURFACE_CONTEXT_ITEMS).safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
 
 /** The error code of an answer, read from its JSON body; null for a success or a body that isn't one of ours. */
 async function errorCode(res: Response): Promise<string | null> {
@@ -565,13 +653,13 @@ async function errorCode(res: Response): Promise<string | null> {
  * messages to and from their DM with the right hand, behind its own bearer token. Served only by the operator
  * listener (`operatorFetch`), never by `createApp`.
  */
-export function createSurfaceApp(deps: AppDeps, token: string, version: string) {
+export function createSurfaceApp(deps: AppDeps, surfaces: readonly BridgedSurface[], version: string) {
   const api = new OpenAPIHono<SurfaceEnv>({ defaultHook: validationHook() });
   api.openAPIRegistry.registerComponent("securitySchemes", "surface", {
     type: "http",
     scheme: "bearer",
     description:
-      "This server's `SURFACE_BRIDGE_TOKEN`. It opens only these routes; the operator API's tokens are refused here.",
+      "This server's `SURFACE_BRIDGE_TOKEN`, or the token of one of its `SURFACES`: it says which surface the call speaks for, and every link and message it touches is that surface's. It opens only these routes; the operator API's tokens are refused here. The token of a surface whose replies stay in the app opens only `GET /health`, `POST /links/claim`, `POST /messages` and `POST /links/unlink` (404 `not_found` elsewhere).",
   });
   // First, so refused and unknown calls are recorded too. After the answer, errors included; never the body.
   api.use("*", async (c, next) => {
@@ -591,6 +679,8 @@ export function createSurfaceApp(deps: AppDeps, token: string, version: string) 
           userId: audit.userId ?? null,
           orgId: audit.orgId ?? null,
           externalHash: audit.externalId ? sha256(audit.externalId).slice(0, 16) : null,
+          routedBy: audit.routedBy ?? null,
+          switched: audit.switched ?? null,
         });
       } catch (error) {
         deps.log?.warn("surface call not recorded", { error, route: routeOf(c), status });
@@ -601,7 +691,15 @@ export function createSurfaceApp(deps: AppDeps, token: string, version: string) 
   api.use("*", async (c, next) => {
     const header = c.req.header("authorization") ?? "";
     const given = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
-    if (!safeEqual(given, token)) return apiError(c, 401, "unauthorized", "Missing or wrong bridge token");
+    // Every token compared, so the time taken says nothing about which one came close.
+    const matches = surfaces.filter((s) => safeEqual(given, s.token));
+    const [bridged] = matches;
+    if (!bridged) return apiError(c, 401, "unauthorized", "Missing or wrong bridge token");
+    const route = c.req.path.slice(SURFACE_PREFIX.length);
+    if (replyInApp(bridged.surface) && !APP_SURFACE_ROUTES.has(route)) {
+      return apiError(c, 404, "not_found", "Route not found");
+    }
+    c.set("surface", bridged.surface);
     await next();
   });
 
@@ -613,7 +711,7 @@ export function createSurfaceApp(deps: AppDeps, token: string, version: string) 
       summary: "Whether the bridge answers, and for which surface",
       responses: { 200: json(Health), 401: errors[401] },
     }),
-    (c) => c.json({ ok: true as const, surface: deps.config.SURFACE_NAME ?? "", version }, 200),
+    (c) => c.json({ ok: true as const, surface: c.get("surface").name, version }, 200),
   );
 
   api.openapi(
@@ -646,8 +744,17 @@ export function createSurfaceApp(deps: AppDeps, token: string, version: string) 
           retryIn: retryInSeconds(tries.resetAt),
         });
       }
-      await takeSurfaceCap({ db: deps.db, rateLimiter: deps.adapters.rateLimiter, warn: deps.log?.warn }, "claims");
-      const { link, expiresAt, locale } = await claimLink({ db: deps.db, pubsub: deps.adapters.pubsub }, input);
+      const surface = c.get("surface");
+      await takeSurfaceCap(
+        { db: deps.db, rateLimiter: deps.adapters.rateLimiter, warn: deps.log?.warn },
+        "claims",
+        surface,
+      );
+      const { link, expiresAt, locale } = await claimLink(
+        { db: deps.db, pubsub: deps.adapters.pubsub },
+        input,
+        surface,
+      );
       Object.assign(audit, { linkId: link.id, userId: link.userId, orgId: link.orgId ?? undefined });
       return c.json({ status: "pending" as const, linkId: link.id, expiresAt: expiresAt.toISOString(), locale }, 201);
     },
@@ -768,7 +875,8 @@ export function createSurfaceApp(deps: AppDeps, token: string, version: string) 
       const { externalId, reason, linkId } = c.req.valid("json");
       const audit = c.get("audit");
       audit.externalId = externalId;
-      const link = await activeLink(deps.db, externalId);
+      const surface = c.get("surface");
+      const link = await activeLink(deps.db, externalId, surface);
       if (link) Object.assign(audit, { linkId: link.id, userId: link.userId, orgId: link.orgId ?? undefined });
       if (linkId && reason === "asked") audit.linkId = linkId;
       const status = await unlinkExternal(
@@ -780,6 +888,7 @@ export function createSurfaceApp(deps: AppDeps, token: string, version: string) 
         externalId,
         reason,
         linkId,
+        surface,
       );
       deps.wakeWorkers?.();
       return c.json({ status }, 200);
@@ -889,11 +998,16 @@ export function createSurfaceApp(deps: AppDeps, token: string, version: string) 
       if (files.length > MAX_MESSAGE_ATTACHMENTS) return bad(`At most ${MAX_MESSAGE_ATTACHMENTS} files`);
       if (voice && files.length > 0) return bad("A voice note goes alone, without files");
       if (voice && form.voiceDurationMs === undefined) return bad("voiceDurationMs is required with voice");
-      if (!form.text && files.length === 0 && !voice) return bad("Send text, files or a voice note");
+      const context = form.context === undefined ? [] : contextOf(form.context);
+      if (!context) return bad("context is a JSON array of posts");
+      if (!form.text && files.length === 0 && !voice && context.length === 0) {
+        return bad("Send text, files, a voice note or context");
+      }
       if (files.some((f) => f.size > MESSAGE_FILE_BYTES)) {
         return apiError(c, 413, "surface.too_large", "A file is over 50 MB");
       }
-      const link = await activeLink(deps.db, form.externalId);
+      const surface = c.get("surface");
+      const link = await activeLink(deps.db, form.externalId, surface);
       if (link) Object.assign(audit, { linkId: link.id, userId: link.userId, orgId: link.orgId ?? undefined });
       const artifacts = deps.extras?.artifacts;
       if (!artifacts) throw new Error("file storage is not configured");
@@ -913,9 +1027,11 @@ export function createSurfaceApp(deps: AppDeps, token: string, version: string) 
           externalId: form.externalId,
           inboundId: form.inboundId,
           text: form.text ?? null,
+          url: form.url ?? null,
           forwarded: form.forwarded === "true",
           replyTo: form.replyTo ?? null,
           nudge: form.nudge ?? null,
+          context,
           files: await Promise.all(
             files.map(async (f) => ({ name: f.name, type: f.type, bytes: new Uint8Array(await f.arrayBuffer()) })),
           ),
@@ -928,9 +1044,19 @@ export function createSurfaceApp(deps: AppDeps, token: string, version: string) 
                 }
               : null,
         },
+        surface,
       );
       deps.wakeWorkers?.();
-      return c.json(amongOf(posted), 201);
+      const { routedBy, ...answer } = posted;
+      // Where it went, the sender's new place when it moved them (ADR 0326): whom the call touched in the end.
+      const moved = answer.workspace.switched ? await activeLink(deps.db, form.externalId, surface) : null;
+      if (moved) Object.assign(audit, { linkId: moved.id, userId: moved.userId });
+      Object.assign(audit, {
+        orgId: answer.orgId,
+        routedBy,
+        switched: routedBy ? answer.workspace.switched : undefined,
+      });
+      return c.json(amongOf(answer), 201);
     },
   );
 

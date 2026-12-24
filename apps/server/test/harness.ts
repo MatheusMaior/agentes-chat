@@ -28,6 +28,7 @@ import { productAnalyticsOf, testConfig } from "@agenteschat/config";
 import { eq, isNotNull, like, rowsOf, schema, sql, tracingLogger } from "@agenteschat/db";
 import { createTestDatabase } from "@agenteschat/db/testing";
 import {
+  CHANNEL_JOINED_JOB,
   createFakeJudge,
   createFakeScheduleReader,
   createGifKey,
@@ -333,7 +334,9 @@ export async function createTestServer(
     /** What the routes get, for an app served apart (the chat surface bridge). */
     services,
     realtime,
-    drain: () => drainOutbox(db, handlers),
+    // A join's line comes 5 s of real time later: a test that runs that long on a busy runner would find it among its
+    // messages, so no test here meets it (its own are in the engine's channel-joined.test.ts).
+    drain: () => drainOutbox(db, { ...handlers, [CHANNEL_JOINED_JOB]: async () => {} }),
   };
 }
 
@@ -342,9 +345,15 @@ export type TestServer = Awaited<ReturnType<typeof createTestServer>>;
 /**
  * How the database would run the last statement `read` made on `table`, with its values written in. Nothing in a
  * test is big enough for the planner to prefer an index on its own, so reading a table whole is off, and whatever
- * else `off` names.
+ * else `off` names. `generic`: the plan for any values, as a prepared statement may be run with (its values unread).
  */
-export async function planOfLast(t: TestServer, table: string, read: () => Promise<unknown>, off: string[] = []) {
+export async function planOfLast(
+  t: TestServer,
+  table: string,
+  read: () => Promise<unknown>,
+  off: string[] = [],
+  generic = false,
+) {
   const seen: [string, unknown[]][] = [];
   const counts = tracingLogger.logQuery;
   tracingLogger.logQuery = (query = "", params: unknown[] = []) => {
@@ -357,12 +366,23 @@ export async function planOfLast(t: TestServer, table: string, read: () => Promi
     tracingLogger.logQuery = counts;
   }
   const [statement = "", params = []] = seen.filter(([query]) => query.includes(`from "${table}"`)).at(-1) ?? [];
-  const written = statement.replace(/\$(\d+)/g, (_, n) => `'${params[Number(n) - 1]}'`);
+  const values = params.map((v) => `'${v}'`);
+  const written = statement.replace(/\$(\d+)/g, (_, n) => values[Number(n) - 1] ?? "");
   return t.db.transaction(async (tx) => {
     for (const setting of ["enable_seqscan", ...off]) await tx.execute(sql.raw(`set local ${setting} = off`));
-    return rowsOf<{ "QUERY PLAN": string }>(await tx.execute(sql.raw(`explain (costs off) ${written}`)))
-      .map((row) => row["QUERY PLAN"])
-      .join("\n");
+    let explain = written;
+    if (generic) {
+      await tx.execute(sql.raw("set local plan_cache_mode = force_generic_plan"));
+      await tx.execute(sql.raw(`prepare plan_of_last as ${statement}`));
+      explain = `execute plan_of_last(${values.join(", ")})`;
+    }
+    try {
+      return rowsOf<{ "QUERY PLAN": string }>(await tx.execute(sql.raw(`explain (costs off) ${explain}`)))
+        .map((row) => row["QUERY PLAN"])
+        .join("\n");
+    } finally {
+      if (generic) await tx.execute(sql.raw("deallocate plan_of_last"));
+    }
   });
 }
 

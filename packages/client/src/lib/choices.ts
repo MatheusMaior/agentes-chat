@@ -1,5 +1,5 @@
 import { ApiError } from "../api/http";
-import type { ChoiceQuestion } from "../api/types";
+import type { ChoiceQuestion, Message } from "../api/types";
 
 /**
  * Choice cards (ADR 0124), the same on the web and the phone: options numbered 1, 2, 3… as an agent's question's
@@ -120,6 +120,30 @@ export function choiceReplyRows(
   if (rows.length !== answers.length) return null;
   const said = rows.map((r) => `${r.question} ${r.answer}`).join("\n");
   return said === choiceReplyLine(body) ? rows : null;
+}
+
+/**
+ * When the very next row already says every question and answer, the person's own message is the
+ * record. Omit just that card from the agent's row. Keep the original message and all its files intact
+ * for links and actions. If either row goes away, the card still makes sense by itself.
+ */
+export function choiceAnsweredBelow(card: Message, reply: Message): string | undefined {
+  const id = (reply.meta?.choiceReply as { id?: unknown } | undefined)?.id;
+  if (
+    typeof id !== "string" ||
+    !id ||
+    reply.local ||
+    card.local ||
+    card.author.type !== "agent" ||
+    reply.author.type !== "person" ||
+    card.channelId !== reply.channelId ||
+    card.threadId !== reply.threadId ||
+    !card.body.trim() ||
+    !choiceReplyRows(reply.body, reply.meta)
+  )
+    return;
+  const files = card.meta?.artifacts;
+  if (Array.isArray(files) && files.some((f) => f?.id === id && !f.deleted)) return id;
 }
 
 /** Someone answered first (409 `choices.answered`): not a failure to retry, the card just shows their pick. */

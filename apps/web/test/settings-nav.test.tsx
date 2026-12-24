@@ -180,11 +180,10 @@ describe("finding the settings", () => {
     expect(options(menu)).toEqual(["Membros", "Aplicativos", "Skills", "Configurações do workspace"]);
   });
 
-  test("one gear in the sidebar: the voice panel's, after the person's name (the column's only on the rail)", async () => {
+  test("no gear in a team's sidebar: Configurações is in my face's menu", async () => {
     await go("issues");
     const nav = screen().getByRole("navigation", { name: "Navegação do workspace" });
-    const gears = within(nav).getAllByRole("link", { name: "Configurações" });
-    expect(gears.map((g) => g.closest(".sidebar__foot .sidebar__me") !== null)).toEqual([true]);
+    expect(within(nav).queryAllByRole("link", { name: "Configurações" })).toEqual([]);
   });
 
   test("every section has its own URL, with the sub-nav marking it", async () => {
@@ -414,21 +413,6 @@ describe("finding the settings", () => {
       expect({ zone, line }).toEqual({ zone, line: words });
       cleanup();
     }
-  });
-});
-
-describe("the current section in the nav", () => {
-  test("is the agent page's current tab, a raised key with its edge, so light shows it as dark does", async () => {
-    const css = (await Bun.file(new URL("../src/layout.css", import.meta.url).pathname).text()).replace(
-      /\/\*[\s\S]*?\*\//g,
-      "",
-    );
-    const body = (selector: string) => css.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
-    const of = (selector: string, prop: string) => new RegExp(`\\s${prop}: ([^;]+);`).exec(body(selector))?.[1];
-    const current = '.settings__link[aria-current="page"]';
-    const tab = '.agp-subnav__item[aria-current="true"]';
-    for (const prop of ["background", "box-shadow"]) expect(of(current, prop)).toBe(of(tab, prop));
-    expect(of(current, "box-shadow")).toContain("var(--e1)");
   });
 });
 

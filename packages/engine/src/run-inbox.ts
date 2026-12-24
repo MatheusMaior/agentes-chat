@@ -41,6 +41,29 @@ const { agentConsultations, agentRunSteps, agentRuns, agentWorks, agents, approv
  */
 export const ACTIVE_RUN_STATUSES = ["queued", "running", "waiting_approval", "waiting_input"] as const;
 
+/** One copy even when a request withdrawal and steer_work both pass on the same message. */
+export const appendToWorkInbox = (id: string) =>
+  sql`case when ${id}::uuid = any(${agentRuns.pendingMessageIds})
+    or exists (select 1 from ${messages} m where m.org_id = ${agentRuns.orgId} and m.id = ${id}::uuid
+      and m.meta->'steeredRunIds' ? ${agentRuns.id}::text)
+    then ${agentRuns.pendingMessageIds} else array_append(${agentRuns.pendingMessageIds}, ${id}::uuid) end`;
+
+/** Record the destination in the same transaction as the delivery. The worker reads the change as part
+ * of its job. An unfinished part still gets its own follow-up at the end. */
+export async function markPassedOn(tx: Executor, orgId: string, id: string, workId: string, runId?: string) {
+  const work = sql`jsonb_set(${messages.meta}, '{steeredWorkIds}',
+    (coalesce(${messages.meta}->'steeredWorkIds', '[]'::jsonb) - ${workId}::text) || jsonb_build_array(${workId}::text))`;
+  await tx
+    .update(messages)
+    .set({
+      meta: runId
+        ? sql`jsonb_set(${work}, '{steeredRunIds}',
+          (coalesce(${messages.meta}->'steeredRunIds', '[]'::jsonb) - ${runId}::text) || jsonb_build_array(${runId}::text))`
+        : work,
+    })
+    .where(and(eq(messages.orgId, orgId), eq(messages.id, id)));
+}
+
 /**
  * Why a run's unread messages were handed on (kept on the run's trail). `held`: the run waits on
  * something a message can't move (an approval, a secret, a mission's decision: `holdsMessages`).
@@ -106,6 +129,23 @@ export async function queueOnRun(tx: Executor, runId: string, messageId: string)
     .where(and(eq(agentRuns.id, runId), inArray(agentRuns.status, [...ACTIVE_RUN_STATUSES])))
     .returning({ id: agentRuns.id });
   return queued.length > 0;
+}
+
+/**
+ * Keeps a message for after the run's task (`afterMessageIds`), never read by its steps, only while the run is still
+ * active: its end hands it on to a run of its own (`takeToHandOn`). Idempotent. False: the run ended.
+ */
+export async function waitOnRun(tx: Executor, runId: string, messageId: string): Promise<boolean> {
+  const kept = await tx
+    .update(agentRuns)
+    .set({
+      afterMessageIds: sql`case when ${messageId}::uuid = any(${agentRuns.afterMessageIds})
+        then ${agentRuns.afterMessageIds} else array_append(${agentRuns.afterMessageIds}, ${messageId}::uuid) end`,
+      updatedAt: new Date(),
+    })
+    .where(and(eq(agentRuns.id, runId), inArray(agentRuns.status, [...ACTIVE_RUN_STATUSES])))
+    .returning({ id: agentRuns.id });
+  return kept.length > 0;
 }
 
 /**
@@ -628,9 +668,12 @@ async function handOn(
         if (own) await adopt("created" in own ? own.created.id : own.joined, [m.id]);
         continue;
       }
-      // Joined a run that already read its context: the rest go to it too. A new run reads them in its conversation,
-      // but for what it took from outside the thread it answers in: that comes to its inbox.
-      if ("joined" in out || (thread && m.id !== thread && m.threadId !== thread)) await queueOnRun(tx, taker, m.id);
+      // Joined a run that already read its context: the rest go to it too, or wait with the first for the end of the
+      // background work it waits for (`waits`). A new run reads them in its conversation, but for what it took from
+      // outside the thread it answers in: that comes to its inbox.
+      if ("joined" in out && out.waits) await waitOnRun(tx, taker, m.id);
+      else if ("joined" in out || (thread && m.id !== thread && m.threadId !== thread))
+        await queueOnRun(tx, taker, m.id);
       taken.push(m.id);
     }
     await adopt(taker, taken);

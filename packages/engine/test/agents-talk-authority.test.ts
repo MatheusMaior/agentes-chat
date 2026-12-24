@@ -336,7 +336,8 @@ describe("on-behalf-of authority and reading across agents", () => {
                 ],
               };
         }
-        if (lastText(req).includes("tool_result")) return { chunks: ["Feito pelo Infra."] };
+        // Only the person's message asks: the answer's own notice wakes it once more, and that turn is the last.
+        if (!lastText(req).includes("pede pro Infra")) return { chunks: ["Feito pelo Infra."] };
         return {
           chunks: [],
           toolUses: [{ name: "ask_agent", input: { agent: "@infra", question: `Update routine ${routineId}.` } }],

@@ -11,6 +11,7 @@ import {
   type SymmetricKey,
   stretchMasterKey,
   symmetricKeyFrom,
+  toBase64,
 } from "../../src/vault/bitwarden-crypto";
 import type {
   OnePasswordClient,
@@ -38,6 +39,7 @@ export interface FakeLogin {
   username?: string;
   password?: string;
   uris?: { uri: string; match?: number | null }[];
+  /** Owned by this organization: encrypted with its key, which the account gets through its membership. */
   organizationId?: string;
   deletedDate?: string;
   /** Cipher type; 1 (login) by default. */
@@ -56,6 +58,8 @@ export interface FakeBitwardenOptions {
   kdf?: BitwardenKdf;
   folders?: string[];
   logins?: FakeLogin[];
+  /** Organizations whose membership isn't confirmed yet: the profile lists them with no key. */
+  unconfirmedOrganizations?: string[];
   /** Vaultwarden and older servers differ from Bitwarden's in casing: the client reads both. */
   casing?: "pascal" | "camel";
   /** Newer servers: the KDF and the protected key only under `UserDecryptionOptions.MasterPasswordUnlock`. */
@@ -108,16 +112,42 @@ export async function createFakeBitwarden(options: FakeBitwardenOptions = {}) {
   const folderId = (name: string | null | undefined) =>
     name ? (folders[folderNames.indexOf(name)]?.Id ?? globalThis.crypto.randomUUID()) : null;
 
+  // The account's key pair, and each organization's key wrapped under its public key (RSA-OAEP-SHA1, type 4).
+  const rsa = (await globalThis.crypto.subtle.generateKey(
+    { name: "RSA-OAEP", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-1" },
+    true,
+    ["encrypt", "decrypt"],
+  )) as CryptoKeyPair;
+  const privateKey = new Uint8Array(await globalThis.crypto.subtle.exportKey("pkcs8", rsa.privateKey));
+  const orgIds = [...new Set((options.logins ?? []).flatMap((l) => (l.organizationId ? [l.organizationId] : [])))];
+  const orgKeys = new Map(orgIds.map((id) => [id, randomKey()]));
+  const organizations = await Promise.all(
+    orgIds.map(async (id) => {
+      const unconfirmed = options.unconfirmedOrganizations?.includes(id);
+      const raw = orgKeys.get(id)?.bytes ?? new Uint8Array(64);
+      const wrapped = new Uint8Array(
+        await globalThis.crypto.subtle.encrypt({ name: "RSA-OAEP" }, rsa.publicKey, new Uint8Array(raw)),
+      );
+      return {
+        Id: id,
+        Name: "Acme team",
+        Status: unconfirmed ? 1 : 2,
+        Key: unconfirmed ? null : `4.${toBase64(wrapped)}`,
+      };
+    }),
+  );
+
   const ciphers = (options.logins ?? []).map((login) => {
+    const owner = login.organizationId ? (orgKeys.get(login.organizationId)?.key ?? user.key) : user.key;
     const own = login.ownKey ? randomKey() : null;
-    const key = login.foreignKey ? randomKey().key : (own?.key ?? user.key);
+    const key = login.foreignKey ? randomKey().key : (own?.key ?? owner);
     const enc = (text: string | undefined) => (text === undefined ? null : encryptString(text, key));
     return {
       Id: login.id,
       OrganizationId: login.organizationId ?? null,
       FolderId: folderId(login.folder),
       Type: login.type ?? 1,
-      Key: own ? encryptBytes(own.bytes, user.key) : null,
+      Key: own ? encryptBytes(own.bytes, owner) : null,
       Name: enc(login.name),
       Notes: enc("a note that may hold anything"),
       Reprompt: 0,
@@ -228,7 +258,8 @@ export async function createFakeBitwarden(options: FakeBitwardenOptions = {}) {
       }
       if (path === "/sync" && method === "GET") {
         if (new URLSearchParams(query).get("excludeDomains") !== "true") return json({ message: "domains too" }, 400);
-        return json(shape({ Object: "sync", Profile: { Email: email }, Folders: folders, Ciphers: ciphers }));
+        const profile = { Email: email, PrivateKey: encryptBytes(privateKey, user.key), Organizations: organizations };
+        return json(shape({ Object: "sync", Profile: profile, Folders: folders, Ciphers: ciphers }));
       }
       if (path === "/folders" && method === "GET") return json(shape({ Object: "list", Data: folders }));
       const cipherPath = /^\/ciphers\/([^/]+)$/.exec(path);

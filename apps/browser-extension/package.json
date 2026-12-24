@@ -1,11 +1,11 @@
 {
   "name": "@agenteschat/browser-extension",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "type": "module",
   "license": "AGPL-3.0-only",
   "scripts": {
-    "build": "vite build && vite build --config vite.page.config.ts && bun scripts/package.ts",
+    "build": "vite build && vite build --config vite.page.config.ts && PAGE=bridge vite build --config vite.page.config.ts && bun scripts/package.ts",
     "typecheck": "tsc -p tsconfig.json",
     "typecheck:e2e": "tsc -p tsconfig.e2e.json",
     "e2e": "bun e2e/run.ts"

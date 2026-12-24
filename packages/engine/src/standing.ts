@@ -311,9 +311,9 @@ export async function standingRefusal(
   orgId: string,
   agentId?: string | null,
 ): Promise<OrgPausedError | OrgDeletingError | AgentHeldError | null> {
-  const refusal = workRefusal(await orgStanding(db, orgId));
+  const [standing, hold] = await Promise.all([orgStanding(db, orgId), agentId ? agentHold(db, orgId, agentId) : null]);
+  const refusal = workRefusal(standing);
   if (refusal) return refusal;
-  const hold = agentId ? await agentHold(db, orgId, agentId) : null;
   if (!hold) return null;
   return new AgentHeldError(cloudNotices ? agentHoldKind(hold.reason) : undefined);
 }

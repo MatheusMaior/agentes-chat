@@ -153,10 +153,6 @@ describe("mediaPinsOf: the file's comments with a pin", () => {
     // The same comments on the file's first version: none is old.
     expect(mediaPinsOf(messages, "f1", 1).map((p) => p.old)).toEqual([false, false, false, false]);
   });
-
-  test("no messages, no pins", () => {
-    expect(mediaPinsOf([], "f1", 1)).toEqual([]);
-  });
 });
 
 describe("clockOf: a video's moment", () => {

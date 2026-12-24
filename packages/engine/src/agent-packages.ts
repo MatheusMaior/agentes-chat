@@ -368,6 +368,7 @@ export async function decideAgentPackage(
     ? {
         kind: location.store.kind,
         signedUrl: location.store.signedUrl.bind(location.store),
+        parts: location.store.parts,
         get: (key) => location.store.get(key),
         delete: (key) => location.store.delete(key),
         list: (prefix, limit) => location.store.list(prefix, limit),

@@ -186,11 +186,7 @@ function LayoutSketch({ layout, theme, width }: { layout: SlideLayout; theme: Sl
   const k = slideScale(width);
   const height = slideHeight(width);
   return (
-    <View
-      style={[styles.sketch, { width, height, backgroundColor: theme.colors.bg }]}
-      accessible={false}
-      importantForAccessibility="no-hide-descendants"
-    >
+    <View style={[styles.sketch, { width, height, backgroundColor: theme.colors.bg }]} accessible={false} aria-hidden>
       {LAYOUTS[layout].map((slot, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: a layout's slots, in order
         <Slot key={i} slot={slot} k={k} theme={theme} />

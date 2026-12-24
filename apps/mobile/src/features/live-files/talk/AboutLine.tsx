@@ -7,6 +7,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { Pressable, StyleSheet, View } from "react-native";
 import { Icon, type IconName, Text, TOUCH } from "@/ui";
 import { router } from "@/ui/navigation";
+import { ComposerQuote } from "../../chat/QuoteLine";
 import { useRowDirectory, useRowMeId } from "../../chat/row-data";
 import { chatHref } from "../../links/logic";
 import { useColors, useOrgId, useWhen } from "../../shared/hooks";
@@ -97,11 +98,7 @@ export function LiveQuoteBar({ liveRef, onDrop }: { liveRef: LiveRef; onDrop: ()
   const c = useColors();
   const selection = liveRef.selection;
   return (
-    <View style={[styles.bar, { backgroundColor: c.sunken }]}>
-      <Icon name={aboutIcon(liveRef)} size={16} color={c.muted} />
-      <Text variant="footnote" tone="ink2" numberOfLines={1} style={styles.barWords}>
-        {selection ? aboutWords(t, liveRef.kind, selection) : liveRef.title}
-      </Text>
+    <ComposerQuote icon={aboutIcon(liveRef)} text={selection ? aboutWords(t, liveRef.kind, selection) : liveRef.title}>
       <Pressable
         onPress={onDrop}
         accessibilityRole="button"
@@ -112,7 +109,7 @@ export function LiveQuoteBar({ liveRef, onDrop }: { liveRef: LiveRef; onDrop: ()
       >
         <Icon name="x" size={X} color={c.muted} />
       </Pressable>
-    </View>
+    </ComposerQuote>
   );
 }
 
@@ -233,16 +230,6 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.6 },
   what: { flexShrink: 0, maxWidth: "60%", fontWeight: "600" },
   where: { flexShrink: 1 },
-  bar: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    minHeight: 32,
-    marginBottom: 6,
-    paddingHorizontal: 10,
-    borderRadius: 10,
-  },
-  barWords: { flex: 1, fontWeight: "600" },
   origin: {
     flexDirection: "row",
     alignItems: "center",

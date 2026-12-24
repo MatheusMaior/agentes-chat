@@ -24,6 +24,9 @@ const BRAND_COLORS: Record<string, string[]> = {
   linear: ["#5E6AD2", "#8B93FF"],
   slack: ["#4A154B", "#36C5F0", "#2EB67D", "#ECB22E", "#E01E5A"],
   github: ["#8957E5", "#2DA44E", "#0969DA"],
+  t3: ["#9454BD", "#D35C94", "#7140A8"],
+  orca: ["#196D99", "#269B9B", "#365CB2"],
+  maestri: ["#4E298E", "#7842E1", "#3299D9"],
   hubspot: ["#FF7A59", "#FF5C35", "#00BDA5"],
   googledrive: ["#4285F4", "#0F9D58", "#F4B400"],
   stripe: ["#635BFF", "#00D4FF", "#0A2540"],
@@ -46,7 +49,7 @@ function shade(color: string, toward: number[], k: number) {
 export function brandLook(iconUrl: string | null | undefined, brandColor: string | null | undefined): BrandLook {
   const own = !!iconUrl && OWN_MARK.test(iconUrl);
   const mark = iconUrl && (own || CONNECTOR_MARK.test(iconUrl)) ? iconUrl : null;
-  const file = mark?.replace(/^.*\/([a-z0-9-]+)\.svg$/, "$1");
+  const file = mark?.replace(/^.*\/([a-z0-9-]+)\.(?:svg|png)$/, "$1");
   const known = file ? BRAND_COLORS[file] : undefined;
   if (known) return { mark, own, colors: known };
   if (brandColor && /^#[0-9a-fA-F]{6}$/.test(brandColor)) {

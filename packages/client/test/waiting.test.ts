@@ -21,7 +21,8 @@ test("only this conversation's items whose card isn't loaded count; a thread's v
     item("no-card", { channelId: "c1" }),
   ];
   const loaded = new Set(["m-loaded"]);
-  expect(waitingAway(items, "c1", null, loaded).map((i) => i.id)).toEqual(["old", "thread"]);
+  expect(waitingAway(items, "c1", null, loaded).map((i) => i.id)).toEqual(["old"]);
+  expect(waitingAway(items, "c1", null, new Set()).map((i) => i.id)).toEqual(["old", "loaded", "thread"]);
   expect(waitingAway(items, "c1", "t1", loaded).map((i) => i.id)).toEqual(["thread"]);
   expect(waitingAway(undefined, "c1", null, loaded)).toEqual([]);
 });
@@ -90,6 +91,33 @@ test("the current conversation comes first, and an agent's other requests name t
   expect(waits[1]).toMatchObject({ fromChannel: "eng", fromThread: "t1", question: "" });
   expect(waitingAway(items, "c1", "sibling", new Set(), context).map((i) => i.id)).toEqual(["away", "here"]);
   expect(waitingAway(items, "c1", "sibling", new Set(), context)[1]?.fromChannel).toBeNull();
+});
+
+test("a loaded question never competes with another conversation's question above the input", () => {
+  const main = item("main", { dmId: "my-dm", messageId: "q1" });
+  const thread = item("cut", { channelId: "my-dm", threadId: "cut", messageId: "q2" });
+  const other = item("ad", { channelId: "my-dm", threadId: "ad", messageId: "q3" });
+  const all = [thread, other, main];
+  expect(waitingAway(all, "my-dm", null, new Set(["q1"]), context)).toEqual([]);
+  expect(waitingAway(all, "my-dm", "cut", new Set(["q2"]), context)).toEqual([]);
+  // A request in this exact place always comes first, even when its card is on an older page.
+  expect(waitingAway(all, "my-dm", null, new Set(), context).map((w) => w.id)).toEqual(["main", "cut", "ad"]);
+  const review = approval("approve", { channelId: "my-dm", threadId: "ad" });
+  expect(waitingAway(all, "my-dm", "cut", new Set(["q2"]), { ...context, approvals: [review] })).toMatchObject([
+    { fromThread: "ad", review: { id: review.id } },
+  ]);
+});
+
+test("after the local question is resolved a link names the other place without repeating its question", () => {
+  const root = item("root", { channelId: "my-dm", messageId: "rq" });
+  const other = item("other", { channelId: "my-dm", messageId: "tq", threadId: "cut" });
+  const [dm] = waitingAway([root], "my-dm", "cut", new Set(), context);
+  expect(dm).toMatchObject({ fromChannel: null, question: "", source: { messageId: "rq" } });
+  const [thread] = waitingAway([other], "my-dm", null, new Set(), context);
+  expect(thread).toMatchObject({ fromThread: "cut", question: "", source: { messageId: "tq" } });
+  expect(waitingAway([other], "my-dm", "cut", new Set(), context)[0]?.question).toBe(other.question);
+  const channel = item("channel", { channelId: "c1", messageId: "q" });
+  expect(waitingAway([channel], "c1", "cut", new Set(), context)).toMatchObject([{ fromChannel: "eng", question: "" }]);
 });
 
 test("a shared approval card gets one link, personal when asked and neutral when only allowed to decide", () => {

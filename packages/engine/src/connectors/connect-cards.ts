@@ -1,5 +1,5 @@
 import type { PubSub } from "@agenteschat/adapters";
-import { and, type Database, eq, gte, isNull, schema, sql } from "@agenteschat/db";
+import { and, type Database, eq, gte, inArray, isNull, schema, sql } from "@agenteschat/db";
 import { adminAskKey } from "../admin-asks";
 import { publishDelivery } from "../delivery";
 import { publishMessageCreated } from "../events";
@@ -11,7 +11,7 @@ import { serverKey } from "./oauth-mcp";
 import { isOwnGitAccount } from "./own-github";
 import { presetForServer } from "./presets";
 
-const { agentRuns, agentScopes, customTools, messages, users } = schema;
+const { agentRuns, agentScopes, channels, customTools, messages, users } = schema;
 
 /** How far back a Connect card still waits for its connection: past this, the agent's task is long over. */
 const CARD_WAITS_MS = 7 * 24 * 3600_000;
@@ -71,6 +71,12 @@ export async function settleConnectCards(
       .where(
         and(
           eq(messages.orgId, connection.orgId),
+          // By (channel_id, created_at): no index of messages starts with the workspace, so without its conversations
+          // this read every workspace's week.
+          inArray(
+            messages.channelId,
+            deps.db.select({ id: channels.id }).from(channels).where(eq(channels.orgId, connection.orgId)),
+          ),
           // The messages' partitions: only the recent ones are read.
           gte(messages.createdAt, new Date(Date.now() - CARD_WAITS_MS)),
           eq(messages.authorType, "agent"),

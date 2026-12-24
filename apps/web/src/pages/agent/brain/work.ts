@@ -53,7 +53,7 @@ export function useRefresh() {
   return (others: readonly string[] = []) => {
     for (const key of [
       keys.agentBrain(org.id, agent.id),
-      keys.aiStatus(org.id),
+      keys.credentials(org.id),
       keys.computer(org.id, agent.id),
       keys.agentBrowser(org.id, agent.id),
       keys.scopes(org.id, agent.id),
@@ -71,11 +71,24 @@ export function useRefresh() {
   };
 }
 
-/** Where a computer brain would run: here if it can, else the first computer that has it (on ones first). */
+/**
+ * Where a computer brain would run: here if it can think for the agent there (`usable`), else an online computer where
+ * it can (the owner's own computer with that CLI signed in), else here if it has the CLI at all, else the first
+ * computer that has it (on ones first). A self-hosted server's own computer has the CLIs but usually no sign-in of the
+ * agent's owner: their own computer is the one that thinks.
+ */
 export type BrainMachine = { machineId: string; name: string; online: boolean; options: BrainOption[] };
-export function homeFor(kind: BrainKind, current: string, machines: readonly BrainMachine[]) {
+export function homeFor(
+  kind: BrainKind,
+  current: string,
+  machines: readonly BrainMachine[],
+  usable: (machineId: string) => boolean = () => false,
+) {
   const has = (m: BrainMachine) => m.options.some((o) => o.kind === kind && o.available);
   const here = machines.find((m) => m.machineId === current);
+  if (here && has(here) && usable(here.machineId)) return here;
+  const ready = machines.find((m) => m.online && has(m) && usable(m.machineId));
+  if (ready) return ready;
   if (here && has(here)) return here;
   return machines.filter(has).sort((a, b) => Number(b.online) - Number(a.online))[0] ?? null;
 }

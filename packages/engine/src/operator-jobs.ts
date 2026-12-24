@@ -1,4 +1,4 @@
-import { and, asc, count, type Database, desc, eq, gte, lt, or, type SQL, schema, sql } from "@agenteschat/db";
+import { and, asc, count, type Database, desc, eq, gte, lt, type SQL, schema, sql } from "@agenteschat/db";
 import { confidentialThreadSql } from "./confidential";
 import { decodeCursor, encodeCursor } from "./cursor";
 import { ValidationError } from "./errors";
@@ -105,10 +105,10 @@ const jobsIn = (q: JobFilters, now: Date) =>
     q.status ? eq(outbox.status, q.status) : undefined,
     q.runId ? jobsOfRun(q.runId) : undefined,
     q.stuck
-      ? or(
-          and(eq(outbox.status, "pending"), lt(outbox.nextAttemptAt, new Date(now.getTime() - OPERATOR_JOB_STUCK_MS))),
-          and(eq(outbox.status, "processing"), lt(outbox.lockedUntil, now)),
-        )
+      ? // Literal states, never parameters: a prepared statement's plan for any values can then still read the open jobs
+        // alone (`outbox_open_created_idx`); with parameters it walks every job from the newest.
+        sql`((${outbox.status} = 'pending' and ${lt(outbox.nextAttemptAt, new Date(now.getTime() - OPERATOR_JOB_STUCK_MS))})
+          or (${outbox.status} = 'processing' and ${lt(outbox.lockedUntil, now)}))`
       : undefined,
     q.from ? gte(outbox.createdAt, q.from) : undefined,
     q.to ? lt(outbox.createdAt, q.to) : undefined,

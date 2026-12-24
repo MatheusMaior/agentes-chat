@@ -37,6 +37,7 @@ import {
   testWidget,
 } from "../src";
 import { monthStartUtc } from "../src/usage";
+import { usageNoteBody, usagePauseBody } from "../src/usage-pause";
 import { addMember, type Fixture, setup } from "./fixtures";
 import { pairMachine } from "./machine-fixtures";
 
@@ -109,6 +110,26 @@ test("long work: a routine or a mission by kind, else by size in this claim", ()
   expect(isLongWork({ ...base, computer: true, calls: 2 })).toBe(true);
   expect(isLongWork({ ...base, elapsedMs: 11 * 60_000 })).toBe(false);
   expect(isLongWork({ ...base, calls: 1, elapsedMs: 11 * 60_000 })).toBe(true);
+});
+
+test("the server's lines at a limit are written in the language of the person they serve", () => {
+  const card = { agent: "Ada", plan: "Claude", resetsAt: "2027-03-01T00:00:00.000Z" };
+  expect(usagePauseBody("pt-BR", { source: "plan", used: 99, window: "five_hour" }, card)).toBe(
+    "Ada pausou este trabalho · plano do Claude em 99% das 5 horas. Retoma assim que o plano renovar. Respostas rápidas continuam.",
+  );
+  expect(usagePauseBody("en", { source: "plan", used: 96 }, { ...card, creditsEnded: true })).toBe(
+    "Ada paused this work · Claude plan at 96%. Picks up as soon as the plan resets. Quick replies keep going. The Claude credits ran out too.",
+  );
+  expect(usagePauseBody("en", { source: "budget", used: 99 }, card)).toBe(
+    "Ada paused this work · monthly budget at 99%. Picks up on March 1, or sooner if the budget goes up. Quick replies keep going.",
+  );
+  // A reset time is the apps' to say in the reader's zone: the stored body says it without one.
+  expect(usageNoteBody("pt-BR", "plan_limit_cut", { plan: "Claude" }, { resetsAt: card.resetsAt })).toBe(
+    "Parei no limite do plano do Claude. Continuo de onde parei assim que ele renovar.",
+  );
+  expect(usageNoteBody("en", "budget_wait", {}, { resetsAt: card.resetsAt })).toBe(
+    "My budget for the month ran out. I'll go on on March 1, or sooner if an admin raises it.",
+  );
 });
 
 // ── The model brain on its budget ────────────────────────────────────────────
@@ -702,8 +723,8 @@ test("a widget's refresh in line for its computer: joining it tells its widget, 
   // Its run starting, then its joining the line: the apps read its wait again, said once it is ten minutes old.
   expect(statuses.slice(queued)).toEqual(["building", "building"]);
   const parked = statuses.length;
-  await drainOutbox(f.db, handlers, { now: later(COMPUTER_BUSY_RETRY_MS + 1_000) });
-  await drainOutbox(f.db, handlers, { now: later(2 * (COMPUTER_BUSY_RETRY_MS + 1_000)) });
+  await drainOutbox(f.db, handlers, { now: later(COMPUTER_BUSY_RETRY_MS + 1_000), maxBatches: 5 });
+  await drainOutbox(f.db, handlers, { now: later(2 * (COMPUTER_BUSY_RETRY_MS + 1_000)), maxBatches: 5 });
   expect((await runs(f))[0]?.status).toBe("waiting_input");
   expect(statuses).toHaveLength(parked);
 

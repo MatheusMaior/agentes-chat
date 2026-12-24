@@ -27,6 +27,21 @@ test("a minute's reports sum up per platform: how many, the median, the 95th per
   expect(vitals.take()).toBeNull();
 });
 
+test("what an app times many times between two reports (conversations opened) counts each time, in the minute and the day", () => {
+  const vitals = createClientVitals();
+  vitals.add({ platform: "web", chatOpenMs: [80, 120, 2400], historyPageMs: [300] });
+  vitals.add({ platform: "web", chatOpenMs: [100], chatOpenFetchMs: [2400] });
+  expect(vitals.take()).toEqual({
+    web: {
+      reports: 2,
+      chatOpenMs: { n: 4, p50: 120, p95: 2400, max: 2400 },
+      chatOpenFetchMs: { n: 1, p50: 2400, p95: 2400, max: 2400 },
+      historyPageMs: { n: 1, p50: 300, p95: 300, max: 300 },
+    },
+  });
+  expect(vitals.dayToSave()?.web?.values.chatOpenMs).toEqual({ n: 4, sample: [80, 120, 2400, 100] });
+});
+
 test("the desktop app sums up per system, its web view's memory beside the rest, never one system with another", () => {
   const vitals = createClientVitals();
   vitals.add({ platform: "windows", coldStartMs: 6200, webviewBytes: 410_000_000 });

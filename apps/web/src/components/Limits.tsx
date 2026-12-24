@@ -267,17 +267,19 @@ export function BillingMeters() {
           <span className="small muted">{planLine(t, named.offer.name, bought?.period)}</span>
         </div>
       )}
-      {rows.map((row) => (
-        <div key={row.key} className="stack-4">
-          <div className="row">
-            <b>{t(`billing.${row.key}`)}</b>
-            <span className="spacer" />
-            <span className="small muted tabular">{row.value}</span>
+      <div className="ac-meters">
+        {rows.map((row) => (
+          <div key={row.key} className="stack-4">
+            <div className="row">
+              <b>{t(`billing.${row.key}`)}</b>
+              <span className="spacer" />
+              <span className="small muted tabular">{row.value}</span>
+            </div>
+            {row.limit !== null && <Meter value={row.used} max={row.limit} label={t(`billing.${row.key}`)} />}
+            {row.note && <span className="small muted tabular">{row.note}</span>}
           </div>
-          {row.limit !== null && <Meter value={row.used} max={row.limit} label={t(`billing.${row.key}`)} />}
-          {row.note && <span className="small muted tabular">{row.note}</span>}
-        </div>
-      ))}
+        ))}
+      </div>
     </div>
   );
 }

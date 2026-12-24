@@ -58,11 +58,14 @@ export const OpenThreadContext = createContext<string | null>(null);
  * "Abrir" for a thread: in a channel, the panel beside it; elsewhere, the
  * thread's own page. `reply` goes straight to its composer.
  */
-function OpenThread({
+export function OpenThread({
   threadId,
   channelId,
   reply,
   pressed,
+  label,
+  title,
+  answer,
   className,
   children,
 }: {
@@ -71,6 +74,10 @@ function OpenThread({
   reply?: boolean;
   /** Open in the panel right now. */
   pressed?: boolean;
+  label?: string;
+  title?: string;
+  /** A pending question can open with the usual reply field focused. */
+  answer?: Message | undefined;
   className?: string;
   children: ReactNode;
 }) {
@@ -85,9 +92,11 @@ function OpenThread({
         type="button"
         className={className}
         aria-pressed={pressed}
+        aria-label={label}
+        title={title}
         onPointerEnter={warm}
         onFocus={warm}
-        onClick={() => actions.openThread?.(threadId)}
+        onClick={() => (answer && actions.reply ? actions.reply(answer) : actions.openThread?.(threadId))}
       >
         {children}
       </button>
@@ -98,6 +107,8 @@ function OpenThread({
       onPointerEnter={warm}
       onFocus={warm}
       className={className}
+      aria-label={label}
+      title={title}
       to="/org/$orgId/threads/$threadId"
       params={{ orgId: org.id, threadId }}
       search={reply ? { reply: true } : undefined}

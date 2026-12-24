@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
-import { builtCss, rules, topLevel } from "./built-css";
+import { builtCss, rules } from "./built-css";
 
 const WEB = join(import.meta.dir, "..");
 
@@ -61,11 +61,6 @@ test("the build keeps the layer: the kit's card and the base sheets inside it, a
   expect(inside(".roles-list")).toBeUndefined();
   // The app's rules that outrank a page's own (the split pages' layout) stand outside the layer, as page sheets do.
   expect(inside(".shell__main[data-has-split]")).toBeUndefined();
-});
-
-test("what applies at every width keeps a layer's rules and drops its media blocks", () => {
-  const css = "@layer base;@layer base{.a{color:red}@media (width<=720px){.b{color:blue}}}.c{color:green}";
-  expect(topLevel(css)).toBe(".a{color:red}.c{color:green}");
 });
 
 test("a card that also stands in a message sets its own margins only outside one: inside, the kit's rhythm does", async () => {

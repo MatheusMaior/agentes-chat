@@ -1,0 +1,57 @@
+/*
+ * Settings › Agents and access: an agent on a connector's row (`.store-item--link`). Its face, its name and what it does
+ * share one line, and a role that doesn't fit there goes under the face at the row's width, so the face never owns a
+ * column beside it. The apps it uses end the row; in a narrow list they go under it all.
+ */
+.agent-access {
+  container-type: inline-size;
+}
+.agent-access .store-item__text {
+  flex-flow: row wrap;
+  align-items: flex-start;
+  gap: var(--space-1) var(--space-2);
+}
+/* Beside the face however long it is: only what the agent does may leave its line. */
+.agent-access .store-item__text > b {
+  align-self: baseline;
+  max-width: calc(100% - var(--store-mark) - var(--store-gap));
+  margin-inline-start: calc(var(--store-gap) - var(--space-2));
+}
+.agent-access__role,
+.agent-access__apps {
+  font-size: var(--text-sm);
+  line-height: 19px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.agent-access__role {
+  align-self: baseline;
+}
+.agent-access__apps {
+  flex: none;
+  align-self: center;
+  max-width: 50%;
+  text-align: end;
+  text-wrap: balance;
+}
+@container (max-width: 559px) {
+  .agent-access .store-item__open {
+    flex-wrap: wrap;
+    row-gap: var(--space-1);
+  }
+  .agent-access .store-item__text,
+  .agent-access__apps {
+    flex: 1 1 100%;
+  }
+  .agent-access__apps {
+    max-width: none;
+    text-align: start;
+    text-wrap: pretty;
+  }
+}
+/* How many of the built-in tools are on, on their fold's line: a quiet fact after its name. */
+.agent-access__on {
+  margin-inline-start: var(--space-1);
+  font-weight: 400;
+  color: var(--muted);
+}

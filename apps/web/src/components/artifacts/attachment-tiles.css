@@ -8,7 +8,6 @@
     flex-direction: column;
     width: var(--tile-w);
     overflow: hidden;
-    /* A tile, three to a row: the cards' corners, face and edge at its own width. */
     background: var(--msg-card-face);
     border-radius: var(--msg-card-r);
     border-start-start-radius: var(--msg-card-cut);
@@ -70,40 +69,6 @@
   }
   html:not([data-pointer]) .artifact-tile__open:focus-visible {
     outline: none;
-  }
-  /* Under the pointer a file's tile takes the rows' plate over its cover and name, as well as its lift: the lift alone
-   is a dark shadow, which a dark page hides. A picture keeps only its zoom cursor. */
-  .artifact-tile:not([data-media]) .artifact-tile__open:hover {
-    background: var(--plate-soft);
-  }
-  /* A page: drawn at 1000px wide and scaled to the tile. */
-  .artifact-tile__page {
-    position: relative;
-    height: 100%;
-    overflow: hidden;
-    background: var(--site-paper);
-  }
-  .artifact-tile__page-frame {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 1000px;
-    height: 900px;
-    border: 0;
-    transform: scale(var(--page-scale, 0.25));
-    transform-origin: top left;
-    background: var(--site-paper);
-  }
-  .artifact-tile__cover .artifact-diagram--compact {
-    height: 100%;
-    max-height: none;
-    box-sizing: border-box;
-    padding: var(--space-2) var(--space-3);
-    align-items: center;
-  }
-  .artifact-tile__cover .artifact-diagram--compact img {
-    max-width: 100%;
-    max-height: calc(var(--tile-cover) - 16px);
   }
   /* A picture fills its cover. */
   .artifact-tile__picture {
@@ -170,9 +135,7 @@
       animation: picture-in 0.7s var(--out) both;
     }
   }
-  /* On a phone: pictures and videos two to a row; a file the whole row, since its name wraps whole and half a row would
-   take it a word a line (a table's cover keeps two columns, the rest wouldn't read); alone, the whole width up to its
-   size. */
+  /* On a phone: pictures and videos two to a row; alone, the whole width up to its size. */
   @media (max-width: 640px) {
     /* My row fits its contents. Give a group of percentage-sized tiles a width before any picture decodes,
      capped by the space the message actually has. A lone tile keeps its own dimensions. */
@@ -184,17 +147,8 @@
       --tile-w: calc(50% - 5px);
       --tile-cover: 120px;
     }
-    .artifact-tile:not([data-media]) {
-      --tile-w: 100%;
-    }
-    .artifact-tile[data-kind="video"] {
-      --tile-w: calc(50% - 5px);
-    }
     .artifact-tile--more {
       min-height: var(--control-h-md);
-    }
-    .artifact-tile__table :is(th, td):nth-child(n + 3) {
-      display: none;
     }
   }
   /* The file list can be opened from the last tile or the remaining document count. */
@@ -237,23 +191,9 @@
   .artifact-cards[data-documents] {
     width: 400px;
     max-width: min(100%, var(--msg-card-w));
-    gap: var(--space-1);
   }
-  .artifact-cards[data-documents] > .artifact-tile {
-    --tile-w: 100%;
-  }
-  .artifact-cards[data-documents] .artifact-tile__foot {
-    padding-inline-end: calc(var(--control-h-sm) + var(--space-6));
-  }
-  .artifact-cards[data-documents] .artifact-tile__acts {
-    top: 50%;
-    transform: translateY(-50%);
-    padding: 0;
-    box-shadow: none;
-    background: none;
-  }
-  .artifact-cards[data-documents] .artifact-tile__title {
-    font-weight: 500;
+  .artifact-cards[data-documents] > .artifact-item {
+    width: 100%;
   }
   /* The whole album has one silhouette. The message reserves its final height before any photo loads. */
   .artifact-cards[data-album] {
@@ -317,16 +257,6 @@
   .artifact-cards[data-caption="end"] > .artifact-tile:only-child,
   .artifact-cards[data-caption="end"][data-album] {
     border-end-end-radius: var(--bubble-r-joined);
-  }
-  /* Two to a row on a phone under 390px, a tile is too narrow for a document's words at their size: they'd wrap one or
-     two a line. The same cover, drawn smaller (as `.chat-look__mini` draws a conversation). */
-  .artifact-tile__cover:has(> :is(.artifact-tile__doc, .artifact-tile__text)) {
-    container: tile-cover / inline-size;
-  }
-  @container tile-cover (max-width: 150px) {
-    :is(.artifact-tile__doc, .artifact-tile__text) {
-      zoom: 0.75;
-    }
   }
   @media (prefers-reduced-motion: reduce) {
     .artifact-tile {

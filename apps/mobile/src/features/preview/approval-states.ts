@@ -243,6 +243,17 @@ export const APPROVAL_STATES: readonly ApprovalState[] = [
       }),
     ],
   },
+  {
+    name: "10-connector-access",
+    approval: request(12, {
+      tool: "request_permission",
+      scope: "",
+      title: "Turn on: GitHub",
+      params: { permission: "connector:conn-gh" },
+      why: "Vou consultar os PRs abertos em acme/loja e listar os que esperam sua revisão. Nenhum PR será alterado.",
+      createdAt: today(10, 12),
+    }),
+  },
 ];
 
 /** Every request the states hold, the ones joining a card too: the screen's cache lists them all. */

@@ -30,3 +30,8 @@ ADR 0031 §7 kept the person's real desktop behind two opt-ins, a session approv
 - Approvals bind by element words, not by meaning: a plain "OK" that confirms a delete isn't caught. An unlisted browser showing a page of ours whose title doesn't name us isn't caught either; reading its address bar is the upgrade. The judge's costly question is the upgrade if that shows up.
 - Custom-drawn apps (games, some Electron canvases) expose little; the agent says so.
 - Agents with commands could already script apps; this makes it visible, limited to headless actions, and approved where it matters.
+
+## Addendum 2026-12-22: the way left when no browser can
+
+- The apps tools are named in "What you can do" as the fallback for a web task that neither the agent's browser nor the person's own Chrome can do: the agent opens the person's browser app with `apps_act` and works in it like any app.
+- On a Mac, "Prepare this Mac" asks for Accessibility up front with the other permissions (ADR 0265 §7), read with `AXIsProcessTrusted` and turned on in its System Settings pane, so app control doesn't stop on a permission the first time it is needed. The pairing card lists app control among what agents get on the computer.

@@ -441,10 +441,10 @@
       "warn": "ilginizi bekliyor"
     },
     "fail": {
+      "computer": "Bu {{device}} agentes.chat bağlantısı kuramadı.",
       "start": "agentes.chat bu {{device}} üzerinde başlamadı.",
       "database": "Veritabanı hazırlanamadı.",
-      "account": "Hesabınız oluşturulamadı.",
-      "computer": "Bu {{device}} agentes.chat bağlantısı kuramadı."
+      "account": "Hesabınız oluşturulamadı."
     },
     "reason": {
       "https": "Tailscale ağınızda HTTPS kapalı",
@@ -460,6 +460,9 @@
     "operatorRun": "Bu izni terminalde bir kez verin:",
     "turnOn": "Aç",
     "copyDetails": "Ayrıntıları kopyala",
+    "foreign": "{{folder}} başka bir uygulamanın oluşturduğu bir veritabanı içeriyor. agentes.chat ona dokunmaz.",
+    "newDatabase": "Yeni bir veritabanıyla başla",
+    "help": "Yardım mı lazım? <report>Rapor gönder</report> ya da <issues>GitHub'da sor</issues>.",
     "slow": "Beklenenden biraz uzun sürüyor",
     "notifyFailed": "agentes.chat'in bu {{device}} üzerinde kurulumu tamamlanmadı",
     "notifyFailedBody": "Ne olduğunu görmek için agentes.chat'i açın.",
@@ -624,6 +627,7 @@
     "linkBody": "Bunu sen istemediysen Şimdi değil seçeneğini seç.",
     "waiting": "{{by}} kişisinin içeri almasını bekliyor…",
     "done": "{{org}} ile bağlandı",
+    "already": "Bu {{device}} zaten {{org}} ile bağlı",
     "doneLead": "Ajanlar artık bu {{device}} üzerinde çalışabilir.",
     "share": "Tüm çalışma alanı kullansın",
     "internet": "Ajanlar bu bilgisayarın internetini kullanır",
@@ -648,7 +652,9 @@
     "ready": {
       "title": "Bu {{device}}, {{org}} ajanları için hazırlansın mı?",
       "browser": "Ajanların kendi tarayıcısı",
-      "browserDesc": "Sizin girişleriniz ve parolalarınız olmadan.",
+      "browserDesc": "Sizin girişleriniz ve parolalarınız olmadan. Siz istediğinizde kullanmaları için kendi Chrome'unuzu Cihazlar'da bağlayın.",
+      "apps": "Hiçbir tarayıcı yapamadığında uygulamalarınız",
+      "appsDesc": "Ajanlar onları sistemin erişilebilirlik özelliğiyle kullanır, asla farenizle ya da klavyenizle değil.",
       "code": "Komutlar ve kodlama araçları",
       "codeOne": "{{tool}} zaten burada. Sizin kullanıcınız olarak çalışırlar.",
       "codeTwo": "{{a}} ve {{b}} zaten burada. Sizin kullanıcınız olarak çalışırlar.",
@@ -661,11 +667,12 @@
       "allow": "Hazırla"
     },
     "prepare": {
-      "title": "macOS bir kez üç şey soruyor",
+      "title": "macOS bir kez dört şey soruyor",
       "notifications": "Bildirimler",
       "notificationsDesc": "Bir ajanın size ihtiyacı olduğunda.",
       "screenDesc": "Ajanlar ekranda ne yaptıklarını görebilsin diye.",
       "diskDesc": "İzin verdiğiniz klasörleri macOS yeniden sormadan açmak için.",
+      "accessibilityDesc": "Ajanlar uygulamalarınızı fareniz ya da klavyeniz olmadan kullanabilsin diye.",
       "waitList": "Açılan Sistem Ayarları'nda listedeki agentes.chat'i açın.",
       "waitNotifications": "Açılan Sistem Ayarları'nda agentes.chat bildirimlerine izin verin.",
       "later": "Sonra yap"
@@ -679,6 +686,7 @@
     "screenAgain": "macOS yaklaşık ayda bir yeniden sorar. İzin ver'i seç.",
     "disk": "Tam Disk Erişimi",
     "diskDesc": "Ajanların dosyalarını, macOS her klasör için sormadan açmasını sağlar.",
+    "accessibility": "Erişilebilirlik",
     "notifications": "Bildirimler",
     "notificationsDesc": "Ajanların size ihtiyacı olduğunda ve bu {{device}} üzerinde bir şey çalışmayı bıraktığında haber verir.",
     "diskHow": "Ayarlar'da listedeki agentes.chat'i aç ya da + ile ekle.",
@@ -723,6 +731,20 @@
         "body": "Telefonunuz ve ekibiniz için uyanık kalsın diye agentes.chat'i burada yeniden başlatın."
       }
     }
+  },
+  "programs": {
+    "title": "Ajanlarınız için ne yükleyelim?",
+    "lead": "Bunları daha sonra Klasörler ve araçlar bölümünden de yükleyebilirsiniz.",
+    "tools": "Geliştirme araçları",
+    "desktop": "Ajanlar için sanal masaüstü",
+    "install": "Yükle ve devam et",
+    "installed": "{{name}} yüklendi.",
+    "permission": "Sistem, {{manager}} ile yükleme yapmak için izin isteyebilir.",
+    "manual": "Sisteminiz üzerinden yükleyin.",
+    "checkFailed": "Bu {{device}} üzerindeki programlar kontrol edilemedi.",
+    "failed": "Hâlâ kullanılamıyor. Tekrar deneyin veya daha sonra yükleyin.",
+    "wait": "Şimdi devam ederseniz yalnızca süren yükleme tamamlanır.",
+    "leave": "Beklemeden devam et"
   },
   "tools": {
     "accessHelp": "Ajanların ne kullanabileceğini anahtarlarla seçin. Kurulum izinleri değiştirmez.",
@@ -1275,20 +1297,10 @@
     "requests": "Erişim istekleri",
     "bringAllToFront": "Tümünü öne getir",
     "help": "Yardım",
+    "contactUs": "Bize ulaşın",
+    "helpCenter": "Yardım merkezi",
+    "sendFeedback": "Geri bildirim gönder",
+    "whatsNew": "Yenilikler",
     "downloaded": "İndirme tamamlandı"
-  },
-  "programs": {
-    "title": "Ajanlarınız için ne yükleyelim?",
-    "lead": "Bunları daha sonra Klasörler ve araçlar bölümünden de yükleyebilirsiniz.",
-    "tools": "Geliştirme araçları",
-    "desktop": "Ajanlar için sanal masaüstü",
-    "install": "Yükle ve devam et",
-    "permission": "Sistem, {{manager}} ile yükleme yapmak için izin isteyebilir.",
-    "manual": "Sisteminiz üzerinden yükleyin.",
-    "checkFailed": "Bu {{device}} üzerindeki programlar kontrol edilemedi.",
-    "failed": "Hâlâ kullanılamıyor. Tekrar deneyin veya daha sonra yükleyin.",
-    "wait": "Şimdi devam ederseniz yalnızca süren yükleme tamamlanır.",
-    "leave": "Beklemeden devam et",
-    "installed": "{{name}} yüklendi."
   }
 }

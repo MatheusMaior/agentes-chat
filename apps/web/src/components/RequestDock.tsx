@@ -14,7 +14,7 @@ import "./request-dock.css";
 /**
  * The requests waiting for the viewer in one conversation, docked over its composer (the request dock): while a card
  * waits on the viewer it is drawn there, in front of the conversation's end, and its place among the messages keeps a
- * one-line stub that brings it forward. Once decided it goes back to its message, where it stays as the record of how
+ * short stub that brings it forward. Once decided it goes back to its message, where it stays as the record of how
  * it ended. Several wait: one in front, the others stacked behind it, oldest first.
  *
  * The card keeps its own React tree (its fields, what is typed in them): it portals itself into its slot here
@@ -22,7 +22,12 @@ import "./request-dock.css";
  */
 
 /** What the dock says of a request: its stub's place in the conversation orders the stack. */
-export type DockEntry = { id: string; stub: HTMLElement | null; slot: HTMLElement | null };
+export type DockEntry = {
+  id: string;
+  stub: HTMLElement | null;
+  slot: HTMLElement | null;
+  setSlot: (el: HTMLElement | null) => void;
+};
 
 /** The kinds that dock. A team's plan and a first task are the conversation's subject, read in its flow. */
 export const DOCKS = new Set([
@@ -70,13 +75,23 @@ export function createRequestDock() {
     for (const listener of listeners) listener();
   };
   const entry = (id: string) => {
-    let e = byId.get(id);
-    if (!e) {
-      e = { id, stub: null, slot: null };
-      byId.set(id, e);
-      // A new request waits: the dock opens to show it is there.
-      folded = false;
-    }
+    const current = byId.get(id);
+    if (current) return current;
+    const e: DockEntry = {
+      id,
+      stub: null,
+      slot: null,
+      // An approval can arrive before its message. When the message takes over, React reuses the slot by id.
+      // A ref per entry attaches that same element to the new card, even when the old one left in this commit.
+      setSlot(el) {
+        if (byId.get(id) !== e || e.slot === el) return;
+        e.slot = el;
+        publish();
+      },
+    };
+    byId.set(id, e);
+    // A new request waits: the dock opens to show it is there.
+    folded = false;
     return e;
   };
   return {
@@ -99,13 +114,6 @@ export function createRequestDock() {
       const e = el ? entry(id) : byId.get(id);
       if (!e || e.stub === el) return;
       e.stub = el;
-      publish();
-    },
-    /** Its slot in the dock, which the card portals into. */
-    setSlot(id: string, el: HTMLElement | null) {
-      const e = byId.get(id);
-      if (!e || e.slot === el) return;
-      e.slot = el;
       publish();
     },
     /** Decided, or gone from the conversation: back to its message. */
@@ -241,18 +249,6 @@ export function RequestDockHost({ dock }: { dock: RequestDock }) {
   const state = useDockState(dock);
   const root = useRef<HTMLElement>(null);
   const count = state.entries.length;
-  // One ref callback per slot, kept: a new one each render would drop and set the slot again, and publish twice.
-  const slotRefs = useRef(new Map<string, (el: HTMLElement | null) => void>());
-  const slotRef = (id: string) => {
-    let ref = slotRefs.current.get(id);
-    if (!ref) {
-      ref = (el) => dock.setSlot(id, el);
-      slotRefs.current.set(id, ref);
-    }
-    return ref;
-  };
-  // The callbacks of requests gone from the dock go with them.
-  for (const id of slotRefs.current.keys()) if (!state.entries.some((e) => e.id === id)) slotRefs.current.delete(id);
   // The tray's height as last laid out, read before a change takes effect (a ResizeObserver's last word).
   const height = useRef(0);
   useEffect(() => {
@@ -317,7 +313,7 @@ export function RequestDockHost({ dock }: { dock: RequestDock }) {
       {count > 1 && <span className="rq-dock__peek" aria-hidden="true" />}
       {count > 2 && <span className="rq-dock__peek rq-dock__peek--far" aria-hidden="true" />}
       {state.entries.map((e) => (
-        <div key={e.id} className="rq-dock__slot" hidden={e.id !== state.front} ref={slotRef(e.id)} />
+        <div key={e.id} className="rq-dock__slot" hidden={e.id !== state.front} ref={e.setSlot} />
       ))}
     </section>
   );

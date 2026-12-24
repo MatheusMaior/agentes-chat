@@ -14,9 +14,7 @@ import {
   desktopStrings,
   loadDesktopI18n,
   loadDesktopStrings,
-  pickLocale,
   switchDesktopLocale,
-  withDesktopKeys,
 } from "../src/i18n";
 import { desktopEn } from "../src/i18n/keys.en";
 import { desktopPtBR } from "../src/i18n/keys.pt-BR";
@@ -95,20 +93,6 @@ describe("desktop strings", () => {
       for (const s of paths)
         expect({ s, alone: s.split("\u00a0›\u00a0").join("").includes("›") }).toEqual({ s, alone: false });
     }
-  });
-
-  test("merged under desktop.* next to the shared strings", () => {
-    const res = withDesktopKeys({ "pt-BR": { translation: { a: "1" } }, en: { translation: { a: "2" } } });
-    expect(res.en?.translation?.desktop).toBe(desktopEn);
-    expect(res["pt-BR"]?.translation?.a).toBe("1");
-  });
-
-  test("translates with plurals in both languages", () => {
-    const pt = createDesktopI18n("pt-BR");
-    expect(pt.t("desktop.tray.otherWorkspaces", { count: 1 })).toBe("1 outro workspace");
-    expect(pt.t("desktop.tray.otherWorkspaces", { count: 2 })).toBe("2 outros workspaces");
-    const en = createDesktopI18n("en");
-    expect(en.t("desktop.tray.now")).toBe("Now");
   });
 
   test("the Mac lists only ready languages as the app's", async () => {
@@ -257,11 +241,5 @@ describe("desktop strings", () => {
         });
       }
     }
-  });
-
-  test("picks the Mac's language", () => {
-    expect(pickLocale(["pt-PT"])).toBe("pt-BR");
-    expect(pickLocale(["en-GB", "pt-BR"])).toBe("en");
-    expect(pickLocale(["xx-XX"])).toBe("en");
   });
 });

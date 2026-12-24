@@ -25,7 +25,7 @@ import {
   viewerScope,
 } from "../src";
 import { addMember, type Fixture, setup } from "./fixtures";
-import { fakeRunner, pairMachine } from "./machine-fixtures";
+import { fakeRunner, pairMachine, RUNNER } from "./machine-fixtures";
 
 /**
  * The right hand's computer (ADR 0175): one agent answers everyone, so each person has their own seat on the
@@ -83,7 +83,7 @@ async function home(system = true, kind: "host" | "connected" = "host") {
 async function lodiRun(
   lodiId: string,
   userId: string,
-  options: { channelId?: string; routine?: boolean } = {},
+  options: { channelId?: string; routine?: boolean; nobody?: boolean } = {},
 ): Promise<ToolContext> {
   const place = options.channelId ?? (await openPersonAgentDm(f.db, f.org.id, userId, lodiId)).id;
   const routineBrief = {
@@ -100,7 +100,10 @@ async function lodiRun(
   const trigger = await insertMessage(f.db, {
     orgId: f.org.id,
     channelId: place,
-    author: { type: "person", userId },
+    // `nobody`: a run no person asked for (one the agent woke itself to).
+    author: options.nobody
+      ? { type: "agent", agentId: lodiId, runId: null, hop: 1, stretchId: null }
+      : { type: "person", userId },
     body: "run it",
     ...(options.routine ? { meta: { background: true, routineBrief } } : {}),
   });
@@ -231,6 +234,61 @@ test("a channel mention works in the shared seat, a routine in its creator's own
   expect((await runCode(routine)).isError).toBeFalsy();
   expect(await seatState(f.db, { ...routine, id: routine.runId })).toBe("seat");
   expect(ran.map((r) => r.agent)).toEqual([shared, await seatId(f.owner.id)]);
+});
+
+test("another computer works like any agent's: in the run's seat when its rule lets the person, its owner asked when not", async () => {
+  const { hub, lodi, ran } = await home();
+  const bia = await addMember(f.db, f.org.id, "member", "Bia");
+  // Bia's own computer, kept to her (the default): not the right hand's place, a computer a run names.
+  const laptop = await pairMachine({ db: f.db, pubsub: f.pubsub }, bia.id, f.org.id, {
+    name: "Bia's laptop",
+    ...RUNNER,
+    os: "darwin",
+  });
+  const ranThere: (string | undefined)[] = [];
+  const laptopRunner = fakeRunner(hub, {
+    exec(req) {
+      ranThere.push(req.agent?.id);
+      return { exitCode: 0, stdout: "ok\n", stderr: "" };
+    },
+  });
+  await laptopRunner.hello(laptop.token);
+  const onLaptop = (ctx: ToolContext) =>
+    call(ctx, "run_code", { language: "bash", code: "uname -a", computer: "Bia's laptop" });
+
+  // In her own DM: her seat's id goes there, never the agent's, and her own place stays where it was.
+  const hers = await lodiRun(lodi.id, bia.id);
+  const status = await call(hers, "computer_status", {});
+  expect(status.content).toContain("# Devices you may use for Bia");
+  expect(status.content).toContain('- "Bia\'s laptop" (Linux x64; theirs): ready.');
+  expect((await onLaptop(hers)).isError).toBeFalsy();
+  expect(ranThere).toEqual([await seatId(bia.id)]);
+  expect(ran).toEqual([]);
+  expect((await runCode(hers)).isError).toBeFalsy();
+  expect(ran.map((r) => r.agent)).toEqual([await seatId(bia.id)]);
+
+  // Someone else's run: the computer's rule says no, so nothing is sent and Bia is asked, as for any agent.
+  const mine = await lodiRun(lodi.id, f.owner.id);
+  const refusedStatus = await call(mine, "computer_status", {});
+  expect(refusedStatus.content).toContain('Not shared with ana (using one asks its owner): "Bia\'s laptop".');
+  const refused = await onLaptop(mine);
+  expect(refused.isError).toBe(true);
+  expect(refused.content).toContain("Bia was asked");
+  expect(ranThere).toHaveLength(1);
+  expect(await f.db.select().from(schema.deviceAccessRequests)).toMatchObject([
+    { requesterUserId: f.owner.id, machineId: laptop.machineId, status: "pending" },
+  ]);
+
+  // A run nobody asked for works for no one: not for the workspace's owner, whom the agent only answers to.
+  const ownersLaptop = await pairMachine({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, {
+    name: "Ana's laptop",
+    ...RUNNER,
+  });
+  await fakeRunner(hub, { exec: () => ({ exitCode: 0, stdout: "ok\n", stderr: "" }) }).hello(ownersLaptop.token);
+  const nobodys = await lodiRun(lodi.id, bia.id, { nobody: true });
+  const unasked = await call(nobodys, "run_code", { language: "bash", code: "ls", computer: "Ana's laptop" });
+  expect(unasked.isError).toBe(true);
+  expect(unasked.content).toContain("Nobody can be asked for it");
 });
 
 test("a computer that runs every agent as one user gives each person a place there, driven only by who connected it", async () => {

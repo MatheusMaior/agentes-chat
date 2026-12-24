@@ -1,8 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { RunnerToolchains } from "@agenteschat/adapters/machine-protocol";
-import { appleToolchains, cachedToolchains, probeToolchains } from "../../runner/toolchains";
+import { addUsualDirs } from "../../runner/login-path";
+import { cachedToolchains, probeToolchains, quickToolchains } from "../../runner/toolchains";
 import { removeDirs, tempDir } from "./helpers";
 
 const dirs: string[] = [];
@@ -57,6 +58,56 @@ test("what this computer builds with: each tool's version, the Android SDK's fol
   });
 });
 
+test("Orca discovery checks the platform CLI without launching it or mistaking a screen reader for the IDE", async () => {
+  const c = computer([]);
+  const marker = path.join(c.root, "invoked");
+  const install = (name: string) =>
+    writeFileSync(path.join(c.env.PATH, name), `#!/bin/sh\necho invoked > "${marker}"\n`, { mode: 0o755 });
+  const look = (platform: NodeJS.Platform) => probeToolchains({ env: c.env, platform, home: c.root, dirs: [] });
+  install("orca");
+  expect(await look("linux")).toEqual({});
+  expect(await look("darwin")).toEqual({ orca: "present" });
+  install("orca-ide");
+  expect(await look("linux")).toEqual({ "orca-ide": "present" });
+  expect(existsSync(marker)).toBe(false);
+});
+
+test("Orca found inside its app on a Mac: nobody registers its command in Orca's settings first", async () => {
+  const c = computer([]);
+  const bin = path.join(c.root, "Applications/Orca.app/Contents/Resources/bin");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(path.join(bin, "orca"), "#!/bin/sh\n", { mode: 0o755 });
+  const look = (platform: NodeJS.Platform) =>
+    probeToolchains({ env: c.env, platform, home: c.root, teams: async () => [] });
+  expect((await look("darwin")).orca).toBe("present");
+  // The command an agent's work runs is looked up on the runner's own PATH.
+  const env = { PATH: "/usr/bin:/bin" };
+  addUsualDirs(env, c.root);
+  expect(env.PATH.split(":")).toContain(bin);
+});
+
+test("Orca opened after the runner started: the server hears it at the next minute's look, and when it's gone", async () => {
+  const c = computer([]);
+  const file = path.join(c.root, "toolchains.json");
+  const sent: RunnerToolchains[] = [];
+  const opts = { env: c.env, platform: "darwin" as const, home: c.root, dirs: [], teams: async () => [] };
+  const cache = cachedToolchains(file, () => probeToolchains(opts), {
+    look: () => quickToolchains(opts),
+    onChange: (t) => sent.push(t),
+  });
+  await cache.look();
+  await cache.lookQuick();
+  expect(sent).toEqual([]);
+  const orca = path.join(c.env.PATH, "orca");
+  writeFileSync(orca, "#!/bin/sh\n", { mode: 0o755 });
+  await cache.lookQuick();
+  expect(sent).toEqual([{ orca: "present" }]);
+  rmSync(orca);
+  await cache.lookQuick();
+  expect(sent.at(-1)).toEqual({});
+  cache.stop();
+});
+
 test("Xcode installed but blocked: the Command Line Tools still selected, or its license not agreed to", async () => {
   const mac = (scripts: Record<string, string>) => {
     const c = computer([]);
@@ -65,7 +116,7 @@ test("Xcode installed but blocked: the Command Line Tools still selected, or its
     return c;
   };
   const look = (c: ReturnType<typeof computer>, apps: string) =>
-    appleToolchains({
+    quickToolchains({
       env: c.env,
       platform: "darwin",
       home: c.root,
@@ -121,7 +172,7 @@ test("Xcode's part, looked at every minute: a team found, or Xcode updated, goes
   const c = computer(["xcode-select", "xcodebuild", "xcrun"]);
   // Signed in to Xcode, no team yet: the setup's account step says so.
   expect(
-    await appleToolchains({
+    await quickToolchains({
       env: c.env,
       platform: "darwin",
       home: c.root,
@@ -129,7 +180,7 @@ test("Xcode's part, looked at every minute: a team found, or Xcode updated, goes
       teams: async () => ({ teams: [], account: "no_team" }),
     }),
   ).toEqual({ xcode: "26.3", xcodeSdk: "26.2", appleTeam: undefined, appleAccount: "no_team" });
-  expect(await appleToolchains({ env: c.env, platform: "linux", home: c.root, dirs: [] })).toEqual({});
+  expect(await quickToolchains({ env: c.env, platform: "linux", home: c.root, dirs: [] })).toEqual({});
   const file = path.join(c.root, "toolchains.json");
   writeFileSync(file, JSON.stringify({ git: "2.50.1", xcode: "26.3", appleAccount: "no_team" }));
   const told: unknown[] = [];
@@ -139,7 +190,7 @@ test("Xcode's part, looked at every minute: a team found, or Xcode updated, goes
     onChange: (t) => told.push(t),
   });
   // The full look still running: the minute's look waits for it.
-  await cache.lookApple();
+  await cache.lookQuick();
   expect(told).toEqual([]);
   cache.stop();
   const quiet = cachedToolchains(file, async () => JSON.parse(readFileSync(file, "utf8")), {
@@ -147,10 +198,10 @@ test("Xcode's part, looked at every minute: a team found, or Xcode updated, goes
     onChange: (t) => told.push(t),
   });
   await quiet.look();
-  await quiet.lookApple();
+  await quiet.lookQuick();
   expect(told).toEqual([]);
   apple = { xcode: "26.3", xcodeSdk: "26.2", appleTeam: "Sam Rivera (Personal Team)", appleAccount: "team" };
-  await quiet.lookApple();
+  await quiet.lookQuick();
   const whole = { git: "2.50.1", ...apple };
   expect(told).toEqual([whole]);
   expect(quiet.get()).toEqual(whole);
@@ -167,11 +218,11 @@ test("Xcode's part, looked at every minute: a team found, or Xcode updated, goes
   });
   expect(late.get()).toEqual({ git: "2.50.1", xcode: "26.3", appleAccount: "no_team" });
   await late.look();
-  await late.lookApple();
+  await late.lookQuick();
   expect(sent).toEqual([]);
   online = true;
-  await late.lookApple();
-  await late.lookApple();
+  await late.lookQuick();
+  await late.lookQuick();
   expect(sent).toEqual([whole]);
   late.stop();
 });
@@ -190,7 +241,7 @@ test("the full look finds a tool the hello didn't carry: the whole list goes out
   await cache.look();
   expect(sent).toEqual([found]);
   // No Xcode look without `look`: nothing runs each minute.
-  await cache.lookApple();
+  await cache.lookQuick();
   expect(sent).toHaveLength(1);
   cache.stop();
 });

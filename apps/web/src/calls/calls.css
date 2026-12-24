@@ -53,7 +53,7 @@
 }
 
 .call-page__side {
-  flex: 0 0 360px;
+  flex: 0 0 var(--call-side-w, 360px);
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -71,10 +71,45 @@
   border-bottom: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
 }
 
+.call-page__side-title {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  line-height: 22px;
+  overflow-wrap: anywhere;
+}
+.call-page__side-count {
+  font-size: var(--text-sm);
+  font-weight: 400;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The column's left edge, dragged to size it (`PanelGrip`): over its hairline, the whole height. */
+.lf-talk-grip.call-page__grip {
+  top: 0;
+  bottom: 0;
+  right: calc(var(--call-side-w, 360px) - var(--space-1));
+  width: var(--space-2);
+}
+
 .call-page__chat {
   flex: 1;
   min-height: 0;
   display: flex;
+}
+
+/* An agent's page in the column: it scrolls, its rules for a narrow panel follow the column's width (responsive.css). */
+.call-page__profile {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  container: agp-side / inline-size;
 }
 
 /* A narrow page: the column comes over the stage, the whole page wide. */
@@ -85,6 +120,9 @@
     z-index: var(--z-raised);
     border-left: 0;
   }
+  .call-page__grip {
+    display: none;
+  }
 }
 
 .call-stage {
@@ -94,12 +132,6 @@
   flex-direction: column;
   gap: var(--space-3);
   padding: var(--space-4);
-}
-
-.call-stage__status {
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--text-sm);
 }
 
 /* The tiles, or live work over its strip. */
@@ -156,14 +188,25 @@
   gap: var(--space-3);
   overflow-y: auto;
 }
+/* Sized (`tileFitStyle`): rows of the fit's columns, a last row with fewer tiles centred under the rest. */
+.call-grid[data-fit],
+.call-mini__tiles {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-content: safe center;
+  padding-inline: calc((100% - var(--row-w)) / 2);
+}
+.call-grid[data-fit] > .call-tile-slot,
+.call-mini__tiles > .call-tile-slot {
+  flex: none;
+  aspect-ratio: auto;
+  width: var(--tile-w);
+  height: var(--tile-h);
+}
 
 .call-grid[data-shape="square"] {
   gap: var(--space-2);
-}
-
-/* Sized by the room they get: the rows give the height. */
-.call-grid[data-fit] .call-tile-slot {
-  aspect-ratio: auto;
 }
 
 /* The phone-wide stage's last tile: the faces of who else is in the call, and how many, which opens who is in it. */
@@ -238,14 +281,54 @@
   box-shadow: inset 0 0 0 1px var(--line);
 }
 
+/*
+ * One tile on the stage's main place (a shared screen, a pinned one), the rest in the strip at its foot. It stays in the
+ * strip's list and is placed on the room over it: outside the strip's box, which neither cuts nor scrolls it. As big as
+ * the room holds in its shape: 16:9, or a shared screen's own with the name's band under it.
+ */
+.call-stage__room[data-main] {
+  container-type: size;
+  justify-content: flex-end;
+}
+/* Captions dragged tall in a bigger window give way: what the stage is for is never squeezed out by them. */
+.call-stage__room[data-main],
+.call-stage[data-work] > .call-stage__room {
+  min-height: min(calc(var(--space-8) * 9), 50%);
+}
+.call-stage__strip > .call-tile-slot[data-main] {
+  --shape: 16 / 9;
+  --band: 0px;
+  --strip: calc(var(--strip-tile-w) * 9 / 16 + var(--space-3));
+  --main-w: min(100cqw, (100cqh - var(--strip) - var(--band)) * (var(--shape)));
+  position: absolute;
+  inset: 0 0 var(--strip);
+  margin: auto;
+  width: var(--main-w);
+  height: calc(var(--main-w) / (var(--shape)) + var(--band));
+  aspect-ratio: auto;
+}
+.call-stage__strip > .call-tile-slot[data-main]:only-child {
+  --strip: 0px;
+}
+.call-stage__strip > .call-tile-slot[data-main][data-sharing] {
+  --shape: var(--screen-shape, 1280 / 900);
+  --band: var(--space-8);
+}
+/* Take control or Hand back in the band. */
+.call-stage__strip > .call-tile-slot[data-main][data-sharing][data-act] {
+  --band: calc(var(--space-6) * 2);
+}
+
 /* It scrolls sideways, so it runs out over the stage's padding to its edges, its own padding keeping the first tile on
    the stage's line. */
 .call-stage__strip {
+  --strip-tile-w: calc(var(--space-8) * 6);
   flex: none;
   display: flex;
   gap: var(--space-2);
   margin-inline: calc(-1 * var(--space-4));
   padding-inline: var(--space-4);
+  justify-content: safe center;
   scroll-padding-inline: var(--space-4);
   overflow-x: auto;
   overscroll-behavior-x: contain;
@@ -257,7 +340,7 @@
 
 .call-stage__strip > .call-tile-slot {
   flex: none;
-  width: calc(var(--space-8) * 6);
+  width: var(--strip-tile-w);
 }
 
 .call-tile-slot {
@@ -277,9 +360,30 @@
   height: 1px;
 }
 
-/* An agent's computer on its tile: the whole screen, as tall as the tile and centred, never cut at an edge. Laid
-   over the tile, so nothing else the live view holds can push it. */
+/* An agent's camera in front of its screen that can't show yet: both in the tile's one cell, the screen laid out
+   but out of sight (a screen with no size never connects). */
+.call-tile-stack {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+.call-tile-stack > * {
+  grid-area: 1 / 1;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.call-tile-stack__screen {
+  display: grid;
+}
+.call-tile-stack__screen[data-behind] {
+  visibility: hidden;
+}
+
+/* An agent's computer on its tile: the screen in its own shape, filling the tile from its top (the whole of it on the
+   main tile, which has its shape). Laid over the tile, so nothing else the live view holds can push it. */
 .call-agent-screen {
+  --shape: var(--screen-shape, 1280 / 900);
+  container-type: size;
   position: relative;
   overflow: hidden;
 }
@@ -287,28 +391,84 @@
   position: absolute;
   inset: 0;
   display: grid;
-  place-items: center;
+  place-items: start center;
 }
 .call-agent-screen .dsk-stage > .dsk-screen {
-  width: auto;
-  max-width: 100%;
-  height: 100%;
-  max-height: 100%;
+  width: max(100cqw, 100cqh * (var(--shape)));
+  max-height: none;
+  aspect-ratio: var(--shape);
   margin: 0;
   border-radius: 0;
   /* Flush with the tile, whose own edge frames it: a shadow there would be cut. */
   box-shadow: none;
 }
 
+/* Its last picture while the window was out of sight, where the live view draws the same one. */
+.call-agent-screen__still {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+
+/* In control: what the clipboard did and a touch screen's Keyboard button, on a plate over the picture's foot. */
+.call-agent-screen .dsk-line {
+  position: absolute;
+  inset: auto auto var(--space-2) 50%;
+  translate: -50% 0;
+  z-index: var(--z-lifted);
+  max-width: calc(100% - 2 * var(--space-2));
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  box-shadow: var(--e2);
+}
+/* Taking control, handing back and a drop: the last picture stays in sight, dimmed and not frosted. */
+.call-agent-screen .brw-dim.is-clear {
+  background: color-mix(in srgb, var(--bg) 30%, transparent);
+  backdrop-filter: none;
+}
+
+/* Half the stage at most, however tall the person dragged it in a bigger window. */
+.call-captions-box {
+  position: relative;
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 50%;
+  display: flex;
+  flex-direction: column;
+}
+/* Over the gap between the tiles and the captions. */
+.call-captions-grip {
+  inset-inline: 0;
+  top: calc(-1.5 * var(--space-3));
+}
+@media (hover: hover) {
+  .call-captions-grip {
+    top: calc(-1 * var(--space-3));
+  }
+}
+
 .call-captions {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  /* About four lines, the newest at the bottom: older ones scroll up, the tiles and the bar keep their place. */
-  max-height: calc(var(--space-8) * 4);
+  /*
+   * About five lines until the person drags it (`PanelGrip`), the newest at the bottom: older ones scroll up, the tiles
+   * and the bar keep their place. Three held barely two lines of a long turn, which then read as a block jumping past.
+   */
+  height: var(--captions-h, auto);
+  max-height: var(--captions-h, calc(var(--space-6) * 5));
   overflow-y: auto;
   overscroll-behavior: contain;
-  font-size: var(--text-md);
+  font-size: var(--text-sm);
+}
+
+/* Fewer lines than the box holds stand at its foot: the newest never moves as it fills. */
+.call-captions > :first-child {
+  margin-block-start: auto;
 }
 
 .call-captions__line {
@@ -325,7 +485,7 @@
   color: var(--ink);
 }
 
-/* My words on their way: "You" and the voice's bars, centred on the line. */
+/* Words on their way: the speaker's name and the voice's bars, centred on the line. */
 .call-captions__line[data-pending] > .call-captions__words {
   display: inline-flex;
   align-items: center;
@@ -363,6 +523,14 @@
   margin: 0;
   flex: 1 1 240px;
 }
+/* On the stage, its padding and gap place it. */
+.call-stage > .call-notice {
+  margin: 0;
+}
+/* Room for a device's name, with the close still beside it on a phone. */
+.call-notice__pick {
+  width: min(240px, 60vw);
+}
 
 .call-strip__who {
   display: flex;
@@ -388,14 +556,16 @@
   white-space: nowrap;
 }
 
+/* Its faces' corners are the window's less its padding, concentric with it (`MINI_PAD`, `MINI_GAP` in call-mini.ts). */
 .call-mini {
+  --mini-pad: var(--space-3);
   position: fixed;
   z-index: var(--z-floating);
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  padding: var(--space-2);
-  border-radius: var(--radius-lg);
+  padding: var(--mini-pad);
+  border-radius: calc(var(--radius-md) + var(--mini-pad));
   background: var(--surface-raised);
   box-shadow: var(--e2);
   /* Dragged by its body: the page's text never gets selected along the way, and touch drags it, not the page. */
@@ -421,19 +591,13 @@
   cursor: pointer;
 }
 
-/* The faces fill what the bar leaves, in as many columns as the window's width holds. */
+/* The faces in what the bar leaves, each a whole 16:9 face sized by `fitTiles`, centred. */
 .call-mini__tiles {
+  --call-tile-r: var(--radius-md);
   flex: 1;
   min-height: 0;
-  display: grid;
-  grid-template-columns: repeat(var(--mini-cols, 1), minmax(0, 1fr));
-  grid-auto-rows: minmax(0, 1fr);
+  align-content: center;
   gap: var(--space-2);
-}
-
-.call-mini__tiles .call-tile-slot {
-  aspect-ratio: auto;
-  min-height: 0;
 }
 
 /* Where the call is over how long, two short lines at the bar's start. */
@@ -451,10 +615,32 @@
 /* Pop out and back to the call, quiet in the window's top corner over the faces, on the tiles' own label plate. */
 .call-mini__corner {
   position: absolute;
-  top: var(--space-4);
-  right: var(--space-4);
+  top: calc(var(--mini-pad) + var(--space-2));
+  right: calc(var(--mini-pad) + var(--space-2));
   z-index: var(--z-lifted);
   display: flex;
+}
+
+/* The microphone's warning over the foot of the faces, taking no height from them: the bar has no room for its words. */
+.call-mini__trouble {
+  position: relative;
+  z-index: var(--z-lifted);
+  height: 0;
+  margin-top: calc(-1 * var(--space-2));
+}
+.call-mini__trouble > p {
+  position: absolute;
+  inset-inline: var(--space-2);
+  bottom: var(--space-2);
+  margin: 0;
+  padding: var(--space-2);
+  border-radius: var(--control-r-sm);
+  /* Solid and taller than a tile's label plate: it covers the name under it. */
+  background: var(--surface-raised);
+  color: var(--ink);
+  font-size: var(--text-sm);
+  line-height: var(--space-4);
+  text-align: center;
 }
 
 /* The resize grip: the corner facing the page's middle, a short diagonal pair of lines on its edge. */
@@ -504,7 +690,7 @@
 
 .call-mini__time {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: var(--space-2);
 }
@@ -790,12 +976,46 @@
   display: none;
 }
 
-.call-recap {
+.call-recap,
+.call-meeting {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
   max-width: var(--msg-card-w);
   margin-top: var(--space-2);
+}
+
+/* An outside meeting's card: where Lodi is and its clock on one line, then what the host does, what is shown. */
+.call-meeting__state {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.call-meeting
+  :is(.call-meeting__state > p, .call-meeting__line, .call-meeting__how, .call-meeting__shown, .call-meeting__ask > p) {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.call-meeting__how {
+  color: var(--ink2);
+}
+/* Something asked there, whole, with its own two answers: apart from what the meeting itself offers under it. */
+.call-meeting__ask {
+  display: grid;
+  gap: var(--space-2);
+}
+.call-meeting__screen {
+  position: relative;
+  width: min(320px, 100%);
+  aspect-ratio: var(--screen-shape, 1280 / 900);
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background: var(--sunken);
+}
+.call-meeting__screen > .call-agent-screen {
+  height: 100%;
 }
 
 /* A recording's card: the recap's width, a 16:9 box held in every state (saving, the video, why it failed). */
@@ -971,7 +1191,8 @@
 
 /* The camera's panel over its chevron: my camera's preview, which camera, then the backgrounds three a row. */
 /* Its room is the menu's (`--menu-pad`), so the preview's corner sits concentric in the panel's. */
-.call-cam {
+.call-cam,
+.call-mic {
   --menu-pad: var(--space-3);
   display: flex;
   flex-direction: column;
@@ -1047,10 +1268,39 @@
   height: 100%;
   image-rendering: pixelated;
 }
-/* The blur tiles: the meadow, softened as the room behind the person will be. */
-.call-bg__tile--blur-light .call-bg__art {
-  filter: blur(1.5px);
+/*
+ * The blur tiles: my camera softened as the room behind me will be, drawn past the tile's edges, where a blur
+ * fades out. Under it the blur's symbol, a round of dots that the stronger one melts together.
+ */
+.call-bg__tile--blur-light,
+.call-bg__tile--blur-strong {
+  --blur: 1.5px;
+  --dot: 1.25px;
+  --soft: 0.5px;
 }
-.call-bg__tile--blur-strong .call-bg__art {
-  filter: blur(4px);
+.call-bg__tile--blur-strong {
+  --blur: 4px;
+  --dot: 2px;
+  --soft: 2px;
+}
+.call-bg__tile--blur-light::before,
+.call-bg__tile--blur-strong::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 30px;
+  height: 30px;
+  background:
+    radial-gradient(circle, currentColor var(--dot), transparent calc(var(--dot) + var(--soft))) 0 0 / 6px 6px;
+  -webkit-mask-image: radial-gradient(circle, #000 35%, transparent 70%);
+  mask-image: radial-gradient(circle, #000 35%, transparent 70%);
+}
+.call-bg__blur {
+  position: absolute;
+  inset: calc(-2 * var(--blur));
+  width: calc(100% + 4 * var(--blur));
+  height: calc(100% + 4 * var(--blur));
+  object-fit: cover;
+  filter: blur(var(--blur));
 }

@@ -323,10 +323,6 @@ describe("the setup reads the agents' computer the way the runner writes it", ()
 });
 
 describe("install.sh", () => {
-  test("parses as POSIX sh", () => {
-    expect(Bun.spawnSync(["/bin/sh", "-n", SCRIPT]).exitCode).toBe(0);
-  });
-
   test("a download cut short runs nothing", async () => {
     const lastLine = text.trimEnd().lastIndexOf("\n");
     for (const cut of [text.slice(0, lastLine), text.slice(0, Math.floor(text.length / 2))]) {

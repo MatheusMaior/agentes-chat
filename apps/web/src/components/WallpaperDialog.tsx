@@ -266,9 +266,9 @@ function WallpaperPicker({ conversation, onDone }: { conversation?: WallpaperCon
     : resolveWallpaper(chosen ?? others, hue);
   const plain = chosen === undefined ? "same" : chosen.kind === "none" ? "none" : "";
   const talk: SampleLine[] = [
-    { who: "me", text: t("settings.account.chat.sample.ask"), time: "14:30" },
-    { who: "agent", text: t("settings.account.chat.sample.answer"), time: "14:31" },
-    { who: "me", text: t("settings.account.chat.sample.go"), time: "14:32" },
+    { who: "me", text: t("settings.account.chat.sample.ask") },
+    { who: "agent", text: t("settings.account.chat.sample.answer") },
+    { who: "me", text: t("settings.account.chat.sample.go") },
   ];
   const look = { style, tone, mine: agentGradient(hue ?? "sky")[1], names: !dm, faces: facesShown(style, dm) };
   const percent = new Intl.NumberFormat(i18n.language, { style: "percent" });

@@ -5,6 +5,7 @@ import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { StreamControl } from "@agenteschat/adapters/machine-protocol";
+import type { StreamSocket } from "../../runner/browser";
 import { RunnerError } from "../../runner/errors";
 import { vncAuthResponse } from "../../runner/rfb";
 import type { DataListener, DataSocket } from "../../runner/streams";
@@ -246,7 +247,7 @@ export async function fakeXvnc(dir: string) {
  * `ensure` sets, recording who it started for), counting its viewers.
  */
 export function desktopOn(socketPath: string, over: { running?: boolean } = {}) {
-  const holds = { taken: 0, released: 0 };
+  const holds = { taken: 0, released: 0, as: [] as (string | undefined)[] };
   const state = { running: over.running ?? true, started: [] as string[] };
   const desktops = {
     status: () => ({ running: state.running, streams: holds.taken - holds.released }),
@@ -256,8 +257,9 @@ export function desktopOn(socketPath: string, over: { running?: boolean } = {}) 
       return { display: 20, width: 1280, height: 900, startedAt: "2026-10-24T10:00:00.000Z", started: true };
     },
     session: () => ({ display: 20, socket: socketPath, xauthority: "", home: "", passwords: VNC_PASSWORDS }),
-    hold: () => {
+    hold: (_agentId: string, as?: "call" | "control") => {
       holds.taken++;
+      holds.as.push(as);
       let held = true;
       return () => {
         if (held) holds.released++;
@@ -266,4 +268,33 @@ export function desktopOn(socketPath: string, over: { running?: boolean } = {}) 
     },
   };
   return { desktops, holds, state };
+}
+
+/** The DevTools socket of a Chrome with one maximized window of one tab: `set` gets each state its window is given. */
+export function chromeWindow(set: unknown[]): StreamSocket {
+  let windowState: unknown = "maximized";
+  const push = (o: unknown) => queueMicrotask(() => socket.onmessage?.({ data: JSON.stringify(o) }));
+  const socket: StreamSocket = {
+    send(data) {
+      const m = JSON.parse(data) as { id: number; method: string; params: { bounds?: { windowState?: unknown } } };
+      if (m.method === "Target.setDiscoverTargets") {
+        push({ id: m.id, result: {} });
+        const targetInfo = { targetId: "P1", type: "page", url: "about:blank" };
+        push({ method: "Target.attachedToTarget", params: { sessionId: "s1", targetInfo, waitingForDebugger: false } });
+      } else if (m.method === "Browser.getWindowForTarget") {
+        push({ id: m.id, result: { windowId: 1, bounds: { windowState } } });
+      } else if (m.method === "Browser.setWindowBounds") {
+        windowState = m.params.bounds?.windowState;
+        set.push(windowState);
+        push({ id: m.id, result: {} });
+      }
+    },
+    close: () => socket.onclose?.(),
+    onopen: null,
+    onmessage: null,
+    onclose: null,
+    onerror: null,
+  };
+  queueMicrotask(() => socket.onopen?.());
+  return socket;
 }

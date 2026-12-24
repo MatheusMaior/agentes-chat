@@ -3,7 +3,7 @@ import { z } from "zod";
 import { recordAudit } from "../audit";
 import { sha256 } from "../crypto";
 import { decodeCursor, encodeCursor } from "../cursor";
-import { ConflictError, ForbiddenError, TooManyError, ValidationError } from "../errors";
+import { ConflictError, ForbiddenError, ValidationError } from "../errors";
 import { can, getMembership } from "../organizations";
 import {
   createWikiPage,
@@ -29,7 +29,7 @@ import {
 import type { AppPrincipal } from "./grants";
 import { type AppsToolDeps, AppToolError, cleanUntrusted, type RegisterTool } from "./tools";
 import { appsUrls } from "./urls";
-import { asData, int, list, named, text } from "./writes";
+import { asData, int, list, named, takeOrRefuse, text } from "./writes";
 
 const { users, agents } = schema;
 
@@ -51,7 +51,7 @@ export const APP_WIKI_TOOL_NAMES = [
 /** Wiki writes per person and workspace, across their apps: a vault of a few hundred notes syncs on its first day. */
 const WRITE_LIMITS = [
   { limit: 60, windowMs: 60_000 },
-  { limit: 1_000, windowMs: 86_400_000 },
+  { limit: 400, windowMs: 600_000 },
 ];
 
 const PAGE = named(200).describe("The page's slug, title or id (from list_wiki_pages)");
@@ -100,12 +100,8 @@ export function registerWikiTools(deps: AppsToolDeps, p: AppPrincipal, tool: Reg
   const folderAccessOut = (a: WikiFolderAudience | null) =>
     a && { folder: plain(a.folder, WIKI_LIMITS.folder), ...accessOut(a) };
 
-  const allow = async () => {
-    for (const [i, rule] of WRITE_LIMITS.entries()) {
-      const r = await deps.rateLimiter.consume(`mcp:wiki:${i}:${p.userId}:${p.orgId}`, rule);
-      if (!r.allowed) throw new TooManyError("Too many wiki changes from apps.");
-    }
-  };
+  const allow = () =>
+    takeOrRefuse(deps.rateLimiter, `mcp:wiki:${p.userId}:${p.orgId}`, WRITE_LIMITS, "Too many wiki changes from apps");
 
   /** Audited as the person through the app, beside the engine's own `wiki.page_*` row. */
   const audited = (

@@ -247,6 +247,33 @@ export function decryptUserKey(protectedKey: string, masterKey: Uint8Array): Sym
   }
 }
 
+/**
+ * An organization's key from the account's membership: an EncString of type 4 (RSA-2048-OAEP-SHA1, what Bitwarden
+ * writes) or 3 (OAEP-SHA256) under the account's public key, opened with its private key (PKCS#8 DER, itself an
+ * EncString of type 2 under the user key, decrypted by the caller).
+ */
+export async function decryptOrganizationKey(encString: string, privateKey: Uint8Array): Promise<SymmetricKey> {
+  const dot = encString.indexOf(".");
+  const type = encString.slice(0, dot);
+  if (type !== "3" && type !== "4") throw new BitwardenCryptoError("unsupported");
+  const data = fromBase64(encString.slice(dot + 1));
+  const subtle = globalThis.crypto?.subtle;
+  if (!data) throw new BitwardenCryptoError("format");
+  if (!subtle) throw new BitwardenCryptoError("unsupported");
+  let bytes: Uint8Array;
+  try {
+    const hash = type === "4" ? "SHA-1" : "SHA-256";
+    const key = await subtle.importKey("pkcs8", buffer(privateKey), { name: "RSA-OAEP", hash }, false, ["decrypt"]);
+    bytes = new Uint8Array(await subtle.decrypt({ name: "RSA-OAEP" }, key, buffer(data)));
+  } catch {
+    throw new BitwardenCryptoError("mac");
+  }
+  return symmetricKeyFrom(bytes);
+}
+
+/** A copy in a fresh ArrayBuffer, as WebCrypto's types ask. */
+const buffer = (bytes: Uint8Array): Uint8Array<ArrayBuffer> => new Uint8Array(bytes);
+
 /** Encrypts bytes as an EncString of type 2: a random IV, then the MAC over `iv || data` that decryption checks. */
 export function encryptBytes(plain: Uint8Array, key: SymmetricKey, iv?: Uint8Array): string {
   const nonce = iv ?? globalThis.crypto.getRandomValues(new Uint8Array(IV_BYTES));

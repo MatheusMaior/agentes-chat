@@ -87,7 +87,6 @@ import {
 } from "@/components/RightHandCards";
 import { DelegateNote, DelegateUndo, useDelegateLine } from "@/components/RightHandDelegate";
 import { InstallSkillDialog } from "@/components/Skills";
-import { StretchCardView } from "@/components/StretchCard";
 import { skillTitle } from "@/components/skills/common";
 import { TeamPlanCardView } from "@/components/TeamPlan";
 import { TeamWeekCardView } from "@/components/TeamWeekCard";
@@ -139,7 +138,6 @@ export function ActionCard({ message }: { message: Message }) {
         actions={message.actions}
       />
     );
-  if (card.kind === "stretch_paused") return <StretchCardView message={message} card={card} />;
   if (card.kind === "usage_paused") return <UsagePauseCardView message={message} card={card} />;
   if (card.kind === "person_limit") return <PersonLimitCardView message={message} card={card} />;
   if (card.kind === "connect_app") return <ConnectAppCardView card={card} messageId={message.id} />;
@@ -166,9 +164,9 @@ export function ActionCard({ message }: { message: Message }) {
       </RequestDone>
     );
   }
-  // One agent the person may change: its own "Who thinks", on the step asked. A key named for no agent is the
-  // workspace's: "Add account" on its key, as in Settings. Several agents (or any of the person's): Connect, which gives
-  // each one an AI and says what each person may do.
+  // One agent the person may change: "Add AI" for it on the step asked, or its own "Who thinks". A key named for no
+  // agent is the workspace's: "Add AI" on its key, as in Settings. Several agents (or any of the person's): Connect,
+  // which gives each one an AI and says what each person may do.
   const one = card.agentIds.length === 1 ? card.agentIds[0] : undefined;
   const toBrain = brainOf(one, brainLinkFor(card.what, card.provider));
   const orgKey = card.agentIds.length === 0 && card.what === "api_key" && can(org, "manage_credentials");

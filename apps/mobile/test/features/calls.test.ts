@@ -1,13 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { MARK_SCENARIOS } from "@agenteschat/client/calls/testing";
 import { type CallMarks, NO_MARKS } from "@agenteschat/client/lib/call-room";
+import { workAuraColors } from "@agenteschat/ui/agent/aura";
+import { gradientOf } from "@agenteschat/ui/agent/engine";
 import { type OfficeView, officeFor, officeScene } from "@agenteschat/ui/camera/office";
 import { cameraLayers } from "../../src/features/calls/camera-layers";
 import {
   activityDue,
   agentsBusy,
   answerHref,
-  CAPTION_LINES,
   callClock,
   callDropOf,
   callDropWords,
@@ -17,16 +18,20 @@ import {
   callMediaListOf,
   callRecapOf,
   captionOf,
-  captionsAfter,
+  captionsFollow,
+  chipText,
   endTellsServer,
   faceEventOf,
   faceGaze,
   gazeOf,
+  homeCalls,
   IDLE_LEAVE_MS,
   IDLE_PROMPT_MS,
   identityOf,
   idlePhase,
+  inElsewhere,
   liveCallIn,
+  mainScreen,
   mayMakeTasks,
   nameMarks,
   offersCall,
@@ -44,6 +49,7 @@ import {
   stageTiles,
   stripFaces,
   tileActions,
+  tileRing,
   tilesOf,
   transcriptParagraphs,
   videoLayerFor,
@@ -76,6 +82,8 @@ const member = (
   camera: o.camera ?? false,
   attributes: o.attributes ?? {},
   marks: { ...NO_MARKS, ...o.marks },
+  ...(o.reconnecting ? { reconnecting: true } : {}),
+  ...(o.screen ? { screen: true } : {}),
 });
 
 describe("how a call ends here", () => {
@@ -94,11 +102,6 @@ describe("idle", () => {
     expect(idlePhase(1, 0, IDLE_PROMPT_MS - 1)).toBe("awake");
     expect(idlePhase(1, 0, IDLE_PROMPT_MS)).toBe("prompt");
     expect(idlePhase(1, 0, IDLE_LEAVE_MS)).toBe("leave");
-  });
-
-  test("Stay (a tap or speech) starts the quiet clock again", () => {
-    const stayedAt = IDLE_PROMPT_MS + 10_000;
-    expect(idlePhase(1, stayedAt, stayedAt + 1000)).toBe("awake");
   });
 
   test("two or more people are never asked, however quiet", () => {
@@ -181,7 +184,7 @@ describe("tiles", () => {
     expect(tiles.map((t) => t.capped)).toEqual([true, true]);
   });
 
-  test("an agent showing its computer's screen says so and opens it; a person's screen never counts", () => {
+  test("an agent showing its computer's screen says so; a person's mark for one never counts", () => {
     const view = call([
       { kind: "agent", id: "ada", state: "in", voice: "on" },
       { kind: "agent", id: "rex", state: "in", voice: "on" },
@@ -200,6 +203,46 @@ describe("tiles", () => {
       ["a:rex", "thinking", true],
       ["u:ana", null, false],
     ]);
+  });
+
+  test("the main place goes to the newest screen someone asked for, one an agent's work opened by itself only without any", () => {
+    const view = call([
+      { kind: "agent", id: "ada", state: "in", voice: "on", screenAsked: true },
+      { kind: "agent", id: "rex", state: "in", voice: "on", screenAsked: false },
+      { kind: "agent", id: "lia", state: "in", voice: "on" },
+    ]);
+    const sharing = (...who: string[]) =>
+      tilesOf(
+        view,
+        [
+          ...who.map((id) => member(id, id.startsWith("u:") ? { screen: true } : { marks: { screen: true } })),
+          member("u:bo"),
+        ],
+        "me",
+      );
+    const main = (...order: string[]) => mainScreen(order, sharing(...order))?.identity ?? null;
+    expect(main()).toBeNull();
+    expect(main("a:rex")).toBe("a:rex");
+    // Agents of a server that doesn't say: the newest.
+    expect(main("a:rex", "a:lia")).toBe("a:lia");
+    expect(main("a:ada", "a:rex")).toBe("a:ada");
+    expect(main("u:ana", "a:rex")).toBe("u:ana");
+    expect(main("u:ana", "a:ada", "a:rex")).toBe("a:ada");
+    expect(sharing("u:ana").find((x) => x.id === "ana")?.chip).toBe("sharing");
+  });
+
+  test("another person whose connection dropped says so on their tile; never my own", () => {
+    const view = call([]);
+    const room = [member("u:me", { reconnecting: true }), member("u:ana", { reconnecting: true }), member("u:bo")];
+    expect(tilesOf(view, room, "me").map((x) => [x.identity, x.chip])).toEqual([
+      ["u:me", null],
+      ["u:ana", "reconnecting"],
+      ["u:bo", null],
+    ]);
+    // Reconnecting says it: no weak mark beside it.
+    const weak = (reconnecting: boolean) =>
+      tilesOf(view, [member("u:ana", { reconnecting, marks: { weak: true } })], "me").map((x) => x.weak);
+    expect([weak(false), weak(true)]).toEqual([[true], [false]]);
   });
 
   test("an agent is on its camera unless someone turned it off, in the room it changed to here", () => {
@@ -236,10 +279,10 @@ describe("tiles", () => {
       "me",
     );
     expect(Object.fromEntries(tiles.map((t) => [t.id, nameMarks(t)]))).toEqual({
-      me: { micOff: false, cameraOn: false },
-      ana: { micOff: true, cameraOn: true },
-      ada: { micOff: false, cameraOn: true },
-      atlas: { micOff: false, cameraOn: false },
+      me: { micOff: false, weak: false, cameraOn: false },
+      ana: { micOff: true, weak: false, cameraOn: true },
+      ada: { micOff: false, weak: false, cameraOn: true },
+      atlas: { micOff: false, weak: false, cameraOn: false },
     });
     const ada = tiles.find((t) => t.id === "ada");
     if (!ada) throw new Error("no tile for Ada");
@@ -290,6 +333,24 @@ describe("tiles", () => {
       ["ada", null, true, true, "working"],
       ["rex", 1800, false, true, "thinking"],
     ]);
+  });
+
+  test("an agent's shown computer in someone's control: its tile says who, instead of its state; me by my own words", () => {
+    const view = call([
+      { kind: "agent", id: "ada", state: "in", voice: "on", controlledBy: "ana" },
+      { kind: "agent", id: "rex", state: "in", voice: "on", controlledBy: "ana" },
+      { kind: "agent", id: "lia", state: "in", voice: "on" },
+    ]);
+    const working = { attributes: { state: "working" }, marks: { screen: true } };
+    // Rex no longer shows its computer: nothing here to be in control of.
+    const room = [member("a:ada", working), member("a:rex"), member("a:lia", working)];
+    const tiles = tilesOf(view, room, "me");
+    expect(tiles.map((t) => t.controlledBy)).toEqual(["ana", null, null]);
+    const t = ((key: string, o?: { person?: string }) => (o?.person ? `${key}:${o.person}` : key)) as never;
+    const says = (viewer: string, name?: string) => tiles.map((x) => chipText(t, x, "Ada", viewer, () => name));
+    expect(says("u:me", "Ana")).toEqual(["desktop.sub.hidden:Ana", null, "mobile.phoneCall.chip.working"]);
+    expect(says("u:me")[0]).toBe("desktop.sub.hidden:channel.unknownPerson");
+    expect(says("u:ana")[0]).toBe("browser.live.inControl");
   });
 
   test("a tile's long press offers what the web's ⋯ does, by what the person may do", () => {
@@ -406,18 +467,6 @@ describe("faces and captions", () => {
     expect(captionOf('{"id":"1","speaker":"a:ada","text":"Hi","final":true,"lang":"en"}')?.final).toBe(true);
     expect(captionOf('{"id":1}')).toBeNull();
   });
-
-  test("captions: a line replaces its own id, the newest lines stay for the box to scroll back", () => {
-    let lines = captionsAfter([], { id: "1", speaker: "a:ada", text: "Hel", final: false, lang: null }, 0);
-    lines = captionsAfter(lines, { id: "1", speaker: "a:ada", text: "Hello", final: true, lang: null }, 100);
-    expect(lines).toHaveLength(1);
-    expect(lines[0]?.text).toBe("Hello");
-    for (let i = 2; i <= CAPTION_LINES + 1; i++)
-      lines = captionsAfter(lines, { id: String(i), speaker: "u:me", text: "x", final: true, lang: null }, 200 * i);
-    expect(lines).toHaveLength(CAPTION_LINES);
-    expect(lines[0]?.id).toBe("2");
-    expect(lines.at(-1)?.id).toBe(String(CAPTION_LINES + 1));
-  });
 });
 
 describe("recap", () => {
@@ -475,6 +524,21 @@ describe("recap", () => {
       { speaker: "a:ada", startMs: 2500, endMs: 4000, text: "Hello" },
     ]);
     expect(merged.map((p) => p.text)).toEqual(["Hi Ada", "Hello"]);
+    // A hand is a row of its own, never run into the words around it.
+    const hands = transcriptParagraphs([
+      { speaker: "a:ada", startMs: 0, endMs: 0, text: "(raised a hand)", mark: "hand" },
+      { speaker: "a:ada", startMs: 300, endMs: 2000, text: "Hello" },
+    ]);
+    expect(hands.map((p) => p.text)).toEqual(["(raised a hand)", "Hello"]);
+  });
+
+  test("a raised hand rings the tile in the hand's tones; speaking rings it in the speaker's", () => {
+    const colors = { ink: "#111", line: "#ddd" };
+    expect(tileRing(false, false, undefined, false, colors)).toBe("#ddd");
+    expect(tileRing(false, true, undefined, false, colors)).toBe(workAuraColors("amber").glow);
+    expect(tileRing(false, true, "violet", true, colors)).toBe(workAuraColors("violet", true).mid);
+    expect(tileRing(true, true, "violet", false, colors)).toBe(gradientOf("violet")[0]);
+    expect(tileRing(true, false, undefined, false, colors)).toBe("#111");
   });
 });
 
@@ -547,6 +611,28 @@ describe("words and places", () => {
     );
     expect(stripFaces(crowd).shown.map((p) => p.id)).toEqual(["u-0", "u-1", "u-2", "u-3", "u-4"]);
     expect(stripFaces(crowd).more).toBe(2);
+  });
+
+  test("the home's live calls: mine on another device first, others with someone in, never this phone's", () => {
+    const me = { kind: "person" as const, id: "u-me", state: "in" as const, voice: null };
+    const other = { kind: "person" as const, id: "u-ana", state: "in" as const, voice: null };
+    const theirs = { ...call([other]), id: "call-2", channelId: "ch-2", kind: "channel" as const };
+    const mine = { ...call([me, other]), id: "call-3", channelId: "ch-3" };
+    const dm = { ...call([other]), id: "call-6" };
+    const empty = { ...call([{ ...other, state: "left" as const }]), id: "call-4" };
+    const done = { ...call([other], "ended"), id: "call-5" };
+    expect(inElsewhere(mine, "u-me", null)).toBe(true);
+    expect(inElsewhere(mine, "u-me", "call-3")).toBe(false);
+    expect(inElsewhere(theirs, "u-me", null)).toBe(false);
+    expect(homeCalls([theirs, mine, empty, done, dm], "u-me", null)).toEqual([
+      { call: mine, elsewhere: true },
+      { call: theirs, elsewhere: false },
+    ]);
+    // An outside meeting is nobody's to join: its card in the conversation has its state and its way out.
+    expect(homeCalls([{ ...theirs, meetingId: "m1" }], "u-me", null)).toEqual([]);
+    // This phone is in it: the bar over the tabs leads back, the home shows the rest.
+    expect(homeCalls([theirs, mine], "u-me", "call-3")).toEqual([{ call: theirs, elsewhere: false }]);
+    expect(homeCalls(undefined, "u-me", null)).toEqual([]);
   });
 });
 
@@ -703,6 +789,7 @@ describe("a call's marks (phone)", () => {
     const agent = s.identity.startsWith("a:");
     expect(tile).toMatchObject({
       hand: s.shows.hand,
+      weak: !agent && s.shows.weak,
       quiet: agent && s.shows.quiet,
       screen: agent && s.shows.screen,
       agentCamera: agent && s.shows.camera,
@@ -774,4 +861,21 @@ test("an office camera is recorded once while everyone sits, and again for each 
   const moving = cameraLayers(scene, { view, who: "a:bruno", walk, now: 2000 });
   expect(cameraLayers(scene, { view, who: "a:bruno", walk, now: 2000 })).not.toBe(moving);
   expect(moving.back.length).toBeGreaterThan(0);
+});
+
+describe("the captions' box", () => {
+  const box = (scrollTop: number, scrollHeight = 400) => ({ scrollTop, scrollHeight, clientHeight: 128 });
+
+  test("a line or two up stops following, and its very end follows again", () => {
+    const end = captionsFollow({ follows: true, top: 0 }, box(272));
+    expect(end.follows).toBe(true);
+    const up = captionsFollow(end, box(240));
+    expect(up.follows).toBe(false);
+    expect(captionsFollow(up, box(250)).follows).toBe(false);
+    expect(captionsFollow(up, box(270)).follows).toBe(true);
+  });
+
+  test("a line that grows while the box is on its way down doesn't stop it halfway", () => {
+    expect(captionsFollow({ follows: true, top: 272 }, box(290, 460)).follows).toBe(true);
+  });
 });

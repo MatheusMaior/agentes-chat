@@ -544,7 +544,8 @@ export async function setAgentChannels(
   if (found.length !== ids.length) throw new ValidationError("Every channel must belong to this organization");
   const inIt = new Set(current.map((c) => c.id));
   const adding = found.filter((c) => !inIt.has(c.id));
-  if (adding.some((c) => c.kind === "dm")) throw new ValidationError("A direct conversation keeps its participants");
+  if (adding.some((c) => c.kind === "dm"))
+    throw new ValidationError("A direct conversation keeps its participants", "channel.dm_fixed");
   // An agent joins a live file's conversation only when it may work on the file (`admitFileAgents`, ADR 0199 §2).
   if (adding.some((c) => c.kind === "file")) {
     throw new ValidationError(
@@ -680,7 +681,7 @@ export async function updateChannel(
   const name = input.name === undefined ? undefined : await channelNameFor(db, orgId, input.name);
   if (name !== undefined && name !== channel.name) await requireChannelNameFree(db, orgId, name, channelId);
   if (channel.name === "general" && name !== undefined && name !== "general")
-    throw new ValidationError("#general can't be renamed");
+    throw new ValidationError("#general can't be renamed", "channel.general_rename");
   if (channel.kind === "dm") throw new ValidationError("A direct conversation keeps its participants");
   if (input.replyInThreads !== undefined && channel.kind !== "channel")
     throw new ValidationError("Only a channel can reply in threads", "channel.reply_in_threads");

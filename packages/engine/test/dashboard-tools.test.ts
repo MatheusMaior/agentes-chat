@@ -13,6 +13,7 @@ import {
   drainOutbox,
   postPersonMessage,
   proposeDashboardAudience,
+  removeWidget,
   runRoutineNow,
   setDashboardAudience,
 } from "../src";
@@ -243,6 +244,51 @@ describe("create_widget", () => {
     // Built in the background: its routine and a run were made for it.
     expect(building?.routineId).not.toBeNull();
     expect(results.some((r) => r.includes("It shows your data now"))).toBe(true);
+  });
+
+  test("a source its updates can't use is said when the widget is added; one they can use says nothing", async () => {
+    const ledger = {
+      name: "ledger",
+      async tools() {
+        return [
+          {
+            name: "fetch_ledger",
+            description: "Read the ledger",
+            scope: "",
+            inputSchema: { type: "object", properties: {} },
+            execute: async () => ({ content: "Saldo: 120" }),
+          },
+        ];
+      },
+    };
+    const results: string[] = [];
+    const deps = { db: undefined as unknown as Database, pubsub: undefined as unknown as PubSub } as DashboardDeps;
+    let source = "fetch_ledger";
+    f = await setup({
+      toolSources: [createDashboardToolSource(deps), ledger],
+      reply: (req): FakeReply => {
+        const last = JSON.stringify(req.messages.at(-1)?.content);
+        if (last.includes("Added widget")) {
+          results.push(last);
+          return { chunks: ["Pronto."] };
+        }
+        if (last.includes("tool_result")) {
+          const input = { title: "Saldo", prompt: "Saldo do caixa", schedule: "day", data: KPI };
+          return { chunks: [], toolUses: [{ name: "create_widget", input }] };
+        }
+        return { chunks: [], toolUses: [{ name: source, input: {} }] };
+      },
+    });
+    deps.db = f.db;
+    deps.pubsub = f.pubsub;
+    await ask("acompanha o saldo do caixa na minha Home");
+    expect(results.at(-1)).toContain("they can't use fetch_ledger");
+    expect(results.at(-1)).toContain("edit_widget");
+
+    source = "list_dashboards";
+    await ask("acompanha o saldo do caixa de novo");
+    expect(results).toHaveLength(2);
+    expect(results.at(-1)).not.toContain("can't use");
   });
 
   test("a note is one line of its card: a small card's shorter limit is said and the agent writes again", async () => {
@@ -553,6 +599,41 @@ describe("read_widget, edit_widget and refresh_widget", () => {
     expect(said).toContain(widgetId);
     expect(said).toContain("Theo");
     expect(said).toContain("Assinaturas ativas no Stripe, contra a semana passada");
+  });
+
+  test("a widget removed since and one on a board the person doesn't see read alike, with no guess why", async () => {
+    const ids: string[] = [];
+    const results = await setupAgent((req) =>
+      JSON.stringify(req.messages).includes("widget antigo")
+        ? ids.map((id) => ({ name: "read_widget", input: { widget_id: id } }))
+        : [],
+    );
+    const { widget: removed } = await boardWithWidget(f.agent.id);
+    await removeWidget(dash(), f.owner.id, f.org.id, removed.id);
+    const nina = await addMember(f.db, f.org.id, "member", "nina");
+    await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, userId: nina.id });
+    const ninas = await createDashboard(dash(), nina.id, f.org.id, {
+      title: "Da Nina",
+      audience: "private",
+      editPolicy: "owner",
+    });
+    const hidden = await createWidget(dash(), nina.id, f.org.id, ninas.id, {
+      agentId: f.agent.id,
+      prompt: "Leads da semana",
+      format: "kpi",
+      schedule: "day",
+      alert: { enabled: false, condition: "" },
+    });
+    ids.push(removed.id, hidden.id);
+    await ask("leia o widget antigo de novo");
+    const said = results.join("\n");
+    for (const id of ids) {
+      expect(said).toContain(`No widget ${id} that`);
+    }
+    expect(
+      said.match(/it may have been removed since\. Don't guess why; use list_dashboards for the ids\./g),
+    ).toHaveLength(2);
+    expect(said).not.toContain("Leads da semana");
   });
 
   test("take_over: the widget of an archived agent is the asking agent's, with its routine, and is built again", async () => {

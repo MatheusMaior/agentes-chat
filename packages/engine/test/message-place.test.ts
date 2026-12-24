@@ -91,15 +91,20 @@ test("a give-up sent back for another try goes out at its turn's end, below what
   let dmId = "";
   let verdicts = 0;
   f = await setup({
-    // Its first answer gives up with ways left: posted, then one more try; the second is the answer.
+    // Its first answer, after a tool call, gives up with ways left: posted, then one more try; the second is the answer.
     judge: (kind) => (kind === "follow_through" ? (++verdicts === 1 ? "untried" : "done") : undefined),
     reply: (_request, call) =>
       call === 1
         ? {
-            chunks: [`Não consegui ver os logs. ${LONG}`],
-            hold: writingIn(dmId).then(() => Bun.sleep(5).then(() => postIn(dmId, "é urgente"))),
+            chunks: [],
+            toolUses: [{ name: "remember", input: { content: "Os logs do login ficam no servidor.", kind: "fact" } }],
           }
-        : { chunks: [call === 2 ? "Achei: a chave do cache mudou no deploy de ontem." : "Pronto."] },
+        : call === 2
+          ? {
+              chunks: [`Não consegui ver os logs. ${LONG}`],
+              hold: writingIn(dmId).then(() => Bun.sleep(5).then(() => postIn(dmId, "é urgente"))),
+            }
+          : { chunks: [call === 3 ? "Achei: a chave do cache mudou no deploy de ontem." : "Pronto."] },
   });
   dmId = (await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id })).id;
   const deltas = deltasIn(dmId);

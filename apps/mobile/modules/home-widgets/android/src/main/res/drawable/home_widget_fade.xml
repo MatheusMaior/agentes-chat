@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The texture fades out from the top corner, gone 62% of the way to the opposite one (ADR 0324 §1): the ground laid
+  over it, clear at that corner and whole from there on. Tinted with the ground's colour from the code.
+-->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+  <gradient
+    android:angle="225"
+    android:centerX="0.62"
+    android:centerColor="#FFFFFFFF"
+    android:endColor="#FFFFFFFF"
+    android:startColor="#00FFFFFF"
+    android:type="linear" />
+</shape>

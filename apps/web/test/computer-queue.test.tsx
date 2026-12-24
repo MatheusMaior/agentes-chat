@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
@@ -7,9 +7,12 @@ import type { ActiveRun, Agent, ComputerQueue, Message } from "@agenteschat/clie
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { biggerOfferShows } from "@/lib/bigger-computer";
 import { STORAGE_KEYS } from "@/lib/storage";
-import { atRule, builtCss, declarations, topLevel } from "./built-css";
 import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, fakeMachinesOf, ORG_ID, seedState } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
+
+// The stylesheet cases run a whole Vite build each. Under a full-suite load that passes 5 s, and the preload's longer
+// default reaches only the first test file of a run.
+setDefaultTimeout(30_000);
 
 afterEach(() => {
   cleanup();
@@ -814,45 +817,4 @@ describe("an offline computer's note", () => {
     expect(pill?.textContent).toBe("Fora há 3 min");
     expect(row("m-wait").querySelector(".rq-open")?.textContent).not.toContain("3 min");
   });
-});
-
-test("pills never wrap; the talk line before a reply cuts no name", async () => {
-  const css = await builtCss("src/styles.css", "src/components/computer-queue.css");
-  const value = (selector: string, property: string) =>
-    declarations(css, selector).findLast(([p]) => p === property)?.[1];
-  expect(value(".ac-chip", "white-space")).toBe("nowrap");
-  expect(value(".cq-link", "white-space")).toBe("nowrap");
-  // Its words wrap whole: nothing gives way with an ellipsis.
-  expect(value(".ac-eventpill__text", "text-overflow")).toBeUndefined();
-  expect(value(".ac-eventpill__text", "overflow-wrap")).toBe("anywhere");
-});
-
-test("a narrow header fits: the waiting count alone beside the computer, the names give way before any button", async () => {
-  const css = await builtCss(
-    "src/styles.css",
-    "src/components/channel-header.css",
-    "src/components/computer-queue.css",
-    "src/components/browser/browser.css",
-  );
-  const value = (sheet: string, selector: string, property: string) =>
-    declarations(sheet, selector).findLast(([p]) => p === property)?.[1];
-  // Wide: the words, no badge.
-  const wide = topLevel(css);
-  expect(value(wide, ".cq-btn .cq-btn__count", "display")).toBe("none");
-  expect(value(wide, ".cq-btn.ac-btn", "white-space")).toBe("nowrap");
-  // At 390 and 360 (under 640): the words go to screen readers only, the count shows.
-  const phone = atRule(css, "@media (max-width: 640px)");
-  expect(value(phone, ".cq-btn .cq-btn__label", "position")).toBe("absolute");
-  expect(value(phone, ".cq-btn .cq-btn__label", "width")).toBe("1px");
-  expect(value(phone, ".cq-btn .cq-btn__count", "display")).toBe("inline-block");
-  // Buttons keep their size; the title and its line wrap whole, never cut, and the glyphs go under them instead.
-  const narrow = atRule(css, "@media (max-width: 760px)");
-  expect(value(narrow, ".channel__header", "flex-wrap")).toBe("nowrap");
-  expect(value(narrow, ".channel__header>.ac-btn", "flex")).toBe("none");
-  expect(value(narrow, ".channel__header>.ac-acts", "flex")).toBe("none");
-  expect(value(narrow, ".channel__header>.channel__acts", "column-gap")).toBeUndefined();
-  expect(value(narrow, ".channel__title", "text-overflow")).toBeUndefined();
-  expect(value(narrow, ".channel__title", "overflow-wrap")).toBe("anywhere");
-  expect(value(narrow, ".channel__title", "min-width")).toBe("0");
-  expect(value(narrow, ".channel__topic", "text-overflow")).toBeUndefined();
 });

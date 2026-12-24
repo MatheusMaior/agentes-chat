@@ -1,0 +1,2 @@
+ALTER TABLE "browser_devices" ADD COLUMN "machine_id" uuid;--> statement-breakpoint
+ALTER TABLE "browser_devices" ADD CONSTRAINT "browser_devices_machine_id_machines_id_fk" FOREIGN KEY ("machine_id") REFERENCES "public"."machines"("id") ON DELETE set null ON UPDATE no action;

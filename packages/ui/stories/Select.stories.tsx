@@ -115,6 +115,19 @@ export const LongLabel: Story = {
     ],
   },
 };
+export const WrappingLabel: Story = {
+  args: {
+    value: "agent",
+    wrap: true,
+    options: [
+      {
+        value: "agent",
+        label: "Atlas for customer support and weekly operations reports",
+        leading: <Avatar kind="agent" name="Atlas" size="sm" />,
+      },
+    ],
+  },
+};
 export const InField: Story = {
   name: "Inside a Field, with a hint",
   render: (args) => (

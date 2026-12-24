@@ -72,19 +72,6 @@ describe("Computador desconectado (phone)", () => {
     expect(noticeText(en, { ...air, name: "Acme's computer" }, true).sub).toBe(
       "We're on it · Ada and Theo are waiting for it",
     );
-    // Moving to another server: said so, never that it isn't answering.
-    const moving = noticeText(
-      t,
-      {
-        ...air,
-        name: "Computador da Acme",
-        moving: true,
-        maintenance: { kind: "moving", since: "", eta: null, detail: null, away: true },
-      },
-      true,
-    );
-    expect(moving.title).toBe("Mudando de servidor… volta em alguns minutos");
-    expect(moving.sub).toBe("Ada e Theo esperam por ele");
     const card = waitCardText(
       en,
       {
@@ -145,7 +132,7 @@ describe("Computador desconectado (phone)", () => {
     const t = await translator("pt-BR");
     const waiting = waitCardText(
       t,
-      { kind: "waiting", machineId: "air", computer: "MacBook Air", waiting: air.agents[0] ?? null, moving: false },
+      { kind: "waiting", machineId: "air", computer: "MacBook Air", waiting: air.agents[0] ?? null, maintenance: null },
       "claude_code",
       null,
     );

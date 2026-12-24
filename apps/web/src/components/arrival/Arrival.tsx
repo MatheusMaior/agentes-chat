@@ -18,8 +18,8 @@ import { PaidCard, PaidDialog, type PaidNext } from "./PaidMoment";
 const WelcomeWizard = lazyDialog(() => import("./WelcomeWizard").then((m) => m.WelcomeWizard));
 
 /**
- * Right after the onboarding (ADR 0160, addendum of 2026-11-26): the welcome wizard, then Connect an AI with the team
- * on its stage, for a person who has an AI to connect while some agent has none. Asked for by the address, once: the
+ * Right after the onboarding (ADR 0160, addendum of 2026-11-26): the welcome wizard, then Connect an AI for the team,
+ * for a person who has an AI to connect while some agent has none. Asked for by the address, once: the
  * mark is dropped as it opens, so a reload or Back shows neither again, and this browser keeps that the wizard was
  * shown to this person here (`welcomeSeen`), so the same address again opens nothing. `?arrival=beta` is the wizard
  * alone: the onboarding already asked for the AI in its own step, or the plan was left for later and its row leads
@@ -80,7 +80,7 @@ export function Arrival() {
             const was = arrival;
             setArrival(null);
             // A paid moment waiting after the wizard leads to Connect itself, as its one way on.
-            if (handOff && was !== ARRIVAL_BETA_ONLY && toConnect && !paid.moment) connect?.open({ arrival: true });
+            if (handOff && was !== ARRIVAL_BETA_ONLY && toConnect && !paid.moment) connect?.open({});
           }}
         />
       </Suspense>

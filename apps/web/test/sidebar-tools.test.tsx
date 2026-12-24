@@ -141,7 +141,12 @@ describe("the tools on top", () => {
     search.focus();
     await act(async () => fireEvent.keyDown(search, { key: "ArrowDown" }));
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Início");
+    // The column ends on my face, Help over it, then the collapse.
     await act(async () => fireEvent.keyDown(document.activeElement as HTMLElement, { key: "End" }));
+    expect(document.activeElement?.getAttribute("aria-label")).toMatch(/^Conta: /);
+    await act(async () => fireEvent.keyDown(document.activeElement as HTMLElement, { key: "ArrowUp" }));
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Ajuda");
+    await act(async () => fireEvent.keyDown(document.activeElement as HTMLElement, { key: "ArrowUp" }));
     expect(document.activeElement?.getAttribute("data-sidebar-toggle")).toBe("");
   });
 

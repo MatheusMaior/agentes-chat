@@ -20,7 +20,7 @@ function rowsOf(body: HTMLElement): HTMLElement[] {
  * Whether `body` (overflow hidden, its card's height capped in CSS) holds more than it shows, and how many rows end
  * under its fade. Measured again whenever the body or its content changes size.
  */
-export function useCardCut(body: RefObject<HTMLElement | null>, enabled = true): CardCut {
+export function useCardCut(body: RefObject<HTMLElement | null>, enabled = true, fadeRead = FADE_READ): CardCut {
   const [state, setState] = useState<CardCut>({ cut: false, hidden: 0 });
   useEffect(() => {
     const el = body.current;
@@ -30,7 +30,7 @@ export function useCardCut(body: RefObject<HTMLElement | null>, enabled = true):
     }
     const measure = () => {
       const cut = el.scrollHeight > el.clientHeight + 1;
-      const bottom = el.getBoundingClientRect().bottom - FADE_READ;
+      const bottom = el.getBoundingClientRect().bottom - fadeRead;
       const hidden = cut ? rowsOf(el).filter((r) => r.getBoundingClientRect().bottom > bottom).length : 0;
       setState((s) => (s.cut === cut && s.hidden === hidden ? s : { cut, hidden }));
     };
@@ -48,7 +48,7 @@ export function useCardCut(body: RefObject<HTMLElement | null>, enabled = true):
       size.disconnect();
       rows.disconnect();
     };
-  }, [body, enabled]);
+  }, [body, enabled, fadeRead]);
   return state;
 }
 

@@ -26,6 +26,7 @@ const CARD_TOOLS = new Set([
   "offer_proxy",
   "offer_answers",
   "offer_feedback",
+  "offer_contact_us",
   "offer_install_skill",
   "propose_team",
 ]);

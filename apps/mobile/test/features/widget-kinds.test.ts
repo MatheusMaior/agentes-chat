@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { resources } from "@agenteschat/i18n";
 import {
+  boardPairLayout,
   daysGrid,
   funnelSteps,
   MOSAIC_STEP,
@@ -10,6 +10,7 @@ import {
   noteOf,
   parseDay,
   rankShares,
+  scoreFontRatio,
   shareParts,
   snapHeight,
   statColumns,
@@ -17,15 +18,7 @@ import {
   tickOf,
   weeksThatFit,
 } from "../../src/features/dashboards/kinds";
-import { cellPixels, WIDGET_CELL } from "../../src/features/dashboards/logic";
-import { featureKeysEn } from "../../src/features/i18n/keys.en";
-import { featureKeysPtBR } from "../../src/features/i18n/keys.pt-BR";
-
-/** A dotted key's value in a nested strings object. */
-const at = (strings: unknown, key: string): unknown =>
-  key
-    .split(".")
-    .reduce<unknown>((o, k) => (o && typeof o === "object" ? (o as Record<string, unknown>)[k] : undefined), strings);
+import { cellPixels, WIDGET_CELL, widgetAgentLayout, widgetHasNotice } from "../../src/features/dashboards/logic";
 
 const src = (path: string) => readFileSync(join(import.meta.dir, "../../src/features/dashboards", path), "utf8");
 
@@ -129,6 +122,29 @@ describe("the newer widget kinds on the phone (ADR 0135)", () => {
     expect([2, 3, 4].map(statSize)).toEqual([28, 24, 20]);
   });
 
+  test("the board fits both numbers together and keeps the smaller side legible on half a row", () => {
+    const wide = boardPairLayout("1.280", "12", 300);
+    const narrow = boardPairLayout("1.280", "12", 116);
+    expect(narrow.size).toBeLessThan(wide.size);
+    expect(narrow.size).toBe(boardPairLayout("12", "1.280", 116).size);
+    expect(narrow.widths[0]).toBeGreaterThan(narrow.widths[1]);
+    expect(boardPairLayout("28", "4", 116).size).toBeGreaterThan(narrow.size);
+    const withLabels = boardPairLayout("1.280", "12", 116, ["Resolvidos hoje", "Em atendimento"]);
+    expect(withLabels.widths[0]).toEqual(withLabels.widths[1]);
+    expect(withLabels.size).toBeLessThan(narrow.size);
+  });
+
+  test("both flaps fit the longest formatted score regardless of which side it is on", () => {
+    const short = scoreFontRatio(["4", "2"], "mono");
+    expect(scoreFontRatio(["28", "4"], "mono")).toBe(short);
+    const grouped = scoreFontRatio(["1.280", "12"], "mono");
+    expect(grouped).toBe(scoreFontRatio(["12", "1.280"], "mono"));
+    expect(grouped).toBeLessThan(scoreFontRatio(["1280", "12"], "mono"));
+    expect(scoreFontRatio(["28 kg", "4 kg"], "mono")).toBe(grouped);
+    expect(grouped * 5 * 0.6).toBeCloseTo(0.8);
+    expect(scoreFontRatio(["1.280", "12"], "display")).toBeLessThan(grouped);
+  });
+
   test("the mosaic: heights in steps of 24 with the gap counted in, so near neighbors end on one line", () => {
     expect(MOSAIC_STEP).toBe(24);
     // 255 and 262 tall: both 278 with a gap of 10 (288 a step).
@@ -164,116 +180,44 @@ describe("the newer widget kinds on the phone (ADR 0135)", () => {
 });
 
 describe("the card's new parts", () => {
-  test("each new kind is drawn in one canvas per chart, never one native surface per bar, tick or cell", () => {
-    const kinds = src("WidgetKinds.tsx");
-    for (const part of ["export function Rank(", "export function Funnel(", "export function Status("]) {
-      const from = kinds.indexOf(part);
-      const body = kinds.slice(from, kinds.indexOf("\n}\n", from));
-      // Their bars, ticks or cells in the one `SlotCanvas` under the list.
-      expect({ part, canvases: body.match(/<(SlotCanvas|Canvas)\b/g)?.length }).toEqual({ part, canvases: 1 });
+  test("a queued or skipped update gets the agent's line until a new run or failure replaces it", () => {
+    const lastRun = { status: "skipped", code: "previous_running", at: "2026-10-02T09:00:00Z" } as const;
+    expect(widgetHasNotice({ status: "ok", lastRun }, false)).toBe(true);
+    expect(widgetHasNotice({ status: "ok", lastRun: { ...lastRun, status: "queued" } }, false)).toBe(true);
+    expect(widgetHasNotice({ status: "ok" }, false)).toBe(false);
+    expect(widgetHasNotice({ status: "failed", lastRun }, false)).toBe(false);
+    expect(widgetHasNotice({ status: "updating", lastRun }, false)).toBe(false);
+    expect(widgetHasNotice({ status: "updating" }, true)).toBe(true);
+  });
+
+  test("a board keeps one agent by the title, leaving the foot free except for refresh notices", () => {
+    const board = { showAgent: true, byTitle: true, waiting: false, speaking: false };
+    for (const hasLook of [true, false]) {
+      for (const speaking of [true, false]) {
+        expect(widgetAgentLayout({ ...board, hasLook, speaking })).toEqual({
+          anchored: true,
+          rests: false,
+          trendLast: true,
+        });
+      }
+      expect(widgetAgentLayout({ ...board, hasLook, waiting: true })).toEqual({
+        anchored: true,
+        rests: true,
+        trendLast: false,
+      });
     }
-    // A calendar's days as a shape per level, never a shape per day.
-    expect(kinds).toContain("byLevel[d.level]?.push(");
   });
 
-  test("the loading edge turns only its shader, on the UI thread, from the drawing clock; still with reduced motion", () => {
-    const edge = src("LoadingEdge.tsx");
-    expect(edge).toContain("useDrawingClock(moving)");
-    expect(edge).toContain("const moving = !reduced && !paused && box.width > 0;");
-    expect(edge).toContain("transform={turn}");
-    // No React state per frame.
-    expect(edge).not.toMatch(/setInterval|requestAnimationFrame|scheduleOnRN|runOnJS/);
-    expect(edge).toContain("{reduced ? null : (");
-  });
-
-  test("the card: the agent's word in a balloon after the data, the trend after it, at rest with nothing to say (ADR 0135 §22)", () => {
-    const view = src("WidgetView.tsx");
-    const fn = (name: string) => {
-      const at = view.indexOf(`function ${name}(`);
-      return view.slice(at, view.indexOf("\n}\n", at));
-    };
-    const style = (name: string) => {
-      const at = view.indexOf(`\n  ${name}: {`);
-      return view.slice(at, view.indexOf("},", at) + 2);
-    };
-    const balloon = fn("SayBalloon");
-    const rest = fn("RestFoot");
-    expect(style("rest")).not.toContain("borderTop");
-    expect(style("balloon")).not.toContain("borderTop");
-    // What it says, the note or the call it is in while it works, in the balloon; after a failure only that it
-    // couldn't update (or needs an AI), never the reason's paragraph: its screen's history says why. Nothing while it
-    // waits.
-    expect(view).toContain('const couldnt = t(w.needsAi ? "widgets.failure.saidNoAi" : "widgets.failure.said");');
-    expect(view).toContain('!agentFoot || waits\n      ? ""\n      : status === "failed"\n        ? couldnt\n');
-    expect(view).not.toContain("words.failure(");
-    expect(view).toContain(": noteOf(w.spec);");
-    // The balloon: the framed 16 face inside (its aura while it works) on the words' first line, the words with no
-    // name, on one line ("…" past it; whole on its own screen).
-    expect(balloon).toContain("<AgentFace agentId={agentId} size={16} live={false} framed aura={working} />");
-    expect(balloon).toContain("<LineIcon variant={variant} size={16}>");
-    expect(balloon).toContain('const variant = compact ? "caption" : "footnote";');
-    expect(balloon).toContain('<Text variant={variant} tone="muted" numberOfLines={whole ? undefined : 1}');
-    expect(balloon).not.toContain("look.name");
-    // A quiet line, no fill, padding or corner of its own (a gray balloon was the heaviest thing on the card).
-    expect(balloon).not.toContain("backgroundColor");
-    for (const part of ["gap: 7,", "marginTop: BALLOON_TOP,"])
-      expect({ part, in: style("balloon").includes(part) }).toEqual({ part, in: true });
-    expect(style("balloon")).not.toMatch(/padding|borderRadius/);
-    expect(view).toContain("const BALLOON_TOP = 6;");
-    // A number's word right under it (the data keeps its height); any other's closes the card (the data grows).
-    expect(view).toContain('const number = drawn && (kind === "kpi" || kind === "goal");');
-    expect(view).toContain("const kept = agentFoot && (grows || number);");
-    expect(view).toContain(
-      "compact ? (kept ? styles.bodyCompactKept : styles.bodyCompact) : kept ? styles.bodyKept : styles.body",
-    );
-    // The balloon, then the trend edge to edge, 12 under the balloon and into the card's bottom edge when it closes the
-    // card (6 over the agent at rest, only when the agent has nothing to say); the card's gap cancelled, each spaced by
-    // its own margins.
-    const balloonAt = view.indexOf("<SayBalloon");
-    const trendAt = view.indexOf("{trend}", balloonAt);
-    expect(balloonAt).toBeGreaterThan(0);
-    expect(trendAt).toBeGreaterThan(balloonAt);
-    expect(view.indexOf("{said ? null : (\n            <RestFoot", trendAt)).toBeGreaterThan(trendAt);
-    expect(view).toContain("{ marginHorizontal: -padX, marginTop: -gap }");
-    expect(view).toContain("trendGrows: { flexGrow: 1, marginTop: TREND_TOP },");
-    expect(view).toContain("trendOverRest: { marginBottom: TREND_BOTTOM },");
-    expect(view).toContain("const trendLast = !agentFoot || Boolean(said);");
-    expect(view).toContain("height={grows && trendLast ? bleedHeight + TREND_BOTTOM : bleedHeight}");
-    expect(view).toContain("edge={trendLast}");
-    expect(view).toContain("const TREND_TOP = 12;");
-    expect(view).toContain("const TREND_BOTTOM = 6;");
-    // The trend takes the free height on a board and fits the strip's fixed height.
-    expect(view).toContain("const grows = agentFoot && Boolean(bleed);");
-    expect(view).toContain("grows && compact\n      ? COMPACT_TREND_LEAST");
-    // At rest: the framed 16 face and the name on a board, when the data was read on the strip; at the card's foot,
-    // 6 under what is over it, the card's padding under it.
-    expect(rest).toContain("<AgentFace agentId={w.agentId} size={16} live={false} framed />");
-    expect(rest).toContain("{look.name}");
-    expect(rest).toContain("{time}");
-    expect(style("rest")).toContain('marginTop: "auto",');
-    expect(style("rest")).toContain("paddingTop: REST_TOP,");
-    expect(style("rest")).toContain("paddingBottom: PAD_Y,");
-    expect(view).toContain("const REST_TOP = 6;");
-    // What it waits for in the same place, on one line ("…" past it; whole on its screen); a failure is never the
-    // foot's: the balloon says it.
-    expect(view).not.toContain("numberOfLines={whole ? undefined : 2}");
-    expect(rest).toContain('<Text variant="caption" tone="muted" numberOfLines={lines} style={styles.grow}>');
-    expect(rest).not.toContain("c.warn");
-    expect(rest).not.toContain("failed");
-    // On the strip, with nothing to say, the foot says when the data was read, and the title line leaves it out.
-    expect(view).toContain(
-      'agentFoot && compact && !working && !waits && status === "ok" && w.refreshedAt && !noteOf(w.spec)',
-    );
-    expect(view).toContain("&& !unitEnd && !footTime");
-    // With the word the body leaves the note to it.
-    expect(view).toContain("showNote={!agentFoot}");
-    // While it updates the data stays legible: only a failure dims it.
-    expect(view).toContain('const dim = compact ? 1 : status === "failed" ? 0.5 : 1;');
-    // The light round the edge only while the agent works and nothing waits.
-    expect(view).toContain('const working = agentFoot && !waits && (status === "building" || status === "updating");');
-    // Its dither cut on the curve, as the chat's line's.
-    expect(view).toContain("areaClip(points, width, height)");
-    expect(src("../chat/ChartCard.tsx")).toContain("areaClip(points, width, h)");
+  test("a plain card keeps its idle agent below the trend and a custom footer has no second agent", () => {
+    const card = { showAgent: true, byTitle: false, hasLook: false, waiting: false, speaking: false };
+    expect(widgetAgentLayout(card)).toEqual({ anchored: false, rests: true, trendLast: false });
+    expect(widgetAgentLayout({ ...card, hasLook: true }).rests).toBe(false);
+    expect(widgetAgentLayout({ ...card, speaking: true })).toEqual({ anchored: false, rests: false, trendLast: true });
+    expect(widgetAgentLayout({ ...card, byTitle: true, showAgent: false })).toEqual({
+      anchored: false,
+      rests: false,
+      trendLast: true,
+    });
   });
 
   test("light charts: every dither one image of 1-point cells, sampled nearest and still clipped; thinner lines (ADR 0135 §22)", () => {
@@ -309,29 +253,5 @@ describe("the card's new parts", () => {
     expect(view).toContain("const COLUMN_EDGE = 1;");
     expect(view.match(/strokeWidth=\{COLUMN_EDGE\}/g)?.length).toBe(2);
     expect(dither).toContain("strokeWidth = 1.5,");
-  });
-
-  test("the funnel's, the calendar's and the working foot's words are the web's own, in both languages", () => {
-    const kinds = src("WidgetKinds.tsx");
-    const view = src("WidgetView.tsx");
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: the source's own template, read as text
-    expect(kinds).toContain('t("widgets.kindWords.went", { pct: `${s.went}%` })');
-    expect(kinds).toContain('t("widgets.kindWords.fewer")');
-    expect(kinds).toContain('t("widgets.kindWords.more")');
-    expect(view).toContain('t(status === "building" ? "widgets.doing.building" : "widgets.doing.updating")');
-    for (const lang of ["en", "pt-BR"] as const) {
-      const strings = resources[lang].translation;
-      for (const key of [
-        "widgets.kindWords.went",
-        "widgets.kindWords.fewer",
-        "widgets.kindWords.more",
-        "widgets.doing.building",
-        "widgets.doing.updating",
-      ])
-        expect({ lang, key, value: Boolean(at(strings, key)) }).toEqual({ lang, key, value: true });
-    }
-    // New widget's preview of the newer kinds: the phone's own example names, in both languages.
-    for (const keys of [featureKeysEn.dashboards.example, featureKeysPtBR.dashboards.example])
-      expect(Object.values(keys).every(Boolean)).toBe(true);
   });
 });

@@ -5,6 +5,9 @@
       "native/server": "server",
       "native/web": "web",
       "native/licenses/npm": "licenses/npm"
+    },
+    "macOS": {
+      "files": { "PlugIns/DockTile.plugin": "native/DockTile.plugin" }
     }
   }
 }

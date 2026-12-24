@@ -4,11 +4,11 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 setupDom();
 
 import { parseMarkdown } from "@agenteschat/client/lib/markdown";
-import { markdownFromRich, pastedHtml, retitled, richFromMarkdown } from "@/lib/wiki-rich";
+import { markdownFromRich, pastedHtml, retitled, richFromMarkdown, typedBlock, typedMark } from "@/lib/wiki-rich";
 
 /** The editor as it opens: the page's HTML in a box, each block's HTML kept as it was. */
-function open(source: string, title?: string) {
-  const rich = richFromMarkdown(source, { title });
+function open(source: string, title?: string, breaks = false) {
+  const rich = richFromMarkdown(source, { title, breaks });
   const root = document.createElement("div");
   root.innerHTML = rich.html;
   const snapshots = new Map<number, string>();
@@ -120,5 +120,49 @@ describe("the wiki's visual editor", () => {
     expect(save()).toBe("# Deploy\n\nSó de segunda a quarta.");
     expect(retitled("# Deploy\n\nTexto", "Deploy", "Publicação")).toBe("# Publicação\n\nTexto");
     expect(retitled("Sem título no texto", "Deploy", "Publicação")).toBe("Sem título no texto");
+  });
+
+  test("nested lists and checklists open nested and go back nested, under each item's own marker", () => {
+    const text = "1. Design\n   - [x] sketch\n   - [ ] review\n2. Copy\n   - draft";
+    const { root, save } = open(text);
+    expect(root.querySelectorAll("ol > li > ul > li.md__task").length).toBe(2);
+    (root.querySelector("ol > li:last-child li") as HTMLElement).append(" it");
+    expect(save()).toBe("1. Design\n   - [x] sketch\n   - [ ] review\n2. Copy\n   - draft it");
+  });
+
+  test("an engine's indent (the nested list beside its item) saves as the item's nested list", () => {
+    const root = document.createElement("div");
+    root.innerHTML =
+      '<ul><li>a</li><ul><li class="md__task"><span class="md__task-box"></span>b</li></ul><li>c</li></ul>';
+    expect(markdownFromRich(root)).toBe("- a\n  - [ ] b\n- c");
+  });
+
+  test("a description's single line breaks open as breaks and save as breaks", () => {
+    const { root, save } = open("First line\nsecond line", undefined, true);
+    expect(root.innerHTML).toContain("First line<br>second line");
+    (root.firstElementChild as HTMLElement).append(".");
+    expect(save()).toBe("First line\nsecond line.");
+  });
+
+  test("markers typed at a line's start, and marks as they close", () => {
+    expect(["[]", "[ ]", "-", "*", "1.", "#", "##", "###", ">"].map(typedBlock)).toEqual([
+      "task",
+      "task",
+      "ul",
+      "ul",
+      "ol",
+      "h2",
+      "h3",
+      "h4",
+      "quote",
+    ]);
+    expect(typedBlock("word")).toBeNull();
+    expect(typedBlock("2020.")).toBeNull();
+    expect(typedMark("so **very**")).toEqual({ at: 3, text: "very", mark: "bold" });
+    expect(typedMark("an *idea*")).toEqual({ at: 3, text: "idea", mark: "italic" });
+    // Not yet closed, or no mark at all.
+    expect(typedMark("so **very*")).toBeNull();
+    expect(typedMark("2 * 3 *")).toBeNull();
+    expect(typedMark("a*b*")).toBeNull();
   });
 });

@@ -531,7 +531,7 @@ describe("receipts in rows, one line each", () => {
     );
   });
 
-  test("two of a kind blend for every kind but a workspace change, an agent's settings, a renamed conversation and a channel's lead", () => {
+  test("two of a kind blend for every kind but a workspace change, an agent's settings, an approval done without asking, a renamed conversation and a channel's lead", () => {
     // Each kind's target as the server writes it: a merge's is its repository, the same for every pull request there.
     const targetOf = (kind: AgentAction["kind"], n: number): AgentAction["target"] => {
       const [group] = kind.split(".");
@@ -572,6 +572,7 @@ describe("receipts in rows, one line each", () => {
       "channel.lead_changed",
       "thread.renamed",
       "agent.settings_changed",
+      "approval.unasked",
       "workspace.changed",
     ]);
     expect(words(receiptRows(two("pr.merged"), pt)[0])).toBe("Fiz o merge em [acme/app] dos PRs [#1] e [#2]");

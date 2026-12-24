@@ -5,7 +5,7 @@ setupDom();
 
 import type { ApiClient, VaultItem, VaultItemInput } from "@agenteschat/client";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
-import { createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
+import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
 afterEach(() => cleanup());
@@ -99,28 +99,33 @@ describe("an API key in a message: nothing goes out until the person chooses", (
     expect(posts(state)).toEqual([]);
   });
 
-  test("an admin can use an AI key as the organization's instead: Connect an AI opens on the key, with it", async () => {
+  test("an admin can use an AI key as the organization's instead: Adicionar IA opens on the key, with it, then who uses it", async () => {
     const { state } = await open();
     await send(`minha chave ${KEY}`);
     await click(within(guard() as HTMLElement).getByRole("button", { name: "Usar como chave de IA" }));
-    const add = screen().getByRole("dialog", { name: "Conectar uma IA" });
+    const add = screen().getByRole("dialog", { name: "Adicionar uma chave de API" });
     expect((within(add).getByLabelText("Cole aqui") as HTMLInputElement).value).toBe(KEY);
     expect(within(add).getByRole("combobox", { name: "Provedor" }).textContent).toBe("Claude");
     await click(within(add).getByRole("button", { name: "Salvar chave" }));
     expect(state.calls.find((c) => c.method === "agents.addCredential")?.args[1]).toMatchObject({
       provider: "anthropic",
     });
-    // The workspace's key is another one: said in place of the steps, with the way to switch, which makes this one
-    // everyone's.
-    expect(add.textContent).toContain("Chave Claude salva");
-    expect(add.textContent).toContain("Seus agentes ainda pensam com Claude da Acme.");
+    // The workspace's key is another one and stays the default: nobody moves until the list says who uses this one.
+    await settle(6);
+    const key = state.credentials.at(-1);
+    expect(within(add).getByRole("heading", { name: "Quem usa Claude?" })).toBeTruthy();
     expect(within(add).queryByLabelText("Cole aqui")).toBeNull();
-    await click(within(add).getByRole("button", { name: "Usar esta chave para todos" }));
-    expect(state.calls.filter((c) => c.method === "agents.makeDefaultCredential")).toHaveLength(1);
-    expect(state.defaultCredentialId).toBe(state.credentials.at(-1)?.id);
-    expect(add.textContent).toContain("Seus agentes já pensam com Claude");
-    expect(add.textContent).toContain("Vale para todo agente sem uma IA própria.");
-    await click(within(add).getByRole("button", { name: "Pronto" }));
+    expect(state.calls.some((c) => c.method === "agents.makeDefaultCredential")).toBe(false);
+    await click(within(add).getByRole("checkbox", { name: /^Selecionar todos/ }));
+    await click(within(add).getByRole("button", { name: "Usar em 2 agentes" }));
+    await settle(6);
+    const applied = state.calls
+      .filter((c) => c.method === "agents.applySetup")
+      .map((c) => c.args[1] as { preview?: boolean; agentIds: string[]; setup: unknown })
+      .filter((x) => !x.preview);
+    expect(applied.map((x) => x.agentIds)).toEqual([[ADA_ID, ATLAS_ID]]);
+    expect(applied[0]?.setup).toMatchObject({ brain: "model", key: key?.id });
+    expect(screen().queryAllByRole("dialog")).toHaveLength(0);
     expect(composer().value).toBe("minha chave");
     expect(posts(state)).toEqual([]);
   });

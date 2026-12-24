@@ -24,9 +24,11 @@ import {
   mayApplyCard,
 } from "@agenteschat/client/lib/action-cards";
 import { delegateLine } from "@agenteschat/client/lib/approval-words";
+import { errorText } from "@agenteschat/client/lib/errors";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { can } from "@agenteschat/client/lib/permissions";
 import { changeView, proposalWhy, settingLineText } from "@agenteschat/client/lib/proposals";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
@@ -37,7 +39,6 @@ import { AgentProposalView } from "../agents/ProposalCard";
 import { useDelegateUndoAction } from "../agents/RightHandDelegate";
 import { useInDock } from "../chat/ask-dock-parts";
 import { ASK_FACE, type AskAnswer, AskButtons, AskCard, AskFoot } from "../chat/asks";
-import { useFailed } from "../routines/hooks";
 import { AgentFace } from "../shared/Face";
 import { useColors, useDirectory, useMeId, useWhen } from "../shared/hooks";
 import { RuleChoiceView } from "./RuleChoiceCard";
@@ -259,9 +260,14 @@ function WorkspaceActionView({
   const { orgId, org } = useOrg();
   const meId = useMeId();
   const dir = useDirectory();
-  const failed = useFailed();
   const when = useWhen();
   const decide = useDecideActionCard(orgId, { ...where, action: card.params.action });
+  // Why a tap was refused, on the card itself (as on the web), never only an alert that goes away.
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const act = (what: "apply" | "dismiss" | "ask") => {
+    setRefusal(null);
+    decide.mutate(what, { onError: (e) => setRefusal(errorText(t, e)) });
+  };
   const say = t as unknown as (key: string, values: Record<string, string | number>) => string;
   const sentence = say(actionCardKey(card), actionCardWords(card, t));
   const plain = sentence.replace(/<\/?b>/g, "");
@@ -279,8 +285,9 @@ function WorkspaceActionView({
     const receipt = actions?.find((a) => a.kind === "workspace.changed");
     const byMe = card.decidedByUserId === meId;
     const name = dir.memberById.get(card.decidedByUserId ?? "")?.name ?? "";
-    const who =
-      card.state === "applied"
+    const who = card.params.stale
+      ? t("rightHand.card.alreadySo")
+      : card.state === "applied"
         ? byMe
           ? t("rightHand.card.appliedByYou")
           : t("rightHand.card.appliedBy", { name })
@@ -303,7 +310,7 @@ function WorkspaceActionView({
           label={t(actionCardApplyKey(card))}
           disabled={decide.isPending}
           loading={decide.isPending && decide.variables === "apply"}
-          onPress={() => decide.mutate("apply", { onError: failed })}
+          onPress={() => act("apply")}
         />
       }
       secondary={
@@ -313,7 +320,7 @@ function WorkspaceActionView({
           wide
           label={t(mine ? "rightHand.card.dismiss" : "rightHand.card.decline")}
           disabled={decide.isPending}
-          onPress={() => decide.mutate("dismiss", { onError: failed })}
+          onPress={() => act("dismiss")}
         />
       }
     />
@@ -329,7 +336,7 @@ function WorkspaceActionView({
       icon="send"
       label={t("rightHand.action.ask")}
       loading={decide.isPending}
-      onPress={() => decide.mutate("ask", { onError: failed })}
+      onPress={() => act("ask")}
     />
   ) : null;
   return (
@@ -347,6 +354,13 @@ function WorkspaceActionView({
         title: plain,
         ...(detail ? { detail } : {}),
       }}
+      body={
+        !answer && refusal ? (
+          <Text variant="footnote" tone="danger" accessibilityRole="alert">
+            {refusal}
+          </Text>
+        ) : undefined
+      }
       foot={decision ? <AskFoot>{decision}</AskFoot> : undefined}
     />
   );

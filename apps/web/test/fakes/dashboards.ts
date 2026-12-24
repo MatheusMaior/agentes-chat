@@ -23,6 +23,8 @@ import type {
   WidgetUpdate,
 } from "@agenteschat/client";
 import { ApiError } from "@agenteschat/client";
+import { checksOf, customHeadline, pressCustom } from "@agenteschat/ui/widgets/custom";
+import { widgetLookOf } from "@agenteschat/ui/widgets/look";
 import {
   chartBlockToWidgetSpec,
   defaultSize,
@@ -423,8 +425,10 @@ export function createFakeDashboards(
       updateWidget: async (orgId, widgetId, patch) => {
         log("dashboards.updateWidget", orgId, widgetId, patch);
         const { d, w } = find(widgetId);
-        const { size, dashboardId, ...rest } = patch;
+        const { size, dashboardId, look, ...rest } = patch;
         Object.assign(w, rest, { updatedAt: at() });
+        // A look as the server keeps it (ADR 0324 §1): its voice and texture filled in, `null` the standard one.
+        if (look !== undefined) w.look = widgetLookOf(look);
         if (size) w.layout = { ...w.layout, ...sizeToLayout(size) };
         if (dashboardId && dashboardId !== d.id) {
           const to = board(dashboardId);
@@ -434,6 +438,43 @@ export function createFakeDashboards(
           to.widgets.push(w);
           touch(to);
         }
+        touch(d);
+        return clone(w);
+      },
+      // As the server (ADR 0324 §5): a custom widget's own data changes by its spec's rule, kept in its history with
+      // who pressed. `pick` takes the first name it may (never the last one chosen again).
+      pressWidget: async (orgId, widgetId, press) => {
+        log("dashboards.pressWidget", orgId, widgetId, press);
+        const { d, w } = find(widgetId);
+        if (w.status === "building" || w.spec?.kind !== "custom") {
+          throw new ApiError(409, "widget.press_not_ready", "The widget is being built");
+        }
+        const out = pressCustom(w.spec, press, () => 0);
+        if (!out.ok) throw new ApiError(400, "widget.press_invalid", "That press doesn't match the widget");
+        const before = w.spec;
+        const pressed =
+          "check" in press
+            ? (() => {
+                const item = checksOf(press.check.key, out.spec.data)[press.check.index];
+                return { check: item?.text ?? "", done: item?.done ?? false };
+              })()
+            : { button: before.buttons?.[press.button]?.label ?? "" };
+        Object.assign(w, { spec: out.spec, updatedAt: at() });
+        const id = me();
+        fake.history.set(widgetId, [
+          {
+            id: mockId("upd"),
+            at: at(),
+            status: "ok",
+            summary: customHeadline(out.spec),
+            alert: null,
+            failureCode: null,
+            change: null,
+            costUsd: null,
+            press: { by: id ? { id, name: "você" } : null, ...pressed },
+          },
+          ...(fake.history.get(widgetId) ?? []),
+        ]);
         touch(d);
         return clone(w);
       },

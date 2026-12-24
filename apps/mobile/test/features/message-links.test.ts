@@ -35,6 +35,8 @@ describe("a message link in the phone's chat", () => {
     expect(messageRefWords(t, card)).toBe("#general › ");
     expect(messageRefWords(t, { ...card, threadId: TH })).toBe("#general › Thread › ");
     expect(messageRefWords(t, { ...card, kind: "dm", name: "Ana" })).toBe("@Ana › ");
+    // A file's or a task's conversation: its title, always on its thread.
+    expect(messageRefWords(t, { ...card, kind: "file", name: "Plano.pdf", threadId: TH })).toBe("Plano.pdf › ");
     expect(chatHref(CH, TH, M)).toBe(`/chat/${CH}?thread=${TH}&m=${M}`);
     // "Copiar link da mensagem": a reply's link is its thread's.
     expect(messagePath(ORG, { id: M, channelId: CH, threadId: TH })).toBe(`/org/${ORG}/threads/${TH}?m=${M}`);
@@ -96,7 +98,7 @@ describe("a pill's colors where it stands (`pillLook`, `refLook`)", () => {
     test(`${scheme}: on my solid bubble (the ink one) every pill takes the bubble's words, never the page's`, () => {
       // The page's ink is my ink bubble's own color: an address drawn in it vanished there.
       expect(c.ink).toBe(c.action);
-      const ink = bubbleInk("ink", c);
+      const ink = bubbleInk("ink", c) ?? "";
       expect(ink).toBe(c.onAction);
       const address = pillLook(true, c, ink);
       expect([address.pill.color, address.icon]).toEqual([ink, ink]);

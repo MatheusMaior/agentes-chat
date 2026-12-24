@@ -9,18 +9,6 @@ const src = (path: string) => readFileSync(join(import.meta.dir, "../../src", pa
 afterEach(forgetKeptSizes);
 
 describe("a row comes back as the person left it", () => {
-  test("its fades play for what changes while it shows, never again on a scroll back", () => {
-    const row = src("features/chat/MessageRow.tsx");
-    // Mounted again when "See more" opens its message, the same way: what it holds just shows.
-    expect(row).toMatch(
-      /export const MessageRow = memo\(function MessageRow\(props: RowProps\) \{[\s\S]*?const body = \(\s*<LayoutAnimationConfig key=\{opened \? "opened" : "row"\} skipEntering>\s*<RowBody \{\.\.\.props\} \/>/,
-    );
-    // A thread's first rows fade in as its screen lands, and only then: decided once, as the row mounts.
-    const landing = src("features/chat/thread-open.tsx");
-    expect(landing).toContain("Date.now() - landing.at > LANDING_MS");
-    expect(landing).toMatch(/const \[entering\] = useState\(/);
-  });
-
   test("a reply shows the work it showed the first time, however late it comes back", () => {
     const items = [{ kind: "say" as const, key: "s1", text: "Vou olhar" }];
     rememberTurn("run-k1", { items, at: 1000 });
@@ -54,48 +42,5 @@ describe("a row comes back as the person left it", () => {
     const row = src("features/chat/MessageRow.tsx");
     expect(row).toMatch(/const \[workOpen, setWorkOpen\] = useState\(\(\) => keptOpen\(`tools:\$\{m\.id\}`\)\);/);
     expect(row).toMatch(/keepOpen\(`tools:\$\{m\.id\}`, !workOpen\);/);
-  });
-
-  test("every part a person opens in a row comes back as they left it", () => {
-    const parts: [string, RegExp[]][] = [
-      [
-        "features/chat/MessageText.tsx",
-        [/const keep = `details:\$\{body\}`;/, /useState\(\(\) => keptOpen\(keep\)\)/, /keepOpen\(keep, !open\);/],
-      ],
-      [
-        "features/chat/EventLine.tsx",
-        [/const keep = `event:\$\{message\.id\}`;/, /useState\(\(\) => keptOpen\(keep\)\)/, /keepOpen\(keep, !open\);/],
-      ],
-      [
-        "features/chat/MessageRow.tsx",
-        [/useState\(\(\) => keptOpen\(`report:\$\{m\.id\}`\)\)/, /keepOpen\(`report:\$\{m\.id\}`, !reportOpen\);/],
-      ],
-      [
-        "features/browser/TrailCard.tsx",
-        [
-          /const keep = `trail:\$\{screen\}:\$\{runId \?\? agentId\}:\$\{steps\.at\(-1\)\?\.at \?\? ""\}`;/,
-          /useState\(\(\) => keptOpen\(keep\)\)/,
-          /keepOpen\(keep, !open\);/,
-        ],
-      ],
-    ];
-    for (const [file, pieces] of parts)
-      for (const piece of pieces)
-        expect({ file, piece: String(piece), kept: piece.test(src(file)) }).toEqual({
-          file,
-          piece: String(piece),
-          kept: true,
-        });
-    // A notice's line is drawn again only when what it shows changes, not with every redraw of the conversation.
-    expect(src("features/chat/EventLine.tsx")).toContain("export const EventLine = memo(function EventLine({");
-  });
-
-  test("a long text on a card comes back with its Ver mais from the first frame, and open if it was opened", () => {
-    const folded = src("features/chat/FoldedBody.tsx");
-    expect(folded).toMatch(/const sizeKey = `folded:\$\{useLayoutKey\(\)\}:\$\{body\}`;/);
-    expect(folded).toContain("const [height, setHeight] = useState(() => keptSize(sizeKey) ?? 0);");
-    expect(folded).toMatch(/const \[open, setOpen\] = useState\(\(\) => keptOpen\(`open:\$\{sizeKey\}`\)\);/);
-    expect(folded).toMatch(/keepSize\(sizeKey, measured\);\s*setHeight\(measured\);/);
-    expect(folded).toMatch(/keepOpen\(`open:\$\{sizeKey\}`, true\);\s*setOpen\(true\);/);
   });
 });

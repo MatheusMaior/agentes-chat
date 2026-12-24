@@ -201,12 +201,12 @@ describe("a task's Anexos", () => {
     await renderApp(`/org/${ORG_ID}/issues/131`, { api });
     await settle(6);
     await act(async () => fireEvent.click(screen().getByRole("button", { name: "Editar a descrição" })));
-    const text = screen().getByRole("textbox", { name: "Descrição" }) as HTMLTextAreaElement;
-    const before = text.value;
+    const text = screen().getByRole("textbox", { name: "Descrição" });
+    const before = text.innerHTML;
     await act(async () => fireEvent.paste(text, { clipboardData: { files: [shot()] } }));
     await settle(6);
     expect(uploads(state)).toEqual(["image.png"]);
-    expect(text.value).toBe(before);
+    expect(text.innerHTML).toBe(before);
     expect((await api.issues.get(ORG_ID, 131)).artifacts).toHaveLength(1);
     expect(screen().getByRole("tab", { name: /Anexos/ }).textContent).toContain("1");
     await act(async () => fireEvent.click(screen().getByRole("button", { name: "Ver anexos" })));

@@ -3,7 +3,14 @@ import { QueryClient } from "@tanstack/react-query";
 import { keys } from "../src/api/keys";
 import { applyUnreadEvent, readConversationListsNow, UNREAD_REFRESH_MS, UNREAD_SPREAD_MS } from "../src/api/queries";
 import type { ActivityLine, Channel, DirectMessage, ThreadInfo } from "../src/api/types";
-import { looksUnread, othersWroteLast, titledWithUnread, unreadTotal } from "../src/lib/unread";
+import {
+  looksUnread,
+  othersWroteLast,
+  scrollToReveal,
+  titledWithUnread,
+  unreadOutOfView,
+  unreadTotal,
+} from "../src/lib/unread";
 
 const channel = (id: string, extra: Partial<Channel> = {}) =>
   ({ id, name: id, isMember: true, unreadCount: 0, mentionCount: 0, muted: false, ...extra }) as Channel;
@@ -211,6 +218,16 @@ describe("a message's line patches its row instead of reading the list again", (
     expect(stale(qc, keys.channels(ORG))).toBe(false);
   });
 
+  test("a reply heard from a thread I follow is for me: red, and the row's last line stays the channel's", () => {
+    const qc = seeded();
+    // Past the list's read: a line that isn't its last can't tell whether that read held it.
+    jest.advanceTimersByTime(60_000);
+    applyUnreadEvent(qc, ORG, heard("c1", line("m1", at(5)), { threadId: "t1" }));
+    expect(row(qc)).toMatchObject({ unreadCount: 2, mentionCount: 1, lastMessage: { id: "m0" } });
+    applyUnreadEvent(qc, ORG, heard("c1", line("m2", at(6))));
+    expect(row(qc)).toMatchObject({ unreadCount: 3, mentionCount: 1 });
+  });
+
   test("a patched row keeps its list's age: what no event carries (a new channel, a name) still reads on schedule", () => {
     const qc = seeded();
     const read = qc.getQueryState(keys.channels(ORG))?.dataUpdatedAt;
@@ -219,6 +236,16 @@ describe("a message's line patches its row instead of reading the list again", (
     applyUnreadEvent(qc, ORG, { type: "channel.read", channelId: "c1", userId: "me", lastReadAt: at(9) } as never);
     expect(row(qc)?.lastMessage?.id).toBe("m1");
     expect(qc.getQueryState(keys.channels(ORG))?.dataUpdatedAt).toBe(read);
+  });
+
+  test("a DM preview knows a reply came from a thread until the main timeline speaks again", () => {
+    const qc = seeded();
+    applyUnreadEvent(qc, ORG, heard("d1", line("m1", at(5)), { dm: true, threadId: "root" }));
+    expect(dmRow(qc)?.lastMessage).toMatchObject({ id: "m1", threadId: "root" });
+    applyUnreadEvent(qc, ORG, heard("d1", line("m2", at(6)), { dm: true }));
+    expect(dmRow(qc)?.lastMessage?.id).toBe("m2");
+    expect(dmRow(qc)?.lastMessage?.threadId).toBeUndefined();
+    expect(dmRow(qc)?.unread).toBe(2);
   });
 
   test("a DM's row takes the line as its body", () => {
@@ -362,5 +389,26 @@ describe("place.visited (on my own topic)", () => {
     expect(qc.getQueryState(keys.recents("org-r"))?.isInvalidated).toBe(false);
     jest.advanceTimersByTime(UNREAD_REFRESH_MS + UNREAD_SPREAD_MS);
     expect(qc.getQueryState(keys.recents("org-r"))?.isInvalidated).toBe(true);
+  });
+});
+
+describe("unread rows out of a list's view", () => {
+  const view = { top: 100, bottom: 300 };
+  const row = (top: number) => ({ top, bottom: top + 32 });
+
+  test("the closest wholly out of view each way; a row with any part in view is in view", () => {
+    expect(unreadOutOfView([row(0), row(40), row(150), row(400), row(330)], view)).toEqual({
+      above: row(40),
+      below: row(330),
+    });
+    expect(unreadOutOfView([row(80), row(290)], view)).toEqual({ above: null, below: null });
+    expect(unreadOutOfView([row(68), row(300)], view)).toEqual({ above: row(68), below: row(300) });
+    expect(unreadOutOfView([], view)).toEqual({ above: null, below: null });
+  });
+
+  test("scrolls a row in until a row's height stands between it and the edge it comes through", () => {
+    expect(scrollToReveal(row(400), view)).toBe(400 + 32 + 32 - 300);
+    expect(scrollToReveal(row(0), view)).toBe(0 - 32 - 100);
+    expect(scrollToReveal(row(150), view)).toBe(0);
   });
 });

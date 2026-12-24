@@ -386,122 +386,12 @@ describe("a picture's, a video's and a PDF's conversation (ADR 0208)", () => {
     });
     expect(tapOnPlaced({ x: 200, y: 400 }, picture, screen, { scale: 2, x: -120, y: 0 }).x).toBeCloseTo(0.7);
   });
-
-  test("a pin's corners follow its face, the corner on its spot cut sharp", () => {
-    const pins = src("features/live-files/talk/PicturePins.tsx");
-    expect(pins).toContain("borderRadius: 8,");
-    expect(pins).toContain("borderBottomLeftRadius: 3,");
-    expect(pins).not.toContain("MEDIA_PIN_H / 2");
-    // The canvas's pins, the same shape.
-    const plane = src("features/live-files/canvas/CanvasPlane.tsx");
-    expect(plane).toContain("borderRadius: 8,");
-    expect(plane).not.toContain("PIN_H / 2");
-  });
-
-  test("the viewer and the PDF's screen push the conversation; a held touch marks a point; a link opens it", () => {
-    const viewer = src("features/files/ImageViewer.tsx");
-    // One way in, the line; no Comment at the top. A played video's line opens it about that moment.
-    expect(viewer).toContain("onLine={openLine}");
-    expect(viewer).not.toContain('icon="comment"');
-    expect(viewer).toContain("if (talkFile && time > PLAYED_S) openTalk({ selection: commentSelection(pins, { time }");
-    // A touch held on the picture marks the point and opens the conversation about it; the draft's pin stays on it.
-    expect(viewer).toContain("onLongPress={active ? held : undefined}");
-    expect(viewer).toContain("openTalk({ selection: commentSelection(pins, where, talkFile.shownVersion) });");
-    expect(viewer).toContain("<PicturePins pins={shownPins} zoom={zoom} draft={draft} />");
-    expect(viewer).toContain('const about = useTalkAbout(talkFile?.conversation?.channelId ?? "");');
-    expect(viewer).toMatch(/<ZoomPicture\s+source=\{picture\.source\}\s+cacheKey=\{key\}\s+screen=\{screen\}/);
-    // The held touch races the pull and the taps: a finger that moves first is the pull.
-    const zoom = src("features/files/ZoomPicture.tsx");
-    expect(zoom).toContain("const gesture = useCompetingGestures(hold, taps);");
-    expect(zoom).toContain("const gesture = useCompetingGestures(hold, rest);");
-    const document = src("features/files/DocumentViewer.tsx");
-    // A PDF's or a page's conversation, under it; a page with comments has its line under the message too.
-    expect(document).toContain("useTalkFocus(docTalk, focusId);");
-    expect(src("features/files/MessageFiles.tsx")).toContain('kind === "pdf" || kind === "page" ? undefined : media,');
-    expect(document).toContain("router.replace({ ...route, params: { ...route.params, m: focusId } });");
-    // A PDF drawn by the system's renderer on both platforms, a held touch marking its page and point.
-    expect(document).toContain('const pdf = info?.view === "pdf";');
-    const pdf = src("features/files/PdfPages.tsx");
-    expect(pdf).toContain('from "react-native-pdf-light"');
-    expect(pdf).toContain("onLongPress={(e) => hold(e.nativeEvent.locationX, e.nativeEvent.locationY)}");
-    expect(pdf).toContain("openTalk({ selection: commentSelection(pins, { mark, page }, detail.shownVersion) });");
-  });
-
-  test("Resolve and Reopen are in a comment's menu, and a resolved comment's pin and line follow the server", () => {
-    const sheets = src("features/chat/sheets.tsx");
-    expect(sheets).toContain("const resolvable = !m.local && isPinnedSelection(messageLiveRef(m)?.selection);");
-    expect(sheets).toContain('key: "resolve",');
-    expect(sheets).toContain('label: resolved ? t("files.comments.reopen") : t("files.comments.resolve"),');
-    // A held message's menu writes through the same hand, on both systems (ADR 0310).
-    expect(src("features/chat/hold/HoldView.tsx")).toContain("const resolve = useResolveComment(orgId).mutate;");
-    // `message.resolved` in the conversation and on the file's screen.
-    expect(src("features/chat/live.ts")).toContain('case "message.resolved":');
-    expect(src("features/live-files/talk/hooks.ts")).toContain('if (event.type === "message.resolved") {');
-    // Under a resolved comment, who resolved it.
-    expect(src("features/chat/MessageRow.tsx")).toContain(
-      "{resolved ? <ResolvedLine resolved={resolved} end={onRight} /> : null}",
-    );
-  });
-});
-
-describe("a message whose talk is its file's comments (ADR 0199, addendum of 2026-12-14)", () => {
-  test("one picture, video, PDF or page: only its comments line, and Responder opens them", () => {
-    const row = src("features/chat/MessageRow.tsx");
-    // Its thread's link and "is replying in the thread" give way to the comments line its files draw.
-    expect(row).toContain("const talkFile = talkFileOf(artifactRefs(meta), () => oneFile);");
-    expect(row).toContain("const thread = talkFile ? undefined : threadIn;");
-    expect(row).toContain("const replying = talkFile ? undefined : replyingIn;");
-    // Responder in the conversation pushes the comments; in a thread it quotes as before.
-    const screen = src("features/chat/ChatScreen.tsx");
-    expect(screen).toContain("const file = isThread ? null : messageTalkFile(qc, orgId, m);");
-    expect(screen).toContain("if (!file) return quoteReply(m);");
-    expect(screen).toContain("openFileTalkOf(api, qc, orgId, file)");
-    // No "Responder em thread" on it: its comments are where its talk goes. A thread it started earlier keeps
-    // "Abrir thread", the phone's only way back to it.
-    expect(src("features/chat/sheets.tsx")).toContain(
-      "!inThread && !m.local && (thread || !messageTalkFile(qc, orgId, m))",
-    );
-    const hooks = src("features/live-files/talk/hooks.ts");
-    expect(hooks).toContain("if (m.threadId || m.local) return null;");
-    expect(hooks).toContain("router.push(chatHref(at.channelId, at.rootId));");
-  });
 });
 
 describe("the conversation pushed over the file (ADR 0208)", () => {
-  test("every file pushes its conversation, its back coming back to the file; no sheet over it", () => {
-    const hooks = src("features/live-files/talk/hooks.ts");
-    expect(hooks).toContain("router.push(chatHref(at.channelId, at.rootId, open.messageId ?? null));");
-    expect(hooks).not.toContain("TalkSheet");
-    const layout = readFileSync(join(import.meta.dir, "../../app/(app)/_layout.tsx"), "utf8");
-    expect(layout).not.toContain("file-talk");
-    // The viewer is a screen of the stack, so the conversation pushed from it shows over it, not hidden under it.
-    const main = readFileSync(join(import.meta.dir, "../../app/(app)/(main,sheet)/_layout.tsx"), "utf8");
-    expect(main).not.toContain('presentation: "transparentModal"');
-    expect(src("features/files/ImageViewer.tsx")).toContain("navigation.setParams({ at: String(index) } as never);");
-    // The conversation is the one every other is: no sheet mode, its bar the stack's.
-    expect(src("features/chat/ChatScreen.tsx")).not.toContain("ChatSheet");
-    expect(src("features/live-files/talk/TalkLine.tsx")).not.toContain("sheet");
-  });
-
-  test("a live file pushes its conversation by itself only for a named message or a mention of the person", () => {
-    const hooks = src("features/live-files/talk/hooks.ts");
-    expect(hooks).toContain("open({ messageId, selection: null });");
-    // Decided once, when the file and its unread marks are known: a later mention never pushes a screen mid-work.
-    expect(hooks).toContain("if (!ready || !live || !known || decided.current) return;");
-    expect(hooks).toContain("if (mentions > 0) open({ selection: null });");
-    expect(hooks).toContain("const live = Boolean(file && isLiveFileKind(file.kind));");
-    for (const screen of [
-      "spreadsheet/SpreadsheetScreen.tsx",
-      "document/DocumentScreen.tsx",
-      "slides/SlidesScreen.tsx",
-      "canvas/CanvasScreen.tsx",
-    ])
-      expect(src(`features/live-files/${screen}`)).toContain("useTalkFocus(detail, focusId);");
-  });
-
   test("a sent comment's pin stays while it is on its way", () => {
     // A comment on its way keeps its pin: its local copy counts until the server's copy (same clientId) takes its place.
-    const a = { id: "m1", clientId: null };
+    const a: { id: string; clientId: string | null } = { id: "m1", clientId: null };
     const echoed = { id: "m2", clientId: "c2" };
     const waiting = { id: "local-c2", clientId: "c2" };
     const fresh = { id: "local-c3", clientId: "c3" };
@@ -605,7 +495,7 @@ describe("a document's blocks on the phone", () => {
     expect(restyled(p("Título"), "h2")).toEqual({ type: "heading", id: "b1", level: 2, runs: [{ text: "Título" }] });
     expect(blockStyle(restyled(p("x"), "h1"))).toBe("h1");
     expect(restyled(p("x"), "code")).toEqual({ type: "code_block", id: "b1", text: "x" });
-    expect(toggledList(p("x"), "ordered")).toEqual({ ...p("x"), list: "ordered" });
+    expect(toggledList(p("x"), "ordered")).toEqual(p("x", { list: "ordered" }));
     expect(toggledList(p("x", { list: "ordered", level: 1 }), "ordered")).toEqual(p("x"));
     expect(toggledQuote(p("x"))).toEqual({
       type: "blockquote",

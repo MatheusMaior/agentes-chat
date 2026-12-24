@@ -1,7 +1,7 @@
 import { type ReactNode, useState } from "react";
 import { type LayoutChangeEvent, Platform, type PressableProps, StyleSheet, type TextStyle, View } from "react-native";
 import { Icon } from "./Icon";
-import { listRowAccessories, listRowBand, pastTwoLines } from "./list-row";
+import { GAP, LIST_ROW, listRowAccessories, listRowBand, pastTwoLines, ROOMY_ROW, SIDE } from "./list-row";
 import { Disclosure } from "./RowMarks";
 import { RowPressable } from "./RowPressable";
 import { rippleOf } from "./ripple";
@@ -10,20 +10,10 @@ import { useRowType } from "./text-scale";
 import { useTheme } from "./theme";
 import { weights } from "./type-scale";
 
-/**
- * The avatar column of a full-width list row: 40pt, and every face fills it the same (an agent's sky tile, a person's
- * photo, a channel's faces), so names and hairlines start on one line whoever leads the row. Under the row's two lines
- * of text (44 tall), not over them: at 48 the faces outweighed the names, most of all beside Android's smaller type.
- */
-export const LIST_AVATAR = 40;
-/** The row's side margin: the screen's 16, as every list and card. */
-const SIDE = 16;
-/** The gap between the avatar and the text. */
-const GAP = 12;
-/** The gap between the title's line and what is under it (`tx`). */
+/** The standard list's face and text inset. Conversas uses the roomier row throughout its list. */
+export const LIST_AVATAR = LIST_ROW.avatar;
+export const LIST_INSET = LIST_ROW.inset;
 const LINE_GAP = 2;
-/** Where the hairline between rows starts: the text column (16 + 40 + 12 = 68). */
-export const LIST_INSET = SIDE + LIST_AVATAR + GAP;
 
 const IOS = Platform.OS === "ios";
 const ANDROID = Platform.OS === "android";
@@ -46,7 +36,9 @@ const ANDROID_TIME: TextStyle = { fontWeight: weights.medium, letterSpacing: 0.5
 export const TITLE_VARIANT = ANDROID ? "body" : "title";
 
 export interface ListRowProps extends Omit<PressableProps, "style" | "children"> {
-  /** The avatar column's content (`LIST_AVATAR`). */
+  /** More space around a 44-point face in lists of recent conversations. */
+  roomy?: boolean;
+  /** The avatar column's content. */
   leading: ReactNode;
   /**
    * How tall `leading` is when it isn't a face of the column's 40 (a 30 tile, a task's check): the row keeps it on the
@@ -108,7 +100,8 @@ export interface ListRowProps extends Omit<PressableProps, "style" | "children">
  */
 export function ListRow({
   leading,
-  leadingSize = LIST_AVATAR,
+  roomy = false,
+  leadingSize = roomy ? ROOMY_ROW.avatar : LIST_AVATAR,
   title,
   titleLines = 1,
   titleAside,
@@ -158,12 +151,19 @@ export function ListRow({
       android_ripple={rippleOf(c.ripple)}
       {...press}
       hold={opens && !ANDROID}
-      style={[styles.row, background ? { backgroundColor: background } : null]}
+      style={[styles.row, roomy ? ROOMY_ROW.row : LIST_ROW.row, background ? { backgroundColor: background } : null]}
     >
       {showDivider ? (
-        <View style={[styles.divider, separate && styles.fullDivider, { backgroundColor: c.separator }]} />
+        <View
+          style={[
+            styles.divider,
+            roomy && styles.roomyDivider,
+            separate && styles.fullDivider,
+            { backgroundColor: c.separator },
+          ]}
+        />
       ) : null}
-      {/* The row's parts on one line, as tall as the taller of the face and the words, centred in the row's 72. */}
+      {/* The row's parts on one line, as tall as the taller of the face and the words, centred in the row. */}
       <View style={separate ? styles.column : styles.line}>
         {separate ? (
           <View style={styles.marks}>
@@ -171,7 +171,7 @@ export function ListRow({
             {showChevron ? <Disclosure /> : null}
           </View>
         ) : (
-          <View style={[styles.avatar, band]}>{leading}</View>
+          <View style={[styles.avatar, roomy && styles.roomyAvatar, band]}>{leading}</View>
         )}
         <View style={separate ? styles.wideText : styles.tx} {...measure}>
           <View style={styles.l1}>
@@ -200,7 +200,7 @@ export function ListRow({
             {time || pinned || dotOnTitle ? (
               <View style={[styles.time, styles.timeRow, { minHeight: titleLine }]}>
                 {dotOnTitle}
-                {pinned ? <Icon name="pin" size={12} color={c.faint} /> : null}
+                {pinned ? <Icon name="pin" filled size={14} color={c.faint} /> : null}
                 {time ? (
                   <Text
                     variant={TIME_VARIANT}
@@ -245,9 +245,7 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: "row",
     alignItems: "center",
-    paddingVertical: 12,
     paddingHorizontal: SIDE,
-    minHeight: 72,
   },
   // The face, the words and what ends the row, as tall as the taller of the face and the words; the words centred in
   // it, so a line shorter than the face sits on the face's middle.
@@ -255,6 +253,8 @@ const styles = StyleSheet.create({
   column: { flex: 1, minWidth: 0, gap: 8 },
   marks: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   wideText: { gap: LINE_GAP },
+  roomyAvatar: { width: ROOMY_ROW.avatar },
+  roomyDivider: { left: ROOMY_ROW.inset },
   fullDivider: { left: SIDE },
   divider: { position: "absolute", top: 0, left: LIST_INSET, right: 0, height: StyleSheet.hairlineWidth },
   dot: { width: 10, height: 10, borderRadius: 5 },

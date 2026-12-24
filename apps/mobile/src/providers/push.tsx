@@ -28,7 +28,7 @@ import { readPushData } from "@/lib/push-payload";
 import { placeAccounts, placeKey, signedInServers } from "@/lib/server";
 import { pushPlace } from "@/lib/server-choice";
 import { readValueSync, STORED, writeValue } from "@/lib/storage";
-import { closeToHome, router } from "@/ui/navigation";
+import { closeToHome, leaveWorkspace, router } from "@/ui/navigation";
 import { useOrgMaybe } from "./org";
 
 interface PushApi {
@@ -162,9 +162,11 @@ export function PushProvider({ children }: { children: ReactNode }) {
       });
       if (place.kind === "gone") return;
       if (place.kind === "switch") {
-        afterSwitch = response;
-        opened.delete(id);
-        void openWorkspace(place.server, data.orgId ?? null);
+        leaveWorkspace(() => {
+          afterSwitch = response;
+          opened.delete(id);
+          void openWorkspace(place.server, data.orgId ?? null);
+        });
         return;
       }
       const orgId = data.orgId;
@@ -200,11 +202,16 @@ export function PushProvider({ children }: { children: ReactNode }) {
         setTimeout(() => {
           // The workspace on screen leaves with its screens, as choosing another one in the workspaces list does
           // (`closeToHome`): left under the notification's screen, Back landed on them read in the new workspace, a
-          // conversation with no name and no messages. The switch, the close and the push go in one change.
-          if (orgId) setOrgRef.current?.(orgId);
-          if (switching) closeToHome();
-          if (web) openWebPath(web);
-          else router.push(to, anchor);
+          // conversation with no name and no messages. The switch, the close and the push go in one change, once what
+          // isn't saved there was asked about (`leaveWorkspace`).
+          const show = () => {
+            if (orgId) setOrgRef.current?.(orgId);
+            if (switching) closeToHome();
+            if (web) openWebPath(web);
+            else router.push(to, anchor);
+          };
+          if (switching) leaveWorkspace(show);
+          else show();
         }, 0);
       });
     };

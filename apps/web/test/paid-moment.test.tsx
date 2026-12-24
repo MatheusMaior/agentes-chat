@@ -30,7 +30,8 @@ afterEach(() => {
 const ON = "O seu plano está ativo";
 /** The welcome wizard's first step (ADR 0160, addendum of 2026-11-26), named after the workspace and the person. */
 const WELCOME = "Boas-vindas à Acme, Walter";
-const CONNECT = "Conecte uma IA para o seu time pensar";
+/** The right hand alone waits for an AI of the person's: the other agents are someone else's. */
+const CONNECT = "Conectar uma IA para o Lodi";
 const SETTINGS = `/org/${ORG_ID}/settings/billing`;
 const OTHER_ID = "00000000-0000-4000-8000-0000000000b2";
 const PENDING = `${STORAGE_KEYS.paidMoment}.${ORG_ID}`;

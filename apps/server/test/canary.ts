@@ -37,26 +37,30 @@ const CANARY_JSON = `
   end $$`;
 
 /**
- * Gives every text column of the database a canary that names it (`canary.<table>.<column>`, and inside JSON the
+ * Gives every text column of the database a canary that names it (`<mark>.<table>.<column>`, and inside JSON the
  * path that leads to each string), in every row, but the columns `keep` lists as `table: columns` (`column.path`
- * inside a JSON column). Returns how many columns.
+ * inside a JSON column). `mark`: a word no answer says of its own. Returns how many columns.
  */
-export async function poison(db: Database, keep: Record<string, string[]>) {
+export async function poison(db: Database, keep: Record<string, string[]>, mark = "canary") {
   const columns = rowsOf<{ table: string; column: string; type: "text" | "array" | "json" }>(
     await db.execute(sql.raw(TEXT_COLUMNS)),
   );
   const kept = Object.entries(keep).flatMap(([table, names]) => names.map((name) => `${table}.${name}`));
-  const paths = `array[${kept.map((k) => `'canary.${k}'`).join(", ")}]::text[]`;
+  const paths = `array[${kept.map((k) => `'${mark}.${k}'`).join(", ")}]::text[]`;
   await db.execute(sql.raw("create sequence canary_n"));
   await db.execute(sql.raw(CANARY_JSON));
   let poisoned = 0;
   for (const { table, column, type } of columns) {
     if (kept.includes(`${table}.${column}`)) continue;
-    const name = `canary.${table}.${column}`;
+    const name = `${mark}.${table}.${column}`;
     // Numbered: some of these columns are unique.
-    const mark = `'${name}.r' || nextval('canary_n')`;
+    const numbered = `'${name}.r' || nextval('canary_n')`;
     const value =
-      type === "text" ? mark : type === "array" ? `array[${mark}]` : `canary_json("${column}", '${name}', ${paths})`;
+      type === "text"
+        ? numbered
+        : type === "array"
+          ? `array[${numbered}]`
+          : `canary_json("${column}", '${name}', ${paths})`;
     await db.execute(sql.raw(`update "${table}" set "${column}" = ${value}`));
     poisoned += 1;
   }
