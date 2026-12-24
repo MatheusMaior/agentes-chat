@@ -36,6 +36,16 @@ export function secretLabel(
 export const asksUsername = (r: Pick<SecretRequest, "site" | "target" | "username" | "codeDigits">) =>
   r.target.kind !== "file" && Boolean(r.site || r.target.kind === "site") && !r.username && !r.codeDigits;
 
+/** Mirrors the server's `CODE_DIGITS` (engine `secret-request-tool.ts`). */
+export const CODE_DIGITS = { min: 4, max: 12 } as const;
+
+/**
+ * Whether a typed code can be sent. How many digits it has is the agent's guess before anyone saw the code, so one of
+ * another length a code can have goes too.
+ */
+export const codeSendable = (value: string) =>
+  /^\d+$/.test(value) && value.length >= CODE_DIGITS.min && value.length <= CODE_DIGITS.max;
+
 /**
  * Where the value goes, in the person's words: into the agent's commands, a file in its folder, or only its browser's
  * typing on one site; and, while it is asked, that it replaces the key the agent holds under that name.

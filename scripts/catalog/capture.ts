@@ -242,6 +242,9 @@ export async function openTab(browser: Browser, slow = 1, touch = false) {
     return r.result.value;
   };
   await call("Page.enable");
+  // Every tab takes focus as the one in front does: without it the page sends no focus events, a dialog can't hold the
+  // focus in, and what a story types lands in a field behind the dialog.
+  await call("Emulation.setFocusEmulationEnabled", { enabled: true });
   await call("Page.addScriptToEvaluateOnNewDocument", { source: `(${prepare})(${JSON.stringify(FIXED_TIME)})` });
   await emulateMedia(call, "light");
   if (slow > 1) await call("Emulation.setCPUThrottlingRate", { rate: slow });
@@ -270,7 +273,7 @@ type Settled = { done: boolean; rendered: boolean; errors: string[]; errorScreen
  * Opens the story and waits until it rendered and its `play` function finished or threw, on a slowed CPU for as many
  * times longer.
  */
-async function settle(tab: Tab, url: string) {
+export async function settle(tab: Tab, url: string) {
   await tab.run("window.__catalog && (window.__catalog.stale = true)");
   await tab.call("Page.navigate", { url });
   const ask = `(() => {

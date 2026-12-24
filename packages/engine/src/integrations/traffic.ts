@@ -170,11 +170,7 @@ export async function postAsApp(deps: TrafficDeps, p: IntegrationPrincipal, inpu
     },
     { startRuns: true },
   );
-  void wakeForRuns(
-    deps.db,
-    p.orgId,
-    runs.map((r) => r.agentId),
-  );
+  void wakeForRuns(deps.db, p.orgId, message.id, runs);
   const view = messageView(message);
   await publishMessageCreated(deps.pubsub, view);
   const answering = [

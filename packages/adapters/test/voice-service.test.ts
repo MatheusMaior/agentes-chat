@@ -130,9 +130,13 @@ test("the voice list and a voice's sample are asked for the workspace: each may 
   if (!voice) throw new Error("no voice service");
   expect(await voice.voices(ORG)).toEqual([{ id: "v1", word: "clear" }]);
   expect((await voice.preview(ORG, "v1", "pt"))?.contentType).toBe("audio/wav");
+  await voice.preview(ORG, "v1", "pt", "normal");
+  await voice.preview(ORG, "v1", "pt", "faster");
   expect(seen).toEqual([
     { url: "http://voice.example.com:7890/v1/voices", org: ORG },
     { url: "http://voice.example.com:7890/v1/voices/v1/preview?lang=pt", org: ORG },
+    { url: "http://voice.example.com:7890/v1/voices/v1/preview?lang=pt", org: ORG },
+    { url: "http://voice.example.com:7890/v1/voices/v1/preview?lang=pt&pace=faster", org: ORG },
   ]);
 });
 

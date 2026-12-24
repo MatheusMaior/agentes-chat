@@ -17,12 +17,12 @@ import {
   until,
   words,
 } from "../render";
-import { approval } from "./fixtures";
+import { approval, message } from "./fixtures";
 
 const { ApprovalSheet } = await import("../../src/features/approvals/ApprovalSheet");
 const { ApprovalDetailsScreen } = await import("../../src/features/approvals/RequestScreens");
 const { ApprovalInline } = await import("../../src/features/chat/cards");
-const { AskStoreProvider } = await import("../../src/features/chat/asks");
+const { AskProbes, AskStoreProvider } = await import("../../src/features/chat/asks");
 const { AskStore } = await import("../../src/features/chat/ask-store");
 
 const now = () => new Date().toISOString();
@@ -105,10 +105,10 @@ describe("deciding a request", () => {
 
   test("refusing asks first, and sends the reason typed there", async () => {
     const { state } = await show(<Card />, { state: withApprovals(merge()) });
-    await press("Decline");
+    await press("Refuse");
     expect(asked(state, "approvals.refuse")).toEqual([]);
-    await type(/Decline/, "Not today");
-    await press("Decline");
+    await type(/Refuse/, "Not today");
+    await press("Refuse");
     expect(asked(state, "approvals.refuse").map((args) => args.slice(1))).toEqual([["merge", "Not today"]]);
   });
 
@@ -235,6 +235,28 @@ describe("a request that ended", () => {
     };
     expect(await drawn({})).toBe(true);
     expect(await drawn({ ...byJoao, status: "approved" })).toBe(false);
+  });
+
+  test.each([
+    ["just asked", now()],
+    ["whose first request is more than a day old", new Date(Date.now() - 30 * 3_600_000).toISOString()],
+  ])("a card of several %s waits in the conversation until its last request is decided", async (_, createdAt) => {
+    const store = new AskStore(true);
+    const card = message({ id: "m1", author: { type: "agent", id: ADA_ID }, meta: { approvalId: "merge" }, createdAt });
+    const docked = async (...requests: Approval[]) => {
+      await show(
+        <AskStoreProvider store={store}>
+          <AskProbes messages={[card]} />
+          <Card />
+        </AskStoreProvider>,
+        { state: withApprovals(...requests) },
+      );
+      return store.getDock().entries.flatMap((e) => e.ids);
+    };
+    const others = [send(), send({ id: "third" }), send({ id: "theirs", canDecide: false })];
+    expect((await docked(merge(), ...others)).sort()).toEqual(["merge", "send", "third"]);
+    expect((await docked(merge({ ...byJoao, status: "approved" }), ...others)).sort()).toEqual(["send", "third"]);
+    expect(await docked(merge({ ...byJoao, status: "approved" }), send({ ...byJoao, status: "refused" }))).toEqual([]);
   });
 
   test("on a card of several, one approved that never ran says so, with no buttons of its own", async () => {

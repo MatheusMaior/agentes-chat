@@ -1238,6 +1238,7 @@ export function createSurfaceApp(deps: AppDeps, surfaces: readonly BridgedSurfac
           judge: deps.extras?.context?.judge,
           talker: deps.extras?.talker,
           publicUrl: deps.config.PUBLIC_URL,
+          calls: deps.extras?.calls,
         },
         { externalId, questionId, option },
       );

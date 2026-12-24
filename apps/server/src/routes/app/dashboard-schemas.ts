@@ -364,6 +364,24 @@ export const Widget = z
           description:
             "With `failing` (it stopped after failing several times in a row): the code of the last of those failures, whose words and way out the apps show.",
         }),
+        allow: z
+          .array(
+            z.object({
+              key: z.string(),
+              app: z.string(),
+              tool: z.string(),
+              reads: z.boolean().openapi({ description: "Only its queries proven read-only (SQL)." }),
+              target: z
+                .string()
+                .nullable()
+                .openapi({ description: "With `reads`: the project or database they read." }),
+            }),
+          )
+          .optional()
+          .openapi({
+            description:
+              "Connected apps' tools its last update was refused only because nobody let its agent use them without asking. Only for a viewer who may allow them (`POST …/allow`).",
+          }),
       })
       .nullable(),
     wait: z
@@ -623,6 +641,10 @@ export const WidgetPressBody = z
   .openapi("WidgetPress", {
     description: "A custom widget's button that changes its data (by its place), or a checklist's item to tick.",
   });
+
+export const WidgetAllowBody = z
+  .object({ keys: z.array(z.string().min(1).max(600)).min(1).max(5) })
+  .openapi("WidgetAllow");
 
 export const WidgetRefreshBody = z
   .object({

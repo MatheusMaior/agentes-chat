@@ -131,6 +131,12 @@ function errorMessage(body: unknown): string | undefined {
   return typeof m === "string" ? m : undefined;
 }
 
+/** Whether a request failed because no certificate authority known here vouches for the server's (Node nests the cause). */
+function untrustedCertificate(err: unknown): boolean {
+  const { code, cause } = (err ?? {}) as { code?: unknown; cause?: { code?: unknown } };
+  return [code, cause?.code].some((c) => /SELF_SIGNED|UNABLE_TO_(VERIFY|GET_ISSUER)/.test(String(c)));
+}
+
 async function postJson(fetchFn: FetchFn, url: string, body: unknown, signal?: AbortSignal) {
   let res: Response;
   try {
@@ -142,9 +148,12 @@ async function postJson(fetchFn: FetchFn, url: string, body: unknown, signal?: A
     });
   } catch (err) {
     if (signal?.aborted) throw new PairingError("canceled", "Canceled");
+    const said = err instanceof Error ? err.message : String(err);
     throw new PairingError(
       "network",
-      `Couldn't reach ${new URL(url).origin}: ${err instanceof Error ? err.message : String(err)}`,
+      untrustedCertificate(err)
+        ? `This computer doesn't trust the certificate that answered for ${new URL(url).origin} (${said}). An antivirus or a company network that inspects traffic answers with its own: add its root certificate to the system's, then try again.`
+        : `Couldn't reach ${new URL(url).origin}: ${said}`,
     );
   }
   const text = await res.text().catch(() => "");

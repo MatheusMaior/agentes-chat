@@ -489,6 +489,13 @@ export function createFakeDashboards(
         d.widgets = d.widgets.filter((x) => x.id !== widgetId);
         touch(d);
       },
+      allowWidget: async (orgId, widgetId, keys) => {
+        log("dashboards.allowWidget", orgId, widgetId, keys);
+        const { w } = find(widgetId);
+        if (!w.failure?.allow?.length) throw new ApiError(409, "widget.allow_changed", "What it needs changed");
+        Object.assign(w, { status: "updating", failure: null, updatedAt: at() });
+        return clone(w);
+      },
       refreshWidget: async (orgId, widgetId, auto) => {
         log("dashboards.refreshWidget", orgId, widgetId, ...(auto ? [auto] : []));
         const { w } = find(widgetId);

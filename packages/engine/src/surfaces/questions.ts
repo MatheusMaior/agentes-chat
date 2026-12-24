@@ -3,9 +3,11 @@ import { and, type Database, eq, inArray, isNull, or, schema } from "@agentescha
 import { serverText } from "@agenteschat/i18n";
 import { formatList } from "@agenteschat/i18n/format";
 import type { AppLocale } from "@agenteschat/i18n/locale";
+import { eventMeeting } from "@agenteschat/ui/meeting-link";
 import { type ArtifactDeps, getArtifact } from "../artifacts";
 import { answerChoices, getChoices, getPoll, votePoll } from "../blocks";
-import { confirmCalendarProposal, dismissCalendarProposal, formatSlot } from "../calendar";
+import { type CalendarDeps, confirmCalendarProposal, dismissCalendarProposal, formatSlot } from "../calendar";
+import { MEETING_PLATFORM } from "../calls/meetings";
 import { zoneOf } from "../context";
 import { ConflictError, ForbiddenError, NotFoundError, TooManyError, ValidationError } from "../errors";
 import { hasQuestionMark } from "../format";
@@ -32,7 +34,7 @@ export const SURFACE_QUESTION_OPTIONS = 10;
 /** Taps a person may send a minute, as many as the messages they may post (`postFromSurface`). */
 const ANSWERS_PER_MINUTE = { limit: 20, windowMs: 60_000 };
 
-const { agentQuestions, agents, artifacts, calendarProposals, messages, surfaceDeliveries, users } = schema;
+const { agentQuestions, agents, artifacts, calendarProposals, channels, messages, surfaceDeliveries, users } = schema;
 
 type Asked = { kind: "question" | "choices" | "poll" | "event"; id: string };
 
@@ -104,7 +106,16 @@ export async function surfaceQuestionOf(
       if (p?.status !== "pending" || p.requesterUserId !== userId) return null;
       // The chat shows all the app's card does, the end and who is invited. The button says it invites only when the
       // proposal names someone besides who asked, who makes the event and is never invited to it (`createCalendarEvent`).
-      const when = formatSlot(p.startAt, p.endAt, await zoneOf(db, orgId, userId), locale);
+      const meeting = eventMeeting(p.location);
+      const [room] = p.callChannelId
+        ? await db
+            .select({ name: channels.name })
+            .from(channels)
+            .where(and(eq(channels.id, p.callChannelId), eq(channels.kind, "channel")))
+        : [];
+      const place = meeting ? MEETING_PLATFORM[meeting.platform] : p.location;
+      const slot = formatSlot(p.startAt, p.endAt, await zoneOf(db, orgId, userId), locale);
+      const when = [slot, room && `#${room.name}`, place].filter(Boolean).join(" · ");
       const invited = p.participants;
       const ids = (type: string) => invited.filter((a) => a.type === type).map((a) => a.id);
       const [people, bots] = await Promise.all([
@@ -204,6 +215,7 @@ export async function answerSurfaceQuestion(
     artifacts?: ArtifactDeps;
     /** As the app's calendar routes have it: the invitations' links. */
     publicUrl?: string;
+    calls?: CalendarDeps["calls"];
   } & Omit<Parameters<typeof answerChoices>[0], keyof ArtifactDeps | "pubsub">,
   input: { externalId: string; questionId: string; option: string },
 ): Promise<{ outcome: SurfaceAnswerOutcome; orgId: string; link: SurfaceLinkRow }> {

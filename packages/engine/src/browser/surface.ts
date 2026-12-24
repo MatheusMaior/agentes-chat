@@ -2,6 +2,8 @@ import type { BrowserBatchCommand, MachineReplies } from "@agenteschat/adapters"
 import {
   type ActTarget,
   observeSnapshot,
+  type PageAnswer,
+  type Press,
   type ScreenAction,
   type ScreenActOutcome,
   type ScreenImage,
@@ -9,6 +11,7 @@ import {
   type ScreenSurface,
 } from "../screen";
 import { consentScript } from "./consent";
+import { pageReadScript, pageWaitScript } from "./page-read";
 
 /**
  * The agent's browser as a screen (ADR 0054): how a plan's actions become
@@ -42,6 +45,23 @@ export interface BrowserLink {
 export const COMMAND_SECONDS = 30;
 export const OPEN_SECONDS = 60;
 
+const b64 = (js: string) => Buffer.from(js, "utf8").toString("base64");
+
+/** What the settling keeps on the page's window (`settleScript`), for the scripts after it. */
+const STATE = `Symbol.for("agentes.settle")`;
+/** The page's address as far as it names a page: a game or a form may keep its state in the query or the fragment. */
+const AT = "location.origin + location.pathname";
+const DIALOGS = `[...document.querySelectorAll("dialog[open], [role=dialog], [role=alertdialog], [aria-modal=true]")].filter((d) => d.checkVisibility({ opacityProperty: true, visibilityProperty: true }))`;
+const PAGE_CHANGED = "agentes: the page changed";
+/** `samePage`'s own failure, or its page going away under it (as Chrome words that). */
+const LEFT = new RegExp(
+  `${PAGE_CHANGED}|execution context|cannot find context|target navigated|promise was collected`,
+  "i",
+);
+/** Pictures a second under which a page can't be used (`DRAWING`), and the first ms of a page, not counted. */
+const SLOW_DRAWING = 5;
+const LOADING_MS = 5000;
+
 /**
  * Settling, so a look after a click sees what the click did, not the page
  * halfway through: resolves once the DOM has been quiet for 120 ms (at most
@@ -57,8 +77,29 @@ export const OPEN_SECONDS = 60;
  * answers later): the wait gives the page that long for its first change.
  */
 const settleScript = (fromStart: boolean, lateMs = 0) =>
-  `(() => { const key = Symbol.for("agentes.settle"); let s = window[key]; const fresh = !s; if (!s) { s = { last: performance.now() }; new MutationObserver(() => { s.last = performance.now(); }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true }); window[key] = s; } if (!${fromStart} && s.busy) return true; const start = performance.now(); const from = ${fromStart} || fresh; return new Promise((resolve) => { const tick = () => { const now = performance.now(); const quiet = now - (from ? Math.max(s.last, start) : s.last); const changed = s.last > start; const ready = quiet >= 120 && (changed || now - start >= ${lateMs}); if (ready || now - start >= 2000) { s.busy = !ready; resolve(true); } else setTimeout(tick, Math.max(16, 120 - quiet)); }; tick(); }); })()`;
-const b64 = (js: string) => Buffer.from(js, "utf8").toString("base64");
+  `(() => { const key = ${STATE}; let s = window[key]; const fresh = !s; if (!s) { s = { last: performance.now(), drawn: 0, watched: 0 }; new MutationObserver(() => { s.last = performance.now(); }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true }); window[key] = s; } s.at = ${AT}; s.dialogs = ${DIALOGS}; if (!${fromStart} && s.busy) return true; const start = performance.now(); const from = ${fromStart} || fresh; let drawn = 0; let next = requestAnimationFrame(function draw() { drawn++; next = requestAnimationFrame(draw); }); return new Promise((resolve) => { const tick = () => { const now = performance.now(); const quiet = now - (from ? Math.max(s.last, start) : s.last); const changed = s.last > start; const ready = quiet >= 120 && (changed || now - start >= ${lateMs}); if (ready || now - start >= 2000) { s.busy = !ready; cancelAnimationFrame(next); if (start >= ${LOADING_MS} && document.visibilityState === "visible") { s.drawn += drawn; s.watched += now - start; } resolve(true); } else setTimeout(tick, Math.max(16, 120 - quiet)); }; tick(); }); })()`;
+
+/**
+ * Pictures a second the page drew while it was waited on (`draws 0.4`), once per document and only when its person
+ * would call it broken: under `SLOW_DRAWING` over at least a second, on a page that is mostly a picture it draws (a
+ * canvas or a frame over half of the view), where graphics run on the processor. Else true.
+ */
+const DRAWING = `(() => { const s = window[${STATE}]; if (!s || s.told || !s.drawn || s.watched < 1000) return true; const rate = Math.max(0.1, (s.drawn * 1000) / s.watched); s.drawn = s.watched = 0; if (rate >= ${SLOW_DRAWING} || ![...document.querySelectorAll("canvas, iframe")].some((e) => e.clientWidth * e.clientHeight * 2 >= innerWidth * innerHeight)) return true; s.told = true; const gl = document.createElement("canvas").getContext("webgl"); if (!gl) return "draws " + rate.toFixed(1); const info = gl.getExtension("WEBGL_debug_renderer_info"); const by = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)); gl.getExtension("WEBGL_lose_context")?.loseContext(); return /swiftshader|llvmpipe|softpipe|software|basic render/i.test(by) ? "draws " + rate.toFixed(1) : true; })()`;
+
+/**
+ * Between two keys of a burst: waits `ms`, then fails, which stops the batch before the next key, when the page isn't
+ * the one last settled on: another document or address, or a dialog that wasn't open then.
+ */
+const samePage = (ms: number): BrowserBatchCommand => ({
+  command: "eval",
+  args: [
+    "-b",
+    b64(
+      `new Promise((resolve, reject) => setTimeout(() => { const s = window[${STATE}]; if (s && s.at === ${AT} && ${DIALOGS}.every((d) => s.dialogs.includes(d))) resolve(true); else reject(new Error("${PAGE_CHANGED}")); }, ${ms}))`,
+    ),
+  ],
+  timeoutSeconds: 5,
+});
 
 const settle: BrowserBatchCommand = {
   command: "eval",
@@ -86,7 +127,7 @@ const loaded: BrowserBatchCommand = {
 };
 const settledAgain: BrowserBatchCommand = {
   command: "eval",
-  args: ["-b", b64(settleScript(false))],
+  args: ["-b", b64(`(async () => { await ${settleScript(false)}; return ${DRAWING}; })()`)],
   timeoutSeconds: 5,
   tolerate: true,
 };
@@ -108,10 +149,18 @@ const settledAndCleared = (interruptions: boolean): BrowserBatchCommand[] => [
 ];
 /** Where `clearConsent`'s reply sits in `settledAndCleared`. */
 const CLEARED = 0;
-/** What `clearConsent` answered (`accepted a cookie banner`), as the runner relays an eval: under `data.result`. */
-const clearedOf = (r: BrowserReply | undefined): string | undefined => {
-  const v = r?.ok ? (typeof r.data === "string" ? r.data : (r.data as { result?: unknown } | null)?.result) : undefined;
+/** What an eval answered, as the runner relays it: under `data.result`. */
+const resultOf = (r: BrowserReply | undefined): unknown =>
+  r?.ok ? (typeof r.data === "string" ? r.data : (r.data as { result?: unknown } | null)?.result) : undefined;
+/** The words an eval answered (`accepted a cookie banner`). */
+const saidBy = (r: BrowserReply | undefined): string | undefined => {
+  const v = resultOf(r);
   return typeof v === "string" && v ? v : undefined;
+};
+/** `DRAWING`'s answer as a number. */
+const drawingOf = (r: BrowserReply | undefined): number | undefined => {
+  const rate = /^draws (\d+\.\d)$/.exec(saidBy(r) ?? "")?.[1];
+  return rate === undefined ? undefined : Number(rate);
 };
 /** What runs on a page `web_search` opens before it is read: what an `open` action waits for. */
 export const OPENED_PAGE: BrowserBatchCommand[] = [settle, loaded, ...settledAndCleared(true)];
@@ -162,13 +211,16 @@ export function actionCommands(
     case "back":
       return [c("back")];
     case "press": {
-      const again: BrowserBatchCommand[] = [
-        { command: "wait", args: [String(action.intervalMs ?? 0)], timeoutSeconds: 5 },
-        { command: "press", args: [action.key], timeoutSeconds: 5 },
-      ];
+      const press = (key: string): BrowserBatchCommand => ({ command: "press", args: [key], timeoutSeconds: 5 });
+      const again = ({ key, count = 1, intervalMs }: Press) =>
+        Array.from({ length: count - 1 }, () => [
+          ...(intervalMs ? [{ command: "wait", args: [String(intervalMs)], timeoutSeconds: 5 }] : []),
+          press(key),
+        ]).flat();
       return [
         c("press", action.key),
-        ...Array.from({ length: (action.count ?? 1) - 1 }, () => (action.intervalMs ? again : again.slice(1))).flat(),
+        ...again(action),
+        ...(action.then ?? []).flatMap((p) => [samePage(p.afterMs), press(p.key), ...again(p)]),
       ];
     }
     case "scroll": {
@@ -244,6 +296,8 @@ export interface BrowserSurfaceOptions {
    * (where it was found); or why it can't be typed. Without it a login step fails.
    */
   vaultLogin?: (login: string, ref: string, url: string | null) => Promise<VaultTyping | string>;
+  /** Several `press` steps go as one action (`ScreenSurface.bursts`). */
+  bursts?: boolean;
   /** Every look, as it happens (the caller keeps the last one). */
   onLook?: (o: ScreenObservation) => void;
 }
@@ -256,6 +310,7 @@ export function browserSurface(options: BrowserSurfaceOptions): ScreenSurface {
     return o;
   };
   return {
+    ...(options.bursts ? { bursts: true } : {}),
     async observe() {
       const r = await link.act(LOOK);
       if (!r.ok) throw new Error(r.text);
@@ -283,28 +338,64 @@ export function browserSurface(options: BrowserSurfaceOptions): ScreenSurface {
           return { ok: false, error: error instanceof Error ? error.message : String(error) };
         }
       }
-      const first = LATE.has(action.kind) ? settleLate : settle;
-      const after = [first, loaded];
-      const all = wait ? [...commands, ...after, ...settledAndCleared(action.kind === "open"), LOOK] : commands;
-      const replies = await link.batch(all);
+      const after = [
+        LATE.has(action.kind) ? settleLate : settle,
+        loaded,
+        ...settledAndCleared(action.kind === "open"),
+        LOOK,
+      ];
+      const replies = await link.batch(wait ? [...commands, ...after] : commands);
+      let looked = replies.slice(commands.length);
+      let pressed: number | undefined;
       // The action's own commands must all have gone through.
       for (let i = 0; i < commands.length; i++) {
         const r = replies[i];
-        if (!r) return { ok: false, error: "the browser stopped before the action" };
-        if (!r.ok && !(commands[i] as BrowserBatchCommand).tolerate) {
-          return { ok: false, error: vault ? vault.refused(r.text) : r.text };
+        const command = commands[i] as BrowserBatchCommand;
+        if (r?.ok || (r && command.tolerate)) continue;
+        // Each press after the first comes right after its own `samePage`.
+        const before =
+          action.kind === "press" ? commands.slice(0, i + 1).filter((c) => c.command === "eval").length : 0;
+        if (r && command.command === "eval" && LEFT.test(r.text)) {
+          pressed = before;
+          looked = wait ? await link.batch(after) : [];
+          break;
         }
+        const error = !r ? "the browser stopped before the action" : vault ? vault.refused(r.text) : r.text;
+        return { ok: false, error, ...(before > 0 ? { pressed: before } : {}) };
       }
       if (vault) await vault.typed().catch(() => undefined);
-      const last = wait ? replies[all.length - 1] : undefined;
-      const cleared = wait ? clearedOf(replies[commands.length + after.length + CLEARED]) : undefined;
+      const last = looked[after.length - 1];
+      const cleared = saidBy(looked[2 + CLEARED]);
+      const drawing = drawingOf(looked[after.length - 2]);
       return {
         ok: true,
         observation: last?.ok ? seen(observationOf(last.data)) : null,
         ...(vault ? { typed: vault.label } : {}),
         ...(cleared ? { cleared } : {}),
+        ...(drawing !== undefined ? { drawing } : {}),
+        ...(pressed !== undefined ? { pressed } : {}),
       };
     },
     capture: () => link.capture(),
+    async read(query) {
+      const r = await link.act({
+        command: "eval",
+        args: ["-b", b64(pageReadScript(query))],
+        timeoutSeconds: COMMAND_SECONDS,
+      });
+      if (!r.ok) throw new Error(r.text);
+      const said = resultOf(r);
+      if (typeof said !== "string") throw new Error("the browser didn't return the page");
+      return JSON.parse(said) as PageAnswer;
+    },
+    async waitFor(css, ms) {
+      const r = await link.act({
+        command: "eval",
+        args: ["-b", b64(pageWaitScript(css, ms))],
+        timeoutSeconds: Math.ceil(ms / 1000) + 5,
+      });
+      // A page that went away while it waited showed nothing.
+      return resultOf(r) === true;
+    },
   };
 }

@@ -17,6 +17,7 @@ import {
 import Animated, { Easing, FadeIn, FadeOut } from "react-native-reanimated";
 import {
   CHROME_MAX_SCALE,
+  FacePile,
   GroupedList,
   GroupedRow,
   Icon,
@@ -108,13 +109,11 @@ export function ReturnLine({
           accessibilityLabel={[`${plain}${about}`, more, t("followUps.title")].filter(Boolean).join(". ")}
           style={({ pressed }) => [styles.line, pressed && styles.pressed]}
         >
-          <View style={styles.stack} aria-hidden>
-            {returnFaces(returns).map((id, i) => (
-              <View key={id} style={[styles.tok, { backgroundColor: c.bg }, i > 0 && styles.overlap]}>
-                <AgentFace agentId={id} size={18} mode="idle" />
-              </View>
+          <FacePile size={18} ground={c.bg}>
+            {returnFaces(returns).map((id) => (
+              <AgentFace key={id} agentId={id} size={18} mode="idle" />
             ))}
-          </View>
+          </FacePile>
           {first.held ? <WaitMark size={8} /> : <Icon name="clock" size={14} color={c.faint} />}
           <View style={styles.words} onLayout={(e) => setRoom(e.nativeEvent.layout.width)}>
             {/* The name gives way ("…"), never the time after it. */}
@@ -298,9 +297,6 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   pressed: { opacity: 0.6 },
-  stack: { flexDirection: "row", alignItems: "center", flexShrink: 0 },
-  tok: { padding: 1.5, borderRadius: 7 },
-  overlap: { marginLeft: -5 },
   words: { flex: 1, flexDirection: "row", alignItems: "center", minWidth: 0, overflow: "hidden" },
   said: { flexDirection: "row", flexShrink: 1, minWidth: 0 },
   shrink: { flexShrink: 1 },

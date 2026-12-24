@@ -236,14 +236,14 @@ describe("GIFs and stickers in the conversation", () => {
     );
   });
 
-  test("a GIF the server no longer serves leaves its title and the mark, no broken picture", async () => {
+  test("a GIF the server no longer serves says so with its title, no broken picture", async () => {
     await open(withMedia());
     await act(async () => fireEvent.error(within(row("m-gif")).getByRole("img", { name: "GIF: party cat" })));
-    const card = within(row("m-gif")).getByRole("img", { name: "GIF: party cat" });
+    const card = within(row("m-gif")).getByRole("img", { name: "GIF não está mais disponível. GIF: party cat" });
     expect(card.tagName).toBe("SPAN");
     expect(card.querySelector("img")).toBeNull();
     expect(card.textContent).toContain("party cat");
-    expect(card.querySelector(".ac-gif__mark")?.textContent).toBe("GIF");
+    expect(card.querySelector(".ac-gif__gone")?.textContent).toBe("GIF não está mais disponível");
   });
 
   test("an agent's sticker after its reply: no words, a reaction, never the reply's feedback", async () => {

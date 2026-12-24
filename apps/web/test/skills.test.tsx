@@ -145,7 +145,7 @@ describe("Skills, a page of its own", () => {
     await type(search, "triage");
     expect(shown()).toEqual(["triage"]);
     await type(search, "nada assim");
-    expect(skillsPage().textContent).toContain("Nenhuma skill com “nada assim”.");
+    expect(skillsPage().textContent).toContain("Nada encontrado com “nada assim”.");
   });
 
   test("who manages agents sees others' personal skills by name and person, with Remover only, gone with no toast", async () => {

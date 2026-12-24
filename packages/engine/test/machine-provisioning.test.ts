@@ -27,6 +27,7 @@ import {
   setOrgStanding,
   setProvisioning,
   updateOrganization,
+  updateOrgSettings,
 } from "../src";
 import { addMember, addUser, type Fixture, setup } from "./fixtures";
 
@@ -517,9 +518,16 @@ describe("external provisioning", () => {
     expect(await name()).toBe("Computador da Acme Labs");
     await updateOrganization(f.db, f.owner.id, f.org.id, { context: "Clinics." });
     expect(await name()).toBe("Computador da Acme Labs");
+    // From the workspace's settings too, where the assistant and other apps change them.
+    await updateOrgSettings(f.db, f.owner.id, f.org.id, { name: " Acme Studio " });
+    expect(await name()).toBe("Computador da Acme Studio");
+    await updateOrgSettings(f.db, f.owner.id, f.org.id, { context: "Clinics." });
+    expect(await name()).toBe("Computador da Acme Studio");
     // A name someone gave it stays.
     await renameMachine(deps(), f.owner.id, f.org.id, issued.machineId, { name: "Servidor" });
     await updateOrganization(f.db, f.owner.id, f.org.id, { name: "Acme" });
+    expect(await name()).toBe("Servidor");
+    await updateOrgSettings(f.db, f.owner.id, f.org.id, { name: "Acme Labs" });
     expect(await name()).toBe("Servidor");
 
     const ana = await addUser(f.db, "ana");
@@ -540,6 +548,44 @@ describe("external provisioning", () => {
     expect(await name(personal.machineId)).toBe("Your agents' computer");
     await updateOrganization(f.db, bia.id, home.id, { name: "Home" });
     expect(await name(personal.machineId)).toBe("Your agents' computer");
+  });
+
+  test("two renames at the same moment leave the computer under the workspace's last name", async () => {
+    f = await setup();
+    const issued = await issueManagedMachine(deps(), f.org.id);
+    if (!issued) throw new Error("no org");
+    for (const [rename, first, last] of [
+      [updateOrgSettings, "Acme Labs", "Acme Studio"],
+      [updateOrganization, "Acme Norte", "Acme Sul"],
+    ] as const) {
+      const read = Promise.withResolvers<void>();
+      const gate = Promise.withResolvers<void>();
+      // It checked who asks, and read the workspace as it was, before the other rename was saved.
+      const late = rename(readThenWait(f.db, read.resolve, gate.promise), f.owner.id, f.org.id, { name: last });
+      await read.promise;
+      await updateOrganization(f.db, f.owner.id, f.org.id, { name: first });
+      gate.resolve();
+      await late;
+      expect((await machineRow(issued.machineId)).name).toBe(`Computador da ${last}`);
+    }
+  });
+
+  test("a rename its computer can't follow is not saved, so trying again renames both", async () => {
+    f = await setup();
+    const issued = await issueManagedMachine(deps(), f.org.id);
+    if (!issued) throw new Error("no org");
+    await f.db.execute(sql`create function no_rename() returns trigger language plpgsql as
+      $$ begin raise exception 'connection lost'; end $$`);
+    await f.db.execute(sql`create trigger no_rename before update on machines
+      for each row execute function no_rename()`);
+    for (const rename of [updateOrganization, updateOrgSettings]) {
+      await expect(rename(f.db, f.owner.id, f.org.id, { name: "Acme Labs" })).rejects.toThrow();
+      const [org] = await f.db.select().from(schema.organizations).where(eq(schema.organizations.id, f.org.id));
+      expect(org?.name).toBe("Acme");
+    }
+    await f.db.execute(sql`drop trigger no_rename on machines`);
+    await updateOrganization(f.db, f.owner.id, f.org.id, { name: "Acme Labs" });
+    expect((await machineRow(issued.machineId)).name).toBe("Computador da Acme Labs");
   });
 
   test("an issued code that expires leaves the managed row; a new code still connects it", async () => {

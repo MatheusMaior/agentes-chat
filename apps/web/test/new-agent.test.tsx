@@ -1628,15 +1628,15 @@ describe("Criar agente: nothing leaves the steps", () => {
     ]);
   });
 
-  test("Conectar outro app opens the apps over the step: what is connected is on the list, the rest connects here", async () => {
+  test("Adicionar app opens the apps over the step: what is connected is on the list, the rest connects here", async () => {
     await open();
     await startAs("QA");
     await proceed(2);
     expect(title()).toBe("Aplicativos");
     const step = screen().getByRole("heading", { level: 1 }).closest(".newag__content") as HTMLElement;
-    expect(within(step).queryByRole("link", { name: /Conectar outro app/ })).toBeNull();
+    expect(within(step).queryByRole("link", { name: /Adicionar app/ })).toBeNull();
     expect(step.textContent).not.toContain("abre Conectores");
-    await click(within(step).getByRole("button", { name: "Conectar outro app" }));
+    await click(within(step).getByRole("button", { name: "Adicionar app" }));
     const picker = screen().getByRole("dialog", { name: "Apps da Iris" });
     expect(picker.querySelector(".ac-dialog__desc")).toBeNull();
     expect(picker.textContent).toContain("Na lista");
@@ -1810,7 +1810,7 @@ describe("Criar agente with Criar agentes alone: an agent of my own, without app
     expect(apps.textContent).toContain("GitHub");
     expect(apps.textContent).toContain("Sem acesso");
     expect(document.querySelector(".newag__quick")).toBeNull();
-    expect(screen().queryByRole("link", { name: /Conectar outro app/ })).toBeNull();
+    expect(screen().queryByRole("link", { name: /Adicionar app/ })).toBeNull();
     await proceed(3);
     await click(screen().getByRole("button", { name: "Criar Iris" }));
     await settle(8);

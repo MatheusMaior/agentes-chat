@@ -1,7 +1,15 @@
 import { Image } from "expo-image";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ActivityIndicator, Platform, type ScrollViewInstance, StyleSheet, View, type ViewStyle } from "react-native";
+import {
+  type AccessibilityActionEvent,
+  ActivityIndicator,
+  Platform,
+  type ScrollViewInstance,
+  StyleSheet,
+  View,
+  type ViewStyle,
+} from "react-native";
 import {
   GestureDetector,
   type PanGesture,
@@ -255,6 +263,17 @@ interface ZoomProps {
   children: ReactNode;
 }
 
+/** A live picture (a call's shared screen) zoomed in place, with no viewer around it to close or say what it is. */
+interface LiveZoom {
+  /** The shape of the window or screen it shows: another one is seen whole again. */
+  shape: number;
+  /** For a screen reader, which also gets the zoom as actions. */
+  label: string;
+  onPress: (() => void) | undefined;
+}
+/** A screen reader's step in or out. */
+const STEP = 1.5;
+
 /** How long a touch is held before it marks a point (the system's own press and hold). */
 const HOLD_MS = 450;
 const noTap = (_at: PictureTap) => {};
@@ -382,8 +401,9 @@ function SystemZoom({
 /**
  * Android: pinch around the fingers, giving a little past the limits and springing back; a zoomed picture dragged
  * with one finger, resisting past the screen's edges, and flung to glide, bouncing off an edge it hits; double tap.
+ * On both systems it also zooms a call's shared screen (`live`).
  */
-function OwnZoom({
+export function OwnZoom({
   picture,
   pictureStyle,
   screen,
@@ -395,8 +415,10 @@ function OwnZoom({
   onLongPress,
   onZoom,
   overlay,
+  live,
   children,
-}: ZoomProps) {
+}: ZoomProps & { live?: LiveZoom }) {
+  const { t } = useTranslation();
   const scale = useSharedValue(1);
   const x = useSharedValue(0);
   const y = useSharedValue(0);
@@ -437,6 +459,43 @@ function OwnZoom({
     scale.value = withSpring(to.scale, ZOOM_SPRING);
     x.value = withSpring(to.x, ZOOM_SPRING);
     y.value = withSpring(to.y, ZOOM_SPRING);
+  };
+  // A box of another size (the call's captions opened) keeps the same spot in its middle; another picture is seen whole.
+  const width = useRef(picture.width);
+  useEffect(() => {
+    const grown = width.current > 0 ? picture.width / width.current : 1;
+    width.current = picture.width;
+    if (!live || grown === 1) return;
+    x.value *= grown;
+    y.value *= grown;
+  }, [live, picture.width, x, y]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when it is a picture of something else
+  useEffect(() => {
+    stop();
+    scale.value = 1;
+    x.value = 0;
+    y.value = 0;
+  }, [live?.shape]);
+  // A screen reader's way to the same, around the middle.
+  const zoomBy = (by: number | null) => {
+    const at = { scale: scale.value * (by ?? 1), x: x.value * (by ?? 1), y: y.value * (by ?? 1) };
+    stop();
+    settle(by === null ? { scale: 1, x: 0, y: 0 } : pinchRest(picture, screen, at, { x: 0, y: 0 }, max));
+  };
+  const spoken = live && {
+    accessible: true,
+    accessibilityRole: live.onPress ? ("button" as const) : ("image" as const),
+    accessibilityLabel: live.label,
+    accessibilityActions: [
+      ...(live.onPress ? [{ name: "activate" }] : []),
+      { name: "zoomIn", label: t("files.zoom.in") },
+      { name: "zoomOut", label: t("files.zoom.out") },
+      { name: "zoomFit", label: t("files.zoom.fit") },
+    ],
+    onAccessibilityAction: ({ nativeEvent: { actionName } }: AccessibilityActionEvent) => {
+      if (actionName === "activate") live.onPress?.();
+      else zoomBy(actionName === "zoomIn" ? STEP : actionName === "zoomOut" ? 1 / STEP : null);
+    },
   };
   // A one-finger fling on one axis: it glides to a stop, carried past an edge it reaches and sprung back to it (a
   // scroll view's bounce); with reduced motion it stays where the finger left it, back inside the edges.
@@ -551,7 +610,7 @@ function OwnZoom({
   }));
   return (
     <GestureDetector gesture={gesture}>
-      <View style={[screen, styles.center]} collapsable={false}>
+      <View style={[screen, styles.center]} collapsable={false} {...spoken}>
         <Animated.View style={[picture, moved, pictureStyle]}>
           {children}
           {overlay?.(scale)}

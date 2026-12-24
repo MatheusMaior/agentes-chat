@@ -78,7 +78,7 @@ test("a guard stopped its plan's AI: the line says so in a sentence, and Tentar 
   expect(state.calls.filter((c) => c.method === "chat.answerNow").map((c) => c.args)).toEqual([[ORG_ID, "m-line"]]);
 });
 
-test("the workspace's plan serves only its owner: the line says so, and Conectar meu plano opens Connect", async () => {
+test("the workspace's plan serves only its owner: the line says so, and Conectar uma IA opens Connect", async () => {
   await renderApp(`/org/${ORG_ID}/dm/agent/${LODI_ID}`, { api: createFakeApi(lodiOnPlan("plan_not_shared")) });
   await settle(8);
   const card = document.querySelector(".rq-open") as HTMLElement;
@@ -86,7 +86,7 @@ test("the workspace's plan serves only its owner: the line says so, and Conectar
     "Conecte o seu plano para conversar com Lodi: o plano do workspace só atende o próprio dono.",
   );
   expect(within(card).queryByRole("button", { name: "Usar uma chave de API" })).toBeNull();
-  await act(async () => fireEvent.click(within(card).getByRole("button", { name: "Conectar meu plano" })));
+  await act(async () => fireEvent.click(within(card).getByRole("button", { name: "Conectar uma IA" })));
   await settle(6);
   expect(screen().getByRole("dialog", { name: /Lodi/ })).toBeTruthy();
 });

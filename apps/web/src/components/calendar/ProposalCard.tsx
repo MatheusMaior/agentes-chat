@@ -11,6 +11,7 @@ import { useOrg } from "@/components/org-context";
 import { RequestCard, RequestDone } from "@/components/RequestCard";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useToast } from "@/lib/toast";
+import { useProposalPlace } from "./Mark";
 
 /**
  * An agent's event proposal in its conversation (`propose_event`): the chat's request card, kind `event`, read as every
@@ -25,6 +26,7 @@ export function CalendarProposalCardView({ message, card }: { message: Message; 
   const actors = useActors();
   const dir = useDirectory(org.id);
   const toast = useToast();
+  const placeOf = useProposalPlace();
   const decide = useCalendarProposal(org.id, { channelId: message.channelId, messageId: message.id });
   const p = card.proposal;
   const label = t("chat.body.calendar_proposal", { title: p.title });
@@ -60,7 +62,7 @@ export function CalendarProposalCardView({ message, card }: { message: Message; 
       what={p.title}
       heading={{
         title: p.title,
-        where: proposalDetail(t, i18n.language, p, actors.name),
+        where: proposalDetail(t, i18n.language, p, actors.name, placeOf(p)),
       }}
       lead={p.note ?? undefined}
       locked={decide.isPending}

@@ -403,7 +403,6 @@ export const featureKeysPtBR = {
     switchAgents: "Agentes",
     switchChannels: "Canais",
     switchPeople: "Pessoas",
-    switchNone: "Nenhuma conversa com esse nome.",
     switchWorking: "trabalhando",
     join: "Entrar no canal",
     sending: "Enviando…",
@@ -1088,7 +1087,6 @@ export const featureKeysPtBR = {
     filter: {
       all: "Tudo",
     },
-    nothing: "Nada com “{{q}}”.",
     /** Over the recent conversations and the results: the filters in words, each starting its operator. */
     filters: "Filtros",
     filterWord: {
@@ -1310,7 +1308,6 @@ export const featureKeysPtBR = {
       useOrg: "Usar o fuso do workspace",
       suggested: "Sugeridos",
       all: "Todos",
-      none: "Nenhum fuso com esse nome",
     },
   },
   delete: {
@@ -1399,7 +1396,6 @@ export const featureKeysPtBR = {
     viewList: "Lista",
     viewBoard: "Quadro",
     search: "Buscar tarefas",
-    noMatch: "Nenhuma tarefa com esse nome.",
     list: {
       mine: "Para você",
       in_progress: "Em andamento",
@@ -1513,7 +1509,6 @@ export const featureKeysPtBR = {
     all: "Tudo",
     recent: "Aprenderam agora há pouco",
     mostUsed: "Mais usadas",
-    noMatch: "Nenhuma lembrança com isso.",
     gone: "Esta lembrança não existe mais.",
     of: "Lembrança de {{name}}",
     uses_one: "Usada {{count}} vez",
@@ -1584,35 +1579,37 @@ export const featureKeysPtBR = {
   },
   // Calendário (the web's words are `calendar.*`; these are the phone's own).
   calendar: {
-    // The chosen day's rows under the month.
+    // The schedule under the month.
     proposalBy: "Proposta do {{name}}",
     proposalBy_female: "Proposta da {{name}}",
+    withNames: "Com {{names}}",
     confirm: "Confirmar",
-    due: "prazo",
+    tomorrow: "Amanhã",
+    earlier: "Mais cedo hoje",
+    line: "{{what}}, {{more}}",
+    event: "Evento",
+    call: "Chamada",
+    callIn: "Chamada em {{place}}",
+    callWith: "Chamada com {{name}}",
+    taskDue: "Prazo da tarefa",
     allDay: "dia todo",
-    until: "até {{time}}",
+    areIn_one: "{{names}} está na chamada",
+    areIn_other: "{{names}} estão na chamada",
+    lodiJoins: "{{name}} participa",
+    callInChannel: "Chamada em um canal",
     nothingThatDay: "Nada marcado.",
-    after: "Depois",
-    showWeek: "Mostrar só a semana",
-    showMonth: "Mostrar o mês",
     // An event's page.
-    day: "Dia",
-    time: "Horário",
     repeats: "Repete",
     going: "Você vai?",
-    participantsCount: "Participantes · {{count}}",
     timeRange: "{{from}} às {{to}}",
     dayRange: "{{from}} a {{to}}",
     noAnswer: "Não respondeu",
-    agentPrepares: "Prepara um resumo antes de começar",
     task: "Tarefa",
     conversation: "Conversa",
-    deleteEvent: "Apagar evento",
     deleteAsk: "Apagar este evento?",
     // Novo evento.
     starts: "Começa",
     ends: "Termina",
-    noRepeat: "Não repete",
     addPeople: "Adicionar pessoa ou agente",
   },
   // Código (ADR 0215; the rest of its words are the web's, `codeSessions.*`).
@@ -2252,7 +2249,6 @@ export const featureKeysPtBR = {
     search: "Buscar ou colar um endereço",
     connected: "Conectados",
     seeAll: "Ver todos",
-    noResults: "Nenhum app com esse nome. Tente pelo endereço.",
     soon: "Em breve",
     adminsOnly: "Só um admin da {{org}} conecta apps. Peça para um deles.",
     adminsOnlyPersonal: "Só quem cuida deste workspace conecta apps. Peça para essa pessoa.",
@@ -2296,7 +2292,6 @@ export const featureKeysPtBR = {
       canTitle: "O que os agentes fazem com ele",
       address: "Endereço",
     },
-    fromAgent: "Conectar um app",
     /** O GitHub com o app agentes.chat (ADR 0156): o app primeiro, uma conta como o outro jeito. */
     githubApp: {
       /** O dono do servidor cria o app na web (o fluxo de manifesto do GitHub precisa da sessão do navegador). */
@@ -2538,7 +2533,6 @@ export const featureKeysPtBR = {
     down: "Mover {{name}} para baixo",
     orderChanged: "A lista de cargos mudou enquanto você mexia. Recarregue e tente de novo.",
     none: "Nenhum cargo ainda. Crie um para dar mais a algumas pessoas.",
-    noMatch: "Nenhum cargo com “{{q}}”.",
     tooMany: "Este workspace já tem 100 cargos. Apague um para criar outro.",
     loadFailed: "Não consegui carregar os cargos. {{cause}}",
     nobody: "Ninguém",
@@ -2584,7 +2578,6 @@ export const featureKeysPtBR = {
     everyoneCan: "Todos podem",
     only: "Só {{names}}",
     notHeld: "Você não tem esta permissão.",
-    noPermissionMatch: "Nenhuma permissão com “{{q}}”.",
     advanced: "Avançado",
     peopleOnly: "Cargos valem para pessoas. Cada agente tem as próprias permissões, na página dele.",
     nowAbove: "Este cargo agora está acima do seu. Só quem está mais alto muda.",
@@ -2641,7 +2634,6 @@ export const featureKeysPtBR = {
       openAllText: "Todo o histórico fica aberto para o workspace.",
       admin: "Com Administrador, quem tem {{name}} vê todos os canais.",
       onlyGeneral: "Só existe o #general por enquanto.",
-      noMatch: "Nenhum canal com “{{q}}”.",
       ungrouped: "Canais",
       whoSees: "Quem vê",
       invited: "Só quem for adicionado",
@@ -2680,7 +2672,6 @@ export const featureKeysPtBR = {
   vault: {
     newItem: "Novo item",
     search: "Buscar no Cofre",
-    noResults: "Nada encontrado para “{{q}}”.",
     missing: "Sumiu",
     usedAt: "usado {{when}}",
     neverUsed: "ainda não usado",
@@ -2971,7 +2962,6 @@ export const featureKeysPtBR = {
     /** "Who looks after it", pushed from New widget's card. */
     agentPick: {
       search: "Buscar agentes",
-      noMatch: "Nenhum agente com esse nome ou função.",
       note: "Cada agente lê só os apps a que tem acesso.",
       reads: "Lê {{apps}}",
       noApps: "Nenhum app conectado",
@@ -3117,7 +3107,7 @@ export const featureKeysPtBR = {
       text: "Conecte um app e defina aqui o acesso de cada agente.",
       viewerTitle: "O acesso de cada agente aparece aqui",
       viewerText: "Quem gerencia os aplicativos conecta o primeiro app.",
-      action: "Conectar um app",
+      action: "Adicionar app",
     },
     board: {
       title: "Veja o que importa num painel só",
@@ -3514,7 +3504,6 @@ export const featureKeysPtBR = {
       thinking: "Pensando",
       working: "Trabalhando",
       ringing: "Chamando",
-      joining: "{{name}} entra em um instante",
       sharing: "Compartilhando a tela",
     },
     watchScreen: "Ver a tela de {{name}}",

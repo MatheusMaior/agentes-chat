@@ -1967,11 +1967,7 @@ export async function routeMessage(
     });
   });
   if (!runs) return { runs: [], skipped: "already_routed" };
-  void wakeForRuns(
-    db,
-    input.orgId,
-    runs.map((r) => r.agentId),
-  );
+  void wakeForRuns(db, input.orgId, input.messageId, runs);
   const reacted = chosen.length === 0 ? await reactToSocial(decided, heldBack ? (only ?? null) : null) : undefined;
   return {
     runs,

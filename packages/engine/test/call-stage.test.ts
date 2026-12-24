@@ -39,7 +39,7 @@ beforeEach(() => {
   calls = {
     db: f.db,
     pubsub: f.pubsub,
-    voice: createFakeVoiceService(),
+    voice: createFakeVoiceService({ ownAiOrgs: [] }),
     gateway: f.gateway,
     replyModel: async () => f.agent.model,
     recapModel: async () => f.agent.model,

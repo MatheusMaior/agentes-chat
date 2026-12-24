@@ -55,7 +55,7 @@
 .wiz__text {
   margin: 0;
   color: var(--muted);
-  font-size: 15px;
+  font-size: var(--text-base);
   line-height: 22px;
   text-wrap: pretty;
 }
@@ -71,7 +71,7 @@
   gap: 8px;
   margin-inline-start: auto;
 }
-@media (max-width: 560px) {
+@media (max-width: 640px) {
   .wiz__art {
     min-height: 240px;
   }
@@ -79,7 +79,7 @@
     padding: 18px var(--dialog-pad) 4px;
   }
   .wiz__title {
-    font-size: 21px;
+    font-size: var(--text-h2);
     line-height: 27px;
   }
   .wiz__foot {
@@ -115,7 +115,7 @@
   /* Every row as tall as one with its small button: the hairlines evenly spaced, with or without an action. */
   min-height: calc(var(--control-h-sm) + 12px);
   padding: 6px 0;
-  font-size: 14.5px;
+  font-size: var(--text-md);
   line-height: 20px;
 }
 .wiz-board li + li {
@@ -170,7 +170,7 @@
 }
 .wiz-board__sub {
   color: var(--muted);
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   line-height: 19px;
   font-weight: 400;
 }
@@ -187,7 +187,7 @@
   padding-top: 12px;
   border-top: 1px solid var(--line);
   color: var(--muted);
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   line-height: 19px;
 }
 /* Under the list, its hairline where the next row's would be. */

@@ -1,3 +1,4 @@
+import { newClientId } from "@agenteschat/client";
 import { isolatedPage, PAGE_SANDBOX } from "@agenteschat/client/lib/isolated-page";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -44,9 +45,20 @@ export function withShim(html: string, extra = ""): string {
   return isolatedPage(html, SHIM + extra);
 }
 
+/**
+ * What the frame's address holds where a blob is refused: a few lines that ask us for the page and write it in their
+ * place. Never the page itself: WebKit keeps every frame's address in each entry of the back-forward list, in the
+ * app's own process, so a page in the address was copied there again at every navigation while it showed.
+ */
+const loaderUrl = (key: string) =>
+  `data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html><script>
+addEventListener("message",function(e){if(e.source!==parent||!e.data||typeof e.data.agentesPage!=="string")return;
+document.open();document.write(e.data.agentesPage);document.close()});
+parent.postMessage({agentesLoad:"${key}"},"*")</script>`)}`;
+
 type Load = "blob" | "data" | "failed";
 
-/** How a page gets into its frame: a blob URL, a data URL where that is refused, and `failed` if neither started. */
+/** How a page gets into its frame: a blob URL, a data URL that asks for it where that is refused, and `failed` if neither started. */
 export function usePageUrl(page: string, ready: boolean) {
   const [load, setLoad] = useState<Load>("blob");
   const [url, setUrl] = useState<string | null>(null);
@@ -59,8 +71,15 @@ export function usePageUrl(page: string, ready: boolean) {
   useEffect(() => {
     if (load === "failed" || !page) return;
     if (load === "data" || typeof URL.createObjectURL !== "function") {
-      setUrl(`data:text/html;charset=utf-8,${encodeURIComponent(page)}`);
-      return;
+      // Only this frame knows the key. It asks again if the page reloads itself, so we listen while it shows.
+      const key = newClientId();
+      const onAsk = (e: MessageEvent) => {
+        if ((e.data as { agentesLoad?: unknown } | null)?.agentesLoad !== key) return;
+        (e.source as Window | null)?.postMessage({ agentesPage: page }, "*");
+      };
+      window.addEventListener("message", onAsk);
+      setUrl(loaderUrl(key));
+      return () => window.removeEventListener("message", onAsk);
     }
     const next = URL.createObjectURL(new Blob([page], { type: "text/html" }));
     setUrl(next);

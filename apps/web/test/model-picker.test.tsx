@@ -49,7 +49,7 @@ test("an agent with no AI: its header's button says so in the model's place, und
   await renderApp(`/org/${ORG_ID}/dm/agent/${ADA_ID}`, { api: createFakeApi(state) });
   await settle(8);
   const header = document.querySelector(".channel__header") as HTMLElement;
-  const button = within(header).getByRole("button", { name: "Mudar o modelo de Ada" });
+  const button = within(header).getByRole("button", { name: "Conectar uma IA" });
   expect(button.querySelector(".mp-label__text")?.textContent).toBe("Sem IA");
   expect(button.querySelector(".mp-trigger__none")).not.toBeNull();
 });

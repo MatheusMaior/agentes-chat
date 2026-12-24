@@ -192,6 +192,8 @@ describe("geometry check", () => {
       "good-midword--name",
       "good-midword--address",
       "good-midword--long",
+      "good-midword--code",
+      "bad-midword--code",
       "good-midword--script",
     ])
       expect(fixture).toContain(twin);
@@ -205,6 +207,8 @@ describe("geometry check", () => {
     // or in a plain list, its options straight in the list or in a run of their own.
     for (const twin of ["good-menuitem--search", "good-menuitem--searchfield"]) expect(fixture).toContain(twin);
     expect(fixture).toContain("good-menuitem--tz");
+    // A list opened on its chosen row, scrolled past its first.
+    expect(fixture).toContain("good-menuitem--scrolled");
     for (const twin of ["bad-menuitem--ungrouped", "good-menuitem--ungrouped"]) expect(fixture).toContain(twin);
     // A search select's footer stands outside its list: a bare row there keeps a line's height beside a described one.
     expect(fixture).toContain("good-menuitem--foot");

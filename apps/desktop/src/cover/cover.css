@@ -86,7 +86,7 @@
 /* How long the server here has been starting or updating, ticking (from 10 s), or a word for a moment ("Copied"). */
 .cover__time {
   margin: 4px 0 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   opacity: 0.85;
   font-variant-numeric: tabular-nums;

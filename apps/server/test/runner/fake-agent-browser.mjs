@@ -13,6 +13,8 @@
 // `hang`: `{ command, ms }` makes that command take that long; `orphan`: `{ command, ms }` leaves a process holding
 // the output open that long, and never answers.
 // `typingMs`: a batch that presses keys or moves the pointer takes that long (a person can step in meanwhile).
+// `keyMs`: each key takes that long, and is added to `$FAKE_AB_STATE.keys` as it goes in (a batch cut off mid-way shows
+// how far it got). `pressTo`: `{ key, url }`: that key sends the page there.
 // `tabs`: `[{ tabId, targetId, url }]`, with `active` the one it works in: Chrome's tabs as it knows them. `opens`: a tab
 // opened by anybody since: like the real one, the next command registers it and works in it. `ran`: the commands that
 // reached a page, each with the target it ran in.
@@ -165,6 +167,13 @@ if (state.opens) {
 }
 const activeTab = () => state.tabs?.find((t) => t.targetId === state.active);
 
+/** A key as it goes in (`keyMs`). */
+async function keyGoes(key) {
+  if (!state.keyMs) return;
+  await new Promise((resolve) => setTimeout(resolve, state.keyMs));
+  appendFileSync(`${file}.keys`, `${key}\n`);
+}
+
 /** One command as it runs on its own: what it prints. */
 function single(command, args) {
   const tab = activeTab();
@@ -285,8 +294,14 @@ function single(command, args) {
     case "upload":
       out({ success: true, data: { files: args.slice(1) } });
       break;
-    case "wait":
     case "press":
+      if (state.pressTo?.key === args[0]) {
+        state.prev = state.url;
+        state.url = state.pressTo.url;
+      }
+      out({ success: true, data: {} });
+      break;
+    case "wait":
     case "scroll":
     case "select":
       out({ success: true, data: {} });
@@ -309,6 +324,7 @@ if (rest[0] === "batch") {
   let focused = state.focusedRef ?? null;
   for (const cmd of list) {
     let result = { command: cmd[0], success: true, result: {}, error: null };
+    if (cmd[0] === "press") await keyGoes(cmd[1]);
     if (state.hang?.command === cmd[0]) await new Promise((resolve) => setTimeout(resolve, state.hang.ms));
     if (state.fail?.command === cmd[0]) {
       result = { command: cmd[0], success: false, result: null, error: state.fail.error, code: state.fail.code };
@@ -355,6 +371,7 @@ if (rest[0] === "batch") {
   out(results);
   if (results.some((r) => !r.success)) process.exitCode = 1;
 } else {
+  if (rest[0] === "press") await keyGoes(rest[1]);
   const answer = single(rest[0], rest.slice(1));
   out(answer);
   if (answer.error?.startsWith("unknown command")) process.exitCode = 1;

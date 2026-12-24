@@ -34,10 +34,10 @@ import {
   Tip,
   Toolbar,
 } from "@agenteschat/ui";
-import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
+import { useOpenNewAgent } from "@/components/new-agent/new-agent-context";
 import { useOrg } from "@/components/org-context";
 import { useWidenAsk } from "@/components/ReachLines";
 import { useToast } from "@/lib/toast";
@@ -61,7 +61,7 @@ export function RoleAgents({
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
-  const navigate = useNavigate();
+  const createAgent = useOpenNewAgent();
   const update = useUpdateRole(org.id);
   const toast = useToast();
   const agents = (useAgents(org.id).data ?? []).filter((a) => !isRightHand(a) && !a.former);
@@ -139,18 +139,13 @@ export function RoleAgents({
       {agents.length === 0 ? (
         <p className="roles-empty ac-actline">
           <span>{t("rolesPage.agents.none")}</span>
-          <Button
-            size="sm"
-            variant="ghost"
-            icon="plus"
-            onClick={() => void navigate({ to: "/org/$orgId/agents/new", params: { orgId: org.id } })}
-          >
+          <Button size="sm" variant="ghost" icon="plus" onClick={() => createAgent()}>
             {t("shell.createAgent")}
           </Button>
         </p>
       ) : shown.length === 0 ? (
         <p className="roles-empty ac-actline">
-          <span>{t("rolesPage.agents.noMatch", { q: query.trim() })}</span>
+          <span>{t("common.noMatch", { q: query.trim() })}</span>
           <Button size="sm" variant="ghost" onClick={() => setQuery("")}>
             {t("filters.clearSearch")}
           </Button>

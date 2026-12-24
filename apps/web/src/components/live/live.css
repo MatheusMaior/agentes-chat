@@ -93,7 +93,7 @@
 .lf-top__status {
   margin-right: var(--space-1);
   color: var(--faint);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   white-space: nowrap;
 }
 /* No connection: the same quiet words, a step stronger, so they're read; long, they wrap. */
@@ -501,9 +501,11 @@
 /* ── Who is here ────────────────────────────────────────────────────────────────────────────────────────────────── */
 
 /* A face ringed in its person's color, around the surface's own ring: the header's stack. Its ring is twice the
-   stack's, so each face overlaps the one before by less (`--stack-overlap`): every face keeps three quarters showing. */
+   stack's, so each face overlaps the one before by less (`--stack-overlap`): every face keeps three quarters showing.
+   The rings clear the light of an agent at work, so its light asks for no more room (`--stack-light`). */
 .ac-avatar.lf-face--ring {
   --stack-overlap: 2px;
+  --stack-light: 0px;
   box-shadow:
     0 0 0 2px var(--pane),
     0 0 0 4px var(--peer, var(--line-strong));

@@ -15,6 +15,7 @@ import { callWhenBack, type MachineCaller, MachineRequestError } from "../machin
 import { REMOVED_COMPUTER_MESSAGE } from "../machines";
 import { machineScope, type RunRef, toolMachineId } from "../right-hand-seats";
 import { codeRunning, RUN_CODE_TOOL, SandboxUnavailableError } from "../sandbox";
+import { costlyElement } from "../screen/costly";
 import type { JsonSchema } from "../tools/json-schema";
 import { accessWithNeeds, grantedScopeKeys, isAllowed } from "../tools/scopes";
 import type { ListedFor, ToolContext, ToolDefinition, ToolOutput, ToolSource } from "../tools/types";
@@ -63,35 +64,12 @@ const isAction = (v: unknown): v is AppsAction => typeof v === "string" && Objec
 const MAY_COST: ReadonlySet<AppsAction> = new Set(["click", "double_click", "toggle", "check", "uncheck", "select"]);
 
 /**
- * An element whose name sends, pays, publishes or deletes, in the languages the apps speak.
- * ponytail: words, not the judge's costly question (no model call per click); a plain "OK" that confirms a delete
- * isn't caught. Upgrade to the judge with the dialog's text when that shows up.
- */
-const LATIN_COSTLY = [
-  "send|pay|buy|purchase|checkout|check out|place order|publish|post|tweet|delete|remove|erase|trash|discard|submit",
-  "transfer|confirm|approve|merge|deploy|uninstall|format",
-  "enviar|pagar|comprar|publicar|postar|excluir|apagar|eliminar|borrar|remover|confirmar|aprovar|aprobar|transferir",
-  "envoyer|payer|acheter|publier|supprimer|effacer|confirmer|approuver",
-  "senden|absenden|bezahlen|zahlen|kaufen|veröffentlichen|löschen|entfernen|bestätigen|genehmigen|überweisen",
-  "invia|paga|acquista|compra|pubblica|elimina|cancella|conferma|approva",
-  "verzenden|versturen|betalen|kopen|publiceren|verwijderen|bevestigen|goedkeuren",
-  "kirim|bayar|beli|terbitkan|hapus|konfirmasi|setujui",
-  "gönder|öde|satın al|yayınla|sil|onayla",
-  "wyślij|zapłać|kup|opublikuj|usuń|potwierdź|zatwierdź",
-  "отправить|оплатить|купить|опубликовать|удалить|подтвердить|одобрить",
-];
-const CJK_COSTLY =
-  "送信|支払|購入|公開|投稿|削除|承認|보내기|전송|결제|구매|게시|삭제|승인|发送|付款|支付|购买|发布|删除|批准";
-const COSTLY_WORDS = new RegExp(`(?:^|[^\\p{L}])(?:${LATIN_COSTLY.join("|")})(?![\\p{L}])|${CJK_COSTLY}`, "iu");
-/**
  * A press that can send or delete: Enter (a message field's), Delete, and any shortcut with a modifier other than Shift
  * (Mail sends on cmd+shift+d, Finder trashes on cmd+delete, cmd+v pastes the person's clipboard). Plain keys (Tab,
  * Escape, arrows, letters) don't.
  */
 const SENDING_KEY =
   /(^|\+)(enter|return|delete|backspace|del|forwarddelete)$|(^|\+)(meta|cmd|command|super|win|ctrl|control|alt|option)\+/i;
-
-export const costlyElement = (name: string) => COSTLY_WORDS.test(name);
 
 export type PersonAppsStatus =
   | { available: true; machineId: string; machineName: string }

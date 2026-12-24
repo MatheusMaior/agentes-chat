@@ -44,7 +44,7 @@ judgment marked it done.
 2. **Team memory.** `remember` with `for: "team"`: one item no agent owns, in the person's words, for the whole
    workspace or (`everywhere: false`) one conversation. Who reviews memory saves it at once; anyone else's becomes an
    org-context card they accept. The team's rules and preferences for the workspace go in every run's cached prompt
-   under the org's context ("# Team memory", about 1,500 characters, the rest by title), so the right hand reads them
+   under the org's context ("# Team memory", about 6,000 characters, the rest by title), so the right hand reads them
    too; one conversation's come in every run there; team facts and decisions by search. Settings › General (web,
    phone) lists them with who and when, Editar and Remover; "Tornar do time" makes an agent's item the team's and
    archives the copies agents kept of it.

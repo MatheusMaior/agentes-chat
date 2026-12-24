@@ -464,7 +464,7 @@ describe("the arrangement, as the page keeps it", () => {
     spyOn(window, "matchMedia").mockImplementation(
       (q: string) =>
         ({
-          matches: q === "(max-width: 600px)",
+          matches: q === "(max-width: 640px)",
           media: q,
           addEventListener() {},
           removeEventListener() {},

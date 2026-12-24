@@ -106,7 +106,12 @@ export function MenuEntries({ entries, onRun }: { entries: MenuEntry[] | (() => 
   return items.map((e, i) => {
     const key = e.kind === "item" ? e.id : `${e.kind}-${i}`;
     if (e.kind === "separator") return <MenuSeparator key={key} />;
-    if (e.kind === "header") return <MenuHeading key={key}>{e.label}</MenuHeading>;
+    if (e.kind === "header")
+      return (
+        <MenuHeading key={key} plain={e.plain}>
+          {e.label}
+        </MenuHeading>
+      );
     if (e.kind === "reactions") {
       const { pick, more } = e;
       return (

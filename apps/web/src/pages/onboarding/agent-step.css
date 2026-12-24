@@ -12,7 +12,7 @@
 .onb-apps__label {
   margin: 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   font-weight: 600;
 }
@@ -81,7 +81,7 @@
   justify-content: space-between;
   gap: 12px;
   min-height: 22px;
-  font-size: 15px;
+  font-size: var(--text-base);
   line-height: 22px;
 }
 .onb-row__name {
@@ -95,7 +95,7 @@
 }
 .onb-row__sub {
   color: var(--muted);
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   line-height: 19px;
   overflow-wrap: anywhere;
 }
@@ -104,7 +104,7 @@
   align-items: center;
   gap: 6px;
   color: var(--ok);
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 /* "Search apps", past the apps listed: the app's picker over the catalog, led by a stack of a few apps' marks. Alone

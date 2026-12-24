@@ -8,6 +8,7 @@ import {
   useCreateMission,
   useDecideJoin,
   useEligibleAgents,
+  useMachines,
   useMissionJoinRequests,
   useMissionParticipants,
 } from "@agenteschat/client";
@@ -42,10 +43,11 @@ import {
 } from "@agenteschat/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useId, useMemo, useState } from "react";
+import { type ReactNode, useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { ActorAvatar, AgentAvatar } from "@/components/AgentAvatar";
+import { useConnectAi } from "@/components/connect-ai-context";
 import { MachineIcon } from "@/components/machine-bits";
 import { useOrg } from "@/components/org-context";
 import { ThisMacButton } from "@/components/ThisMac";
@@ -62,6 +64,33 @@ import "./missions.css";
  * "Salvar decisões e lições na wiki"), and "Compartilhar" (who can decide or
  * comment, handing it over; the computer never moves by itself).
  */
+
+/**
+ * A computer for an agent that has none: with none in the workspace yet, one is connected right here, over the mission
+ * being written; else the agent's page, where one of them is picked for it.
+ */
+function ComputerFor({ agentId, onLeave, children }: { agentId: string; onLeave: () => void; children: ReactNode }) {
+  const { org } = useOrg();
+  const connect = useConnectAi();
+  const machines = useMachines(org.id).data;
+  if (connect && machines?.length === 0 && can(org, "pair_computers"))
+    return (
+      <Button variant="link" className="mi-lnk" onClick={connect.pairComputer}>
+        {children}
+      </Button>
+    );
+  return (
+    <Link
+      className="ac-link mi-lnk"
+      to="/org/$orgId/agents/$agentId"
+      params={{ orgId: org.id, agentId }}
+      search={{ tab: "settings", sec: "computer" }}
+      onClick={onLeave}
+    >
+      {children}
+    </Link>
+  );
+}
 
 // ── Nova missão ───────────────────────────────────────────────────────────────
 
@@ -196,16 +225,9 @@ export function NewMissionDialog({
               {/* agentes for Mac: this Mac first, then the agent points at it (ADR 0036). */}
               {!cloud && <ThisMacButton orgId={org.id} canPair={can(org, "pair_computers")} folders={false} />}
               {setupAgent && !cloud && (
-                <Link
-                  className="ac-link mi-lnk"
-                  to="/org/$orgId/agents/$agentId"
-                  params={{ orgId: org.id, agentId: setupAgent.id }}
-                  search={{ tab: "settings", sec: "computer" }}
-                  onClick={() => onOpenChange(false)}
-                >
-                  <Icon name="settings" size={14} />
+                <ComputerFor agentId={setupAgent.id} onLeave={() => onOpenChange(false)}>
                   {t("missions.new.connectComputer", agentGrammar(setupAgent.name))}
-                </Link>
+                </ComputerFor>
               )}
             </div>
           ) : (
@@ -273,15 +295,9 @@ export function NewMissionDialog({
                     </span>
                     {!cloud && (
                       <span className="ac-mediarow__end">
-                        <Link
-                          className="ac-link mi-lnk"
-                          to="/org/$orgId/agents/$agentId"
-                          params={{ orgId: org.id, agentId: a.id }}
-                          search={{ tab: "settings", sec: "computer" }}
-                          onClick={() => onOpenChange(false)}
-                        >
+                        <ComputerFor agentId={a.id} onLeave={() => onOpenChange(false)}>
                           {t("missions.new.connect")}
-                        </Link>
+                        </ComputerFor>
                       </span>
                     )}
                   </li>
@@ -638,7 +654,7 @@ export function ShareMissionDialog({
                     ))}
                   </ul>
                 )}
-                {query && matches.length === 0 && <p className="mi-hint">{t("missions.share.noMatch")}</p>}
+                {query && matches.length === 0 && <p className="mi-hint">{t("common.noMatch", { q: q.trim() })}</p>}
               </>
             )}
             {mission.canAct && <JoinRequests mission={mission} enabled={open} />}

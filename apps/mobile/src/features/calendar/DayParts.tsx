@@ -1,201 +1,183 @@
-import type { CalendarProposal } from "@agenteschat/client";
-import { type CalItem, sameDay } from "@agenteschat/client/lib/calendar";
-import { formatTime, upperFirst, uses12h } from "@agenteschat/client/lib/format";
+import type { Actor, CalendarProposal } from "@agenteschat/client";
+import type { CalItem, DayRow } from "@agenteschat/client/lib/calendar";
+import type { CalKind } from "@agenteschat/client/lib/calendar-kind";
+import { formatTime, joinNames, uses12h } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { memo, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
-import { Button, CHROME_MAX_SCALE, Icon, RowPressable, SCREEN_X, Text, useFontScale, useTheme, weights } from "@/ui";
-import { AgentFace } from "../shared/Face";
-import { type DayRow, isOn, isOver, markOf, type RowMark, shortWeekday, weekdayName } from "./logic";
+import { Button, CHROME_MAX_SCALE, Icon, LIST_TITLE_VARIANT, RowPressable, Text, useFontScale, useTheme } from "@/ui";
+import { controlRadius } from "@/ui/radius";
+import { SCREEN_X, SPACE, TOUCH } from "@/ui/rhythm";
+import { KindIcon } from "./KindIcon";
+import { type CallPlace, dayHeading, isOn, isOver, rowKind, rowLine } from "./logic";
 
-/** The mark column: an agent's face, an event's dot or a task's mark, all in one 22 box. */
-const MARK = 22;
-const DOT = 9;
-const GAP = 12;
-/** The time's column: "14:00" (or "prazo", "dia todo"); wider where the clock has twelve hours ("10:30 AM"). */
-export const timeWidth = (locale: string) => (uses12h(locale) ? 64 : 48);
+const MARK = 20;
+/** The title's line. */
+const LINE = 22;
+/** What is on now sits on a plate wider than its words, which stay on the screen's edge with the others. */
+const PLATE_X = SPACE[1];
+
 /**
- * The time's column on screen: its width at the default text size, grown as far as its words grow (they stop at the
- * chrome's cap), so a larger text size never cuts "14:30" to "14:…".
+ * The time's column: "14:00", wider where the clock has twelve hours ("10:30 AM"), grown as far as its words grow (they
+ * stop at the chrome's cap), so a larger text size never cuts a time.
  */
-function useTimeWidth(locale: string) {
-  return Math.round(timeWidth(locale) * Math.min(useFontScale(), CHROME_MAX_SCALE));
-}
-/** Where the hairline between a day's rows starts: its text column (16 + 48 + 12 + 22 + 12 = 110 at the default size). */
-const insetOf = (time: number) => SCREEN_X + time + GAP + MARK + GAP;
+const useTimeWidth = (locale: string) =>
+  Math.round((uses12h(locale) ? 72 : 48) * Math.min(useFontScale(), CHROME_MAX_SCALE));
 
-const at = (d: Date) => d.toISOString();
-
-/** A day's heading: "Hoje" and "sexta, 27", or the weekday and its date ("Sábado" 28). */
-export function DayHeading({ day, today }: { day: Date; today: Date }) {
+/** A day's heading: "Today" and "Wednesday 18". */
+export function DayHeading({ day, today, month }: { day: Date; today: Date; month: Date }) {
   const { t, i18n } = useTranslation();
-  const locale = i18n.language;
-  const isToday = sameDay(day, today);
-  const big = isToday ? t("calendar.today") : upperFirst(weekdayName(locale, day), locale);
-  const small = isToday ? `${weekdayName(locale, day)}, ${day.getDate()}` : String(day.getDate());
+  const [name, date] = dayHeading(t, i18n.language, day, today, month);
   return (
-    <View style={styles.heading} accessible accessibilityRole="header" accessibilityLabel={`${big}, ${small}`}>
-      <Text variant="title3">{big}</Text>
-      <Text variant="small" tone="faint" numberOfLines={1} style={styles.shrink}>
-        {small}
+    <View style={styles.heading} accessible accessibilityRole="header" accessibilityLabel={`${name}, ${date}`}>
+      <Text variant="title3">{name}</Text>
+      <Text variant="body" tone="muted">
+        {date}
       </Text>
     </View>
   );
-}
-
-/** The time now across today's rows: its time in the time column, a red line with its dot. */
-export function NowLine({ now }: { now: Date }) {
-  const { i18n } = useTranslation();
-  const { colors: c } = useTheme();
-  const locale = i18n.language;
-  const time = useTimeWidth(locale);
-  return (
-    <View style={styles.now} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
-      <Text
-        variant="footnote"
-        numberOfLines={1}
-        maxFontSizeMultiplier={CHROME_MAX_SCALE}
-        style={[styles.nowTime, { width: time, color: c.badge }]}
-      >
-        {formatTime(locale, at(now))}
-      </Text>
-      <View style={[styles.nowLine, { backgroundColor: c.badge }]}>
-        <View style={[styles.nowDot, { backgroundColor: c.badge }]} />
-      </View>
-    </View>
-  );
-}
-
-/** A row's kind as a mark, never as words: an agent's face, an event's dot in the agent blue, a task's mark. */
-function Mark({ mark }: { mark: RowMark }) {
-  const { colors: c } = useTheme();
-  if (mark.kind === "agent") return <AgentFace agentId={mark.agentId} size={MARK} live={false} framed />;
-  if (mark.kind === "event") return <View style={[styles.dot, { backgroundColor: c.agent }]} />;
-  return <Icon name="issue" size={17} color={c.faint} />;
 }
 
 export interface CalRowProps {
-  /** "14:00", or words in the time's place ("prazo", "dia todo", "seg, 30"). */
+  /** "2:00 PM", or "Now"; empty for what has no time of its own (a task due, a whole day). */
   time: string;
-  /** The time column holds words: smaller and faint. */
-  words: boolean;
-  mark: RowMark;
+  kind: CalKind;
   title: string;
-  /** A second line only where it helps now (what's on: until when and where) or asks you (a proposal). */
-  sub?: string | null;
-  /** The second line asks you something: in the color of what waits on you. */
-  asks?: boolean;
-  /** Its buttons under the words (a proposal's answers). */
+  /** Where and how long, or what it is. */
+  sub: string;
+  /** A voice channel's call: its speaker before its name. */
+  voice?: boolean;
+  /** An agent's proposal: whose it is, in the color of what waits on you, and who it is with. */
+  asks?: { by: string; names: string | null };
+  /** A proposal's answers, under the words. */
   acts?: ReactNode;
+  on: boolean;
   past: boolean;
-  /** A hairline above it (every row of a day but the first, and the one under the now line). */
-  divider: boolean;
   /** What a tap opens; none for a row whose buttons answer it. */
   onPress?: () => void;
-  /** What VoiceOver hears: the time, the title and its line. */
-  said: string;
+  onJoin?: { run: () => void; pending: boolean } | null;
 }
 
 /**
- * One line of a day: the time in its column, the kind's mark, the title in 17 regular on up to two lines (a long
- * task's title cut on one lost its meaning); past rows faint
- * (the mark at half). The system's list row: it lights a beat after the finger lands and opens what it stands for.
+ * One line of a day: the time in its column, the kind's icon, the title and what it is under it; past rows faint. What
+ * is on now stands on a plate, says "Now" and, where there is something to join, has Join at its end: a button beside
+ * the row and not in it, so a screen reader finds both. At the large text sizes Join goes under the words.
  */
-export const CalRow = memo(function CalRow({
-  time,
-  words,
-  mark,
-  title,
-  sub,
-  asks = false,
-  acts,
-  past,
-  divider,
-  onPress,
-  said,
-}: CalRowProps) {
-  const { i18n } = useTranslation();
+export function CalRow({ time, kind, title, sub, voice, asks, acts, on, past, onPress, onJoin }: CalRowProps) {
+  const { t, i18n } = useTranslation();
   const { colors: c } = useTheme();
   const timeCol = useTimeWidth(i18n.language);
+  const scale = useFontScale();
+  const stacked = scale > CHROME_MAX_SCALE;
+  // The time and the icon stand on the title's first line, however tall the text size makes it.
+  const line = { height: Math.round(LINE * scale), justifyContent: "center" as const };
+  const said = [time, title, sub, asks?.by, asks?.names].filter(Boolean).join(", ");
+  const quiet = past ? c.faint : c.muted;
   const body = (
     <>
-      {divider ? <View style={[styles.divider, { left: insetOf(timeCol), backgroundColor: c.separator }]} /> : null}
-      <Text
-        variant={words ? "footnote" : "small"}
-        numberOfLines={1}
-        maxFontSizeMultiplier={CHROME_MAX_SCALE}
-        style={[
-          styles.time,
-          words ? styles.timeWords : null,
-          { width: timeCol, color: past || words ? c.faint : c.ink2 },
-        ]}
-      >
-        {time}
-      </Text>
-      <View style={[styles.mark, past ? styles.markPast : null]}>
-        <Mark mark={mark} />
+      <View style={[line, { width: timeCol }]}>
+        <Text
+          variant="small"
+          numberOfLines={1}
+          maxFontSizeMultiplier={CHROME_MAX_SCALE}
+          style={[styles.time, { color: on ? c.ink : quiet }]}
+        >
+          {time}
+        </Text>
+      </View>
+      <View style={line}>
+        <KindIcon kind={kind} size={MARK} faded={past} />
       </View>
       <View style={styles.text}>
-        <Text variant="body" numberOfLines={2} style={{ color: past ? c.faint : c.ink }}>
+        <Text variant={LIST_TITLE_VARIANT} numberOfLines={stacked ? 0 : 2} style={{ color: past ? c.faint : c.ink }}>
           {title}
         </Text>
-        {sub ? (
-          <Text variant="small" numberOfLines={1} style={{ color: asks ? c.amber : c.muted }}>
+        <View style={styles.sub}>
+          {voice ? <Icon name="sound" size={16} color={quiet} /> : null}
+          <Text variant="small" numberOfLines={stacked ? 0 : 2} style={[styles.shrink, { color: quiet }]}>
             {sub}
           </Text>
+        </View>
+        {asks ? (
+          <>
+            {asks.names ? (
+              <Text variant="small" tone="muted" numberOfLines={2}>
+                {asks.names}
+              </Text>
+            ) : null}
+            <Text variant="small" style={{ color: c.amber }}>
+              {asks.by}
+            </Text>
+          </>
         ) : null}
         {acts ? <View style={styles.acts}>{acts}</View> : null}
       </View>
     </>
   );
-  return onPress ? (
-    <RowPressable onPress={onPress} hold accessibilityRole="button" accessibilityLabel={said} style={styles.row}>
-      {body}
-    </RowPressable>
-  ) : (
-    <View style={styles.row} accessible={!acts} accessibilityLabel={acts ? undefined : said}>
-      {body}
+  const joinButton = onJoin ? (
+    <Button variant="primary" size="sm" label={t("call.join")} loading={onJoin.pending} onPress={onJoin.run} />
+  ) : null;
+  return (
+    <View style={[styles.box, stacked && styles.stacked, on && { backgroundColor: c.plate }]}>
+      {onPress ? (
+        <RowPressable
+          onPress={onPress}
+          hold
+          radius={PLATE_RADIUS}
+          accessibilityRole="button"
+          accessibilityLabel={said}
+          style={[styles.row, !stacked && styles.grow]}
+        >
+          {body}
+        </RowPressable>
+      ) : (
+        <View style={[styles.row, !stacked && styles.grow]}>{body}</View>
+      )}
+      {joinButton ? (
+        <View style={stacked ? [styles.joinUnder, { marginStart: timeCol + SPACE[3] * 3 + MARK }] : styles.join}>
+          {joinButton}
+        </View>
+      ) : null}
     </View>
   );
-});
+}
 
-/** Names worked out once for the list, and what a row opens. */
+/** What the rows share, worked out once for the list. */
 export interface RowContext {
   locale: string;
   now: Date;
+  meId: string | null;
   t: ReturnType<typeof useTranslation>["t"];
-  nameOf: (who: { type: string; id: string }) => string;
+  nameOf: (who: Actor) => string;
+  placeOf: (channelId: string | null | undefined) => CallPlace | null;
+  whoIsIn: (item: CalItem) => Actor[];
+  joinFor: (item: CalItem) => (() => void) | null;
+  joining: boolean;
   onOpen: (item: CalItem) => void;
   busy: boolean;
-  onConfirm: (proposal: CalendarProposal) => void;
-  onDismiss: (proposal: CalendarProposal) => void;
+  onAnswer: (proposal: CalendarProposal, decision: "confirm" | "dismiss") => void;
 }
 
-/**
- * A day's row as `CalRow` draws it: an item's time (or "prazo" for a task due, "dia todo" for an all-day event), its
- * mark and title, "até 15:00 · Sala 2" while it's on; an agent's proposal with "Proposta do Theo" and its two answers.
- * `timeWord` puts a day in the time's place ("seg, 30", under "Depois").
- */
-export function rowProps(
-  row: DayRow,
-  ctx: RowContext,
-  { divider, timeWord }: { divider: boolean; timeWord?: Date },
-): CalRowProps {
+/** A day's row as `CalRow` draws it: an item, or an agent's proposed time with its two answers. */
+export function rowProps(row: DayRow, ctx: RowContext): CalRowProps {
   const { locale, now, t } = ctx;
-  const mark = markOf(row);
+  const kind = rowKind(row);
   if (row.kind === "proposal") {
     const p = row.proposal;
+    const place = ctx.placeOf(p.callChannelId);
     const g = agentGrammar(ctx.nameOf({ type: "agent", id: p.agentId }));
-    const time = timeWord ? shortWeekday(locale, timeWord) : formatTime(locale, p.start);
-    const sub = t("mobile.calendar.proposalBy", { name: g.name, context: g.context });
+    const others = p.participants.filter((a) => !(a.type === "person" && a.id === ctx.meId)).map(ctx.nameOf);
     return {
-      time,
-      words: Boolean(timeWord),
-      mark,
+      time: formatTime(locale, p.start),
+      kind,
       title: p.title,
-      sub,
-      asks: true,
+      sub: rowLine(t, row, place),
+      voice: place?.voice === true,
+      asks: {
+        by: t("mobile.calendar.proposalBy", { name: g.name, context: g.context }),
+        names: others.length > 0 ? t("mobile.calendar.withNames", { names: joinNames(others, t) }) : null,
+      },
       acts: (
         <>
           <Button
@@ -203,101 +185,66 @@ export function rowProps(
             size="sm"
             label={t("mobile.calendar.confirm")}
             disabled={ctx.busy}
-            onPress={() => ctx.onConfirm(p)}
+            onPress={() => ctx.onAnswer(p, "confirm")}
           />
           <Button
             variant="secondary"
             size="sm"
             label={t("calendar.otherTime")}
             disabled={ctx.busy}
-            onPress={() => ctx.onDismiss(p)}
+            onPress={() => ctx.onAnswer(p, "dismiss")}
           />
         </>
       ),
+      on: false,
       past: false,
-      divider,
-      said: [time, p.title, sub].join(", "),
     };
   }
   const it = row.entry.item;
-  const start = formatTime(locale, at(row.entry.at));
-  const allDayWord = it.kind === "deadline" ? t("mobile.calendar.due") : t("mobile.calendar.allDay");
-  const time = timeWord ? shortWeekday(locale, timeWord) : it.allDay ? allDayWord : start;
-  const words = Boolean(timeWord) || it.allDay;
-  // While it's on, until when and where; under "Depois", its own time beside the day.
-  const on = !timeWord && it.kind === "event" && !it.allDay && isOn(it, now);
-  const sub = timeWord
-    ? it.allDay
-      ? allDayWord
-      : start
-    : on
-      ? [t("mobile.calendar.until", { time: formatTime(locale, at(it.end)) }), it.location].filter(Boolean).join(" · ")
-      : null;
+  const on = it.kind === "event" && !it.allDay && isOn(it, now);
+  const place = ctx.placeOf(it.channelId);
+  const run = on ? ctx.joinFor(it) : null;
   return {
-    time,
-    words,
-    mark,
+    time: on ? t("calendar.now") : it.allDay ? "" : formatTime(locale, row.entry.at.toISOString()),
+    kind,
     title: it.title,
-    sub,
-    past: !timeWord && isOver(it, now),
-    divider,
+    sub: rowLine(t, row, place, on ? ctx.whoIsIn(it).length : 0),
+    voice: kind === "call" && place?.voice === true,
+    on,
+    past: isOver(it, now),
     onPress: () => ctx.onOpen(it),
-    said: [time, it.title, sub].filter(Boolean).join(", "),
+    onJoin: run && { run, pending: ctx.joining },
   };
 }
 
-/** A day with nothing on it: one quiet sentence, then what comes next ("Depois"), when something does. */
-export function NothingOn({ next }: { next: ReactNode }) {
-  const { t } = useTranslation();
-  return (
-    <View>
-      <Text variant="body" tone="muted" style={styles.nothing}>
-        {t("mobile.calendar.nothingThatDay")}
-      </Text>
-      {next ? (
-        <>
-          <Text variant="footnote" tone="faint" style={styles.after} accessibilityRole="header">
-            {t("mobile.calendar.after")}
-          </Text>
-          {next}
-        </>
-      ) : null}
-    </View>
-  );
-}
+const PLATE_RADIUS = controlRadius(TOUCH);
 
 const styles = StyleSheet.create({
   shrink: { flexShrink: 1 },
+  grow: { flex: 1 },
   heading: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "baseline",
-    gap: 8,
-    paddingTop: 22,
-    paddingBottom: 4,
+    columnGap: SPACE[2],
+    paddingTop: SPACE[6],
+    paddingBottom: SPACE[1],
     paddingHorizontal: SCREEN_X,
   },
-  row: { flexDirection: "row", alignItems: "flex-start", gap: GAP, paddingVertical: 11, paddingHorizontal: SCREEN_X },
-  divider: { position: "absolute", top: 0, right: 0, height: StyleSheet.hairlineWidth },
-  // The time on the title's line: 15 on the title's 22, tabular so the column reads straight.
-  time: { lineHeight: 22, fontVariant: ["tabular-nums"] },
-  timeWords: { lineHeight: 22 },
-  mark: { width: MARK, height: 22, alignItems: "center", justifyContent: "center" },
-  markPast: { opacity: 0.5 },
-  dot: { width: DOT, height: DOT, borderRadius: DOT / 2 },
-  text: { flex: 1, minWidth: 0, gap: 2 },
-  acts: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 },
-  now: {
+  box: { flexDirection: "row", alignItems: "center", marginHorizontal: PLATE_X, borderRadius: PLATE_RADIUS },
+  stacked: { flexDirection: "column", alignItems: "stretch" },
+  row: {
     flexDirection: "row",
-    alignItems: "center",
-    height: 16,
-    marginTop: -3,
-    marginBottom: -2,
-    paddingLeft: SCREEN_X,
-    zIndex: 1,
+    alignItems: "flex-start",
+    gap: SPACE[3],
+    minHeight: TOUCH,
+    paddingVertical: SPACE[2],
+    paddingHorizontal: SCREEN_X - PLATE_X,
   },
-  nowTime: { fontWeight: weights.semibold, fontVariant: ["tabular-nums"] },
-  nowLine: { flex: 1, height: 1.5, marginLeft: GAP },
-  nowDot: { position: "absolute", left: 7, top: -3.25, width: 8, height: 8, borderRadius: 4 },
-  nothing: { paddingHorizontal: SCREEN_X, paddingTop: 10, paddingBottom: 4 },
-  after: { paddingHorizontal: SCREEN_X, paddingTop: 28, paddingBottom: 8, fontWeight: weights.semibold },
+  time: { fontVariant: ["tabular-nums"] },
+  text: { flex: 1, minWidth: 0 },
+  sub: { flexDirection: "row", alignItems: "center", gap: SPACE[1] },
+  acts: { flexDirection: "row", flexWrap: "wrap", gap: SPACE[2], marginTop: SPACE[2] },
+  join: { paddingEnd: SPACE[2] },
+  joinUnder: { alignItems: "flex-start", paddingBottom: SPACE[3] },
 });

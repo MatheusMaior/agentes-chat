@@ -107,6 +107,7 @@ import {
 } from "@agenteschat/engine";
 import { contextWindowOf, nanoUsdToUsd, PROVIDERS, pricesAt, usdToNanoUsd } from "@agenteschat/providers";
 import { createRoute, z } from "@hono/zod-openapi";
+import { CallPace } from "./call-schemas";
 import {
   type AppDeps,
   body,
@@ -434,6 +435,7 @@ const AgentDetail = z
     callLook: z.enum(["calm", "natural", "expressive"]).openapi({
       description: "How lively its face is in calls: how often it nods and glances.",
     }),
+    callPace: CallPace.openapi({ description: "How fast it speaks in calls." }),
     cameraScene: z.string().nullable().openapi({
       description: "The room its camera shows in calls: the one in use (its default when nobody chose one).",
     }),
@@ -1761,6 +1763,7 @@ export function managementRoutes(deps: AppDeps) {
           mediaReplies: v.mediaReplies,
           voiceId: v.voiceId,
           callLook: v.callLook,
+          callPace: v.callPace,
           cameraScene: camera?.scene ?? null,
           channels: d.channels,
           createdAt: v.createdAt.toISOString(),

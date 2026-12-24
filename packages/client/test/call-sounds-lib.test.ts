@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { callSoundsBetween, ringsBack } from "../src/lib/call-sounds";
+import { callSoundsBetween } from "../src/lib/call-sounds";
 import { soundGroupOf, soundsOffOf } from "../src/lib/sounds";
 
 const room = (status: string, ...ids: string[]) => ({ status, members: ids.map((identity) => ({ identity })) });
@@ -46,15 +46,6 @@ describe("callSoundsBetween", () => {
     expect(callSoundsBetween(room("connected", ME), room("ended", ME), ME)).toEqual(["callEnd"]);
     expect(callSoundsBetween(room("connected", ME), room("reconnecting", ME), ME)).toEqual([]);
     expect(callSoundsBetween(room("connecting"), room("idle"), ME)).toEqual([]);
-  });
-});
-
-describe("ringsBack", () => {
-  test("only a DM call I'm alone in rings back", () => {
-    expect(ringsBack("dm", room("connected", ME), ME)).toBe(true);
-    expect(ringsBack("dm", room("connected", ME, "a:ada"), ME)).toBe(false);
-    expect(ringsBack("channel", room("connected", ME), ME)).toBe(false);
-    expect(ringsBack("dm", room("connecting", ME), ME)).toBe(false);
   });
 });
 

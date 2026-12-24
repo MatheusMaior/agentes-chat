@@ -1,6 +1,6 @@
 /* Jev's step (ADR 0073 §10): the reasons, then the steps to its key, one rhythm; the line without it, quiet. */
 .onbx .jev-why {
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
   margin-top: -4px;
 }
@@ -13,7 +13,7 @@
 }
 .onbx__help {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--faint);
 }

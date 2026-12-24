@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, within } from "storybook/test";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 import { COMPACT_QUERY } from "@/components/NavDrawer";
 import { ENG_ID, ORG_ID, screen } from "../app";
 
@@ -48,9 +48,22 @@ export const Results: StoryObj = {
 /** A query nothing answers to: the list offers to ask an agent. */
 export const NoResults: StoryObj = screen(path, {
   play: async () => {
-    await userEvent.type(await openPalette(), "zzqx unmatched words");
-    const [said] = await page().findAllByText(/zzqx unmatched words/, {}, { timeout: 5000 });
-    await expect(said).toBeVisible();
+    const field = await openPalette();
+    await userEvent.type(field, "zzqx unmatched words");
+    // A slow machine may stop between the last letter and the list for longer than the other waits.
+    await waitFor(
+      () => {
+        const said = page()
+          .queryAllByRole("option")
+          .map((o) => o.textContent);
+        if (said.some((line) => line?.includes("zzqx unmatched words"))) return;
+        const now = page().queryByRole<HTMLInputElement>("combobox");
+        throw new Error(
+          `the field says "${now?.value}", ${now === field ? "the same" : "another"} field, focus on ${document.activeElement?.tagName}; the list says ${said.join(" | ")}`,
+        );
+      },
+      { timeout: 15_000 },
+    );
   },
 });
 NoResults.name = "No results";

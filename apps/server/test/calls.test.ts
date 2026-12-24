@@ -1,8 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
 import { createFakeVoiceService, type FakeVoiceService, VoiceServiceError } from "@agenteschat/adapters";
+import { schema } from "@agenteschat/db";
 import { forgetVoiceConfig, listPushDevices } from "@agenteschat/engine";
 import { CAMERA_SCENES } from "@agenteschat/ui/camera/catalog";
-import { type Browser, browser, createTestServer, seedOrg, signUp, type TestServer } from "./harness";
+import { type Browser, browser, createTestServer, joinByInvitation, seedOrg, signUp, type TestServer } from "./harness";
 
 /** Calls over HTTP (ADR 0298): the gates, CSRF, rate limits, and nothing at all without a voice service. */
 
@@ -30,7 +31,7 @@ const callIn = (b: Browser, orgId: string, channelId: string) =>
 test("with no voice service nothing shows and every call route answers call.unavailable", async () => {
   const { owner, orgId, channelId } = await start(null);
   const available = await owner(`/api/app/organizations/${orgId}/calls/available`);
-  expect(await available.json()).toEqual({ available: false, recording: false });
+  expect(await available.json()).toEqual({ available: false, recording: false, guests: false, ownAi: false });
   expect(await (await owner(`/api/app/organizations/${orgId}/calls/live`)).json()).toEqual([]);
   expect(await (await owner(`/api/app/organizations/${orgId}/calls/presence`)).json()).toEqual([]);
   const res = await callIn(owner, orgId, channelId);
@@ -47,12 +48,29 @@ test("with no voice service nothing shows and every call route answers call.unav
   }
 });
 
+test("calls/available says whether this workspace's agents speak on their own AI: only where the voice service lists it", async () => {
+  const voice = createFakeVoiceService();
+  const { owner, orgId } = await start(voice);
+  const ownAi = async (ownAiOrgs?: "all" | string[]) => {
+    voice.setConfig({ calls: "on", orgs: "all", ownAiOrgs });
+    forgetVoiceConfig();
+    const res = await owner(`/api/app/organizations/${orgId}/calls/available`);
+    return ((await res.json()) as { ownAi: boolean }).ownAi;
+  };
+  expect(await ownAi()).toBe(false);
+  expect(await ownAi([crypto.randomUUID()])).toBe(false);
+  expect(await ownAi([orgId])).toBe(true);
+  expect(await ownAi("all")).toBe(true);
+});
+
 test("a call in a voice channel: start, the live list, an agent in, the transcript, leave", async () => {
   const voice = createFakeVoiceService();
   const { owner, orgId, agentId } = await start(voice);
   expect(await (await owner(`/api/app/organizations/${orgId}/calls/available`)).json()).toEqual({
     available: true,
     recording: true,
+    guests: false,
+    ownAi: false,
   });
   const made = await owner(`/api/app/organizations/${orgId}/channels`, { json: { name: "standup", voice: true } });
   expect(made.status).toBe(201);
@@ -92,6 +110,11 @@ test("a call in a voice channel: start, the live list, an agent in, the transcri
   });
   expect(quieted.status).toBe(200);
   expect(voice.quiet.has(`${call.id}:${agentId}`)).toBe(true);
+  const unseen = await owner(`/api/app/organizations/${orgId}/calls/${call.id}/agents/${agentId}/screen`, {
+    method: "DELETE",
+  });
+  expect(unseen.status).toBe(200);
+  expect(voice.shared).toEqual([{ callId: call.id, agentId, on: false }]);
   const out = await owner(`/api/app/organizations/${orgId}/calls/${call.id}/people/someone-else`, { method: "DELETE" });
   expect(out.status).toBe(200);
   expect(voice.removed).toEqual([{ callId: call.id, identity: "u:someone-else" }]);
@@ -197,7 +220,12 @@ test("a phone app from before the forwarding unit's call client hears of no call
   });
   const available = `/api/app/organizations/${orgId}/calls/available`;
   for (const old of [phone("0.1.29"), phone("0.1.9"), phone()]) {
-    expect(await (await owner(available, old)).json()).toEqual({ available: false, recording: false });
+    expect(await (await owner(available, old)).json()).toEqual({
+      available: false,
+      recording: false,
+      guests: false,
+      ownAi: false,
+    });
     const start = await owner(`/api/app/organizations/${orgId}/channels/${channelId}/call`, {
       ...old,
       json: { clientId: crypto.randomUUID() },
@@ -207,7 +235,12 @@ test("a phone app from before the forwarding unit's call client hears of no call
   }
   // The web and newer phones are as before, and an old phone's answer to a live call is the same refusal.
   for (const now of [{}, phone("0.1.30"), phone("0.1.100"), phone("1.0.0")]) {
-    expect(await (await owner(available, now)).json()).toEqual({ available: true, recording: true });
+    expect(await (await owner(available, now)).json()).toEqual({
+      available: true,
+      recording: true,
+      guests: false,
+      ownAi: false,
+    });
   }
   const joined = await owner(`/api/app/organizations/${orgId}/channels/${channelId}/call`, {
     ...phone("0.1.30"),
@@ -251,6 +284,8 @@ test("someone outside the workspace reads nothing of its calls", async () => {
   expect(await (await stranger(`/api/app/organizations/${orgId}/calls/available`)).json()).toEqual({
     available: false,
     recording: false,
+    guests: false,
+    ownAi: false,
   });
   expect((await stranger(`/api/app/organizations/${orgId}/calls/live`)).status).toBe(403);
   expect((await stranger(`/api/app/organizations/${orgId}/calls/presence`)).status).toBe(403);
@@ -301,7 +336,8 @@ test("my microphone, camera and screen reach the live list the sidebar reads; a 
 });
 
 test("the activity ping is rate limited, and voices list and preview", async () => {
-  const { owner, orgId, channelId } = await start();
+  const voice = createFakeVoiceService();
+  const { owner, orgId, channelId } = await start(voice);
   const { call } = (await (await callIn(owner, orgId, channelId)).json()) as { call: { id: string } };
   const statuses: number[] = [];
   for (let i = 0; i < 5; i++) {
@@ -313,6 +349,17 @@ test("the activity ping is rate limited, and voices list and preview", async () 
   const sample = await owner(`/api/app/organizations/${orgId}/voices/v1/preview?lang=pt`);
   expect(sample.status).toBe(200);
   expect(sample.headers.get("content-type")).toBe("audio/mpeg");
+  // How it sounds at each pace.
+  const paces: unknown[] = [];
+  const preview = voice.preview;
+  voice.preview = (org, id, lang, pace) => {
+    paces.push(pace);
+    return preview(org, id, lang, pace);
+  };
+  const at = (pace: string) => owner(`/api/app/organizations/${orgId}/voices/v1/preview?pace=${pace}`);
+  expect([(await at("slower")).status, (await at("hurried")).status]).toEqual([200, 400]);
+  await owner(`/api/app/organizations/${orgId}/voices/v1/preview`);
+  expect(paces).toEqual(["slower", "normal"]);
   expect((await owner(`/api/app/organizations/${orgId}/voices/nope/preview`)).status).toBe(404);
   expect((await owner(`/api/app/organizations/${orgId}/voices/..%2Fconfig/preview`)).status).toBe(400);
 });
@@ -355,4 +402,81 @@ test("the calls' own model is built from VOICE_REPLY_*: Chat Completions by defa
     model: "strong-model",
     prices: { input: 2000, output: 8000, cacheRead: 200, cacheWrite: 2500 },
   });
+});
+
+test("an event held as a call: made and changed over HTTP, and it says who is in it", async () => {
+  const { owner, orgId } = await start();
+  const api = (path: string, init?: Parameters<Browser>[1]) => owner(`/api/app/organizations/${orgId}${path}`, init);
+  const { id: channelId } = (await (await api("/channels", { json: { name: "weekly" } })).json()) as { id: string };
+  const now = Date.now();
+  const begun = new Date(now - 60_000).toISOString();
+  const json = {
+    title: "Weekly",
+    start: begun,
+    end: new Date(now + 3_600_000).toISOString(),
+    participants: [],
+    channelId,
+    call: true,
+  };
+  const made = await api("/calendar/events", { json });
+  expect(made.status).toBe(201);
+  const event = (await made.json()) as { id: string };
+  expect(event).toMatchObject({ call: true, channelId, inCall: [], joinError: null });
+  await callIn(owner, orgId, channelId);
+  await (t as TestServer).db.update(schema.callParticipants).set({ state: "in" });
+  const range = `/calendar?from=${begun}&to=${new Date(now + 60_000).toISOString()}`;
+  const listed = (await (await api(range)).json()) as { events: unknown[] };
+  expect(listed.events).toEqual([
+    expect.objectContaining({ id: event.id, inCall: [{ type: "person", id: expect.any(String) }] }),
+  ]);
+  const plain = await api(`/calendar/events/${event.id}`, { method: "PATCH", json: { call: false } });
+  expect(await plain.json()).toMatchObject({ call: false, channelId, inCall: [] });
+});
+
+test("with no voice service an event can't be held as a call", async () => {
+  const { owner, orgId } = await start(null);
+  const { id: channelId } = (await (
+    await owner(`/api/app/organizations/${orgId}/channels`, { json: { name: "weekly" } })
+  ).json()) as { id: string };
+  const res = await owner(`/api/app/organizations/${orgId}/calendar/events`, {
+    json: {
+      title: "Weekly",
+      start: "2030-01-07T13:00:00Z",
+      end: "2030-01-07T14:00:00Z",
+      participants: [],
+      channelId,
+      call: true,
+    },
+  });
+  expect(res.status).toBe(409);
+  expect(await errorCode(res)).toBe("call.unavailable");
+});
+
+test("an agent's pace: whoever edits it sets it, and the live call it is in hears it at once", async () => {
+  const voice = createFakeVoiceService();
+  const { server, owner, orgId, channelId, agentId } = await start(voice);
+  const { call } = (await (await callIn(owner, orgId, channelId)).json()) as { call: { id: string } };
+  await owner(`/api/app/organizations/${orgId}/calls/${call.id}/agents`, { json: { agentId } });
+  const agent = `/api/app/organizations/${orgId}/agents/${agentId}`;
+  const paceNow = async () => ((await (await owner(agent)).json()) as { callPace: string }).callPace;
+  expect(await paceNow()).toBe("normal");
+  const set = (b: Browser, callPace: string) => b(agent, { method: "PATCH", json: { callPace } });
+  const saved = await set(owner, "faster");
+  expect(((await saved.json()) as { callPace: string }).callPace).toBe("faster");
+  expect(await paceNow()).toBe("faster");
+  expect(voice.nows).toContainEqual({ pace: "faster" });
+  expect((await set(owner, "hurried")).status).toBe(400);
+  const ana = await joinByInvitation(server, owner, orgId, "ana@example.com");
+  expect((await set(ana, "slower")).status).toBe(403);
+  expect(await paceNow()).toBe("faster");
+  // Lodi's too, as its voice.
+  const { agents } = (await (await owner(`/api/app/organizations/${orgId}/agents`)).json()) as {
+    agents: { id: string; builtin: string | null }[];
+  };
+  const lodi = agents.find((a) => a.builtin)?.id;
+  const lodis = await owner(`/api/app/organizations/${orgId}/agents/${lodi}`, {
+    method: "PATCH",
+    json: { callPace: "slower" },
+  });
+  expect(((await lodis.json()) as { callPace: string }).callPace).toBe("slower");
 });

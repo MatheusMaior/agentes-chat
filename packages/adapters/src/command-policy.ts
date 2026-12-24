@@ -4147,6 +4147,20 @@ export function commandKind(command: string, held = false): string | null {
   return argvKind(s.argv, command, held);
 }
 
+/**
+ * The kind of a command the computer held for a person, whose own rule alone may cover it (`commandKind` with `held`):
+ * also after moving to a folder (`cd app && gh pr merge 12` → `gh pr merge`), as agents write it. Null for anything
+ * else: a script or a list that hides a merge or a deploy is asked about each time.
+ */
+export function heldCommandKind(command: string): string | null {
+  const cmds = simpleCommands(command) ?? [];
+  const plain = (s: Simple) => !s.piped && s.writes.length === 0 && s.reads.length === 0;
+  const held = cmds.at(-1);
+  if (!held || !cmds.every(plain)) return null;
+  if (!cmds.slice(0, -1).every((s) => s.argv[0] === "cd" && s.argv.length === 2)) return null;
+  return argvKind(held.argv, command, true);
+}
+
 /** `commandKind` of one plain command's words; a held `sudo <command>` is kept as `sudo` and its command's kind. */
 function argvKind(argv: readonly string[], command: string, held: boolean): string | null {
   const [program = "", ...rest] = argv;

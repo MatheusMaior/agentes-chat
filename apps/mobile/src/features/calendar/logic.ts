@@ -1,40 +1,41 @@
-import type { Actor, CalendarEvent, CalendarProposal, CalendarRange, SeriesScope } from "@agenteschat/client";
+import type { CalendarEvent, CalendarProposal, CalendarRange, SeriesScope } from "@agenteschat/client";
 import {
   addDays,
   type CalItem,
   type DayRow,
+  eventLink,
   isAllDayEntry,
   rowsOn,
+  sameDay,
   startOfDay,
-  toItems,
 } from "@agenteschat/client/lib/calendar";
-import { dateFormat, toYmd, upperFirst } from "@agenteschat/client/lib/format";
+import { type CalKind, itemKind, proposalKind } from "@agenteschat/client/lib/calendar-kind";
+import { MEETING_PLATFORMS } from "@agenteschat/client/lib/call-card";
+import { dateFormat, formatTime, toYmd, upperFirst } from "@agenteschat/client/lib/format";
+import { workDuration } from "@agenteschat/client/lib/long-work";
+import { eventMeeting } from "@agenteschat/ui/meeting-link";
 import type { TFunction } from "i18next";
 import { type RecurrenceRule, ruleSentence } from "../routines/rule";
 
-export { busyDays, type DayRow, dayRows, isAllDayEntry, proposalsOn, rowsOn } from "@agenteschat/client/lib/calendar";
-
 /**
- * Calendário on the phone (the month and the day, the approved direction): the month as the large title, its grid
- * with a dot under each day that has something, and the chosen day's items under it, one line each: events, reminders,
- * tasks due and the times agents propose. Routine forecasts stay separate from the day's commitments (ADR 0053). The grid
- * folds into the week strip. Everything here is pure (no React Native), so `bun test` runs it; the item model itself is
- * the web's (`@agenteschat/client/lib/calendar`: `toItems`, `dayEntries`).
+ * Calendário on the phone: the month as the large title, its small grid with the icons of what each day holds, and
+ * under it the schedule from the chosen day on, only the days that have something. Events, reminders, tasks due and the
+ * times agents propose; routines have their own half (ADR 0053). Everything here is pure (no React Native), so
+ * `bun test` runs it; the item model itself is the web's (`@agenteschat/client/lib/calendar`).
  */
 
-/** The days a week strip shows: Sunday first, as the system's calendar in the languages the app speaks. */
-export const WEEK_DAYS = 7;
-/** The strip's weeks around this one: half a year back, a year ahead. */
-export const WEEKS_BACK = 26;
-export const WEEKS_AHEAD = 52;
+/** A week of the grid: Sunday first, as the system's calendar in the languages the app speaks. */
+const WEEK_DAYS = 7;
 /** The month pager's months around this one: a year back, two ahead. */
 export const MONTHS_BACK = 12;
 export const MONTHS_AHEAD = 24;
-/** How far past the chosen day the screen reads, so an empty day can say what comes next. */
-export const NEXT_DAYS = 31;
+/** The icons a day of the grid has room for. */
+export const DAY_KINDS = 3;
+/** Rows the schedule draws at first, and at each "Show more": its days aren't recycled. */
+export const SCHEDULE_ROWS = 40;
 
 /** The Sunday (local midnight) of the week `d` falls in. */
-export const weekStartOf = (d: Date) => addDays(startOfDay(d), -d.getDay());
+const weekStartOf = (d: Date) => addDays(startOfDay(d), -d.getDay());
 
 /** The first day (local midnight) of the month `d` falls in. */
 export const monthStartOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), 1);
@@ -42,20 +43,11 @@ export const monthStartOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(),
 /** The first day of the month `n` months after `month`'s. */
 export const addMonths = (month: Date, n: number) => new Date(month.getFullYear(), month.getMonth() + n, 1);
 
-/** The strip's pages, oldest first: `WEEKS_BACK` before this week, this week, then `WEEKS_AHEAD`. */
-export function stripWeeks(today: Date): Date[] {
-  const here = weekStartOf(today);
-  return Array.from({ length: WEEKS_BACK + 1 + WEEKS_AHEAD }, (_, i) => addDays(here, (i - WEEKS_BACK) * WEEK_DAYS));
-}
-
 /** The pager's months, oldest first: `MONTHS_BACK` before this month, this month, then `MONTHS_AHEAD`. */
 export function pagerMonths(today: Date): Date[] {
   const here = monthStartOf(today);
   return Array.from({ length: MONTHS_BACK + 1 + MONTHS_AHEAD }, (_, i) => addMonths(here, i - MONTHS_BACK));
 }
-
-/** The seven days of a week, from its Sunday. */
-export const weekDays = (start: Date) => Array.from({ length: WEEK_DAYS }, (_, i) => addDays(start, i));
 
 /**
  * A month's grid: its weeks, Sunday first, each seven cells; a cell outside the month is null (the grid leaves it
@@ -66,22 +58,22 @@ export function monthWeeks(month: Date): (Date | null)[][] {
   const next = addMonths(first, 1);
   const weeks: (Date | null)[][] = [];
   for (let start = weekStartOf(first); start < next; start = addDays(start, WEEK_DAYS))
-    weeks.push(weekDays(start).map((d) => (d.getMonth() === first.getMonth() ? d : null)));
+    weeks.push(
+      Array.from({ length: WEEK_DAYS }, (_, i) => addDays(start, i)).map((d) =>
+        d.getMonth() === first.getMonth() ? d : null,
+      ),
+    );
   return weeks;
 }
 
 /**
- * What the screen reads: the shown month (the grid's dots), the chosen day's week (the folded strip's), and a month past
- * the chosen day (what comes next after an empty day), as one range.
+ * What the screen reads: the shown month and the one after it, so the schedule goes on past the month's end. The same
+ * whichever of the month's days is chosen.
  */
-export function readRange(month: Date, selected: Date): { from: string; to: string } {
-  const monthFrom = monthStartOf(month);
-  const weekFrom = weekStartOf(selected);
-  const from = weekFrom < monthFrom ? weekFrom : monthFrom;
-  const ends = [addMonths(monthFrom, 1), addDays(weekFrom, WEEK_DAYS), addDays(startOfDay(selected), NEXT_DAYS)];
-  const to = ends.reduce((a, b) => (b > a ? b : a));
-  return { from: from.toISOString(), to: to.toISOString() };
-}
+export const readRange = (month: Date): { from: string; to: string } => ({
+  from: monthStartOf(month).toISOString(),
+  to: addMonths(month, 2).toISOString(),
+});
 
 /** A `YYYY-MM-DD` back to its local midnight; null when it isn't one. */
 export function dayOfYmd(ymd: unknown): Date | null {
@@ -93,10 +85,6 @@ export function dayOfYmd(ymd: unknown): Date | null {
 
 /** "sexta-feira": a day's name in the reader's language. */
 export const weekdayName = (locale: string, d: Date) => dateFormat(locale, { weekday: "long" }).format(d);
-
-/** "seg, 30": a short weekday and its date, for a day in a time's column ("Depois"). */
-export const shortWeekday = (locale: string, d: Date) =>
-  `${dateFormat(locale, { weekday: "short" }).format(d).replace(/\./g, "")}, ${d.getDate()}`;
 
 /** "sex, 27 de nov": a day with its weekday and month, short (an event's Dia, the form's day chips). */
 export const shortDate = (locale: string, d: Date) =>
@@ -118,54 +106,179 @@ export const monthTitle = (locale: string, month: Date, today: Date) =>
     locale,
   );
 
-/** The items of a range: events, reminders and tasks due (the range's routine runs stay out, as on the web). */
-export const calendarItems = (range: CalendarRange | undefined): CalItem[] => toItems(range);
-
 /** A reminder (a moment) is over once its time came; anything else once it ended. */
 export const isOver = (item: CalItem, now: Date) => (item.kind === "reminder" ? item.start <= now : item.end <= now);
 
 /** On now: started and not ended yet (a reminder is a moment, never on). */
 export const isOn = (item: CalItem, now: Date) => item.kind !== "reminder" && item.start <= now && item.end > now;
 
-/** After an empty day: the next day with something within the range read, and its first row ("Depois"). */
-export function nextAfter(
+/** What a row of a day is, by its icon. */
+export const rowKind = (row: DayRow): CalKind =>
+  row.kind === "proposal" ? proposalKind(row.proposal) : itemKind(row.entry.item);
+
+/** The rows of a day a timed item starts on, not the ones it only runs into; an all-day one shows on each of its days. */
+const startsOn = (row: DayRow, day: Date) =>
+  row.kind === "proposal" || isAllDayEntry(row.entry) || sameDay(row.entry.at, day);
+
+/** The kinds of what each day of a month holds, by `YYYY-MM-DD`, in the day's order: at most `DAY_KINDS` each. */
+export function monthKinds(items: CalItem[], proposals: readonly CalendarProposal[], month: Date) {
+  const out = new Map<string, CalKind[]>();
+  const to = addMonths(month, 1);
+  for (let d = monthStartOf(month); d < to; d = addDays(d, 1)) {
+    const rows = rowsOn(items, proposals, d).filter((row) => startsOn(row, d));
+    if (rows.length > 0) out.set(toYmd(d), rows.slice(0, DAY_KINDS).map(rowKind));
+  }
+  return out;
+}
+
+export interface ScheduleDay {
+  day: Date;
+  rows: DayRow[];
+}
+
+const isRowOver = (row: DayRow, now: Date) => row.kind === "entry" && isOver(row.entry.item, now);
+
+/**
+ * The schedule from `from` (its first day always there, even empty) to `to`: the days that have something. What is over
+ * today is counted in `earlier` and left out unless `all`.
+ */
+export function schedule(
   items: CalItem[],
   proposals: readonly CalendarProposal[],
-  day: Date,
+  from: Date,
   to: Date,
-): { day: Date; row: DayRow } | null {
-  for (let d = addDays(startOfDay(day), 1); d < to; d = addDays(d, 1)) {
-    const row = rowsOn(items, proposals, d)[0];
-    if (row) return { day: d, row };
+  now: Date,
+  all = false,
+): { days: ScheduleDay[]; earlier: number } {
+  const days: ScheduleDay[] = [];
+  let earlier = 0;
+  for (let day = startOfDay(from); day < to; day = addDays(day, 1)) {
+    const first = sameDay(day, from);
+    let rows = rowsOn(items, proposals, day).filter((row) => first || startsOn(row, day));
+    if (sameDay(day, now)) {
+      earlier = rows.filter((row) => isRowOver(row, now)).length;
+      if (!all) rows = rows.filter((row) => !isRowOver(row, now));
+    }
+    if (first || rows.length > 0) days.push({ day, rows });
   }
-  return null;
+  return { days, earlier };
+}
+
+/** The days of a schedule that hold its first `max` rows, whole days only; `more`: some were left out. */
+export function firstRows(days: readonly ScheduleDay[], max: number): { days: ScheduleDay[]; more: boolean } {
+  const kept: ScheduleDay[] = [];
+  let rows = 0;
+  for (const d of days) {
+    if (kept.length > 0 && rows + d.rows.length > max) return { days: kept, more: true };
+    kept.push(d);
+    rows += d.rows.length;
+  }
+  return { days: kept, more: false };
+}
+
+/** A day's heading: "Today" and "Wednesday 18", or its weekday and "20" ("Dec 4" past the month shown). */
+export function dayHeading(t: TFunction, locale: string, day: Date, today: Date, month: Date): [string, string] {
+  const date =
+    day.getMonth() === month.getMonth()
+      ? String(day.getDate())
+      : dateFormat(locale, { day: "numeric", month: "short" }).format(day).replace(/\./g, "");
+  const weekday = upperFirst(weekdayName(locale, day), locale);
+  if (sameDay(day, today)) return [t("calendar.today"), `${weekday} ${date}`];
+  if (sameDay(day, addDays(today, 1))) return [t("mobile.calendar.tomorrow"), `${weekday} ${date}`];
+  return [weekday, date];
+}
+
+/** Where a call is held: a channel (a voice one is named without the "#", its speaker beside it) or who a DM is with. */
+export interface CallPlace {
+  name: string;
+  dm: boolean;
+  voice: boolean;
+}
+
+const join = (t: TFunction, what: string, more: string) => t("mobile.calendar.line", { what, more });
+
+/** What something is, in words: where it is held when it says, else its kind. `place`: null when it can't be seen. */
+export function whereText(t: TFunction, kind: CalKind, location?: string | null, place?: CallPlace | null): string {
+  switch (kind) {
+    case "call":
+      if (!place) return t("mobile.calendar.call");
+      if (place.voice) return place.name;
+      return place.dm
+        ? t("mobile.calendar.callWith", { name: place.name })
+        : t("mobile.calendar.callIn", { place: `#${place.name}` });
+    case "meet":
+    case "teams":
+      return MEETING_PLATFORMS[kind].name;
+    case "reminder":
+      return t("channel.reminder");
+    case "task":
+      return t("mobile.calendar.taskDue");
+    default:
+      return eventLink(location)?.label ?? (location?.trim() || t("mobile.calendar.event"));
+  }
+}
+
+/** A row's second line: "Call in #launch, 45 min", or how many are in the call now; "Reminder", "Task due". */
+export function rowLine(t: TFunction, row: DayRow, place: CallPlace | null, inCall = 0): string {
+  const kind = rowKind(row);
+  const it = row.kind === "entry" ? row.entry.item : row.proposal;
+  const where = whereText(t, kind, it.location, place);
+  if (kind === "reminder" || kind === "task") return where;
+  if (row.kind === "entry" && row.entry.item.allDay) return join(t, where, t("mobile.calendar.allDay"));
+  if (inCall > 0) return join(t, where, t("call.people", { count: inCall }));
+  return join(t, where, workDuration(t, new Date(it.end).getTime() - new Date(it.start).getTime()));
+}
+
+/** An event's own time: "Today, 2:00 PM to 2:45 PM", its days when it takes all of them, both ends over midnight. */
+export function eventWhen(t: TFunction, locale: string, e: CalendarEvent, today: Date): string {
+  const word = (d: Date) =>
+    sameDay(d, today)
+      ? t("calendar.today")
+      : sameDay(d, addDays(today, 1))
+        ? t("mobile.calendar.tomorrow")
+        : upperFirst(shortDate(locale, d), locale);
+  // Several languages say days and times apart ("Dal … al", "Dalle … alle").
+  const days = (from: string, to: string) => t("mobile.calendar.dayRange", { from, to });
+  if (e.allDay) {
+    const first = dayOfYmd(e.startDate) ?? new Date(e.start);
+    const last = dayOfYmd(e.endDate) ?? addDays(new Date(e.end), -1);
+    return join(
+      t,
+      toYmd(first) >= toYmd(last) ? word(first) : days(word(first), word(last)),
+      t("mobile.calendar.allDay"),
+    );
+  }
+  const [start, end] = [new Date(e.start), new Date(e.end)];
+  const [from, to] = [formatTime(locale, e.start), formatTime(locale, e.end)];
+  // Ending at midnight sharp is still that evening.
+  if (sameDay(start, new Date(Math.max(end.getTime() - 1, start.getTime()))))
+    return join(t, word(start), t("mobile.calendar.timeRange", { from, to }));
+  return days(join(t, word(start), from), join(t, word(end), to));
 }
 
 /**
- * Where today's now line goes among its rows: after the last row that already started (all-day rows count as
- * started), so the line falls between what passed and what's next.
+ * What Join opens: the channel's call (only on a server with calls, for who sees the channel), the outside meeting, or
+ * nothing.
  */
-export function nowLineAfter(rows: readonly DayRow[], now: Date): number {
-  let after = -1;
-  rows.forEach((row, i) => {
-    const started =
-      row.kind === "entry"
-        ? isAllDayEntry(row.entry) || row.entry.at.getTime() <= now.getTime()
-        : new Date(row.proposal.start).getTime() <= now.getTime();
-    if (started) after = i;
-  });
-  return after;
+export function joinOf(
+  e: Pick<CalendarEvent, "call" | "channelId" | "location"> | Pick<CalItem, "call" | "channelId" | "location">,
+  calls: boolean,
+): { channelId: string } | { url: string } | null {
+  if (e.call) return calls && e.channelId ? { channelId: e.channelId } : null;
+  const meeting = eventMeeting(e.location);
+  return meeting && { url: meeting.url };
 }
 
-/** The mark a row's kind takes: an agent's face (its reminder, an event it made), an event's dot, a task's mark. */
-export type RowMark = { kind: "agent"; agentId: string } | { kind: "event" } | { kind: "task" };
-
-export function markOf(row: DayRow): RowMark {
-  if (row.kind === "proposal") return { kind: "agent", agentId: row.proposal.agentId };
-  const it = row.entry.item;
-  if (it.kind === "deadline") return { kind: "task" };
-  if (it.agentId) return { kind: "agent", agentId: it.agentId };
-  return { kind: "event" };
+/** Whether "Lodi joins" shows: an outside meeting this workspace may send it to, on now or for who may turn it on. */
+export function offersLodi(o: {
+  location: string | null | undefined;
+  allDay: boolean;
+  ways: readonly string[];
+  on: boolean;
+  maySend: boolean;
+}): boolean {
+  const meeting = eventMeeting(o.location);
+  return Boolean(meeting && !o.allDay && o.ways.includes(meeting.platform) && (o.on || o.maySend));
 }
 
 /** Range events by the key their items use (an occurrence: its series and its start), as the web keeps them. */
@@ -184,7 +297,3 @@ export const seriesOf = (e: CalendarEvent, scope: SeriesScope) => ({
   scope,
   occurrenceStart: e.occurrenceStart ?? e.start,
 });
-
-/** The people and agents of an event but the one reading it. */
-export const othersIn = (people: readonly Actor[], meId: string | null) =>
-  people.filter((p) => !(p.type === "person" && p.id === meId));

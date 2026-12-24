@@ -49,7 +49,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--ink-muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .aa-room {
   display: inline-flex;
@@ -58,7 +58,7 @@
   gap: 6px;
   margin-left: auto;
   color: var(--ink-muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -161,7 +161,7 @@
   margin-left: var(--space-1);
 }
 
-@media (max-width: 560px) {
+@media (max-width: 640px) {
   /* One line on a phone too: the name and the room; the plan and owner are the tooltip's. */
   .aa-opt > .aa-meta {
     min-width: 0;

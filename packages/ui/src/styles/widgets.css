@@ -105,16 +105,24 @@
 .wg__head {
   position: relative;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   min-height: 30px;
   padding: 16px 20px 0;
+  container-type: inline-size;
 }
+.wg__head:has(> .wg__arr) {
+  align-items: center;
+}
+/* On the title's first line, however it wraps. */
 .wg__face,
 .wg__face > [aria-hidden] {
   display: inline-flex;
   flex: none;
+  align-items: center;
+  min-height: 20px;
 }
+/* Two lines before anything is cut. */
 .wg__title {
   flex: 1;
   min-width: 0;
@@ -123,15 +131,17 @@
   border: 0;
   background: none;
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 600;
   letter-spacing: 0.01em;
   line-height: 20px;
   color: var(--muted);
   text-align: start;
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: break-word;
 }
 button.wg__title {
   cursor: pointer;
@@ -145,17 +155,32 @@ html:not([data-pointer]) button.wg__title:focus-visible {
   box-shadow: var(--focus-ring);
 }
 .wg__badge {
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
   color: var(--faint);
 }
 /* When its data was read, in the head's corner: it goes at once under the pointer, the buttons come in its place. */
 .wg__time {
   flex: none;
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 20px;
   color: var(--faint);
+  text-align: end;
   white-space: nowrap;
+}
+/* A narrow card's corner is the title's: beside a time it would run a word a line. */
+@container (max-width: 260px) {
+  .wg__time {
+    display: none;
+  }
+}
+/* The corner is as wide as the two buttons that take the time's place, so the title never wraps anew under the
+   pointer. */
+.wg__head:has(> .wg__acts) > .wg__time {
+  min-width: calc(2 * var(--control-h-sm));
+}
+.wg__head:has(> .wg__acts):not(:has(> .wg__time)) > .wg__title {
+  padding-inline-end: calc(2 * var(--control-h-sm));
 }
 /* Its menu open, focus and the pointer are in the menu, off the card: the buttons stay, so the time stays away too. */
 .wg:hover .wg__time,
@@ -186,6 +211,9 @@ html:not([data-pointer]) button.wg__title:focus-visible {
   .wg__time {
     display: none;
   }
+  .wg__head:has(> .wg__acts) > .wg__title {
+    padding-inline-end: calc(2 * var(--control-h-sm));
+  }
 }
 .wg__body {
   flex: 1;
@@ -201,7 +229,7 @@ html:not([data-pointer]) button.wg__title:focus-visible {
   gap: 6px;
   min-height: 20px;
   padding: 8px 20px 16px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 18px;
   color: var(--faint);
 }
@@ -228,35 +256,40 @@ html:not([data-pointer]) button.wg__title:focus-visible {
 .wg__saybub {
   --wg-line-height: 18px;
   display: inline-flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 7px;
   min-width: 0;
   max-width: 100%;
   margin: 6px 0 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: var(--wg-line-height);
   color: var(--ink-muted);
 }
 .wg__sayface {
   display: inline-flex;
   flex: none;
+  align-items: center;
+  min-height: var(--wg-line-height);
 }
+/* Two lines at most, so a long note leaves the reading its room. */
 .wg__line {
   flex: 1;
   /* The balloon's baseline is its words', not its face's: what follows the balloon on its row stands on them. Its face
-     still centres on them, as tall as their line. */
+     still centres on their first line. */
   align-self: baseline;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 /* After a failure, the way out beside the balloon (Resolve, Connect) on its words' baseline and in their type, never
    wrapping: the balloon gives way first. */
 .wg__sayact {
   flex: none;
   margin-left: var(--space-2);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   white-space: nowrap;
 }
@@ -274,7 +307,7 @@ html:not([data-pointer]) button.wg__title:focus-visible {
 }
 .wg__rest {
   gap: 7px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
 }
 .wg__rest .wg__name {
@@ -529,7 +562,7 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
 }
 .wk-num small {
   font-family: var(--font-sans);
-  font-size: 18px;
+  font-size: var(--text-h3);
   font-weight: 600;
   /* A currency or unit takes no height of its own: every number line is as tall as its digits. */
   line-height: 1;
@@ -548,7 +581,7 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
 }
 .wk-sub {
   margin-top: 4px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--ink2);
 }
@@ -594,13 +627,14 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
 .chart-tip {
   --tip-x: -50%;
   position: absolute;
+  left: var(--tip-at, 0);
   z-index: 2;
-  padding: 6px 9px;
-  border-radius: 9px;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
   background: var(--ink);
-  color: var(--surface-raised);
-  font-size: 12px;
-  font-weight: 600;
+  color: var(--bg);
+  font-size: var(--text-xs);
+  font-weight: 500;
   line-height: 16px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -615,11 +649,15 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
 .chart-tip[data-below="true"] {
   transform: translate(var(--tip-x), 24px);
 }
+/* Near a side: on from a little before its point, never past the box. */
 .chart-tip[data-side="start"] {
-  --tip-x: -12px;
+  --tip-x: 0px;
+  left: max(0px, calc(var(--tip-at) - 12px));
 }
 .chart-tip[data-side="end"] {
-  --tip-x: calc(-100% + 12px);
+  --tip-x: 0px;
+  left: auto;
+  right: max(0px, calc(100% - var(--tip-at) - 12px));
 }
 .chart-line__cursor {
   stroke: var(--line-strong);
@@ -644,7 +682,7 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
   display: block;
   max-width: 100%;
   margin: -4px 0 8px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
   line-height: 16px;
   color: var(--faint);
@@ -655,7 +693,7 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
 /* How a number moved: its own line under it, whole. */
 .wk-delta {
   margin-top: 4px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
 }
 /* The agent's note in a preview (on a card its balloon says it): a quiet caption under a hairline. */
@@ -664,7 +702,7 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
   margin: var(--space-3) 0 0;
   padding-top: var(--space-3);
   border-top: 1px solid var(--line);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--muted);
 }
@@ -710,7 +748,7 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
 /* Only the number, whole: never cut, even when it is wider than its bar. */
 .wk-bar__v {
   margin-bottom: 3px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -741,7 +779,7 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
 .wk-axis span {
   flex: 1;
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--muted);
   text-align: center;
   white-space: nowrap;
@@ -751,12 +789,18 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
 .wk-axis--line {
   justify-content: space-between;
   border-top: 0;
+  container-type: inline-size;
 }
-/* On a one-column widget eight dates need more than its width: they shrink and end in "…" (above) instead of the
-   latest running past the card. */
+/* Longer labels than the row holds shrink and end in "…" (above) instead of the latest running past the card. */
 .wk-axis--line span {
   flex: 0 1 auto;
   min-width: 0;
+}
+/* On a narrow card seven dates don't fit: every other one goes, never the latest. */
+@container (max-width: 300px) {
+  .wk-axis--line > span:nth-last-child(even):not(:first-child) {
+    display: none;
+  }
 }
 .wk-list {
   display: flex;
@@ -772,7 +816,7 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
   min-width: 0;
   padding: 7px 0;
   border-top: 1px solid var(--line);
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 .wk-list li:first-child {
   padding-top: 2px;
@@ -798,7 +842,7 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
 }
 .wk-list__s {
   flex: none;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--muted);
   white-space: nowrap;
 }
@@ -813,7 +857,7 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
 .wk-text {
   margin: 0;
   padding: 0 0 0 18px;
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 21px;
   color: var(--ink);
 }
@@ -854,7 +898,7 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
 }
 .wk-build p {
   margin: 0;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   line-height: 19px;
   color: var(--ink2);
 }
@@ -884,7 +928,7 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
 }
 .wk-stat__l {
   overflow: hidden;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--muted);
   text-overflow: ellipsis;
@@ -900,7 +944,7 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
   white-space: nowrap;
 }
 .wk-stat__v small {
-  font-size: 15px;
+  font-size: var(--text-base);
   font-weight: 600;
   line-height: 1;
   letter-spacing: 0;
@@ -913,7 +957,7 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
   margin-left: 4px;
 }
 .wk-stat__d {
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
 }
 .wk-stat__spark {
@@ -926,7 +970,7 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
 }
 .wk-rank__unit {
   margin-bottom: 6px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
   color: var(--faint);
   text-align: right;
@@ -946,7 +990,7 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
   grid-column: 1 / -1;
   grid-template-columns: subgrid;
   align-items: center;
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 18px;
 }
 /* Narrow (a small card, a whole-width one on a 320 phone): the name takes the whole line, its bar and figure go under
@@ -984,7 +1028,7 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
   box-shadow: inset 0 0 0 1.5px var(--wg-s);
 }
 .wk-rank__d {
-  font-size: 12px;
+  font-size: var(--text-xs);
   text-align: right;
 }
 .wk-rank__v {
@@ -1008,7 +1052,7 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
 }
 .wk-days__months {
   height: 14px;
-  font-size: 11px;
+  font-size: var(--text-xs);
   line-height: 14px;
   color: var(--faint);
   white-space: nowrap;
@@ -1039,7 +1083,7 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
   align-items: center;
   justify-content: flex-end;
   gap: 3px;
-  font-size: 11px;
+  font-size: var(--text-xs);
   color: var(--faint);
 }
 .wk-days__key i {
@@ -1071,7 +1115,7 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
   align-items: center;
   padding: 8px 0;
   border-top: 1px solid var(--line2);
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 18px;
 }
 .wk-status li:first-child {
@@ -1114,7 +1158,7 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
   opacity: 1;
 }
 .wk-status__v {
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
   text-align: right;
@@ -1144,7 +1188,7 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
   align-items: baseline;
   column-gap: 12px;
   row-gap: 5px;
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 18px;
 }
 .wk-funnel__l {
@@ -1156,7 +1200,7 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
 }
 .wk-funnel__p {
   margin-left: 8px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--faint);
   font-variant-numeric: tabular-nums;
 }
@@ -1208,7 +1252,7 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
   margin: 16px 0 0;
   padding: 0;
   list-style: none;
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 18px;
 }
 .wg[data-w="2"] .wk-share__legend {
@@ -1251,6 +1295,7 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
 .wg__arr {
   display: flex;
   align-items: center;
+  flex: none;
   gap: 4px;
   animation: wg-arr-in 0.16s ease-out both;
 }
@@ -1338,7 +1383,7 @@ body.wb-dragging * {
   border-radius: 7px;
   background: none;
   font: inherit;
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   font-weight: 700;
   color: var(--ink2);
   cursor: pointer;
@@ -1386,7 +1431,6 @@ html:not([data-pointer]) :is(.wg__size, .wg__grip):focus-visible {
   flex: 1 1 auto;
   align-items: center;
   gap: var(--space-2);
-  white-space: normal;
   overflow: visible;
 }
 .wg__toggle {
@@ -1612,21 +1656,13 @@ html:not([data-pointer]) .wg__toggle:focus-visible {
 }
 .wg[data-anchored] .wg__line {
   padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-xs) var(--radius-section) var(--radius-section);
+  border-radius: var(--radius-xs) var(--radius-lg) var(--radius-lg);
   background: color-mix(in srgb, var(--ink) 5%, var(--wg-bg));
 }
 /* A number without controls can give its agent a second line. Reserve that line for all neighbours
    with a note and balance it at the foot so their figures stay level when a sentence wraps. */
 .wg[data-anchored]:is([data-board-reading], [data-kind="goal"]) > .wg__say:has(+ .wg__body:last-child) .wg__saybub {
   min-height: calc(2 * var(--wg-line-height) + var(--space-2));
-}
-.wg[data-anchored]:is([data-board-reading], [data-kind="goal"]) > .wg__say:has(+ .wg__body:last-child) .wg__line {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  border-radius: var(--radius-xs) var(--radius-lg) var(--radius-lg);
 }
 .wg[data-anchored]:is([data-board-reading], [data-kind="goal"]) > .wg__say + .wg__body:last-child {
   padding-block: var(--space-1) var(--space-6);
@@ -1643,17 +1679,6 @@ html:not([data-pointer]) .wg__toggle:focus-visible {
 @media (hover: none) {
   .wg:has(> .wg__head > .wg__acts) .wg__by {
     display: none;
-  }
-}
-/* Leave space for the two actions only while visible. Long titles keep their ellipsis. */
-.wg:is([data-look], [data-anchored]):is(:hover, :focus-within, :has(.wg__acts [data-state="open"]))
-  .wg__head:has(.wg__acts)
-  .wg__title {
-  padding-inline-end: calc(2 * var(--control-h-sm));
-}
-@media (hover: none) {
-  .wg:is([data-look], [data-anchored]) .wg__head:has(.wg__acts) .wg__title {
-    padding-inline-end: calc(2 * var(--control-h-sm));
   }
 }
 .wg[data-look] .wg__title {
@@ -1673,13 +1698,10 @@ html:not([data-pointer]) .wg__toggle:focus-visible {
   border-radius: var(--radius-section) var(--radius-section) var(--radius-section) var(--radius-xs);
   background: color-mix(in srgb, var(--ink) 11%, var(--wg-bg));
   color: var(--ink);
-  white-space: normal;
-  overflow-wrap: anywhere;
 }
-.wg[data-lit][data-capped]:not([data-anchored]) .wg__line {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+/* Alone or in its panel a widget has the room: the whole note. */
+.wg:is([data-lit]:not([data-anchored], [data-capped]), [data-panel]) .wg__line {
+  display: block;
 }
 .wg[data-look] > :is(.wg__body, .wc-acts):last-child {
   padding-bottom: var(--space-4);
@@ -1812,10 +1834,10 @@ html:not([data-pointer]) .wg__toggle:focus-visible {
 .wg[data-score][data-voice="mono"] :is(.wk-stat__v, .wk-wheel > span, .wc-digits) {
   padding-block-start: 0.09em;
 }
-/* Doto's middle row sits right on the fold. Keep the dots distinct from the rule between the notches. */
+/* Doto's middle row sits right on the fold: a line there makes an 8 of a 0, so the notches alone mark it. */
 .wg[data-score][data-voice="dots"] {
   --wk-flap-weight: 900;
-  --wk-fold-opacity: 0.28;
+  --wk-fold-opacity: 0;
 }
 .wg[data-score] :is(.wk-num:not(:has(.wk-wheels)), .wk-wheel, .wk-stat__v, .wc-digits) {
   position: relative;
@@ -2239,6 +2261,7 @@ html:not([data-pointer]) .wg__toggle:focus-visible {
   letter-spacing: -0.02em;
   color: var(--ink);
   overflow-wrap: anywhere;
+  hyphens: auto;
 }
 .wc-count {
   container-type: inline-size;

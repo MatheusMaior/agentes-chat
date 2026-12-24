@@ -67,7 +67,7 @@ export function Disclosure(props: DisclosureProps | DisclosureTriggerProps) {
         {row ? (
           <>
             {face && <span className="ac-mediarow__face">{face}</span>}
-            <span className="ac-mediarow__head">{summary}</span>
+            <span className="ac-mediarow__head">{typeof summary === "string" ? <b>{summary}</b> : summary}</span>
             {meta && <span className="ac-mediarow__body">{meta}</span>}
             {end && <span className="ac-mediarow__end ac-mediarow__end--wrap">{end}</span>}
           </>

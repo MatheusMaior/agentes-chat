@@ -21,10 +21,10 @@ import {
   Disclosure,
   Icon,
   type IconName,
-  Input,
   MenuItem,
   MoreMenu,
   PixelSpinner,
+  SearchField,
   Section,
   Select,
   SettingRow,
@@ -662,15 +662,17 @@ export function PeoplePicker({
           <PixelSpinner size={16} />
         ) : (
           <>
-            <Input
+            <SearchField
               value={query}
               onChange={(e) => setQuery(e.target.value)}
+              onClear={() => setQuery("")}
+              clearLabel={t("filters.clearSearch")}
               placeholder={t("desktop.prefs.thisMac.search")}
               aria-label={t("desktop.prefs.thisMac.search")}
             />
             <h4 className="dk-ctitle">{t("audience.people")}</h4>
             <div className="dk-pick__list">
-              {shown.length === 0 && <p className="dk-help">{t("desktop.prefs.thisMac.noMatch")}</p>}
+              {shown.length === 0 && <p className="dk-help">{t("common.noMatch", { q: query.trim() })}</p>}
               {shown.map((m) => (
                 <div key={m.userId} className="dk-pick__row ac-iconline">
                   <Checkbox

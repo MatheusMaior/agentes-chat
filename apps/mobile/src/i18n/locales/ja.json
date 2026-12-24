@@ -163,8 +163,5 @@
   },
   "search": {
     "placeholder": "検索"
-  },
-  "picker": {
-    "none": "「{{text}}」に一致するものはありません。"
   }
 }

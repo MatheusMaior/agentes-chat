@@ -254,7 +254,7 @@ export interface BlockLine {
   label: string;
   /** The tool's own name or the built-in's label: read aloud, not drawn (no room on a phone). */
   hint: string | null;
-  /** "1,2 s". */
+  /** "1,2 s", or "Stopped" on the call the run was stopped during. */
   time?: string;
   /** "×5": several calls of the same kind in a row. */
   count?: string;
@@ -688,7 +688,7 @@ function blockLine(t: TFunction, locale: string, l: ToolLine, logo: ReactNode): 
     logo,
     label: lineLabel(t, locale, l),
     hint: toolLineHint(t, l),
-    time: l.ms !== null && l.state !== "run" ? formatLineTime(locale, l.ms) : undefined,
+    time: l.stopped ? t("run.canceled") : l.ms !== null && l.state !== "run" ? formatLineTime(locale, l.ms) : undefined,
     count: l.count > 1 ? t("chat.work.times", { count: l.count }) : undefined,
     why: l.state === "fail" ? toolWhy(t, l) : null,
     detail: lineDetail(t, l),

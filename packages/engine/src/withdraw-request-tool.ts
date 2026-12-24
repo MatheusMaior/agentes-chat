@@ -1,9 +1,10 @@
 import type { PubSub } from "@agenteschat/adapters";
 import { and, eq, schema } from "@agenteschat/db";
+import { withdrawApproval } from "./approvals";
 import { samePrincipal } from "./authority";
 import { withdrawHandoff } from "./browser/handoff";
 import { withdrawProposal } from "./context/proposals";
-import { hasOpenRequest, isAsk, openRequestsOf, WITHDRAW_REQUEST_TOOL, WITHDRAW_RULE } from "./open-requests";
+import { hasOpenRequest, isAsk, openRequestHere, WITHDRAW_REQUEST_TOOL, WITHDRAW_RULE } from "./open-requests";
 import { quietEnd, withdrawMoot } from "./parked-asks";
 import { withdrawQuestion } from "./questions";
 import { withdrawSecretRequest } from "./secrets";
@@ -14,13 +15,13 @@ const { agentRuns } = schema;
 
 /**
  * `withdraw_request`: the agent takes back one of its own open requests (asked help on its screens, a secret, a
- * question) once it no longer needs it. Its card says so and the people asked stop waiting. Offered only while
+ * question, an approval) once it no longer needs it. Its card says so and the people asked stop waiting. Offered only while
  * the agent has one open in this conversation; only its own there (another agent's, or another conversation's, id is not found).
  */
 export function createWithdrawRequestToolSource(deps: { pubsub?: PubSub } = {}): ToolSource {
   const tool: ToolDefinition = {
     name: WITHDRAW_REQUEST_TOOL,
-    description: `Withdraw one of your own open requests (help in your browser or desktop, a secret, a question, a change you proposed) by its id from "# Your open requests". ${WITHDRAW_RULE} A change you proposed that is wrong or no longer wanted: withdraw it too, never leave it waiting on a click.`,
+    description: `Withdraw one of your own open requests (help in your browser or desktop, a secret, a question, a change you proposed, an approval asked here) by its id from "# Your open requests". ${WITHDRAW_RULE} A change you proposed that is wrong or no longer wanted: withdraw it too, never leave it waiting on a click.`,
     scope: "",
     inputSchema: {
       type: "object",
@@ -34,7 +35,7 @@ export function createWithdrawRequestToolSource(deps: { pubsub?: PubSub } = {}):
     describe: () => ({ title: "Withdraw a request" }),
     async execute(input, ctx) {
       const id = String(input.id ?? "").trim();
-      const open = (await openRequestsOf(ctx.db, ctx)).find((r) => r.id === id);
+      const open = await openRequestHere(ctx.db, ctx, id);
       if (!open && ctx.confidential) return confidentialRefusal();
       if (!open)
         return {
@@ -71,6 +72,10 @@ export function createWithdrawRequestToolSource(deps: { pubsub?: PubSub } = {}):
           ? confidentialRefusal()
           : { content: "Only the person who asked for this work can change it." };
       }
+      if (open.kind === "approval")
+        return (await withdrawApproval(d, ctx, id, reason))
+          ? { content: "Withdrawn: it will not be done, and nobody waits on it." }
+          : { content: "It was just decided or expired: nothing to withdraw." };
       const moot =
         waiting &&
         isAsk(open) &&

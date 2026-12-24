@@ -70,6 +70,13 @@ describe("push payload", () => {
     expect(
       deviceBody({ token: apns, platform: "ios", locale: "en", appId: "chat.agentes.app", sharedWith: ["u2", "u3"] }),
     ).toEqual({ token: apns, platform: "ios", locale: "en", appId: "chat.agentes.app", sharedWith: ["u2", "u3"] });
+    // Signed in to another account or server: its pushes say which workspace they are from.
+    expect(deviceBody({ token: "t", platform: "android", locale: "en", elsewhere: true })).toEqual({
+      token: "t",
+      platform: "android",
+      locale: "en",
+      elsewhere: true,
+    });
     expect(devicePath("fcm:APA91b a")).toBe("/api/app/push/devices/fcm%3AAPA91b%20a");
   });
   test("the iPhone build's profile says its app and Apple's push environment", () => {

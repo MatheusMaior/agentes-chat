@@ -668,6 +668,30 @@ test.skipIf(!posix)("a usage limit is limit + plan_limit, as exec's", async () =
 });
 
 test.skipIf(!posix)(
+  "a sign-in ChatGPT refuses is not_logged_in, and its process goes: the next turn starts one with the new sign-in",
+  async () => {
+    const t = await setup();
+    const refused = start(t.ctx, request(1, "ROUTING_401"));
+    await refused.done;
+    expect(notDeltas(refused.events)).toEqual([
+      {
+        type: "error",
+        code: "not_logged_in",
+        message: "workspace routing discovery unauthorized (401)",
+        retryable: true,
+      },
+    ]);
+    expect(t.app.size).toBe(0);
+    const again = start(t.ctx, request(2, "hi"));
+    await again.done;
+    expect(again.events.at(-1)).toMatchObject({ type: "done", text: "pong" });
+    expect(t.starts()).toHaveLength(2);
+    expect(t.rpcs("thread/resume")).toHaveLength(1);
+  },
+  20_000,
+);
+
+test.skipIf(!posix)(
   "a thread Codex lost starts again with the instructions; an account runs in its own Codex home",
   async () => {
     const ACCOUNT = "0193ffff-0000-7000-8000-000000000002";

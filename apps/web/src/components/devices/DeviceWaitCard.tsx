@@ -4,12 +4,13 @@ import { errorText } from "@agenteschat/client/lib/errors";
 import { clockAt, firstName } from "@agenteschat/client/lib/format";
 import { computerShape } from "@agenteschat/client/lib/machines";
 import { ComputerIcon, EventPillAction, Icon, MenuItem, MenuNote, MenuSub, ProviderLogo } from "@agenteschat/ui";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 import { useChannelActions } from "@/components/channel-actions";
 import { useOrg } from "@/components/org-context";
 import { RequestDone, RequestOpen } from "@/components/RequestCard";
 import { useDirectory } from "@/hooks/useDirectory";
 import { TYPED_VALUES } from "@/i18n";
+import { Trans } from "@/i18n/Trans";
 import { useToast } from "@/lib/toast";
 import { useDecideAccess, useDevices, useDeviceWait } from "./queries";
 

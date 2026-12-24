@@ -203,7 +203,7 @@ export function PickList({
   }
   const list =
     shown.length === 0 ? (
-      <p className="arrival-have__none">{t("models.noResults")}</p>
+      <p className="arrival-have__none">{t("common.noMatch", { q: query.trim() })}</p>
     ) : (
       groups.map((x) => (
         <Fragment key={x.name || "-"}>

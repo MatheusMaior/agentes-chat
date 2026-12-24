@@ -117,7 +117,7 @@ export const CONNECTOR_CATALOG: Record<string, ConnectorDefinition> = {
       ),
       "git.write": s(
         "Push branches (git push)",
-        "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Deleting branches (delete_branches) and pushing to someone else's branch (request_branch_push) ask for approval first.",
+        "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Deleting branches (delete_branches) and pushing to someone else's branch (request_branch_push) ask for approval first, unless the agent never asks.",
       ),
       "pr.read": s("Read pull requests", "List and read pull requests and their checks."),
       "pr.write": s("Open pull requests", "Open pull requests and comment on them."),
@@ -465,7 +465,7 @@ export const CONNECTOR_CATALOG: Record<string, ConnectorDefinition> = {
       ),
       "git.write": s(
         "Push branches (git push)",
-        "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Deleting branches and pushing to someone else's branch ask for approval first.",
+        "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Deleting branches and pushing to someone else's branch ask for approval first, unless the agent never asks.",
       ),
       "pr.write": s("Open merge requests", "Open merge requests from a pushed branch. Merging stays with people."),
     },
@@ -500,7 +500,7 @@ export const CONNECTOR_CATALOG: Record<string, ConnectorDefinition> = {
       ),
       "git.write": s(
         "Push branches (git push)",
-        "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Deleting branches and pushing to someone else's branch ask for approval first.",
+        "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Deleting branches and pushing to someone else's branch ask for approval first, unless the agent never asks.",
       ),
       "pr.write": s("Open pull requests", "Open pull requests from a pushed branch. Merging stays with people."),
     },
@@ -528,7 +528,7 @@ export const CONNECTOR_CATALOG: Record<string, ConnectorDefinition> = {
       ),
       "git.write": s(
         "Push branches (git push)",
-        "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Pushing to someone else's branch asks for approval first.",
+        "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Pushing to someone else's branch asks for approval first, unless the agent never asks.",
       ),
     },
     tools: {

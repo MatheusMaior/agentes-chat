@@ -27,6 +27,7 @@ import {
   addApprovalRules,
   addRoutineOwnActions,
   alwaysOffAtAskOf,
+  coveringRules,
   type RememberedKind,
   rememberedKindOf,
 } from "./approval-rules";
@@ -43,7 +44,7 @@ import {
   REACH_COLUMNS,
 } from "./audience";
 import { recordAudit } from "./audit";
-import { runAuthorityById } from "./authority";
+import { mailFed, runAuthorityById } from "./authority";
 import { approvalCardVia } from "./card-via";
 import { readableChannelIds } from "./channels";
 import { CONNECTOR_CATALOG } from "./connectors/catalog";
@@ -56,18 +57,24 @@ import type { MemoryJudging } from "./context/items";
 import { ConflictError, ForbiddenError, NotFoundError } from "./errors";
 import { publishChannelEvent, publishUserEvent } from "./events";
 import { type MailPreview, parseMailDetail, withoutReplyPrefix } from "./mail/preview";
-import { notifyApproval, notifyNewcomers, resolveApprovalNotifications } from "./notification-producers";
+import {
+  notifyApproval,
+  notifyNewcomers,
+  notifyRoutineFailed,
+  resolveApprovalNotifications,
+} from "./notification-producers";
 import { can, type Membership, requirePermission } from "./organizations";
 import { enqueue } from "./outbox";
 import { quietEnd, withMootRequest } from "./parked-asks";
 import { maySql, type RolePermission } from "./permissions";
+import { keysOfCall, routineOwnsActions } from "./routine-keys";
 import { accountInUse } from "./standing";
 import { fileConversationReaderSql, taskReaderSql } from "./task-access";
 import { shownInput } from "./tool-detail";
-import { AHEAD_GRACE_MS, type Approval, asksByChoice, isSensitive, readsSqlOnly, routineCall } from "./tools/gateway";
+import { AHEAD_GRACE_MS, type Approval, isSensitive, readsSqlOnly, routineCall, unaskedAtNever } from "./tools/gateway";
 import { canonicalJson } from "./tools/json-schema";
 import { REQUEST_PERMISSION_TOOL } from "./tools/permission";
-import { type ApprovalOrigin, type ApprovalsLevel, outsideWrite } from "./tools/run-policy";
+import { type ApprovalOrigin, type ApprovalsLevel, isOwnMail } from "./tools/run-policy";
 
 const {
   approvalCovers,
@@ -364,7 +371,7 @@ async function approvalContexts(db: Database, rows: Approval[], trail = false): 
   const issueOfRun = new Map(runs.map((r) => [r.id, issueRows.find((i) => i.id === r.issueId) ?? null]));
   for (const row of rows) {
     const connection = row.connectionId ? connectionOf.get(row.connectionId) : undefined;
-    const mailbox = row.connectionId ? mailboxOf.get(row.connectionId) : undefined;
+    const mailbox = row.connectionId ? mailboxOf.get(row.connectionId) : ownMailboxOf(row);
     // A person's own connection: its tools named the card as others read it (`auditLabel`), and so does the card.
     const others = connection?.ownerUserId
       ? { ...connection, label: auditLabel({ ...connection, accountLabel: connection.account }), account: null }
@@ -402,6 +409,15 @@ function accountNote(c: { connector: string; label: string; account: string | nu
 }
 
 const MAIL_VERBS = ["draft", "send", "reply", "forward"] as const;
+
+/**
+ * The agent's own address as the mailbox of a card its own mail tools opened: no connection names it, and the letter
+ * says which one it leaves from.
+ */
+function ownMailboxOf(row: Pick<Approval, "tool" | "scope" | "connectionId" | "detail">) {
+  const from = isOwnMail({ name: row.tool, ...row }) ? parseMailDetail(row.detail)?.from : undefined;
+  return from ? { address: from, provider: "agentes", preset: null } : undefined;
+}
 
 /** The provider's name for people: "Gmail", "Outlook", the IMAP preset's ("iCloud"); null for a custom server. */
 function mailProviderName(m: { provider: string; preset: string | null }) {
@@ -1140,7 +1156,10 @@ export async function cancelAgentApprovals(tx: Executor, orgId: string, agentId:
   return rows;
 }
 
-/** Params that name what an action is about (a message, a recipient, a pull request), besides any `…_id`/`…Id`. */
+/**
+ * Params that name what an action is about (a message, a recipient, a pull request), besides any `…_id`/`…Id`. An
+ * item's own title counts: two emails to one person, or two issues in one repository, are two actions.
+ */
 const TARGET_KEYS = new Set([
   "to",
   "channel",
@@ -1154,6 +1173,10 @@ const TARGET_KEYS = new Set([
   "path",
   "branch",
   "environment",
+  "subject",
+  "title",
+  "summary",
+  "range",
 ]);
 const isTargetKey = (key: string) => TARGET_KEYS.has(key) || /(_id|Id)$/.test(key);
 
@@ -1311,8 +1334,9 @@ async function enqueueResume(tx: Executor, row: Pick<Approval, "id" | "orgId" | 
  * the run then executes exactly the hashed action, or tells the model it was
  * refused (with the reason). `always` ("Aprovar sempre", only where the
  * approval offers it) also keeps its kind for good in the same transaction:
- * the agent's next calls of that kind run without asking; on a routine's card
- * ("Sempre nesta rotina"), that routine's next runs only.
+ * the agent's next calls of that kind run without asking, and its requests of that
+ * kind already waiting are approved too (`waitingCovered`); on a routine's card
+ * ("Sempre nesta rotina"), that routine's only.
  */
 export async function decideApproval(
   /** `memory`: how the lesson from a refusal is judged (context/items.ts `MemoryJudging`). */
@@ -1458,12 +1482,60 @@ export async function decideApproval(
   });
   if (outcome.row) await publishApproval(deps, outcome.row, "approval.decided");
   if (outcome.error || !outcome.row) throw new ConflictError(outcome.error ?? "approval vanished");
+  if (kind) {
+    const ids = await waitingCovered(db, actorId, membership, outcome.row, kind, at).catch(() => []);
+    if (ids.length > 0)
+      await decideApprovals(deps, actorId, orgId, { ids, decision: "approve", app: input.app }).catch(() => null);
+  }
   // A refusal (with its reason) becomes an outcome and a lesson for the agent.
   if (outcome.row.status === "refused" && outcome.row.tool !== PLAN_ANSWER_TOOL)
     await learnFromRefusal(deps, outcome.row).catch(() => null);
   // The person who decided may decide it: an action they approved ahead, they may still withdraw.
   const [view = approvalView(outcome.row, true)] = await viewsOf(db, [outcome.row], () => true, false, actorId);
   return view;
+}
+
+/**
+ * What `row`'s agent already waits on that the "Aprovar sempre" just kept on it (`kind`) covers, asked again now: only
+ * what this person decides in their own right and could keep for good themselves. A request offered nothing for good (a
+ * mailbox's, a run outside text feeds) keeps waiting, as do one approved ahead and a command with Vault keys, whose
+ * keys ask on their own.
+ */
+async function waitingCovered(
+  db: Database,
+  actorId: string,
+  membership: Membership | null,
+  row: Approval,
+  kind: RememberedKind,
+  now: Date,
+): Promise<string[]> {
+  const waiting = await db
+    .select()
+    .from(approvals)
+    .where(
+      and(
+        eq(approvals.orgId, row.orgId),
+        eq(approvals.agentId, row.agentId),
+        row.connectionId ? eq(approvals.connectionId, row.connectionId) : isNull(approvals.connectionId),
+        eq(approvals.status, "pending"),
+        gt(approvals.expiresAt, now),
+        isNotNull(approvals.runId),
+        isNull(approvals.runAt),
+        sql`${approvals.approveAlways} ->> 'tool' = ${kind.tool}`,
+      ),
+    );
+  const at = { orgId: row.orgId, agentId: row.agentId };
+  const ids: string[] = [];
+  for (const a of waiting) {
+    const theirs = alwaysKindOf(a);
+    if (!theirs || theirs.routineId !== kind.routineId || keysOfCall(a.params).length > 0) continue;
+    if (!decides(a, actorId, membership, null) || (a.approvers && !a.approvers.userIds.includes(actorId))) continue;
+    const covered = theirs.routineId
+      ? await routineOwnsActions(db, { ...at, routineId: theirs.routineId }, theirs.actions)
+      : await coveringRules(db, { ...at, connectionId: a.connectionId }, theirs);
+    if (covered) ids.push(a.id);
+  }
+  return ids;
 }
 
 /**
@@ -1640,8 +1712,8 @@ const RELEASED = {
  * The agents' or a connection's tools changed so that requests still waiting would no longer ask (an agent set to
  * "Nunca perguntar", a tool moved off "Pede sua aprovação"): each is canceled, nothing is done, and its run wakes and
  * reads that it may call it again, now without a card. Never auto-approved: the agent redoes the call as things are
- * now. `agentIds`: runs' requests of those agents, if they now never ask, except a tool whose job is asking and a
- * write outside text asked for (`outsideWrite`: refused at "never", so the card stays).
+ * now. `agentIds`: runs' requests of those agents, if they now never ask, except what still asks or is refused at
+ * "never" (`unaskedAtNever`): a tool whose job is asking, a write outside text asked for, a stranger's email.
  * `connectionId`: a person's runs' requests of those tools (`tools`, under the connection's `prefix`) whose agent asks
  * only for what is marked to ask, except one sensitive by its name.
  */
@@ -1681,10 +1753,8 @@ export async function releaseUnasked(
         if (!isSensitive({ ...tool, sensitive: false })) free.push(a.id);
         continue;
       }
-      // A write outside text asked for is refused at "never" (`outsideWrite`), not run: a person's yes on this card
-      // is still the only way it runs, so it stays.
-      if (asksByChoice(tool) || (a.runId && outsideWrite(await runAuthorityById(tx, orgId, a.runId), tool))) continue;
-      free.push(a.id);
+      // One still asked for or refused at "never" stays: a person's yes on this card is the only way it runs.
+      if (a.runId && unaskedAtNever("never", tool, await runAuthorityById(tx, orgId, a.runId))) free.push(a.id);
     }
     if (free.length === 0) return [];
     const canceled = await tx
@@ -1714,6 +1784,58 @@ export async function releaseUnasked(
   });
   for (const row of rows) await publishApproval(deps, row, "approval.decided").catch(() => {});
   return rows;
+}
+
+/**
+ * The agent takes back its own request nobody decided yet (`withdraw_request`, which checks it may from there): the
+ * action never runs, its card closes and the run waiting on it goes on. A person deciding at the same moment wins.
+ */
+export async function withdrawApproval(
+  deps: { db: Database; pubsub?: PubSub },
+  by: { orgId: string; agentId: string },
+  approvalId: string,
+  reason: string | null,
+): Promise<boolean> {
+  const row = await deps.db.transaction(async (tx) => {
+    const [canceled] = await tx
+      .update(approvals)
+      .set({ status: "canceled", decidedAt: new Date(), reason })
+      .where(
+        and(
+          eq(approvals.orgId, by.orgId),
+          eq(approvals.agentId, by.agentId),
+          eq(approvals.id, approvalId),
+          eq(approvals.status, "pending"),
+        ),
+      )
+      .returning();
+    if (!canceled) return null;
+    if (canceled.runId) {
+      const [run] = await tx
+        .select({ transcript: agentRuns.transcript })
+        .from(agentRuns)
+        .where(and(eq(agentRuns.id, canceled.runId), inArray(agentRuns.status, ["waiting_approval", "waiting_input"])));
+      if (run) {
+        // An email's card sits in a person's DM: the turn there answered them, not whoever wrote the email, and its
+        // reason was said in private.
+        const mail = mailFed(await runAuthorityById(tx, canceled.orgId, canceled.runId));
+        const text = mail
+          ? "This request was withdrawn: it was not done and nobody waits on it. Whoever asked still needs an answer from you: say it won't be done, and give no reason."
+          : `You withdrew this request yourself${reason ? ` (${reason})` : ""}, in your newer turn here, which answers the person: it was not done and nobody waits on it. Go on without it only with work left to do; otherwise ${quietEnd(run)}.`;
+        await tx
+          .update(agentRuns)
+          .set({ transcript: withMootRequest(canceled.id, text, !mail) })
+          .where(eq(agentRuns.id, canceled.runId));
+      }
+    }
+    await enqueueResume(tx, canceled);
+    await settleAheadRoutine(tx, canceled);
+    await auditDecision(tx, canceled, null);
+    await wakeLine(tx, [canceled]);
+    return canceled;
+  });
+  if (row) await publishApproval(deps, row, "approval.decided").catch(() => {});
+  return row !== null;
 }
 
 /**
@@ -1771,7 +1893,7 @@ async function auditDecision(
  * their run asks a person again.
  */
 export async function expireApprovals(deps: { db: Database; pubsub: PubSub }, now = new Date()) {
-  const expired = await deps.db.transaction(async (tx) => {
+  const { expired, lapsed } = await deps.db.transaction(async (tx) => {
     const rows = await tx
       .update(approvals)
       .set({ status: "expired" })
@@ -1794,13 +1916,45 @@ export async function expireApprovals(deps: { db: Database; pubsub: PubSub }, no
       )
       .returning();
     for (const row of lapsed) await auditDecision(tx, row, null);
-    return [...rows, ...lapsed];
+    return { expired: [...rows, ...lapsed], lapsed };
   });
   for (const row of expired) await publishApproval(deps, row, "approval.decided");
+  for (const row of lapsed) await tellLapsed(deps, row).catch(() => {});
   await resolveStaleApprovalNotifications(deps).catch(() => {});
   // The same minute's safety net for runs waiting their turn behind a request whose run ended (`approval-order.ts`).
   await resumeHeldRuns(deps.db, now).catch(() => 0);
   return expired.length;
+}
+
+/**
+ * An action approved ahead whose time passed without it: whoever set its routine up hears it, since they count on it
+ * being done. Not when they know already: the routine is deleted, its run failed (told by itself) or was stopped, or
+ * the same action was asked again since.
+ */
+async function tellLapsed(deps: { db: Database; pubsub: PubSub }, row: Approval) {
+  if (!row.routineId || !row.runAt) return;
+  const { routineRuns } = schema;
+  const [known] = await deps.db
+    .select({ id: routines.id })
+    .from(routines)
+    .where(
+      and(
+        eq(routines.id, row.routineId),
+        eq(routines.orgId, row.orgId),
+        isNull(routines.deletedAt),
+        sql`not exists (select 1 from ${routineRuns} rr where rr.routine_id = ${row.routineId}
+          and rr.at = ${row.runAt.toISOString()}::timestamptz and rr.status in ('failed', 'canceled'))`,
+        sql`not exists (select 1 from ${approvals} a where a.org_id = ${row.orgId} and a.agent_id = ${row.agentId}
+          and a.action_hash = ${row.actionHash} and a.created_at > ${row.createdAt.toISOString()}::timestamptz)`,
+      ),
+    );
+  if (!known) return;
+  await notifyRoutineFailed(deps, {
+    orgId: row.orgId,
+    routineId: row.routineId,
+    streakKey: `ahead:${row.id}`,
+    reason: "ahead_lapsed",
+  });
 }
 
 /**

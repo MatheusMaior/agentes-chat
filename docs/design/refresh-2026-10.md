@@ -22,7 +22,7 @@ As regras não mudam: cards neutros (estado em chip com ícone, nunca card tingi
 | `ink` | `#151514` | `#efefec` | Texto e ação primária |
 | `ink2` | `#2a2a28` | `#d6d6d2` | Corpo de mensagem |
 | `muted` | `#5c5c58` | `#aaaaa5` | Texto secundário |
-| `faint` | `#6f6f6a` | `#999993` | Metadados |
+| `faint` | `#6a6a65` | `#9f9f99` | Metadados |
 | `agent` / `agent2` | `#0063d1` / `#3d8bff` | `#5aa8ff` / `#8cc3ff` | Identidade de agente (degradê do avatar, halo) |
 | `agent-soft` | `#e3eefd` | `#11253f` | Pílula do agente alvo no composer |
 | `ok` | `#1f7a45` | `#5fc48a` | Check de passo concluído, presença |

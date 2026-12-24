@@ -1974,18 +1974,24 @@ test("a Gemini plan Google refused is held like an account on hold, and its run 
   const link = "https://accounts.google.com/signin/continue?ref=TEST";
   const refused = `This account is not eligible for Antigravity CLI yet. Confirm it at ${link}`;
   let turns = 0;
+  let listening = 0;
   const brain: Brain = {
     kind: "antigravity",
     async *run() {
       turns++;
-      yield {
-        type: "error",
-        code: "antigravity_failed",
-        message: refused,
-        retryable: false,
-        cause: "account_disabled",
-        httpStatus: 403,
-      };
+      listening++;
+      try {
+        yield {
+          type: "error",
+          code: "antigravity_failed",
+          message: refused,
+          retryable: false,
+          cause: "account_disabled",
+          httpStatus: 403,
+        };
+      } finally {
+        listening--;
+      }
     },
   };
   const handlers = createJobHandlers({
@@ -2002,6 +2008,8 @@ test("a Gemini plan Google refused is held like an account on hold, and its run 
   await post(f, "@dev oi");
   await drainOutbox(f.db, handlers);
   expect(turns).toBe(1);
+  // A turn left on its error is closed: a brain still listening for the run keeps the whole run in memory.
+  expect(listening).toBe(0);
   const [account] = await f.db.select().from(schema.machineAccounts).where(eq(schema.machineAccounts.id, ACCOUNT));
   expect(account?.providerHold).toMatchObject({ appealUrl: link });
   const [run] = await f.db.select().from(schema.agentRuns);

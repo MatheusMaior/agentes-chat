@@ -914,6 +914,12 @@ describe("the secret request card: Save to the Vault (ADR 0144)", () => {
     );
     const filled = within(code).getAllByRole("textbox") as HTMLInputElement[];
     expect(filled.map((b) => b.value)).toEqual(["4", "8", "2", "1", "0", "7"]);
+    // The agent asked before the code came: one of 8 digits gets its boxes and goes.
+    await act(async () =>
+      fireEvent.paste(filled[0] as HTMLInputElement, { clipboardData: { getData: () => "4821 0793" } }),
+    );
+    const longer = within(code).getAllByRole("textbox") as HTMLInputElement[];
+    expect(longer.map((b) => b.value).join("")).toBe("48210793");
     await click(within(card()).getByRole("button", { name: t("secret.send") }));
     await afterSealing(() => expect(state.calls.some((c) => c.method === "secrets.deliver")).toBe(true));
     expect(state.calls.some((c) => c.method === "secrets.saveToVault")).toBe(false);

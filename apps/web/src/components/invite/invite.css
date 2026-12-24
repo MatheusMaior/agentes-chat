@@ -13,7 +13,7 @@
 /* The line under the addresses: how to paste, who stays out, or the ones to check in danger. */
 .invite-help {
   margin: -6px 0 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--muted);
 }
@@ -35,7 +35,7 @@
 }
 .invite-orlink__text {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
 }
 .invite-tile {
@@ -63,7 +63,7 @@
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
 }
 .invite-how__n {
@@ -74,7 +74,7 @@
   height: 22px;
   border-radius: 7px 7px 7px 3px;
   background: var(--plate);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 700;
   color: var(--ink2);
 }

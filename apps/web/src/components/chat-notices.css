@@ -30,7 +30,7 @@
   padding: 8px 12px;
   border-radius: var(--radius-md);
   background: var(--plate);
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   line-height: 20px;
   color: var(--ink2);
 }
@@ -116,7 +116,7 @@
   flex-wrap: wrap;
   gap: 4px 8px;
   margin-inline: var(--thread-indent, calc(16px + var(--name-face) + var(--space-3))) 12px;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--faint);
 }
@@ -150,7 +150,7 @@ html:not([data-pointer]) .cn-line__toggle:focus-visible {
 /* The routine report an agent's message answers, unfolded under its name's line ("Ver relatório"). */
 .cn-report {
   padding: var(--msg-card-pad);
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   line-height: 20px;
   color: var(--ink2);
 }

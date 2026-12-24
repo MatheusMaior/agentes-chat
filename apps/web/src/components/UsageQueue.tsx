@@ -17,7 +17,7 @@ import {
   usageWaitingText,
 } from "@agenteschat/client/lib/usage-queue";
 import { Button, Chip, Dialog, DialogBody, DialogFooter, InfoHint, Segmented, useNow } from "@agenteschat/ui";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
@@ -25,6 +25,7 @@ import { ErrorState, LoadingList } from "@/components/Loading";
 import { OpensAgent } from "@/components/OpensAgent";
 import { useOrg } from "@/components/org-context";
 import { AnswerAnywayButton, DontRunButton, TextAction } from "@/components/UsagePauseCard";
+import { useWhoThinks } from "@/components/who-thinks-context";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useAgentPresence } from "@/hooks/usePresence";
 import { useToast } from "@/lib/toast";
@@ -95,6 +96,7 @@ export function UsageQueueDialog({
   // The switch only when both lists have something: otherwise the one that does.
   const tab: UsageQueueTab = waiting === 0 ? "skipped" : skipped === 0 ? "queued" : chosen;
   const leave = () => onOpenChange(false);
+  const thinks = useWhoThinks();
   // "Não rodar nenhuma?" asked in place takes the whole footer.
   const [asking, setAsking] = useState(false);
   const title = queue ? usageQueueTitle(t, i18n.language, agent, queue, new Date(now)) : agent;
@@ -176,15 +178,16 @@ export function UsageQueueDialog({
           bar
           note={
             asking ? undefined : (
-              <Link
+              <Button
+                variant="bare"
                 className="cq-link"
-                to="/org/$orgId/agents/$agentId"
-                params={{ orgId: org.id, agentId }}
-                search={{ tab: "settings", sec: "brain" }}
-                onClick={leave}
+                onClick={() => {
+                  leave();
+                  thinks?.open(agentId);
+                }}
               >
                 {t("usageQueue.switchAi", agentGrammar(agent))}
-              </Link>
+              </Button>
             )
           }
         >

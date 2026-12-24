@@ -1,6 +1,6 @@
 import { and, type Executor, eq, schema } from "@agenteschat/db";
 import { codingToolBaseName } from "@agenteschat/providers/coding";
-import { fedByInbound, fedByRoutine, fedByWebhook, fromApp, type RunAuthority } from "../authority";
+import { fedByInbound, fedByRoutine, fedByWebhook, fromApp, mailFed, type RunAuthority } from "../authority";
 import { gitVerbOf } from "../git/hosts/refs";
 import { directoryRole } from "./directory";
 import type { JsonSchema } from "./json-schema";
@@ -37,6 +37,10 @@ import type { ToolDefinition } from "./types";
  *   through, `ownJobCovers`). It reaches other agents (`ask_agent`,
  *   `tell_agent`) and posts where its creator can post (`post_message`, `send_dm` to its creator): the
  *   tools hold it to its creator's rooms and agents (ADR 0053 §2, amended 2026-10-31).
+ * - `unattended` an email to the agent's own address started (`mailFed`): a stranger's is held as an app's message is,
+ *   and besides reads its own thread. A member's reads as the agent does and asks for every change, but for a web page.
+ *   Nobody reads its room, so of `here` it has only its answer to that email and its follow-ups. At `never` a member's
+ *   asks nothing and a stranger's still asks: the gateway neither lifts nor refuses it (`unaskedAtNever`).
  * - `routine` redoing a widget (its brief's `widget`, ADR 0135 §5): it reads (built-in reads, connected apps'
  *   reads, the web, the browser, the computer's screen) and runs commands on its computer as a routine's run does
  *   (`WIDGET_COMMANDS`: a widget fed by a command keeps updating), and answers through `update_widget`; everything
@@ -157,6 +161,12 @@ const ELSEWHERE = new Set([
 /** Long work's tools (ADR 0121), on the run's own work: `self`. */
 const SELF_WORK = new Set(["work_in_background", "post_update", "steer_work", "stop_work"]);
 
+/**
+ * What a run an email started may use of `self`: its requests to people and its own work. Not its status line, which
+ * would show the whole workspace an email's words, nor what a person in the conversation asks for (none is there).
+ */
+const MAIL_SELF = new Set([...SELF_WORK, "request_approval", "withdraw_request"]);
+
 /** What a routine may use of `HERE`: its own resume, woken where it reports (`deliverNoticeToRun`). */
 const ROUTINE_RESUME = new Set(["follow_up", "cancel_follow_up"]);
 
@@ -171,6 +181,14 @@ const PUBLIC_READS = new Set(["web_search", "web_fetch", "image_search"]);
 
 /** What an app's run reads unasked: the web, and the help pages, which are public and fetch nothing. */
 const APP_READS = new Set([...PUBLIC_READS, "product_help"]);
+
+/** The agent's own mailbox: its reads and, of them, those of its run's own thread; the rest send. */
+const OWN_MAIL_READS = new Set(["mail_own_search", "mail_own_read", "mail_own_attachment"]);
+const OWN_THREAD_READS = new Set(["mail_own_read", "mail_own_attachment"]);
+const OWN_MAIL = new Set([...OWN_MAIL_READS, "mail_own_reply", "mail_own_send"]);
+
+/** A tool of the agent's own mailbox. By provenance too: a connected app's tool may carry the same name. */
+export const isOwnMail = (tool: PolicyTool): boolean => !tool.connectionId && OWN_MAIL.has(tool.name);
 
 /** Speaks in the run's own conversation, by name. */
 const HERE = new Set([
@@ -389,6 +407,8 @@ export function toolKind(tool: PolicyTool): ToolKind {
   // server named "permission" exposing "prompt"). Classify by provenance
   // before consulting the built-in name table.
   if (tool.connectionId) return isReadScope(tool.scope) && !tool.sensitive ? { kind: "read" } : { kind: "external" };
+  // An answer to who wrote speaks in the run's own conversation; a send the tool marks as asking leaves it.
+  if (isOwnMail(tool)) return { kind: OWN_MAIL_READS.has(tool.name) ? "read" : tool.sensitive ? "external" : "here" };
   if (tool.name === "hand_off") return { kind: "hand_off" };
   if (tool.name === "update_widget" && tool.scope === "") return { kind: "widget" };
   if (tool.name === "pass") return { kind: "pass" };
@@ -443,12 +463,16 @@ export const REFUSALS = {
     "A routine's report or work started this, so you keep within what that routine may do: you can't manage routines or reminders, propose events, change channels, ask for secrets or permissions, or use this tool. Say it in your reply here; the people decide.",
   fedMission:
     "A routine's report or work started this, not the mission: say in your reply what you'd do; the people decide.",
+  mailHere: "Nobody reads this conversation. Answer with mail_own_reply, or call request_approval.",
+  mailElsewhere:
+    "An email started this, so you can't manage routines or reminders, propose events, change channels, ask for secrets or permissions, start work for others, or use this tool. If it needs doing, call request_approval: a person decides.",
+  mailSenderLeft: "Whoever wrote this email is no longer in the workspace: nothing more is done for it. End your turn.",
   handOffOnly: "Only background work (a routine's run) hands off: just reply.",
   missionOnly:
     "A routine's background work doesn't start a mission's tasks or upload its files: put what you'd do in hand_off; the people decide.",
   unknownTool: "A routine's background work can't use this tool: put what you'd do in hand_off; the people decide.",
   widgetGrant:
-    'This run keeps a widget up to date with nobody here to approve anything, and this app\'s tool isn\'t marked as a read, so it runs here only once people let you use it without asking ("Aprovar sempre" on its approval card in a conversation). Read the data another way, or call update_widget with `failed`: say that this tool needs "Aprovar sempre" once, in a conversation, for the widget to update by itself.',
+    "This run keeps a widget up to date with nobody here to approve anything, and this app's tool isn't marked as a read, so it runs here only once people let you use it without asking. Read the data another way, or call update_widget with `failed`: say what you couldn't read and that someone who decides your approvals needs to allow this tool once. The widget shows them the button when it can; otherwise it is \"Aprovar sempre\" on its approval card in a conversation.",
   widgetOnly:
     "This run keeps a widget up to date: it reads (your tools' reads, the web, your browser, a command on your computer with run_code) and answers with update_widget. Nothing else here: no posting, handing off, changing or asking anyone. If you can't get the data, call update_widget with `failed`: why, in the person's words and language, and what would fix it.",
   outsideWrite:
@@ -486,8 +510,12 @@ const ROUTINE_HERE_REFUSAL: Readonly<Record<string, string>> = {
   share_artifact: REFUSALS.routineShare,
 };
 
-/** Whether text from outside the team feeds the run: a plain webhook's calls (`fedByWebhook`) or an app's message (`fromApp`). */
-export const outsideFed = (authority: RunAuthority | null): boolean => fedByWebhook(authority) || fromApp(authority);
+/**
+ * Whether text from outside the team feeds the run: a plain webhook's calls (`fedByWebhook`), an app's message
+ * (`fromApp`) or an email (`mailFed`), a member's included: a colleague forwards what others wrote.
+ */
+export const outsideFed = (authority: RunAuthority | null): boolean =>
+  fedByWebhook(authority) || fromApp(authority) || mailFed(authority);
 
 /**
  * Whether text from outside the team feeds the run, for what it reads and what a server is told (`fed`): `outsideFed`,
@@ -518,9 +546,9 @@ const runsCode = (tool: PolicyTool) =>
  * A write to a connected app, code run on the computer (`runsCode`), or Lodi sent to a meeting where strangers hear what
  * it was told, on a run outside text feeds (`outsideFed`):
  * only a person's yes for this call, or the routine's own action (`routines.own_actions`, never code), lets it run. No
- * "Aprovar sempre" rule or merge list covers it, and an agent that never asks has it refused (`outsideRefusal`)
- * instead of run: "Nunca perguntar" lifts asking, and this is no question to lift. A person's own request is untouched
- * (their run isn't fed).
+ * "Aprovar sempre" rule or merge list covers it, and an agent that never asks has it refused (`outsideRefusal`; an
+ * email's run is not: `mailFed`) instead of run: "Nunca perguntar" lifts asking, and this is no question to lift. A
+ * person's own request is untouched (their run isn't fed).
  */
 export const outsideWrite = (authority: RunAuthority | null, tool: PolicyTool): boolean =>
   outsideFed(authority) &&
@@ -543,6 +571,8 @@ function asksAtAlways(what: ToolKind, tool: PolicyTool): boolean {
     case "internal":
     case "unknown":
       return !LOOKS_ONLY.has(tool.name);
+    case "here":
+      return isOwnMail(tool);
     default:
       return false;
   }
@@ -558,6 +588,8 @@ export function toolPolicy(
   /** People let the agent run this tool without asking (`widgetGranted`): a widget's refresh may use it too. */
   granted = false,
 ): PolicyDecision {
+  // Even a stranger's own answer: what this run read until they left was for a member.
+  if (mailFed(authority) && authority.senderLeft) return refuse(REFUSALS.mailSenderLeft);
   const what = toolKind(tool);
   const asks = level === "always" && asksAtAlways(what, tool);
   // A widget's refresh (ADR 0135 §5): reads and `update_widget`, nothing else (and its own script, ADR 0317).
@@ -565,6 +597,9 @@ export function toolPolicy(
   // The asker's DM copy of a held answer: only the run where they asked acts, so one request never runs twice.
   if (authority.kind === "person" && authority.answerOnly) return answerOnlyPolicy(what, tool);
   if (what.kind === "widget") return refuse(REFUSALS.widgetToolOnly);
+  if (mailFed(authority) && what.kind === "self" && !tool.connectionId && !MAIL_SELF.has(tool.name)) {
+    return refuse(REFUSALS.mailHere);
+  }
   if (what.kind === "directory" || what.kind === "pass" || what.kind === "self" || what.kind === "computer") {
     return ALLOW;
   }
@@ -578,8 +613,12 @@ export function toolPolicy(
   // Someone outside writes what feeds a run an app's message started and reads its reply (ADR 0252): any look at the
   // workspace's data, an internal change and a word to another conversation or agent ask a person first, so an
   // injected request can't carry the workspace out through the reply.
-  if (fromApp(authority)) {
-    if (what.kind === "read" && !APP_READS.has(tool.name)) return APPROVE;
+  const mail = mailFed(authority);
+  if (fromApp(authority) && what.kind === "read") {
+    const ownThread = mail && isOwnMail(tool) && OWN_THREAD_READS.has(tool.name);
+    if (!APP_READS.has(tool.name) && !ownThread) return APPROVE;
+  }
+  if (fromApp(authority) || mail) {
     if (what.kind === "internal" || (what.kind === "elsewhere" && ROUTINE_REACH.has(tool.name))) return APPROVE;
   }
   // What a routine read feeds a run its report or work woke (`fedByRoutine`): that run keeps the routine's
@@ -587,16 +626,20 @@ export function toolPolicy(
   switch (what.kind) {
     case "read":
       // Anyone holding a webhook's address writes what feeds the run: a page it opens could carry what it read out.
-      return fedByWebhook(authority) && PUBLIC_READS.has(tool.name) ? APPROVE : ALLOW;
+      if (fedByWebhook(authority) && PUBLIC_READS.has(tool.name)) return APPROVE;
+      // A member's email reads the workspace unasked, so the same page asks there; a stranger's has nothing to carry.
+      return mail && !fromApp(authority) && tool.name === "web_fetch" ? APPROVE : ALLOW;
     case "hand_off":
       return fed ? refuse(REFUSALS.handOffOnly) : ALLOW;
     case "elsewhere":
-      if (!ROUTINE_REACH.has(tool.name)) return refuse(fed ? REFUSALS.fedElsewhere : REFUSALS.routineElsewhere);
+      if (!ROUTINE_REACH.has(tool.name))
+        return refuse(mail ? REFUSALS.mailElsewhere : fed ? REFUSALS.fedElsewhere : REFUSALS.routineElsewhere);
       return asks ? APPROVE : ALLOW;
     case "here":
-      return fed || ROUTINE_RESUME.has(tool.name)
-        ? ALLOW
-        : refuse(ROUTINE_HERE_REFUSAL[tool.name] ?? REFUSALS.routineHere);
+      if (mail && !isOwnMail(tool) && !ROUTINE_RESUME.has(tool.name)) return refuse(REFUSALS.mailHere);
+      if (!fed && !ROUTINE_RESUME.has(tool.name))
+        return refuse(ROUTINE_HERE_REFUSAL[tool.name] ?? REFUSALS.routineHere);
+      return asks ? APPROVE : ALLOW;
     case "internal":
       // Code a webhook's text could have written runs on the computer only with a person's yes (`outsideWrite`).
       return asks || (outsideFed(authority) && runsCode(tool)) ? APPROVE : ALLOW;
@@ -605,9 +648,9 @@ export function toolPolicy(
       // a person approves it, or it is the routine's own action (`ownJobCovers`); at `never`, refused (`outsideWrite`).
       return !fed && !outsideFed(authority) && creatorDecides && level === "risky" ? ALLOW : APPROVE;
     case "mission":
-      return refuse(fed ? REFUSALS.fedMission : REFUSALS.missionOnly);
+      return refuse(mail ? REFUSALS.mailElsewhere : fed ? REFUSALS.fedMission : REFUSALS.missionOnly);
     case "unknown":
-      return refuse(fed ? REFUSALS.fedElsewhere : REFUSALS.unknownTool);
+      return refuse(mail ? REFUSALS.mailElsewhere : fed ? REFUSALS.fedElsewhere : REFUSALS.unknownTool);
   }
 }
 

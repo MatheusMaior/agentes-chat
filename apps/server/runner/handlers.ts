@@ -1,5 +1,5 @@
 import type { Dirent } from "node:fs";
-import { lstat, mkdir, readdir, realpath, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, realpath, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { ASK_AGAIN, inBrowserProfile } from "@agenteschat/adapters/command-policy";
@@ -39,9 +39,12 @@ import { type AntigravityBrainTurnRequest, handleAntigravityBrainTurn } from "./
 import {
   type CodexBrainEvent,
   type CodexBrainTurnRequest,
+  CodexThreads,
+  type CodexTurnOptions,
   type CodexTurnStart,
   codexAttempt,
   handleCodexBrainTurn,
+  type SpokenAnswer,
 } from "./brain-codex";
 import type { CodexAppServers } from "./brain-codex-app";
 import { type CursorBrainTurnRequest, handleCursorBrainTurn } from "./brain-cursor";
@@ -49,6 +52,7 @@ import { type DevinBrainTurnRequest, handleDevinBrainTurn } from "./brain-devin"
 import { type GrokBrainTurnRequest, handleGrokBrainTurn } from "./brain-grok";
 import { handleOpencodeBrainTurn, type OpencodeBrainTurnRequest, steerOpencodeTurn } from "./brain-opencode";
 import { routeWithPlan } from "./brain-route";
+import { type VoiceBrains, withVoice } from "./brain-voice";
 import { type BrowserManager, browserSetupText } from "./browser";
 import type { BrowserViews } from "./browser-views";
 import { allowedMerge, commandApproval, mergeOf, ownBranches } from "./command-gate";
@@ -108,6 +112,10 @@ export const TURN_BYTES = 0.6e9;
  * filled the computer, so it runs while the rest waits, and only a computer about to run out turns it away.
  */
 export const LOCKED_TURN_MIN_FREE_BYTES = TURN_BYTES + 0.3e9;
+/** A CLI that only speaks in a call: no tools, no children and a short conversation (measured: under 0.17 GB). */
+const VOICE_BYTES = 0.25e9;
+/** Work asked for in a live call has the same margin over what it takes (`PERSON_TURN_MIN_FREE_BYTES`). */
+export const VOICE_MIN_FREE_BYTES = VOICE_BYTES + 0.4e9;
 /** Where memory isn't known: how many locked-down turns may run past `TURNS_WITHOUT_MEMORY`. */
 export const LOCKED_TURNS_PAST_COUNT = 2;
 /**
@@ -403,6 +411,8 @@ export interface HandlerContext {
   cacheFill?: CacheFill;
   /** Brain turns (protocol 8); without it the runner refuses `brain.turn`. */
   brains?: BrainManager;
+  /** Claude Code speaking in live calls (`VOICE_BRAIN_PROTOCOL`); without it the runner refuses `voice`. */
+  voice?: VoiceBrains;
   /** System mode: the turns of Claude sign-ins several agents share, which never reach a worker. */
   accountBrains?: AccountBrains;
   /**
@@ -438,6 +448,8 @@ export interface HandlerContext {
     accounts?: AccountFolders;
     /** How `codex exec` starts (a worker under systemd: in the agent's AI CLIs slice, `scope-gate.ts`). */
     spawn?: Spawn;
+    /** What `codex --version` says here; without it, asked and kept a while (`cachedCodexVersion`). */
+    codexVersion?: CodexTurnOptions["codexVersion"];
   };
   /** Protocol 9: whether the owner paused this computer (new work is refused with `paused`). */
   paused?: () => boolean;
@@ -1149,6 +1161,16 @@ async function routeRequest(ctx: HandlerContext, req: MachineRequest, scope: Req
     case "brain.turn":
       return doBrainTurn(ctx, req, scope, secrets);
     case "brain.warm": {
+      if (req.voice) {
+        if (req.kind !== "claude_code" || !ctx.voice || !req.agent) return { open: false, started: false };
+        requireTool(ctx, "claude");
+        return ctx.voice.prewarm(req, {
+          agent: req.agent,
+          folder: ctx.workspaceReal,
+          emit: () => {},
+          ...(ctx.grant ? { grant: ctx.grant } : {}),
+        });
+      }
       if (req.kind !== "claude_code" || !ctx.brains || !req.agent) return { open: false, started: false };
       requireTool(ctx, "claude");
       const chat = req.permissions?.mode === "chat";
@@ -1169,7 +1191,7 @@ async function routeRequest(ctx: HandlerContext, req: MachineRequest, scope: Req
       return routeWithPlan(req, {
         accounts: ctx.accounts ?? ctx.codex?.accounts,
         ...(ctx.grant ? { grant: ctx.grant } : {}),
-        brains: ctx.brains,
+        brains: withVoice(ctx.brains, ctx.voice),
         codexApp: ctx.codex?.app,
         tasks: ctx.tasks,
         signal: scope.signal,
@@ -1733,6 +1755,7 @@ async function doBrainTurn(
   const runId = requireString(req.runId, "runId");
   // Its CLI where the person's own is too old or missing: the runner's copy, fetched now if it must be (ADR 0228 §6).
   await ctx.cliEnsure?.(req.kind);
+  if (req.voice) return doSpokenTurn(ctx, req, scope, runId);
   // A locked-down turn (protocol 41) gets neither the agent's secrets nor its folders, and stops at the first tool
   // that isn't our bridge's. A `files` one (protocol 102) keeps its folders, never its secrets: it has no shell.
   const chat = req.permissions?.mode === "chat";
@@ -1753,6 +1776,38 @@ async function doBrainTurn(
   return { runId, final };
 }
 
+/** `brain.turn` with `voice`: one answer in a live call. Whoever canceled it hears only what it used. */
+async function doSpokenTurn(
+  ctx: HandlerContext,
+  req: Extract<MachineRequest, { op: "brain.turn" }>,
+  scope: RequestScope,
+  runId: string,
+): Promise<MachineReplies["brain.turn"]> {
+  if (!req.agent) throw new RunnerError("bad_request", "A brain turn belongs to an agent");
+  if (!ctx.voice) throw new RunnerError("unsupported", "This runner can't speak in calls");
+  if (req.kind !== "claude_code") {
+    const one = ctx.voice.oneTurn(req);
+    const emit = (frame: RunnerFrame) => {
+      if (!scope.signal.aborted || (frame.type === "brain.event" && frame.event.type === "usage")) scope.emit?.(frame);
+    };
+    try {
+      return await doCodexTurn(ctx, { ...one.req, op: req.op }, { ...scope, emit }, runId, true, one.spoken);
+    } finally {
+      await rm(one.spoken.dir, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+  const final = await ctx.voice.turn(req, {
+    agent: req.agent,
+    folder: ctx.workspaceReal,
+    signal: scope.signal,
+    emit: (event) => scope.emit?.({ type: "brain.event", runId, event }),
+    ...(ctx.grant ? { grant: ctx.grant } : {}),
+  });
+  signedOut(ctx, req, final);
+  if (!scope.signal.aborted) scope.emit?.({ type: "brain.done", runId });
+  return { runId, final };
+}
+
 /** `brain.turn` on a Claude sign-in several agents share: root runs its CLI (`account-brains.ts`). */
 async function doHostedTurn(
   ctx: HandlerContext,
@@ -1767,7 +1822,7 @@ async function doHostedTurn(
     scope.emit?.({ type: "brain.event", runId, event }),
   );
   signedOut(ctx, req, final);
-  scope.emit?.({ type: "brain.done", runId });
+  if (!req.voice || !scope.signal.aborted) scope.emit?.({ type: "brain.done", runId });
   return { runId, final };
 }
 
@@ -1870,6 +1925,7 @@ async function doCodexTurn(
   scope: RequestScope,
   runId: string,
   chat: boolean,
+  spoken?: SpokenAnswer,
 ): Promise<MachineReplies["brain.turn"]> {
   const codex = ctx.codex;
   const cursor = req.kind === "cursor";
@@ -1912,6 +1968,8 @@ async function doCodexTurn(
   // A Codex turn's timings on its final event, as Claude Code turns give them: its first event, whether a process
   // already open took it (`warm`, an app-server's), and its marks (`CodexTurnMark`). Only Codex says `warm` here:
   // another CLI's would read as a cold start (Antigravity times its own turns).
+  // Its thread is kept where it goes with the answer.
+  const kept = spoken && new CodexThreads(path.join(spoken.dir, "threads.json"));
   const timedHere = !cursor && !opencode && !grok && !agy && !devin;
   const startedAt = Date.now();
   let firstEventMs: number | undefined;
@@ -1936,6 +1994,7 @@ async function doCodexTurn(
         {
           folder,
           exec: toolOn(ctx, "devin"),
+          ...(kept ? { spoken, sessions: kept } : {}),
           runnerHome: codex.runnerHome,
           ...(ctx.secretsDir && !chat ? { secretsDir: ctx.secretsDir } : {}),
           ...(codex.mcp ? { mcp: codex.mcp } : {}),
@@ -1953,6 +2012,7 @@ async function doCodexTurn(
         {
           folder,
           exec: toolOn(ctx, "antigravity"),
+          ...(kept ? { spoken, chats: kept } : {}),
           runnerHome: codex.runnerHome,
           ...(ctx.secretsDir && !chat ? { secretsDir: ctx.secretsDir } : {}),
           ...(codex.mcp ? { mcp: codex.mcp } : {}),
@@ -1969,6 +2029,7 @@ async function doCodexTurn(
         {
           folder,
           exec: toolOn(ctx, "grok"),
+          ...(kept ? { spoken, chats: kept } : {}),
           runnerHome: codex.runnerHome,
           ...(ctx.secretsDir && !chat ? { secretsDir: ctx.secretsDir } : {}),
           ...(codex.mcp ? { mcp: codex.mcp } : {}),
@@ -1985,6 +2046,7 @@ async function doCodexTurn(
         {
           folder,
           exec: toolOn(ctx, "opencode"),
+          ...(kept ? { spoken, sessions: kept } : {}),
           runnerHome: codex.runnerHome,
           ...(ctx.secretsDir && !chat ? { secretsDir: ctx.secretsDir } : {}),
           ...(codex.mcp ? { mcp: codex.mcp } : {}),
@@ -2001,6 +2063,7 @@ async function doCodexTurn(
         {
           folder,
           exec: toolOn(ctx, "cursor"),
+          ...(kept ? { spoken, chats: kept } : {}),
           runnerHome: codex.runnerHome,
           ...(ctx.secretsDir && !chat ? { secretsDir: ctx.secretsDir } : {}),
           ...(codex.mcp ? { mcp: codex.mcp } : {}),
@@ -2016,12 +2079,14 @@ async function doCodexTurn(
         {
           folder,
           exec: toolOn(ctx, "codex"),
+          ...(kept ? { spoken, threads: kept, usage: kept } : {}),
           runnerHome: codex.runnerHome,
           ...(ctx.secretsDir && !chat ? { secretsDir: ctx.secretsDir } : {}),
           ...(codex.mcp ? { mcp: codex.mcp } : {}),
           ...(ctx.grants && !chat ? { grants: ctx.grants } : {}),
           ...(ctx.accounts || codex.accounts ? { accounts: ctx.accounts ?? codex.accounts } : {}),
           ...(codex.app ? { app: codex.app } : {}),
+          ...(codex.codexVersion ? { codexVersion: codex.codexVersion } : {}),
           ...(codex.spawn ? { spawn: codex.spawn } : {}),
           ...(ctx.grant ? { grant: ctx.grant } : {}),
         },
@@ -2378,8 +2443,8 @@ export class RequestRunner {
   private closed = false;
   /** Brain turns running now. */
   private turns = 0;
-  /** When brain turns were admitted, over the last `TURN_SETTLE_MS`. */
-  private admitted: number[] = [];
+  /** The CLIs admitted over the last `TURN_SETTLE_MS`: when, and what each will take. */
+  private admitted: { at: number; bytes: number }[] = [];
   /** When a person's turn was last admitted, by the floor or the slot (a live call's isn't counted, `reserve`). */
   private lastPersonTurn = Number.NEGATIVE_INFINITY;
   /** The request in the slot held for a person's turn (`reserve`). */
@@ -2412,18 +2477,77 @@ export class RequestRunner {
    */
   private admit(locked: boolean, person: boolean): boolean {
     const now = (this.admission.now ?? Date.now)();
-    this.admitted = this.admitted.filter((at) => now - at < TURN_SETTLE_MS);
+    const settling = this.settling(now);
     const free = this.memAvailable();
     const floor = locked ? LOCKED_TURN_MIN_FREE_BYTES : MIN_FREE_BYTES;
     const room =
       free === null
         ? this.turns < TURNS_WITHOUT_MEMORY + (locked ? LOCKED_TURNS_PAST_COUNT : 0)
-        : process.env.CORVUS_RUNNER_DISABLE_MEMORY_FLOOR === "1" || free - this.admitted.length * TURN_BYTES >= floor;
+        : process.env.CORVUS_RUNNER_DISABLE_MEMORY_FLOOR === "1" || free - settling >= floor;
     if (room) {
-      this.admitted.push(now);
+      this.admitted.push({ at: now, bytes: TURN_BYTES });
       if (person) this.lastPersonTurn = now;
     }
     return room;
+  }
+
+  /** What the CLIs admitted in the last `TURN_SETTLE_MS` will still take: no reading shows it yet. */
+  private settling(now = (this.admission.now ?? Date.now)()) {
+    this.admitted = this.admitted.filter((a) => now - a.at < TURN_SETTLE_MS);
+    return this.admitted.reduce((sum, a) => sum + a.bytes, 0);
+  }
+
+  /**
+   * Room to open the process an agent speaks in a call with, on its own small floor. Its answers on an open one ask
+   * for none, so a call never takes the room of the agents' work. Three per agent at most (`VoiceBrains`), so where
+   * memory isn't known there is no count. Another CLI starts for each answer (`oneTurn`) and takes a coding CLI's room.
+   */
+  private admitVoice(oneTurn: boolean) {
+    const free = this.memAvailable();
+    const floor = oneTurn ? PERSON_TURN_MIN_FREE_BYTES : VOICE_MIN_FREE_BYTES;
+    if (free !== null && free - this.settling() < floor) return null;
+    const taken = { at: (this.admission.now ?? Date.now)(), bytes: oneTurn ? TURN_BYTES : VOICE_BYTES };
+    this.admitted.push(taken);
+    return taken;
+  }
+
+  /**
+   * An answer in a call, or the start or end of what gives it (`voice`): in on its open process, else with room for
+   * one; idle CLIs close for an answer, never for a warm start.
+   */
+  private async startVoice(id: string, req: Extract<MachineRequest, { op: "brain.turn" | "brain.warm" }>) {
+    const controller = new AbortController();
+    this.inflight.set(id, controller);
+    const key = brainKey(req.agent?.id ?? "", String((req as { session?: { id?: unknown } }).session?.id ?? ""));
+    const oneTurn = req.kind !== "claude_code";
+    const nothing = req.op === "brain.warm" && (oneTurn || req.voice?.end === true);
+    const { reclaimBrains: close, warmBrain } = this.ctx;
+    let taken: ReturnType<typeof this.admitVoice> = null;
+    const admit = () => {
+      taken = this.admitVoice(oneTurn);
+      return taken !== null;
+    };
+    let room = nothing || (!oneTurn && (await warmBrain?.(key).catch(() => false))) || admit();
+    if (!room && req.op === "brain.turn" && close) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<false>((resolve) => {
+        timer = setTimeout(() => resolve(false), this.admission.reclaimMs ?? RECLAIM_MS);
+      });
+      while (!room && !controller.signal.aborted && (await Promise.race([close(key, 1), late]))) room = admit();
+      clearTimeout(timer);
+    }
+    if (this.closed) return;
+    if (room && !controller.signal.aborted) {
+      await this.run(id, req, controller);
+      // Its CLI is gone with its answer: the room is there again.
+      if (oneTurn) this.admitted = this.admitted.filter((a) => a !== taken);
+      return;
+    }
+    this.inflight.delete(id);
+    if (req.op === "brain.warm") this.reply(id, { ok: true, data: { open: false, started: false } });
+    else if (room || controller.signal.aborted)
+      this.reply(id, { ok: false, error: { code: "internal", message: "Canceled" } });
+    else this.refuse(id);
   }
 
   /**
@@ -2439,8 +2563,8 @@ export class RequestRunner {
     const now = (this.admission.now ?? Date.now)();
     const free = this.memAvailable();
     if (free === null || (!inCall && now - this.lastPersonTurn < TURN_SETTLE_MS)) return false;
-    if (free - this.admitted.length * TURN_BYTES < PERSON_TURN_MIN_FREE_BYTES) return false;
-    this.admitted.push(now);
+    if (free - this.settling(now) < PERSON_TURN_MIN_FREE_BYTES) return false;
+    this.admitted.push({ at: now, bytes: TURN_BYTES });
     if (!inCall) {
       this.lastPersonTurn = now;
       this.reserved = id;
@@ -2462,7 +2586,7 @@ export class RequestRunner {
       this.waiting.set(runId, { since, asked: now });
       return false;
     }
-    this.admitted.push(now);
+    this.admitted.push({ at: now, bytes: TURN_BYTES });
     this.pastFloorTurn = id;
     return true;
   }
@@ -2501,7 +2625,7 @@ export class RequestRunner {
   /** How many idle CLIs to close at once for a turn: what the floor lacks, by `IDLE_CLI_BYTES` (1 to `RECLAIM_AT_ONCE`). */
   private shortBy(locked: boolean) {
     const floor = locked ? LOCKED_TURN_MIN_FREE_BYTES : MIN_FREE_BYTES;
-    const short = floor + this.admitted.length * TURN_BYTES - (this.memAvailable() ?? 0);
+    const short = floor + this.settling() - (this.memAvailable() ?? 0);
     return Math.min(RECLAIM_AT_ONCE, Math.max(1, Math.ceil(short / IDLE_CLI_BYTES)));
   }
 
@@ -2524,6 +2648,8 @@ export class RequestRunner {
       this.reply(id, { ok: false, error: { code: "internal", message: "busy" } });
       return Promise.resolve();
     }
+    if ((req.op === "brain.turn" || req.op === "brain.warm") && req.voice && !this.ctx.paused?.())
+      return this.startVoice(id, req);
     const controller = new AbortController();
     // A warm start takes a CLI's memory like a turn, but never closes anything for it: no room, no start.
     if (req.op === "brain.warm" && !this.ctx.paused?.()) {
@@ -2624,17 +2750,20 @@ export class RequestRunner {
     }
   };
 
-  private full(id: string) {
+  private refuse(id: string) {
     const message = "This computer is short of memory for more work right now";
     this.reply(id, { ok: false, error: { code: "no_slot", message } });
+  }
+
+  private full(id: string) {
+    this.refuse(id);
     this.refusedAt = (this.admission.now ?? Date.now)();
     if (this.roomWatch || this.memAvailable() === null) return;
     this.roomWatch = setInterval(() => {
       const now = (this.admission.now ?? Date.now)();
       if (this.closed || this.refusedAt === null || now - this.refusedAt > ROOM_WATCH_MS) return this.stopRoomWatch();
       const free = this.memAvailable();
-      const settling = this.admitted.filter((at) => now - at < TURN_SETTLE_MS).length;
-      if (free !== null && free - settling * TURN_BYTES >= MIN_FREE_BYTES) this.roomFreed();
+      if (free !== null && free - this.settling(now) >= MIN_FREE_BYTES) this.roomFreed();
     }, this.admission.roomPollMs ?? ROOM_POLL_MS);
     this.roomWatch.unref?.();
   }
@@ -2665,11 +2794,14 @@ export class RequestRunner {
     askedAt?: number,
   ): Promise<void> {
     const turn = req.op === "brain.turn";
-    if (turn) this.turns++;
+    // An answer in a call is no work of the agent's: not counted as a turn, not kept past its link, not in the log.
+    const spoken = req.op === "brain.turn" && req.voice !== undefined;
+    const counted = turn && !spoken;
+    if (counted) this.turns++;
     if (req.op === "brain.turn") this.waiting.delete(req.runId);
     this.inflight.set(id, controller);
     const held =
-      req.op === "brain.turn" && this.held
+      req.op === "brain.turn" && this.held && !spoken
         ? this.held.open(req.runId, controller, brainKey(req.agent?.id ?? "", req.session?.id ?? ""))
         : null;
     if (held && req.op === "brain.turn") {
@@ -2696,8 +2828,8 @@ export class RequestRunner {
       req.op === "desktop.capture" ||
       req.op === "desktop.text";
     const startedAt = Date.now();
-    if (!timed) this.log(describeRequest(req));
-    this.observe(() => this.observer?.started(id, req));
+    if (!timed && !spoken) this.log(describeRequest(req));
+    if (!spoken) this.observe(() => this.observer?.started(id, req));
     const emit = (frame: RunnerFrame) => (held ? held.emit(frame) : this.emitFrame(frame));
     let firstEventAt: number | undefined;
     const scope: RequestScope = {
@@ -2746,19 +2878,19 @@ export class RequestRunner {
           this.log(`${describeRequest(req)} ${Date.now() - startedAt}ms${note}`);
         }
         settled?.(outcome);
-        this.observe(() => this.observer?.finished(id, req, outcome));
+        if (!spoken) this.observe(() => this.observer?.finished(id, req, outcome));
         if (held && this.held && req.op === "brain.turn") this.held.finish(req.runId, held, outcome);
         else this.reply(id, outcome);
       })
       .finally(() => {
         this.inflight.delete(id);
         this.turnsHere.delete(id);
-        if (turn) this.turns--;
+        if (counted) this.turns--;
         endCallWork?.();
         if (this.reserved === id) this.reserved = null;
         if (this.pastFloorTurn === id) this.pastFloorTurn = null;
         // Its CLI is idle now, so a refused turn's ask can close it for room.
-        if (turn && this.refusedAt !== null) this.roomFreed();
+        if (counted && this.refusedAt !== null) this.roomFreed();
       });
   }
 

@@ -284,14 +284,14 @@ describe("profile card", () => {
         .queryAllByRole("meter")
         .map((m) => m.getAttribute("aria-label"));
     let c = await open(onPlan(0));
-    expect(c.querySelector(".ac-planmeter__line")?.textContent).toBe("Claude Team · semana 40% · 5h 12%");
+    expect(c.querySelector(".ac-planmeter__line")?.textContent).toBe("Claude Team · semana 40% · 5h 12% usado");
     expect(c.textContent).not.toContain("orçamento");
     expect(meters(c)).toEqual(["Semana"]);
     cleanup();
     c = await open(onPlan(12.3));
     const text = c.textContent ?? "";
-    expect(text.indexOf("Claude Team · semana 40% · 5h 12%")).toBeGreaterThanOrEqual(0);
-    expect(text.indexOf("Claude Team · semana 40% · 5h 12%")).toBeLessThan(
+    expect(text.indexOf("Claude Team · semana 40% · 5h 12% usado")).toBeGreaterThanOrEqual(0);
+    expect(text.indexOf("Claude Team · semana 40% · 5h 12% usado")).toBeLessThan(
       text.indexOf("31% do orçamento usado este mês"),
     );
     // One bar, the plan's: the budget is the short line under it.

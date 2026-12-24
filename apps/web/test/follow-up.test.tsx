@@ -72,7 +72,7 @@ test("a return leaves the conversation: no line in any state, its reply says it 
   expect(bar().dataset.rest).toBe("true");
   expect(bar().dataset.active).toBe("false");
   expect(words()).toBe(`Atlas retorna às ${formatTime("pt-BR", at)} · rever o deploy de hoje`);
-  expect(bar().querySelectorAll(".ac-typing__tok").length).toBe(1);
+  expect(bar().querySelectorAll(".ac-avatar-stack > .ac-avatar").length).toBe(1);
   expect(bar().querySelector(".ac-typing__more")).toBeNull();
 });
 
@@ -89,7 +89,7 @@ test("⋯ lists the returns here, the soonest first; × cancels for who may, the
 
   // The soonest is named, one face per agent, "+2" for the rest.
   expect(words()).toBe(`Atlas retorna às ${formatTime("pt-BR", soon)} · ver o CI`);
-  expect(bar().querySelectorAll(".ac-typing__tok").length).toBe(2);
+  expect(bar().querySelectorAll(".ac-avatar-stack > .ac-avatar").length).toBe(2);
   expect(bar().querySelector(".ac-typing__more")?.textContent).toBe("+2");
 
   await click(within(bar()).getByRole("button", { name: "Retornos" }));

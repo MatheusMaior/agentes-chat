@@ -120,9 +120,9 @@ export const openDialogs = () =>
       d.classList.contains("app-store") ? "store" : (d.querySelector(".ac-dialog__title")?.textContent ?? "dialog"),
     );
 
-/** Opens the menu of a ⋯ named `label` from the keyboard, as Radix menus open in a test. */
-export async function openMenu(label: string) {
-  const button = screen().getByRole("button", { name: label });
+/** Opens the menu of a ⋯, given by its name or itself, from the keyboard, as Radix menus open in a test. */
+export async function openMenu(of: string | HTMLElement) {
+  const button = typeof of === "string" ? screen().getByRole("button", { name: of }) : of;
   button.focus();
   await act(async () => {
     fireEvent.keyDown(button, { key: "Enter" });

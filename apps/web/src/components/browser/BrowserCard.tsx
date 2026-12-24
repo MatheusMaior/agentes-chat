@@ -56,12 +56,17 @@ import { computerName } from "@agenteschat/client/lib/computer";
 import { maintenanceNamed } from "@agenteschat/client/lib/computer-maintenance";
 import { formatTime, lowerFirst } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { browserNoAnswerMessage, browserOffMessage, profileRefusalLine } from "@agenteschat/client/lib/machines";
+import {
+  browserNoAnswerMessage,
+  browserOffMessage,
+  profileRefusalLine,
+  toolOneClick,
+} from "@agenteschat/client/lib/machines";
 import { MAX_MESSAGE_LENGTH } from "@agenteschat/client/lib/message-length";
 import { can as canDo } from "@agenteschat/client/lib/permissions";
 import { quoteExcerpt } from "@agenteschat/client/lib/reply";
 import { useSeat } from "@agenteschat/client/lib/seat-context";
-import { isBlankPage, siteName } from "@agenteschat/client/lib/sites";
+import { browserBlockedKey, isBlankPage, siteName } from "@agenteschat/client/lib/sites";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import {
   type AgentColor,
@@ -96,12 +101,13 @@ import {
   useRef,
   useState,
 } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 import { withAgentFace } from "@/components/AgentAvatar";
 import { useDirectory } from "@/hooks/useDirectory";
 import { TOUCH, useMatchMedia } from "@/hooks/useMatchMedia";
 import { useTextLimit } from "@/hooks/useTextLimit";
 import { usePageVisible } from "@/hooks/useWindowActive";
+import { Trans } from "@/i18n/Trans";
 import { copyBack } from "@/lib/copy-back";
 import { pastes } from "@/lib/keys";
 import { useToast } from "@/lib/toast";
@@ -546,9 +552,10 @@ export function BrowserCard({
     if (problem) sayFailed(t(problem));
   }, [live.errors]);
   const controllerName = controller ? (dir.memberById.get(controller)?.name ?? t("channel.unknownPerson")) : "";
-  // The computer the browser runs on: the request's, else the one this agent works on.
+  // The computer the browser runs on: the one that was asked, else the request's, else the one this agent works on.
+  const machineId = (profile ? undefined : live.refusal?.machineId) ?? handoff?.machineId;
   const machine = (machines.data ?? []).find((m) =>
-    handoff?.machineId ? m.id === handoff.machineId : m.agents.some((a) => a.id === agentId),
+    machineId ? m.id === machineId : m.agents.some((a) => a.id === agentId),
   );
   const remoteIsMac = machine?.os === "darwin";
 
@@ -992,10 +999,13 @@ export function BrowserCard({
   const unavailable = shows ? null : live.unavailable;
   const reconnecting = unavailable?.reason === "reconnecting";
   // A profile's Chrome the computer refused to start (`unavailable`) waits for nothing: said at once, with its way out
-  // (the switch when the browser is off there). An agent's own browser retries by itself, as before.
+  // (the switch when the browser is off there). An agent's own browser retries by itself, and says at once only what
+  // someone has to act on at its computer (`blocked`), through the retries.
   const refusedHere = unavailable?.reason === "unavailable" && Boolean(profile);
   const offHere = refusedHere && browserOffMessage(unavailable?.message);
   const noAnswer = refusedHere && browserNoAnswerMessage(unavailable?.message);
+  const blockedKey = shows || profile ? null : browserBlockedKey(live.refusal, cloud && machine?.kind !== "connected");
+  const blocked = blockedKey && t(blockedKey, { ...g, computer: computerName(t, org.name, machine, isPersonal(org)) });
   // What can't change by waiting is said plainly; everything else is "opening" while it retries.
   const blocker = shows
     ? null
@@ -1015,7 +1025,13 @@ export function BrowserCard({
                 : noAnswer
                   ? t("browser.inCard.noAnswer", g)
                   : t("browser.live.unavailable")
-              : null;
+              : blocked;
+  // Where the browser is off, for who can turn it on (or ask) from here.
+  const offAt = offHere
+    ? profile?.machine
+    : browserOffMessage(live.refusal?.message) && toolOneClick(machine, me.user.id)
+      ? machine
+      : undefined;
   const starting = !shows && !frame && !blocker && !reconnecting && !closed && !opening && !hidden;
   // Opening or reconnecting for too long says so, with Try again: who may drive it restarts the browser, the
   // others watch again. Only while this view watches on an open socket: off screen or offline no page can come.
@@ -1165,7 +1181,7 @@ export function BrowserCard({
     controllerName,
     hidden,
     closed,
-    stuck,
+    stuck: stuck || Boolean(blocked),
     reconnecting,
     // Solving runs on a page the agent has open, even before its frame shows here.
     starting: captcha?.phase !== "solving" && (starting || (!lastStep && !pic && !shows)),
@@ -1301,15 +1317,15 @@ export function BrowserCard({
       />
     ) : profileWait ? (
       <ProfileWaitCover wait={profileWait} waiter={{ agentId, name }} />
-    ) : blocker && refusedHere ? (
+    ) : blocker && (refusedHere || blocker === blocked) ? (
       <Cover
         color={color}
         icon="alert"
         text={blocker}
         help={noAnswer && mayDrive ? t("browser.inCard.stuckHelp") : undefined}
         action={
-          profile?.machine && offHere ? (
-            <MachineToolButton machine={profile.machine} tool="browser" onAllowed={retry} />
+          offAt ? (
+            <MachineToolButton machine={offAt} tool="browser" onAllowed={retry} />
           ) : (
             <span className="ac-acts">
               <Button

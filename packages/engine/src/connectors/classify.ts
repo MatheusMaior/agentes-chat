@@ -169,6 +169,13 @@ export function verbIndex(words: string[], known: (w: string) => boolean = isVer
 
 const ruleVerb = (w: string) => READ_VERBS.has(w) || WRITE_VERBS.has(w) || SENSITIVE_VERBS.has(w);
 
+/** Whether a tool's own name says it changes something (`delete_row`, `create_issue`), whatever its hints say. */
+export function namesAChange(name: string): boolean {
+  const words = nameWords(name);
+  const verb = words[verbIndex(words, ruleVerb)];
+  return verb !== undefined && !READ_VERBS.has(verb);
+}
+
 /**
  * A preset's asking list (`askTools`, before any annotation: they spend, send or reach the whole account whatever
  * their name or hints say, and a server may call a paid generation read-only),

@@ -159,6 +159,28 @@ describe("a person's request on a canvas", () => {
     expect(provider.imageCalls[0]?.apiKey).toBe("AQ.gemini-test-key-1234");
   });
 
+  test("a stored selection of a retired model runs on its replacement", async () => {
+    await createCredential(f.db, f.keyWrapper, f.owner.id, f.org.id, {
+      provider: "openai",
+      label: "pictures",
+      apiKey: "sk-openai-test-key-1234",
+    });
+    const canvas = await makeLiveFile(f, "canvas");
+    const view = await requestImages(deps, owner(), f.org.id, canvas.id, {
+      prompt: "a fox",
+      model: "gpt-image-1-mini",
+    });
+    expect(view.model).toBe("gpt-image-2.5-flare");
+    // A request stored before the model was retired still runs on its replacement.
+    await f.db
+      .update(schema.liveImageRequests)
+      .set({ model: "gpt-image-1-mini" })
+      .where(eq(schema.liveImageRequests.id, view.requestId));
+    await runImageRequest(deps, f.org.id, view.requestId);
+    expect(provider.imageCalls.at(-1)?.request.model).toBe("gpt-image-2.5-flare");
+    expect((await requestRow(view.requestId))?.model).toBe("gpt-image-2.5-flare");
+  });
+
   test("pictures it starts from go to the provider; one not on the canvas is refused", async () => {
     const canvas = await makeLiveFile(f, "canvas", { title: "Moodboard" });
     const first = await requestImages(deps, owner(), f.org.id, canvas.id, { prompt: "a red fox" });

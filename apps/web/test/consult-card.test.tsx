@@ -325,7 +325,7 @@ describe("the working line while an agent asks another", () => {
     // The one asked does the work: its face leads the row in its aura, thinking; no face twice on the line.
     const worker = document.querySelector(".working-tail__face .ac-avatar--agent > .ac-aura")?.parentElement;
     expect(worker?.classList.contains("ac-avatar--thinking")).toBe(true);
-    expect(typingBar().querySelectorAll(".ac-typing__tok")).toHaveLength(0);
+    expect(document.querySelectorAll(".working-tail .ac-avatar")).toHaveLength(1);
     const clock = typingBar().querySelector(".ac-typing__clock") as HTMLElement;
     expect(clock.className).toContain("ac-num");
     expect(clock.textContent).toMatch(/^\d+:\d\d$/);
@@ -346,23 +346,27 @@ describe("the working line while an agent asks another", () => {
     expect(typingBar().querySelector(".ac-typing__to")).toBeNull();
   });
 
-  test("several agents: one line, stacked, 'Ada e Atlas estão trabalhando…'; it shrinks as each one finishes", async () => {
+  test("several agents: one line, their faces one group, 'Ada e Atlas estão trabalhando…'; it shrinks as each one finishes", async () => {
     const { socket } = await open();
     await push(socket, { type: "agent.thinking", threadId: null, runId: "r-a", agentId: ADA_ID });
     await push(socket, { type: "agent.thinking", threadId: null, runId: "r-b", agentId: ATLAS_ID });
     await settle();
     expect(bar()).toBe("Ada e Atlas estão trabalhando…");
-    // The first leads the conversation's last row in its aura; the other's small face is on the line.
-    const orbits = () => document.querySelectorAll(".working-tail__face .ac-aura");
-    expect(orbits()).toHaveLength(1);
-    expect(typingBar().querySelectorAll(".ac-typing__tok")).toHaveLength(1);
+    // Both stand in one stack in the faces' column, each in its aura and its tile, the first one first.
+    const faces = () => [...document.querySelectorAll(".working-tail__face .ac-avatar-stack > .ac-avatar")];
+    const first = faces()[0];
+    expect(faces()).toHaveLength(2);
+    for (const face of faces()) {
+      expect(face.querySelector(":scope > .ac-aura")).not.toBeNull();
+      expect(face.classList.contains("ac-avatar--framed")).toBe(true);
+    }
+    expect(typingBar().querySelector(".ac-avatar")).toBeNull();
     await push(socket, { type: "agent.idle", threadId: null, runId: "r-b", agentId: ATLAS_ID });
     await settle();
     expect(bar()).toBe("Ada pensando…");
-    // Alone, at work with no row of its own: its face leads the last row, the line has no small face.
-    expect(orbits()).toHaveLength(1);
-    expect(typingBar().querySelectorAll(".ac-typing__tok")).toHaveLength(0);
+    // Alone, its face is the same one, never drawn anew.
+    expect(faces()).toEqual([first as Element]);
     await act(() => new Promise((r) => setTimeout(r, 2100)));
-    expect(orbits()).toHaveLength(1);
+    expect(faces()).toEqual([first as Element]);
   });
 });

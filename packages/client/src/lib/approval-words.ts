@@ -36,6 +36,9 @@ const BRANCH_PUSH = "request_branch_push";
 const plainGitTool = (tool: string) =>
   tool.replace(/^(?:gitlab|bitbucket|gitserver)_(?=delete_branches$|request_branch_push$)/, "");
 
+/** Asking to push to someone else's branch, on any git host. */
+export const isBranchPush = (tool: string) => plainGitTool(tool) === BRANCH_PUSH;
+
 /** The app's own tools whose approval title it says in the person's language (`approval.titles.*`). */
 const OWN_TITLES = new Set([
   "run_code",
@@ -592,7 +595,7 @@ export function approveAlwaysWords(t: TFunction, approval: Pick<Approval, "appro
   if (!kind) return "";
   if (kind.routineId) return kind.actions.map((name) => ownActionName(t, name)).join(", ");
   if (kind.tool === COMMAND_RULE_TOOL) return kind.actions.join(", ");
-  if (plainGitTool(kind.tool) === BRANCH_PUSH) return kind.actions.map((target) => pushWords(t, target)).join(", ");
+  if (isBranchPush(kind.tool)) return kind.actions.map((target) => pushWords(t, target)).join(", ");
   const tool = toolName(t, partsOf(kind.tool), kind.tool);
   if (sqlReadsTarget(kind.actions[0]) !== null) return tool;
   return kind.actions.length > 0 ? kind.actions.map((slug) => actionName(t, slug)).join(", ") : tool;
@@ -635,7 +638,7 @@ export function approveAlwaysHint(
       ? target
         ? "approval.always.noteReads"
         : "approval.always.noteReadsAll"
-      : plainGitTool(approval.approveAlways?.tool ?? "") === BRANCH_PUSH
+      : isBranchPush(approval.approveAlways?.tool ?? "")
         ? "approval.always.noteTarget"
         : approval.approveAlways?.tool === COMMAND_RULE_TOOL
           ? "approval.always.noteCommand"
@@ -648,7 +651,7 @@ const coversAnyValue = (kind: Approval["approveAlways"]) =>
   !!kind &&
   !kind.routineId &&
   kind.tool !== COMMAND_RULE_TOOL &&
-  plainGitTool(kind.tool) !== BRANCH_PUSH &&
+  !isBranchPush(kind.tool) &&
   sqlReadsTarget(kind.actions[0]) === null;
 
 /**
@@ -698,7 +701,7 @@ export function approvalRuleWords(
     const words = t("approval.always.readsRule", { tool: rule.toolLabel });
     return target ? `${words} · ${target}` : words;
   }
-  if (plainGitTool(rule.tool) === BRANCH_PUSH && rule.action) return pushWords(t, rule.action);
+  if (isBranchPush(rule.tool) && rule.action) return pushWords(t, rule.action);
   if (rule.tool === COMMAND_RULE_TOOL && !rule.connectionId) return rule.action;
   if (rule.action) return actionName(t, rule.action);
   return labelIsName(rule.toolLabel, rule.tool) ? toolName(t, partsOf(rule.tool), rule.tool) : rule.toolLabel;

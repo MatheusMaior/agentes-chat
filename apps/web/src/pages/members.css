@@ -47,7 +47,7 @@
   min-width: 0;
   /* What it says may hold typed text with no place to break (who an outside collaborator works for). */
   overflow-wrap: anywhere;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 .members-row__state > .ac-icon {
@@ -90,13 +90,13 @@
   border-radius: 12px 12px 12px 3px;
   background: var(--card-well);
   box-shadow: var(--card-well-shadow);
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   color: var(--ink2);
 }
 /* Nothing sent yet: the sentence and the way to invite, on one line. */
 .members-empty {
   justify-content: space-between;
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 
 /* A person's roles (ADR 0085): the owner's chip and their roles' chips. They change in the row's menu. */

@@ -52,6 +52,14 @@ const viewerBox: Story["decorators"] = [
 export const Viewer: Story = { args: { variant: "viewer", onOpen: undefined }, decorators: viewerBox };
 export const ViewerWithOverlay: Story = {
   name: "Viewer with a button over the picture",
-  args: { variant: "viewer", onOpen: undefined, children: <Button size="sm">Back to Acme</Button> },
+  args: {
+    variant: "viewer",
+    onOpen: undefined,
+    children: (
+      <div style={{ position: "absolute", top: "var(--space-2)", left: "var(--space-2)" }}>
+        <Button size="sm">Back to Acme</Button>
+      </div>
+    ),
+  },
   decorators: viewerBox,
 };

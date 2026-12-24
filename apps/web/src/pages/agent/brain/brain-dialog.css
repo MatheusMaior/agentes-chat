@@ -83,7 +83,7 @@
 /* Under the account in use: it goes on with the next account of the order at a limit (ADR 0041 §6). */
 .bd-moves {
   margin: 0;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   line-height: 20px;
   color: var(--muted);
 }
@@ -135,7 +135,7 @@
   background: none;
   color: var(--ink);
   font: inherit;
-  font-size: 14.5px;
+  font-size: var(--text-md);
   text-align: start;
   cursor: pointer;
 }
@@ -208,7 +208,7 @@ html:not([data-pointer]) .bd-line:focus-visible {
 .bd-fold__hint {
   margin: 0;
   color: var(--ink-muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   text-wrap: pretty;
 }
@@ -226,7 +226,7 @@ html:not([data-pointer]) .bd-line:focus-visible {
 /* "Atende outras pessoas" reads like the switch lines around it: its words in the same size and weight, its terms
    under them. */
 .bd-row .plan-replies {
-  font-size: 14.5px;
+  font-size: var(--text-md);
   line-height: 22px;
 }
 .bd-row .plan-replies > :first-child {
@@ -245,7 +245,7 @@ html:not([data-pointer]) .bd-line:focus-visible {
 .bd-step > p {
   margin: 0;
   max-width: 440px;
-  font-size: 17px;
+  font-size: var(--text-h3);
   font-weight: 600;
   line-height: 24px;
   text-wrap: pretty;
@@ -253,7 +253,7 @@ html:not([data-pointer]) .bd-line:focus-visible {
 .bd-step > span {
   max-width: 440px;
   color: var(--ink-muted);
-  font-size: 14.5px;
+  font-size: var(--text-md);
   line-height: 21px;
   text-wrap: pretty;
 }

@@ -170,7 +170,7 @@ function GitHubSteps(props: { url: string | null; secret: string | null; oneClic
               labels={{
                 search: t("repos.search"),
                 searchPlaceholder: t("repos.search"),
-                noResults: t("repos.none"),
+                empty: t("repos.none"),
                 list: t("routines.setup.github.repo"),
               }}
             />

@@ -78,7 +78,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { ApprovalTriggerQuote, ApprovalWarningLine, AskAgentButton, useApprovalGlance } from "@/components/ApprovalAsk";
 import {
@@ -103,6 +103,7 @@ import { useOverflows } from "@/hooks/useOverflows";
 import { useReveal } from "@/hooks/useReveal";
 import { useTextLimit } from "@/hooks/useTextLimit";
 import { TYPED_VALUES } from "@/i18n";
+import { Trans } from "@/i18n/Trans";
 import { inlineWords, Markdown } from "@/lib/markdown";
 import { useToast } from "@/lib/toast";
 import "./approvals.css";

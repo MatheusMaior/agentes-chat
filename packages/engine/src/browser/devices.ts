@@ -68,6 +68,21 @@ export function browserDeviceView(device: BrowserDeviceRow, agentIds: string[], 
 const owner = (orgId: string, userId: string) =>
   and(eq(devices.orgId, orgId), eq(devices.ownerUserId, userId), isNull(devices.pairExpiresAt));
 
+/** Whether the person has a browser paired that this agent may use when they ask in their DM. */
+export async function hasPersonalBrowser(db: Database, orgId: string, agentId: string, userId: string) {
+  const [found] = await db
+    .select({ id: devices.id })
+    .from(devices)
+    .where(
+      and(
+        owner(orgId, userId),
+        sql`not exists (select 1 from ${agentScopes} where ${eq(agentScopes.orgId, orgId)} and ${eq(agentScopes.agentId, agentId)} and ${eq(agentScopes.scope, toolDenyScope(PERSONAL_BROWSER))})`,
+      ),
+    )
+    .limit(1);
+  return Boolean(found);
+}
+
 export const browserDeviceTopic = (id: string) => `browser-device:${id}`;
 
 export async function notifyBrowser(

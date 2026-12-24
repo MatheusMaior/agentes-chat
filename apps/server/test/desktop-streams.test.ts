@@ -534,6 +534,61 @@ test("a screen shown to an outside meeting closes at once as anyone takes contro
   runner.ws.close();
 }, 15_000);
 
+test("a screen in a call's recording closes within seconds of its agent's turn to other work, and a failed read is no refusal", async () => {
+  const { org, machine } = await seeded();
+  const runner = await connectRunner(machine.token);
+  const [user] = await t.db.select({ id: schema.users.id }).from(schema.users);
+  const id = crypto.randomUUID();
+  const callId = crypto.randomUUID();
+  const token = `${id}.${"x".repeat(40)}`;
+  await t.db.insert(schema.calls).values({ id: callId, orgId: org.orgId, channelId: org.channelId });
+  await t.db
+    .insert(schema.callParticipants)
+    .values({ orgId: org.orgId, callId, kind: "agent", agentId: org.agentId, state: "in" });
+  await t.db.insert(schema.callRecordings).values({
+    id,
+    orgId: org.orgId,
+    callId,
+    state: "recording",
+    startedByUserId: user?.id ?? "",
+    tokenHash: new Bun.CryptoHasher("sha256").update(token).digest("hex"),
+  });
+  const url = `${base()}/api/desktop?orgId=${org.orgId}&agentId=${org.agentId}&mode=watch&preview=1`;
+  const headers = { origin: ORIGIN, "sec-websocket-protocol": `${RECORDER_PROTOCOL}, ${token}` };
+  const film = async (nth: number) => {
+    const socket = new WebSocket(url, { headers } as unknown as string[]);
+    const closed = new Promise<[number, string]>((resolve) =>
+      socket.addEventListener("close", (e) => resolve([e.code, e.reason])),
+    );
+    await until(() => runner.data[nth]?.ready === true, "the data socket");
+    return () => Promise.race([closed, Bun.sleep(6_000).then(() => "still open")]);
+  };
+  const { select } = t.db;
+  const failing = await film(0);
+  t.db.select = () => {
+    throw new Error("the database doesn't answer");
+  };
+  try {
+    expect((await failing())[0]).toBe(STREAM_CLOSE.internal);
+    expect(await upgradeStatus(url, headers)).toBe(503);
+  } finally {
+    t.db.select = select;
+  }
+  const turned = await film(1);
+  await t.db.insert(schema.agentRuns).values({
+    orgId: org.orgId,
+    agentId: org.agentId,
+    channelId: crypto.randomUUID(),
+    threadRootId: crypto.randomUUID(),
+    triggerMessageId: crypto.randomUUID(),
+    trigger: "mention",
+    hop: 1,
+    status: "running",
+  });
+  expect(await turned()).toEqual([STREAM_CLOSE.forbidden, "not_shown"]);
+  runner.ws.close();
+}, 20_000);
+
 test("a terminal: the resize reaches the computer and the shell's exit the person; only who paired it opens one", async () => {
   const { owner, machine, terminal, invite } = await seeded();
   const runner = await connectRunner(machine.token);

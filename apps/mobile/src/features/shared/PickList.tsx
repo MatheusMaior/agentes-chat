@@ -36,7 +36,6 @@ export function PickList<O extends PickRow>({
   onPick,
   placeholder,
   searchLabel,
-  noResults,
   notes = [],
 }: {
   options: readonly O[];
@@ -46,7 +45,6 @@ export function PickList<O extends PickRow>({
   onPick: (option: O) => void;
   placeholder: string;
   searchLabel: string;
-  noResults: string;
 }) {
   const { t } = useTranslation();
   const [q, setQ] = useState("");
@@ -65,7 +63,7 @@ export function PickList<O extends PickRow>({
       />
       {groups.length === 0 ? (
         <Text variant="body" tone="muted" style={styles.empty}>
-          {noResults}
+          {t("common.noMatch", { q: q.trim() })}
         </Text>
       ) : (
         groups.map((g, i) => (

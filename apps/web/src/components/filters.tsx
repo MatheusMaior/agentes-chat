@@ -32,7 +32,6 @@ export function useFilterCopy() {
     clearOf: (name: string) => t("filters.clear", { name }),
     searchLabel: t("filters.search"),
     searchPlaceholder: t("filters.searchPlaceholder"),
-    noResults: t("filters.noResults"),
     clearAll: t("filters.clearAll"),
     clearSearch: t("filters.clearSearch"),
     people: (count: number) => t("filters.people", { count }),

@@ -89,7 +89,7 @@ export function OptionPickScreen() {
           : null}
         {pick && typed && groups.length === 0 ? (
           <>
-            <GroupedFooter>{t("mobile.picker.none", { text: typed })}</GroupedFooter>
+            <GroupedFooter>{t("common.noMatch", { q: typed })}</GroupedFooter>
             <Gap />
             <GroupedList>
               <GroupedRow icon="x" label={t("filters.clearSearch")} onPress={() => setQuery("")} />

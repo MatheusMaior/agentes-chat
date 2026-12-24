@@ -15,6 +15,21 @@ afterEach(() => {
   localStorage.clear();
 });
 
+test("with only a task's conversation unread, Marcar tudo como lido is there and clears the Tasks mark", async () => {
+  const state = seedState();
+  state.unreadTasks = [{ issueId: "i-1", unread: 2, mentions: 1 }];
+  await renderApp(`/org/${ORG_ID}/threads`, { api: createFakeApi(state) });
+  await settle(8);
+  const tasks = () => document.querySelector(`a[href="/org/${ORG_ID}/issues"][data-mark]`);
+  expect(tasks()).not.toBeNull();
+  await act(async () => {
+    fireEvent.click(screen().getByRole("button", { name: "Marcar tudo como lido" }));
+  });
+  await settle(8);
+  expect(tasks()).toBeNull();
+  expect(screen().queryByRole("button", { name: "Marcar tudo como lido" })).toBeNull();
+});
+
 test("a row with unread replies carries the pill and its count; Marcar tudo como lido clears them", async () => {
   const state = seedState();
   state.messages.push({

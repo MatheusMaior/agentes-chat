@@ -240,11 +240,9 @@ export function OperatorPicker({
         </View>
       ) : (
         <Text tone="faint" style={styles.hint}>
-          {op === "in"
-            ? t("searchPage.noPlace")
-            : op === "from" || op === "mentions"
-              ? t("searchPage.noMatch")
-              : t("searchPage.dateHint")}
+          {op === "in" || op === "from" || op === "mentions"
+            ? t("common.noMatch", { q: typing.value })
+            : t("searchPage.dateHint")}
         </Text>
       )}
     </View>
@@ -282,7 +280,7 @@ export function FilteredResults({
   const list = hits.data ?? [];
   const empty = hits.isSuccess && !hits.isPlaceholderData && list.length === 0;
   const emptyTitle = empty
-    ? t("mobile.find.nothing", { q: text.trim() || chips.map((c) => searchChipLabel(t, i18n.language, c)).join(" ") })
+    ? t("common.noMatch", { q: text.trim() || chips.map((c) => searchChipLabel(t, i18n.language, c)).join(" ") })
     : "";
   const place = (id: string) => directory.places.find((p) => p.id === id);
   const placeName = (id: string) => {

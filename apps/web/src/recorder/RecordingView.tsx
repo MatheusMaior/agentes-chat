@@ -25,7 +25,7 @@ import { ErrorBoundary } from "@agenteschat/client/lib/error-boundary";
 import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { CallsContext, type CallsValue, useCallState } from "@/calls/CallProvider";
-import { CallClock, CallStage } from "@/calls/CallStage";
+import { CallStage, CallTime } from "@/calls/CallStage";
 import { type CallMedia, CallMediaContext, type CallMediaStatus, createVideoViews } from "@/calls/media";
 import { RecordingBadge } from "@/calls/recording";
 import { StageActs } from "@/calls/stage-work";
@@ -267,12 +267,13 @@ export function RecordingView({
       <StageActs.Provider value={false}>
         <RecorderCalls session={session} client={client} onSession={onSession}>
           <main className="rec-view" data-recording-view="">
+            <KeptStage channelId={session.call.channelId} />
+            {/* Over the stage, and beside a shared screen: after it here, for the stylesheet to tell which. */}
             <header className="rec-view__head">
               <b>{session.channel.title}</b>
-              <CallClock since={session.call.startedAt} />
+              <CallTime channelId={session.call.channelId} since={session.call.startedAt} />
               <RecordingBadge channelId={session.call.channelId} size="sm" />
             </header>
-            <KeptStage channelId={session.call.channelId} />
           </main>
         </RecorderCalls>
       </StageActs.Provider>

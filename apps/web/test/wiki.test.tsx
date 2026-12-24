@@ -342,7 +342,11 @@ describe("the wiki", () => {
 
   test("the page's folder while editing: the folders with a search, a name not there made a folder, saved with the page", async () => {
     const { state } = await go("wiki/deploy");
+    const path = () => document.querySelector(".wiki-top .wiki-crumbs")?.textContent;
+    expect(path()).toBe("Wiki/ Processos");
     await click(screen().getByRole("button", { name: /^Editar/ }));
+    // The folder is under the title now: the bar, which the editor's toolbar sticks to, stays one line.
+    expect(path()).toBe("Wiki");
     const props = document.querySelector(".wiki-props") as HTMLElement;
     const options = () =>
       within(screen().getByRole("listbox", { name: "Pasta (opcional)" }))

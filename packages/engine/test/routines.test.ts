@@ -874,7 +874,7 @@ test("a run with nothing moving in it for 20 minutes is let go, and the next slo
 
   // The stuck run ended (`stalled`) instead of holding the routine, and its agent run was stopped quietly.
   expect(await ledger()).toEqual([
-    ["canceled", "stalled"],
+    ["failed", "stalled"],
     ["started", null],
   ]);
   const runs = await f.db.select().from(schema.agentRuns).orderBy(schema.agentRuns.createdAt);
@@ -888,7 +888,7 @@ test("the sweep lets a quiet run go even when no new slot wants its place", asyn
 
   expect(await reapRoutineRuns(deps)).toBe(1);
 
-  expect(await ledger()).toEqual([["canceled", "stalled"]]);
+  expect(await ledger()).toEqual([["failed", "stalled"]]);
   const [rr] = await f.db.select().from(schema.routineRuns);
   expect(rr?.finishedAt).not.toBeNull();
   // A run still moving is left alone: the rule is silence, not age.

@@ -393,16 +393,18 @@ export function planLineFix(
 export const planKeyIntent = (agent: ConnectingAgent | null | undefined, reason: string | null | undefined) =>
   isRightHand(agent) && reason && RIGHT_HAND_PLAN_LINES.has(reason) ? { intent: "api_key" as const } : {};
 
-/** The key of an agent's line from its AI status, for a banner with no card (`noAiLineKey`). */
-export function noAiStatusKey(status: AiStatus | undefined, agentId: string) {
-  const reason = status?.agents.find((a) => a.agentId === agentId)?.reason;
-  return noAiLineKey({
+/** The key of an agent's line from why it has no AI (`noAiLineKey`). */
+export const noAiReasonKey = (reason: string | null | undefined) =>
+  noAiLineKey({
     signedOut: reason === "not_signed_in",
     ...(reason === "cli_missing" || reason === "no_computer" || reason === "account_on_hold"
       ? { missing: reason }
       : {}),
   });
-}
+
+/** The key of an agent's line from its AI status, for a banner with no card. */
+export const noAiStatusKey = (status: AiStatus | undefined, agentId: string) =>
+  noAiReasonKey(status?.agents.find((a) => a.agentId === agentId)?.reason);
 
 /**
  * The dialog opens by itself only where the server marked it (Jev at 0.9 or more) and at a step: never

@@ -882,7 +882,6 @@
       "edit": "Ubah",
       "pickTitle": "Siapa yang bisa memakai {{device}} ini",
       "search": "Cari orang",
-      "noMatch": "Tidak ada yang cocok",
       "ownerAlways": "Kamu selalu bisa memakainya, sebagai pemilik.",
       "save": "Simpan",
       "saved": "Tersimpan",
@@ -1065,7 +1064,6 @@
       "app": "Pengaturan aplikasi",
       "search": "Cari pengaturan",
       "clearSearch": "Hapus pencarian",
-      "noResults": "Pengaturan tidak ditemukan",
       "needs_other": "{{count}} hal butuh kamu"
     },
     "away": {
@@ -1259,7 +1257,7 @@
     "servers": "Server",
     "file": "File",
     "newChannel": "Kanal baru",
-    "newAgent": "Agen baru",
+    "newAgent": "Buat agen",
     "search": "Cari atau tanya",
     "print": "Cetak",
     "closeWindow": "Tutup jendela",

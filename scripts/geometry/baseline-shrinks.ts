@@ -1,6 +1,7 @@
 /**
- * The geometry baseline only shrinks (G12): `baseline.json` may not gain an entry against the merge base, or the
- * baseline turns into where offenders go instead of being fixed.
+ * The geometry baselines only shrink (G12): `baseline.json` (the tests' screens) and `stories-baseline.json` (the
+ * catalog's stories) may not gain an entry against the merge base, or a baseline turns into where offenders go instead
+ * of being fixed.
  *
  *   bun scripts/geometry/baseline-shrinks.ts <base ref> [<head ref>]
  *
@@ -84,19 +85,28 @@ if (import.meta.main) {
   if (!baseRef) throw new Error("Usage: baseline-shrinks.ts <base ref> [<head ref>]");
   const base = git("merge-base", baseRef, headRef).trim();
   const show = (path: string) => git("show", `${base}:${path}`);
-  const before: string[] = JSON.parse(show("scripts/geometry/baseline.json"));
-  const now: string[] = JSON.parse(readFileSync(join(import.meta.dir, "baseline.json"), "utf8"));
   const baseRules = rulesIn(show("scripts/geometry/rules.js"));
   baseRules.add("cascadeorder");
+  // `contrast` run in dark, by stories.ts.
+  if (baseRules.has("contrast")) baseRules.add("contrastdark");
   const accepted = acceptedIn(git("log", "--format=%B", `${base}..${headRef}`));
-  const renamed: [string, string][] = [];
-  const added = unexplained(before, now, baseRules, accepted, renamed);
-  console.log(`baseline: ${before.length} → ${now.length} entries, ${added.length} added without a reason`);
-  for (const [from, to] of renamed) console.log(`RENAMED ${from} → ${to}`);
-  for (const e of added) console.error(`ADDED ${e}`);
-  if (added.length)
+  const known = git("ls-tree", "-r", "--name-only", base, "scripts/geometry/").split("\n");
+  let failed = 0;
+  for (const file of ["baseline.json", "stories-baseline.json"]) {
+    // The first baseline of a check is its starting debt.
+    if (!known.includes(`scripts/geometry/${file}`)) continue;
+    const before: string[] = JSON.parse(show(`scripts/geometry/${file}`));
+    const now: string[] = JSON.parse(readFileSync(join(import.meta.dir, file), "utf8"));
+    const renamed: [string, string][] = [];
+    const added = unexplained(before, now, baseRules, accepted, renamed);
+    console.log(`${file}: ${before.length} → ${now.length} entries, ${added.length} added without a reason`);
+    for (const [from, to] of renamed) console.log(`RENAMED ${from} → ${to}`);
+    for (const e of added) console.error(`ADDED ${e}`);
+    failed += added.length;
+  }
+  if (failed)
     console.error(
       "Fix the offender instead. A false positive the owner agreed to accept needs a commit line `geometry-accept: <entry>`.",
     );
-  process.exitCode = added.length ? 1 : 0;
+  process.exitCode = failed ? 1 : 0;
 }

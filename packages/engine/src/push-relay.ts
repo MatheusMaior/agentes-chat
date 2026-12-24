@@ -8,6 +8,7 @@ import {
   type PushResult,
   type PushSender,
   pushFromOf,
+  pushWorkspaceOf,
   type RateLimiter,
 } from "@agenteschat/adapters";
 import { type Database, eq, schema, sql } from "@agenteschat/db";
@@ -181,11 +182,14 @@ function relayMessage(input: unknown, index: number): PushMessage {
   }
   // Who it is from (ADR 0071, addendum of 2026-12-10): a face is never worth the push, so one that doesn't check out or
   // doesn't fit in what is left of the message is dropped, and the push goes with the app's icon.
+  // The workspace's name (its addendum of 2026-12-23) is kept or dropped the same way, before the face.
+  const text = Buffer.byteLength(title) + Buffer.byteLength(body) + dataBytes;
+  const named = pushWorkspaceOf(m.workspace);
+  const workspace = named && text + Buffer.byteLength(named) <= PUSH_RELAY_LIMITS.totalBytes ? named : null;
   const from = m.from === undefined ? null : pushFromOf(m.from);
   const fits =
     from !== null &&
-    Buffer.byteLength(title) + Buffer.byteLength(body) + dataBytes + Buffer.byteLength(JSON.stringify(from)) <=
-      PUSH_RELAY_LIMITS.totalBytes;
+    text + Buffer.byteLength(workspace ?? "") + Buffer.byteLength(JSON.stringify(from)) <= PUSH_RELAY_LIMITS.totalBytes;
   const message: PushMessage = {
     to: m.to,
     platform: ios ? "ios" : "android",
@@ -195,6 +199,7 @@ function relayMessage(input: unknown, index: number): PushMessage {
     ...(m.priority ? { priority: m.priority as "default" | "high" } : {}),
     ...(ttl ? { ttlSeconds: Number(ttl) } : {}),
     ...(from && fits ? { from } : {}),
+    ...(workspace ? { workspace } : {}),
   };
   // A call that rings goes on Android's calls channel (ADR 0298); an iPhone's ring is its category's buttons.
   if (!ios) return m.ring === true ? { ...message, ring: true } : message;

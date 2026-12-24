@@ -3,28 +3,31 @@ import { resources } from "@agenteschat/i18n";
 import i18next, { type TFunction } from "i18next";
 import type { Actor } from "../src/api/types";
 import {
+  addDays,
   type CalItem,
+  clockRange,
+  clockText,
   dayEntries,
-  dayItemsKey,
   dayRoutines,
   dragRange,
-  grownHeights,
   HOUR_PX,
   initialScrollMinutes,
-  itemOwners,
-  keptHeights,
+  isOnNow,
+  isOver,
+  itemMark,
+  itemWhen,
   layoutBars,
   layoutDay,
+  newEventStart,
   onDay,
+  placeText,
   proposalConfirmedText,
   proposalConfirmText,
   proposalDetail,
-  rangeLabel,
   routinePreview,
   scheduledRoutines,
+  startOfWeek,
   toItems,
-  upcomingItems,
-  viewDays,
 } from "../src/lib/calendar";
 
 const day = new Date(2026, 9, 14);
@@ -111,73 +114,7 @@ describe("calendar layout", () => {
     ).toEqual(["a"]);
   });
 
-  test("a block drawn past its slot (a title that wraps) pushes the next one beside it", () => {
-    // 09:00–09:30 drawn 50px tall reaches 10:08: the 09:45 meeting goes beside it.
-    const short = item("short", at(9), at(9, 30));
-    const next = item("next", at(9, 45), at(10, 15));
-    expect(layoutDay([short, next], day).map((p) => p.cols)).toEqual([1, 1]);
-    expect(layoutDay([short, next], day, new Map([["short", 50]])).map((p) => [p.col, p.cols])).toEqual([
-      [0, 2],
-      [1, 2],
-    ]);
-    // Its own slot stays its slot: only what it reaches into moves.
-    expect(layoutDay([short], day, new Map([["short", 50]]))[0]?.height).toBe(30);
-  });
-
-  test("measured heights only grow, so a layout that changes how tall it draws settles instead of flipping", () => {
-    const heights = new Map([["a", 40]]);
-    expect(grownHeights(heights, new Map([["a", 30]]))).toBe(heights);
-    expect(grownHeights(heights, new Map([["a", 40.4]]))).toBe(heights);
-    expect([
-      ...grownHeights(
-        heights,
-        new Map([
-          ["a", 52],
-          ["b", 20],
-        ]),
-      ),
-    ]).toEqual([
-      ["a", 52],
-      ["b", 20],
-    ]);
-  });
-
-  test("a change on a day measures again the clusters it was in and lands in, and only those", () => {
-    // A reminder drawn 44px tall (an hour), a meeting with the one that starts inside it, one in the evening.
-    const items = [
-      reminder("a", at(7)),
-      item("planning", at(14), at(16)),
-      item("coffee", at(15), at(15, 30)),
-      item("late", at(18), at(19)),
-    ];
-    const heights = new Map([
-      ["a", 44],
-      ["planning", 86],
-      ["coffee", 60],
-      ["late", 42],
-    ]);
-    const was = dayItemsKey(items, day);
-    const after = (key: string, change: Partial<CalItem>) => {
-      const changed = items.map((it) => (it.key === key ? { ...it, ...change } : it));
-      return keptHeights(heights, was, dayItemsKey(changed, day));
-    };
-    expect(keptHeights(heights, was, was)).toBe(heights);
-    // An hour shorter: the meeting, and the one beside it, which may now go under it.
-    expect([...after("planning", { end: at(15) })]).toEqual([
-      ["a", 44],
-      ["late", 42],
-    ]);
-    // A reminder renamed: only it.
-    expect([...after("a", { title: "Call the bank" })]).toEqual([
-      ["planning", 86],
-      ["coffee", 60],
-      ["late", 42],
-    ]);
-    // Moved to the evening: where it was, and the meeting it lands beside.
-    expect([...after("coffee", { start: at(18, 30), end: at(19) })]).toEqual([["a", 44]]);
-  });
-
-  test("a day's rows for the month and the agenda: all day first, then by time", () => {
+  test("a day's rows for the month and the schedule: all day first, then by time", () => {
     const rows = dayEntries(
       [
         reminder("late", at(18, 30)),
@@ -214,8 +151,10 @@ describe("calendar layout", () => {
     const next = new Date(2026, 9, 15);
     expect(onDay(reminder, day)).toBe(true);
     expect(onDay(reminder, next)).toBe(false);
-    expect(layoutDay([reminder], day).map((p) => [p.top, p.height])).toEqual([[1430, 10]]);
-    expect(layoutDay([{ ...reminder, start: at(9), end: at(9, 1) }], day).map((p) => p.height)).toEqual([30]);
+    expect(layoutDay([reminder], day).map((p) => [p.top, p.height])).toEqual([[1430, 1]]);
+    // Its line needs room of its own: what starts right after goes beside it, not over it.
+    const moment = { ...reminder, start: at(9), end: at(9, 1) };
+    expect(layoutDay([moment, item("next", at(9, 10), at(10))], day).map((p) => p.width)).toEqual([0.5, 0.5]);
   });
 
   test("each item knows whose it is: who made an event, a reminder's agent, who has a task; no routine run", () => {
@@ -236,7 +175,7 @@ describe("calendar layout", () => {
     });
     const items = toItems({
       events: [event("by-person", { type: "person", id: "u-ana" }), event("by-agent", { type: "agent", id: "ag-ada" })],
-      // The Routines page's horizon: never an item of the calendar.
+      // A routine's runs: never an item of the calendar.
       routines: [
         { routineId: "r1", name: "Diária", agentId: "ag-atlas", at: at(7).toISOString(), target: { type: "dm" } },
       ],
@@ -277,37 +216,49 @@ describe("calendar layout", () => {
       ["deadline-i2", undefined],
       ["deadline-i3", undefined],
     ]);
-    // A task due that several have counts for each of them; any other item, for its one owner.
-    const owners = (key: string) => itemOwners(items.find((it) => it.key === key) ?? {});
-    expect(owners("deadline-i1")).toEqual([
-      { type: "agent", id: "ag-ada" },
-      { type: "person", id: "u1" },
-    ]);
-    expect(owners("deadline-i2")).toEqual([]);
-    expect(owners("by-person")).toEqual([{ type: "person", id: "u-ana" }]);
   });
 
-  test("overlapping events sit side by side; a later one gets the full width again", () => {
-    const placed = layoutDay(
-      [
-        item("a", at(9), at(10)),
-        item("b", at(9, 30), at(11)),
-        item("c", at(10), at(10, 30)),
-        item("d", at(14), at(15)),
-      ],
-      day,
-    );
-    const by = Object.fromEntries(placed.map((p) => [p.item.key, [p.col, p.cols, p.top, p.height]]));
-    expect(by).toEqual({
-      a: [0, 2, 540, 60],
-      b: [1, 2, 570, 90],
-      c: [0, 2, 600, 30],
-      d: [0, 1, 840, 60],
+  const placed = (items: CalItem[]) =>
+    Object.fromEntries(layoutDay(items, day).map((p) => [p.item.key, [p.top, p.height, p.left, p.width, p.over]]));
+
+  test("events that start together share the width; a later one takes it all again", () => {
+    expect(placed([item("a", at(9), at(10)), item("b", at(9, 15), at(11)), item("d", at(14), at(15))])).toEqual({
+      a: [540, 60, 0, 0.5, false],
+      b: [555, 105, 0.5, 0.5, false],
+      d: [840, 60, 0, 1, false],
     });
   });
 
+  test("one that starts while another is on lies over it, stepped in, so both names show", () => {
+    expect(
+      placed([item("long", at(9), at(12)), item("inside", at(10), at(10, 30)), item("deep", at(10, 30), at(11))]),
+    ).toEqual({
+      long: [540, 180, 0, 1, false],
+      inside: [600, 30, 0.2, 0.8, true],
+      deep: [630, 30, 0.2, 0.8, true],
+    });
+  });
+
+  test("an hour with more names than fit folds what is left into one place that has them all", () => {
+    const four = ["a", "b", "c", "d"].map((k) => item(k, at(9), at(10)));
+    const [first, rest, ...none] = layoutDay(four, day);
+    expect(none).toEqual([]);
+    expect([first?.item.key, first?.more, first?.width]).toEqual(["a", undefined, 0.5]);
+    expect(rest?.more?.map((it) => it.key)).toEqual(["b", "c", "d"]);
+  });
+
+  test("two folded places one after the other never lie over each other", () => {
+    const early = ["a", "b", "c"].map((k) => item(k, at(9), at(10)));
+    const late = ["d", "e", "f"].map((k) => item(k, at(9, 30), at(11)));
+    const folded = layoutDay([...early, ...late], day).filter((p) => p.more);
+    expect(folded.map((p) => [p.top, p.height])).toEqual([
+      [540, 30],
+      [570, 30],
+    ]);
+  });
+
   test("all-day and multi-day items become bars in lanes", () => {
-    const days = viewDays("week", day);
+    const days = Array.from({ length: 7 }, (_, i) => addDays(startOfWeek(day), i));
     const bars = layoutBars(
       [
         item("trip", at(0, 0, days[1] as Date), at(0, 0, days[4] as Date), true),
@@ -335,47 +286,85 @@ describe("calendar layout", () => {
     expect(initialScrollMinutes([item("early", at(6), at(7))], [day])).toBe(5 * 60 + 30);
   });
 
-  test("week of 7 days, or only business days; the header range", () => {
-    expect(viewDays("week", day)).toHaveLength(7);
-    expect(viewDays("week", day, true).map((d) => d.getDay())).toEqual([1, 2, 3, 4, 5]);
-    const week = rangeLabel("pt-BR", "week", viewDays("week", day), day);
-    expect(week).toContain("12");
-    expect(week).toContain("18");
-    expect(week).toContain("2026");
-    expect(rangeLabel("pt-BR", "month", [], day)).toBe("outubro de 2026");
+  test("a week starts on the day its language starts it", () => {
+    expect([startOfWeek(day, 1), startOfWeek(day, 0)].map((d) => d.getDate())).toEqual([12, 11]);
+    expect(startOfWeek(new Date(2026, 9, 18), 1).getDate()).toBe(12);
+  });
+
+  test("a new event starts at the next whole hour today, at 9 on another day", () => {
+    expect(newEventStart(day, at(14, 20))).toEqual(at(15));
+    expect(newEventStart(day, at(23, 20))).toEqual(at(23));
+    expect(newEventStart(addDays(day, 1), at(14, 20))).toEqual(at(9, 0, addDays(day, 1)));
   });
 });
 
-describe("hour labels", () => {
-  test("12-hour locales: 1 AM … 12 PM; 24-hour: 01:00 … 23:00", async () => {
-    const { hourLabel, uses12h } = await import("../src/lib/calendar");
-    expect(uses12h("en")).toBe(true);
-    expect(uses12h("pt-BR")).toBe(false);
-    expect([1, 12, 13].map((h) => hourLabel("en", h).replace(/\s/g, " "))).toEqual(["1 AM", "12 PM", "1 PM"]);
-    expect([1, 13, 23].map((h) => hourLabel("pt-BR", h))).toEqual(["01:00", "13:00", "23:00"]);
-  });
-});
+const i18n = i18next.createInstance();
+void i18n.init({ lng: "pt-BR", resources, initAsync: false, interpolation: { escapeValue: false } });
+const t = i18n.t.bind(i18n) as TFunction;
+const en = i18n.getFixedT("en") as TFunction;
+const flat = (text: string) => text.replace(/\s/g, " ");
 
-describe("upcoming", () => {
-  test("Próximos: what comes next from now, in order, never a task's due date", () => {
-    const now = at(8, 30);
-    const next = upcomingItems(
-      [
-        item("meet", at(10), at(11)),
-        reminder("call", at(9)),
-        item("past", at(7), at(8)),
-        { ...item("due", at(0), at(0, 0, new Date(2026, 9, 15)), true), kind: "deadline", source: "deadline" },
-      ],
-      now,
+describe("times as the calendar says them", () => {
+  test("a round hour needs no minutes, and both ends share one half of the day", () => {
+    expect([at(14), at(14, 30), at(0)].map((d) => flat(clockText("en", d)))).toEqual(["2 PM", "2:30 PM", "12 AM"]);
+    expect([at(14), at(9, 5)].map((d) => clockText("pt-BR", d))).toEqual(["14:00", "09:05"]);
+    expect(flat(clockRange(en, "en", at(14), at(14, 45)))).toBe("2 to 2:45 PM");
+    expect(flat(clockRange(en, "en", at(11, 30), at(12, 30)))).toBe("11:30 AM to 12:30 PM");
+    expect(clockRange(t, "pt-BR", at(14), at(14, 45))).toBe("14:00 às 14:45");
+  });
+
+  test("the day is today or tomorrow by name; an all-day event says its days, a reminder one time", () => {
+    const now = at(8);
+    const say = (it: CalItem) => flat(itemWhen(en, "en", it, now));
+    expect(say(item("a", at(14), at(14, 45)))).toBe("Today, 2 to 2:45 PM");
+    expect(say(reminder("r", at(17, 0, addDays(day, 1))))).toBe("Tomorrow, 5 PM");
+    expect(say(item("d", at(0), addDays(day, 1), true))).toBe("Today");
+    // It opens a line, so a day by its name has a capital too.
+    expect(itemWhen(t, "pt-BR", item("far", at(10, 0, addDays(day, 5)), at(11, 0, addDays(day, 5))), now)).toBe(
+      "Seg, 19 out, 10:00 às 11:00",
     );
-    expect(next.map((it) => it.key)).toEqual(["call", "meet"]);
+    expect(say(item("trip", at(0), addDays(day, 3), true))).toBe("Today – Fri, Oct 16");
+    expect(say(item("night", at(22), at(2, 0, addDays(day, 1))))).toBe("Today, 10 PM – Tomorrow, 2 AM");
+  });
+});
+
+describe("what an item is, and where", () => {
+  const meet = "https://meet.google.com/abc-defg-hij";
+
+  test("its mark: a call here, a meeting elsewhere, an event, a reminder, a task", () => {
+    const marks = [
+      { kind: "event" as const, call: true, location: meet },
+      { kind: "event" as const, location: meet },
+      { kind: "event" as const, location: "Room 2" },
+      { kind: "event" as const },
+      { kind: "reminder" as const },
+      { kind: "deadline" as const },
+    ].map(itemMark);
+    expect(marks).toEqual(["call", "meet", "event", "event", "reminder", "task"]);
+  });
+
+  test("its place in words: never a meeting's link, never a private channel's name", () => {
+    expect(placeText(en, { call: true }, { name: "launch" })).toBe("Call in #launch");
+    expect(placeText(en, { call: true }, { name: "Daily", voice: true })).toBe("Daily");
+    expect(placeText(en, { call: true }, { name: "Maya", dm: true })).toBe("Call with Maya");
+    expect(placeText(en, { call: true }, null)).toBe("Call");
+    expect(placeText(en, { location: meet })).toBe("Google Meet");
+    // An agent's proposal says only which platform its link is on.
+    expect(placeText(en, { meeting: "meet" })).toBe("Google Meet");
+    expect(placeText(en, { location: "Room 2" })).toBe("Room 2");
+    expect(placeText(en, {})).toBe("");
+  });
+
+  test("on now from its first minute to its last; a moment is over once it came", () => {
+    const it = item("a", at(9), at(10));
+    expect([at(8, 59), at(9), at(9, 59), at(10)].map((now) => isOnNow(it, now))).toEqual([false, true, true, false]);
+    expect([at(9, 59), at(10)].map((now) => isOver(it, now))).toEqual([false, true]);
+    expect(isOver(reminder("r", at(9)), at(9))).toBe(true);
+    expect(isOnNow({ ...it, allDay: true }, at(9, 30))).toBe(false);
   });
 });
 
 describe("an agent's event proposal", () => {
-  const i18n = i18next.createInstance();
-  void i18n.init({ lng: "pt-BR", resources, initAsync: false, interpolation: { escapeValue: false } });
-  const t = i18n.t.bind(i18n) as TFunction;
   const me: Actor = { type: "person", id: "u-ana" };
   const names: Record<string, string> = { "u-ana": "Ana", "u-bruno": "Bruno", theo: "Theo" };
   const nameOf = (a: Actor) => names[a.id] ?? a.id;
@@ -404,6 +393,9 @@ describe("an agent's event proposal", () => {
     expect(proposalDetail(t, "pt-BR", proposal([]), nameOf)).toBe("qui, 17 dez, 10:10–10:40");
     expect(proposalDetail(t, "pt-BR", proposal([me, { type: "person", id: "u-bruno" }]), nameOf)).toBe(
       "qui, 17 dez, 10:10–10:40 · Ana e Bruno",
+    );
+    expect(proposalDetail(t, "pt-BR", proposal([me]), nameOf, "Google Meet")).toBe(
+      "qui, 17 dez, 10:10–10:40 · Ana · Google Meet",
     );
   });
 });

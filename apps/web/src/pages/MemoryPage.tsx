@@ -168,7 +168,7 @@ export function NoMemories({
           </Button>
         }
       >
-        {t("memory.emptySearch", { q })}
+        {t("common.noMatch", { q })}
       </EmptyState>
     );
   if (!none) return <EmptyState size="inline">{t("memory.emptyTab")}</EmptyState>;

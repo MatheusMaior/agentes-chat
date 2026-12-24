@@ -208,7 +208,7 @@ export function ToolSubjects({
     }))
     .filter((g) => g.hits.length > 0);
   if (groups.length === 0) {
-    return <div className="tr-empty">{emptyText ?? t("toolReview.noMatch", { q: query.trim() })}</div>;
+    return <div className="tr-empty">{emptyText ?? t("common.noMatch", { q: query.trim() })}</div>;
   }
   return (
     <div className="tr-subjects">

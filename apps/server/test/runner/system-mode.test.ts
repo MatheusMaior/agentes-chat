@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { MACHINE_OPS, type MachineRequest, type RunnerAccess } from "@agenteschat/adapters/machine-protocol";
+import { DESKTOP_PROGRAMS, DESKTOP_USE_PACKAGES } from "@agenteschat/setup/src/programs";
 import type { BrowserViews } from "../../runner/browser-views";
 import {
   agentTmpOnDisk,
@@ -43,7 +44,7 @@ import {
   systemdVersion,
   systemSliceMemoryPath,
 } from "../../runner/service";
-import { errorCode, removeDirs, tempDir } from "./helpers";
+import { errorCode, installerPath, removeDirs, tempDir } from "./helpers";
 
 const dirs: string[] = [];
 afterEach(() => removeDirs(dirs));
@@ -628,7 +629,6 @@ test.if(posix)("install.sh: --system needs root, and its flags go with it", () =
   }
   for (const [args, message] of [
     [["--no-start"], "go with --system"],
-    [["--desktop"], "go with --system"],
     [["--no-pair"], "go with --system"],
     [["--agent-uid-range", "21000-21099"], "go with --system"],
     [["--system", "--agent-uid-range"], "--agent-uid-range needs a value"],
@@ -654,7 +654,7 @@ test.if(posix)("install.sh: --system needs root, and its flags go with it", () =
   }
   const help = runScript("--help");
   expect(help.status).toBe(0);
-  for (const flag of ["--system", "--desktop", "--no-pair", "--no-start", "--agent-uid-range", "20000-29999"]) {
+  for (const flag of ["--system", "--no-desktop", "--no-pair", "--no-start", "--agent-uid-range", "20000-29999"]) {
     expect(help.stdout).toContain(flag);
   }
   expect(help.stdout).toContain("--runner-sha256");
@@ -683,10 +683,9 @@ test.if(posix)("install.sh --runner-sha256: a bundle with another SHA-256 is nev
     spawnSync("sh", ["-s", "--", "--runner-sha256", pin, "--no-service"], {
       input: installScript(`file://${served}`),
       encoding: "utf8",
-      // The test's own Bun first: it has Bun.Terminal, so the installer fetches none.
       env: {
         ...process.env,
-        PATH: `${path.dirname(process.execPath)}:${process.env.PATH}`,
+        PATH: installerPath(dirs),
         HOME: h,
         AGENTES_RUNNER_HOME: runnerHome,
       },
@@ -722,12 +721,16 @@ test("install.sh --system: the pinned Bun with its SHA-256, packages without rec
 });
 
 test.if(posix)(
-  "install.sh --system: what keeps the agents apart, without recommends; with --desktop the screens' packages too",
+  "install.sh --system: what keeps the agents apart, without recommends, then the screens' packages; one call with --desktop",
   () => {
     const fake = home();
     const tools = home();
-    for (const tool of ["sed", "grep", "dirname", "date"])
+    for (const tool of ["sed", "grep", "dirname", "date", "find"])
       symlinkSync(Bun.which(tool) as string, path.join(tools, tool));
+    // The screens' programs, in the folder the installer looks for them in.
+    const programs = home();
+    for (const [command] of DESKTOP_PROGRAMS)
+      writeFileSync(path.join(programs, command), "#!/bin/sh\n", { mode: 0o755 });
     // Root on Linux, as far as the script can tell, with Debian's systemd.
     writeFileSync(path.join(tools, "id"), "#!/bin/sh\necho 0\n", { mode: 0o755 });
     writeFileSync(path.join(tools, "uname"), "#!/bin/sh\necho Linux\n", { mode: 0o755 });
@@ -743,10 +746,12 @@ test.if(posix)(
       { mode: 0o755 },
     );
     // The installer as run, up to the first folder it makes: from there on it writes to the computer's own folders.
-    const step = (desktop: boolean, opts: { apt?: boolean; missing?: string[] } = {}) => {
+    const step = (flags: string[], opts: { apt?: boolean; missing?: string[]; bins?: string } = {}) => {
       const d = home();
-      const r = spawnSync("/bin/sh", ["-s", "--", "--system", ...(desktop ? ["--desktop"] : [])], {
-        input: installScript("https://agentes.test").replace(/main "\$@"\n$/, `mkdir() { exit 0; }\nmain "$@"\n`),
+      const r = spawnSync("/bin/sh", ["-s", "--", "--system", ...flags], {
+        input: installScript("https://agentes.test")
+          .replace(/^AGENT_BINS=.*$/m, `AGENT_BINS='${opts.bins ?? programs}'`)
+          .replace(/main "\$@"\n$/, `mkdir() { exit 0; }\nmain "$@"\n`),
         encoding: "utf8",
         env: {
           PATH: opts.apt === false ? tools : `${fake}:${tools}`,
@@ -767,64 +772,77 @@ test.if(posix)(
 
     // Ubuntu's systemd has no BPF_FRAMEWORK: no agent's process could start, so nothing is installed.
     systemctl("+PAM +AUDIT +SECCOMP -BPF_FRAMEWORK +TPM2");
-    let r = step(false);
+    let r = step([]);
     expect(r.status).toBe(1);
     expect(r.out).toContain("--system needs systemd built with BPF_FRAMEWORK");
     expect(r.calls).toBe("");
     systemctl("+PAM +AUDIT +SECCOMP +BPF_FRAMEWORK +TPM2");
 
-    // --system alone, on Debian 12: the names as they are.
+    // --system alone, on Debian 12: the names as they are; then the screens' packages in a call of their own, and
+    // their theme, CJK fonts and dock, each in its own call where apt has it: a failure only says so.
     // Without a terminal: the title, then each wait once and its line, whole.
     const head = "agentes.chat connect this computer\n";
-    r = step(false);
-    expect(r.status).toBe(0);
-    expect(r.out).toBe(
-      `${head}◒  Installing the packages for the agents' isolation\n◇  The packages for the agents' isolation\n`,
-    );
-    // nft for the loopback guard (system mode won't start without it), ss for the bind check, setfacl for the shared
-    // folder and the cached repositories. Chrome's libraries come with Google Chrome's own package.
-    expect(ISOLATION_APT_PACKAGES).toEqual(["nftables", "iproute2", "acl"]);
-    expect(r.calls).toBe(update + install(ISOLATION_APT_PACKAGES));
-
-    // With --desktop: one install with the screens' packages too.
-    r = step(true);
-    const screens =
-      "◒  Installing the packages for the agents' isolation and screens\n◇  The packages for the agents' isolation and screens\n";
-    expect(r.out).toBe(`${head}${screens}`);
-    // Then the screens' theme, their CJK fonts and their dock, each in its own call where apt has it: a failure
-    // only says so.
+    const isolation =
+      "◒  Installing the packages for the agents' isolation\n◇  The packages for the agents' isolation\n";
+    const screensAlone =
+      "◒  Installing the packages for the agents' screens\n◇  The packages for the agents' screens\n";
+    const screensPackages = [...DESKTOP_APT_PACKAGES, ...DESKTOP_USE_PACKAGES];
     const look = install(DESKTOP_LOOK_APT_PACKAGES);
     const cjk = install(DESKTOP_CJK_APT_PACKAGES);
     const dock = install(DESKTOP_DOCK_APT_PACKAGES);
     expect(DESKTOP_CJK_APT_PACKAGES).toEqual(["fonts-noto-cjk"]);
     expect(DESKTOP_DOCK_APT_PACKAGES).toEqual(["xfce4-docklike-plugin"]);
-    expect(r.calls).toBe(update + install([...ISOLATION_APT_PACKAGES, ...DESKTOP_APT_PACKAGES]) + look + cjk + dock);
+    r = step([]);
+    expect(r.status).toBe(0);
+    expect(r.out).toBe(`${head}${isolation}${screensAlone}`);
+    // nft for the loopback guard (system mode won't start without it), ss for the bind check, setfacl for the shared
+    // folder and the cached repositories. Chrome's libraries come with Google Chrome's own package.
+    expect(ISOLATION_APT_PACKAGES).toEqual(["nftables", "iproute2", "acl"]);
+    expect(r.calls).toBe(update + install(ISOLATION_APT_PACKAGES) + install(screensPackages) + look + cjk + dock);
+
+    // apt answers but a program of theirs is still not there: said, and the install goes on.
+    r = step([], { bins: home() });
+    expect(r.status).toBe(0);
+    expect(r.out).toContain(`▲  The agents' screens still need ${DESKTOP_PROGRAMS[0][0]}\n`);
+
+    // --no-desktop: the isolation alone.
+    r = step(["--no-desktop"]);
+    expect(r.status).toBe(0);
+    expect(r.out).toBe(`${head}${isolation}`);
+    expect(r.calls).toBe(update + install(ISOLATION_APT_PACKAGES));
+
+    // With --desktop: one install with the screens' packages too.
+    r = step(["--desktop"]);
+    const screens =
+      "◒  Installing the packages for the agents' isolation and screens\n◇  The packages for the agents' isolation and screens\n";
+    expect(r.out).toBe(`${head}${screens}`);
+    expect(r.calls).toBe(update + install([...ISOLATION_APT_PACKAGES, ...screensPackages]) + look + cjk + dock);
     // No Orchis (Ubuntu 22.04): the fonts and the dock are still asked for, each on its own.
-    r = step(true, { missing: ["orchis-gtk-theme"] });
+    r = step(["--desktop"], { missing: ["orchis-gtk-theme"] });
     expect(r.status).toBe(0);
     expect(r.out).toContain(
       "▲  The agents' screens keep the stock theme: apt has no orchis-gtk-theme librsvg2-common here\n",
     );
     expect(r.calls.endsWith(look + cjk + dock)).toBe(true);
-    r = step(true, { missing: ["fonts-noto-cjk"] });
+    r = step(["--desktop"], { missing: ["fonts-noto-cjk"] });
     expect(r.status).toBe(0);
     expect(r.out).toContain(
       "▲  The agents' screens show Chinese, Japanese and Korean text as boxes: apt has no fonts-noto-cjk here\n",
     );
     expect(r.calls.endsWith(cjk + dock)).toBe(true);
     // Debian 12, Ubuntu 24.04: the theme and the fonts, and the panel's own dock.
-    r = step(true, { missing: ["xfce4-docklike-plugin"] });
+    r = step(["--desktop"], { missing: ["xfce4-docklike-plugin"] });
     expect(r.status).toBe(0);
     expect(r.out).toBe(
       `${head}${screens}▲  The agents' screens keep the panel's own dock: apt has no xfce4-docklike-plugin here\n`,
     );
 
     // No apt: what to install, by name.
-    r = step(true, { apt: false });
+    r = step(["--desktop"], { apt: false });
     expect(r.status).toBe(0);
     expect(r.calls).toBe("");
     expect(r.out).toBe(
-      `${head}▲  For the agents' isolation and screens, install these packages (Debian names) with this computer's package manager: ${[...ISOLATION_APT_PACKAGES, ...DESKTOP_APT_PACKAGES].join(" ")}\n`,
+      `${head}▲  For the agents' isolation and screens, install these packages (Debian names) with this computer's package manager: ${[...ISOLATION_APT_PACKAGES, ...screensPackages].join(" ")}\n`,
     );
   },
 );

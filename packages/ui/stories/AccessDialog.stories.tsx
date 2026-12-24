@@ -57,7 +57,6 @@ const meta = {
       add: "Add a person or agent",
       addList: "Who can be added",
       addSearch: "Search people and agents",
-      noResults: "Nobody found",
       removeOf: (name) => `Remove ${name}`,
       levelOf: (name) => `What ${name} can do`,
       close: "Close",

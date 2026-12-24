@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { CalendarEvent } from "../src/api/types";
-import { canEditEvent, eventZoneNote, toItems } from "../src/lib/calendar";
+import { canEditEvent, eventZoneNote, mayJoin, myRsvp, toItems } from "../src/lib/calendar";
 import {
   eventFields,
   eventPreset,
@@ -96,6 +96,25 @@ describe("event form", () => {
     expect(saveEvent({ ...moved, rule: repeatEvent(moved.rule, "daily") }, event, owner.id).changesRule).toBe(true);
   });
 
+  test("a call is sent only where one is chosen or taken off, and one in a channel I can't see is left as it is", () => {
+    const fields = eventFields(draft, zone);
+    expect(fields.callIn).toBeNull();
+    expect(saveEvent(fields, null, owner.id).input).not.toHaveProperty("call");
+    expect(saveEvent({ ...fields, callIn: "launch" }, null, owner.id).input).toMatchObject({
+      channelId: "launch",
+      call: true,
+    });
+    const call = { ...daily, channelId: "launch", call: true };
+    const held = eventFields(call, zone);
+    expect(held.callIn).toBe("launch");
+    expect(saveEvent({ ...held, title: "Standup" }, call, owner.id).patch).toEqual({ title: "Standup" });
+    expect(saveEvent({ ...held, callIn: null }, call, owner.id).patch).toEqual({ channelId: null, call: false });
+    const hidden = { ...call, channelId: null };
+    expect(saveEvent({ ...eventFields(hidden, zone), title: "Standup" }, hidden, owner.id).patch).toEqual({
+      title: "Standup",
+    });
+  });
+
   test("the end of an all-day event is inclusive across daylight saving time", () => {
     const fields = {
       ...eventFields(draft, "America/New_York"),
@@ -141,5 +160,55 @@ describe("event form", () => {
     expect(canEditEvent({ permissions: [] }, owner, owner.id)).toBe(true);
     expect(canEditEvent({ permissions: ["configure"] }, owner, guest.id)).toBe(true);
     expect(canEditEvent({ permissions: ["post"] }, owner, guest.id)).toBe(false);
+  });
+
+  test("a call is sent only where one is chosen or taken off: an older server gets nothing it doesn't know", () => {
+    const plain = eventFields(draft, zone);
+    expect(saveEvent({ ...plain, title: "Launch review" }, null, owner.id).input).not.toHaveProperty("call");
+    const chosen = saveEvent({ ...plain, title: "Launch review", callIn: "launch" }, null, owner.id);
+    expect(chosen.input).toMatchObject({ channelId: "launch", call: true });
+
+    // A channel an event is only linked to isn't a call, and an edit leaves it as it is.
+    const linked = { ...daily, channelId: "launch" };
+    expect(eventFields(linked, zone).callIn).toBeNull();
+    expect(saveEvent({ ...eventFields(linked, zone), title: "Sync" }, linked, owner.id).patch).toEqual({
+      title: "Sync",
+    });
+
+    const held = { ...linked, call: true };
+    expect(eventFields(held, zone).callIn).toBe("launch");
+    expect(saveEvent(eventFields(held, zone), held, owner.id).patch).toEqual({});
+    const moved = { ...eventFields(held, zone), callIn: "daily" };
+    expect(saveEvent(moved, held, owner.id).patch).toEqual({ channelId: "daily", call: true });
+    expect(saveEvent({ ...eventFields(held, zone), callIn: null }, held, owner.id).patch).toEqual({
+      channelId: null,
+      call: false,
+    });
+    // In a channel its editor may not see: kept as it is.
+    const hidden = { ...held, channelId: null };
+    expect(saveEvent(eventFields(hidden, zone), hidden, owner.id).patch).toEqual({});
+  });
+
+  test("who made an event is asked nothing; who else is on it answers", () => {
+    const event = {
+      createdBy: owner,
+      rsvp: [
+        { ...owner, status: "accepted" as const },
+        { ...guest, status: "needs_action" as const },
+      ],
+    };
+    expect(myRsvp(event, owner.id)).toBeNull();
+    expect(myRsvp(event, guest.id)).toBe("needs_action");
+    expect(myRsvp({ ...event, createdBy: { type: "agent", id: "a1" } }, owner.id)).toBe("accepted");
+  });
+
+  test("a call is joined from five minutes before to its end, an outside meeting any time until it ends", () => {
+    const [start, end] = ["2026-11-18T14:00:00Z", "2026-11-18T14:45:00Z"];
+    const on = (iso: string, call: boolean) => mayJoin({ start, end, call }, new Date(iso));
+    expect(on("2026-11-18T13:54:59Z", true)).toBe(false);
+    expect(on("2026-11-18T13:55:00Z", true)).toBe(true);
+    expect(on("2026-11-18T14:45:00Z", true)).toBe(false);
+    expect(on("2026-11-11T14:00:00Z", false)).toBe(true);
+    expect(on("2026-11-18T14:45:00Z", false)).toBe(false);
   });
 });

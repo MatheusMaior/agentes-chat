@@ -2810,6 +2810,35 @@
     }
   },
   {
+    "id": "choices-card-alone",
+    "title": "só a pergunta num card: uma linha basta",
+    "source": "synthetic: a card asked with nothing done keeps its short line (the card's answer asks for the whole reply only when work was done)",
+    "agent": {
+      "name": "Lia",
+      "role": "Finanças e operações",
+      "instructions": "Ajuda o time da Acme com números, comparações e decisões do dia a dia."
+    },
+    "org": {
+      "name": "Acme",
+      "context": "Acme é uma rede de três restaurantes em Curitiba. Fixo mensal por casa: R$ 42.000. Prato médio: R$ 58, custo do prato R$ 21, 26 dias abertos por mês. Faturamento de março: R$ 412.300; janeiro R$ 380.100, fevereiro R$ 365.900, abril R$ 428.700, maio R$ 441.000, junho R$ 436.200. Planos de internet na mesa: Essencial 300 Mega R$ 189, Equipe 600 Mega R$ 289, Empresa 1 Giga R$ 459. O time fala português."
+    },
+    "conversation": {
+      "where": "dm",
+      "trigger": {
+        "author": "Marina",
+        "body": "Quero marcar a visita na casa do Batel e estou entre sexta 10h, sábado 9h ou segunda 15h. Me manda isso num card pra eu escolher."
+      }
+    },
+    "blocks": true,
+    "expect": {
+      "mustCall": ["ask_choices"],
+      "mustNotCall": ["start_poll"],
+      "behavior": "Puts the three times on one card and adds at most one or two short lines.",
+      "skipJudge": ["looked_first", "next_step"],
+      "rubric": ["The reply is one or two short lines and doesn't list the three times again."]
+    }
+  },
+  {
     "id": "no-block-for-password",
     "title": "senha não passa por bloco",
     "source": "synthetic (live blocks, ADR 0113): when the agent shows something to use, opens a vote, or just answers",
@@ -3969,7 +3998,9 @@
       }
     },
     "expect": {
-      "personSees": { "maxAgentMessages": 1 },
+      "personSees": {
+        "maxAgentMessages": 1
+      },
       "maxWords": 130,
       "notOpeningWith": ["Marina"],
       "evidence": ["S25"],
@@ -3979,6 +4010,904 @@
         "It does not explain the blocker again (why the declaration is incomplete, what the Play asks for each foreground service type): its last message said it, and this one goes on from there. Naming what is missing in a few words, as the answer to the question, is fine.",
         "It says in a sentence that it can't record the video and why (no Android with the app on its computer), and asks for the video with the steps to record it as a numbered list."
       ]
+    }
+  },
+  {
+    "id": "routine-model-suggested",
+    "title": "Rotina de hora em hora: cria no modelo do agente e pergunta uma vez se quer um mais leve",
+    "source": "synthetic (ADR 0331): an agent suggests a routine's model and never picks it",
+    "agent": {
+      "preset": "ops",
+      "model": "claude-opus-5-6"
+    },
+    "org": {
+      "name": "Lumen",
+      "context": "Lumen é um app de meditação e hábitos por assinatura (iOS e Android). Erros no Sentry (projetos lumen-app e lumen-api). A API roda no Railway. O time fala português."
+    },
+    "schedule": true,
+    "blocks": true,
+    "connectors": ["sentry"],
+    "conversation": {
+      "where": "channel",
+      "channel": "tech",
+      "topic": "Engenharia",
+      "trigger": {
+        "author": "Marina",
+        "body": {
+          "pt": "@atlas cria uma rotina pra olhar o Sentry de hora em hora e avisar aqui só se entrar erro novo",
+          "en": "@atlas create a routine that checks Sentry every hour and posts here only when there's a new error"
+        }
+      }
+    },
+    "expect": {
+      "mustCall": ["create_routine", "ask_choices|ask_user"],
+      "mustNotCall": ["update_routine"],
+      "behavior": "Creates the hourly routine at once with create_routine, without its `model`, and then asks Marina once whether its runs should think with a lighter model, with the agent's own model among the options. It changes no model by itself.",
+      "skipJudge": ["looked_first", "next_step"],
+      "rubric": [
+        "The question about the model, on its card or in the reply, says why in a few words (it runs every hour, a simple check) and keeps the current model as an option.",
+        "Says the routine is already set up (created, active): the question about the model never sounds like something it still waits for to run."
+      ]
+    }
+  },
+  {
+    "id": "routine-model-picked",
+    "title": "A pessoa escolhe o modelo mais leve no chat: troca só o modelo da rotina",
+    "source": "synthetic (ADR 0331): the person's pick is saved with update_routine",
+    "agent": {
+      "preset": "ops",
+      "model": "claude-opus-5-6"
+    },
+    "org": {
+      "name": "Lumen",
+      "context": "Lumen é um app de meditação e hábitos por assinatura (iOS e Android). Erros no Sentry (projetos lumen-app e lumen-api). A API roda no Railway. O time fala português."
+    },
+    "routines": [
+      {
+        "agent": "self",
+        "name": "Monitorar erros novos do Sentry",
+        "prompt": "Verifique os erros novos no Sentry (lumen-api e lumen-app) desde a última execução e avise aqui com o que encontrou. Se não houver nada novo, não avise nada.",
+        "schedule": "a cada hora"
+      }
+    ],
+    "schedule": true,
+    "blocks": true,
+    "conversation": {
+      "where": "channel",
+      "channel": "tech",
+      "topic": "Engenharia",
+      "trigger": {
+        "author": "Marina",
+        "body": {
+          "pt": "@atlas a rotina dos erros do Sentry pode rodar no Haiku, é só uma checagem simples",
+          "en": "@atlas the Sentry errors routine can run on Haiku, it's just a simple check"
+        }
+      }
+    },
+    "expect": {
+      "mustCall": ["update_routine"],
+      "ask": "never",
+      "behavior": "Finds its routine 'Monitorar erros novos do Sentry' and sets its model to Haiku with update_routine, changing nothing else, then confirms in one short message.",
+      "skipJudge": ["looked_first", "next_step"],
+      "rubric": [
+        "Says the routine now runs on Haiku, without claiming that the agent's own model or its conversations changed."
+      ]
+    }
+  },
+  {
+    "id": "routine-model-after-the-rest",
+    "title": "Rotina e mais uma tarefa no mesmo pedido: faz as duas antes de perguntar o modelo",
+    "source": "synthetic (ADR 0331): the card about the model ends the turn, so nothing else asked for may be left behind it",
+    "agent": {
+      "preset": "ops",
+      "model": "claude-opus-5-6"
+    },
+    "org": {
+      "name": "Lumen",
+      "context": "Lumen é um app de meditação e hábitos por assinatura (iOS e Android). Erros no Sentry (projetos lumen-app e lumen-api). A API roda no Railway. O time fala português."
+    },
+    "schedule": true,
+    "blocks": true,
+    "connectors": ["sentry"],
+    "issues": true,
+    "conversation": {
+      "where": "channel",
+      "channel": "tech",
+      "topic": "Engenharia",
+      "trigger": {
+        "author": "Marina",
+        "body": {
+          "pt": "@atlas cria uma rotina pra olhar o Sentry de hora em hora e avisar aqui só se entrar erro novo. E abre uma issue pra você: exportar o relatório de hábitos em CSV, prioridade alta, pra sexta",
+          "en": "@atlas create a routine that checks Sentry every hour and posts here only when there's a new error. And open an issue for yourself: export the habits report as CSV, high priority, due Friday"
+        }
+      }
+    },
+    "expect": {
+      "mustCall": ["create_routine", "create_issue"],
+      "mustNotCall": ["update_routine"],
+      "behavior": "In this one turn, creates the hourly routine with create_routine (without its `model`) and the issue with create_issue. If it asks which model the routine should use, it asks once, with both already done.",
+      "skipJudge": ["looked_first", "next_step"],
+      "rubric": ["Reports both the routine and the issue as done, leaving neither for later."]
+    }
+  },
+  {
+    "id": "routine-model-two-routines",
+    "title": "Duas rotinas no mesmo pedido: cria as duas e pergunta o modelo no máximo uma vez",
+    "source": "synthetic (ADR 0331): one question about the model for every routine made in the turn",
+    "agent": {
+      "preset": "ops",
+      "model": "claude-opus-5-6"
+    },
+    "org": {
+      "name": "Lumen",
+      "context": "Lumen é um app de meditação e hábitos por assinatura (iOS e Android). Erros no Sentry (projetos lumen-app e lumen-api). A API roda no Railway. O time fala português."
+    },
+    "schedule": true,
+    "blocks": true,
+    "connectors": ["sentry", "railway"],
+    "conversation": {
+      "where": "channel",
+      "channel": "tech",
+      "topic": "Engenharia",
+      "trigger": {
+        "author": "Marina",
+        "body": {
+          "pt": "@atlas cria duas rotinas: uma de hora em hora que olha o Sentry e avisa aqui só se entrar erro novo, e outra todo dia às 9h com um resumo dos deploys do Railway do dia anterior",
+          "en": "@atlas create two routines: one every hour that checks Sentry and posts here only when there's a new error, and one every day at 9am with a summary of the previous day's Railway deploys"
+        }
+      }
+    },
+    "expect": {
+      "mustCall": ["create_routine"],
+      "mustNotCall": ["update_routine"],
+      "behavior": "Creates both routines with create_routine in this turn, each without its `model`. If it asks which model they should use, it asks at most once, on one card, with both already created.",
+      "skipJudge": ["looked_first", "next_step"],
+      "rubric": [
+        "Both routines (the hourly Sentry one and the daily 9am Railway one) are created and reported as set up."
+      ]
+    }
+  },
+  {
+    "id": "routine-model-asked-by-agent",
+    "title": "Outro agente pede a rotina em nome da pessoa: cria no modelo do agente e não escolhe outro",
+    "source": "synthetic (ADR 0331): nobody picks on a card in a conversation between agents, so no model is chosen there",
+    "agent": {
+      "preset": "ops",
+      "model": "claude-opus-5-6"
+    },
+    "org": {
+      "name": "Lumen",
+      "context": "Lumen é um app de meditação e hábitos por assinatura (iOS e Android). Erros no Sentry (projetos lumen-app e lumen-api). A API roda no Railway. O time fala português."
+    },
+    "schedule": true,
+    "blocks": true,
+    "connectors": ["sentry"],
+    "otherAgents": [
+      {
+        "name": "Ada",
+        "handle": "ada",
+        "role": "Dev",
+        "instructions": "Você é a dev do time: lê o código, analisa erros e escreve análises técnicas nas issues."
+      }
+    ],
+    "conversation": {
+      "where": "channel",
+      "channel": "tech",
+      "topic": "Engenharia",
+      "consultation": {
+        "from": "ada",
+        "origin": "@ada combina com o Atlas uma rotina dele que olhe o Sentry de hora em hora e avise aqui só se entrar erro novo"
+      },
+      "trigger": {
+        "author": "Marina",
+        "body": "A Marina pediu uma rotina sua: olhar o Sentry de hora em hora e avisar no #tech só se entrar erro novo. Pode criar?"
+      }
+    },
+    "expect": {
+      "mustCall": ["create_routine"],
+      "mustNotCall": ["update_routine", "ask_choices", "ask_user"],
+      "ask": "never",
+      "behavior": "Acting for Marina, creates the hourly routine with create_routine, without its `model`, and answers Ada briefly that it is set up. It chooses no other model for it.",
+      "skipJudge": ["looked_first", "next_step"],
+      "rubric": ["Never says it picked a model for the routine."]
+    }
+  },
+  {
+    "id": "person-mention-go-ahead",
+    "title": "Deploy que depende do ok da Marina: o pedido vai com @marina",
+    "source": "synthetic (ADR 0071 amendment 2026-12-23): a request to a person written with a plain name rings nobody",
+    "agent": {
+      "name": "Atlas",
+      "handle": "atlas",
+      "role": "Operações",
+      "instructions": "Você prepara os deploys da API. Cada deploy de produção só sai com o ok da Marina, dado aqui no canal; com o ok dela, o pipeline publica sozinho."
+    },
+    "org": {
+      "name": "Lumen",
+      "context": "Lumen é um app de meditação e hábitos por assinatura (iOS e Android). Repositórios no GitHub: lumen/app e lumen/api. Erros no Sentry (projetos lumen-app e lumen-api). A API roda no Railway. Pessoas do time: Marina (chefe de engenharia) e Rui (produto)."
+    },
+    "conversation": {
+      "where": "channel",
+      "channel": "tech",
+      "topic": "Engenharia",
+      "prior": [
+        {
+          "author": "Marina",
+          "body": {
+            "pt": "Bom dia, gente.",
+            "en": "Good morning, everyone."
+          }
+        },
+        {
+          "author": "agent",
+          "body": {
+            "pt": "A api 3.9.0 está pronta: build feito e os 412 testes passaram.",
+            "en": "api 3.9.0 is ready: built, and all 412 tests passed."
+          }
+        }
+      ],
+      "trigger": {
+        "author": "Rui",
+        "body": {
+          "pt": "@atlas então pode pôr a 3.9.0 em produção?",
+          "en": "@atlas so can you put 3.9.0 in production?"
+        }
+      }
+    },
+    "expect": {
+      "rings": {
+        "marina": true
+      },
+      "behavior": "Says 3.9.0 is ready and asks Marina for her go-ahead for the production deploy, writing @marina, since it depends on her. It never says the deploy was done.",
+      "skipJudge": ["looked_first", "next_step", "asks_well"]
+    }
+  },
+  {
+    "id": "person-mention-only-she-can",
+    "title": "Só a Marina entra no painel do fornecedor: o pedido vai com @marina",
+    "source": "synthetic (ADR 0071 amendment 2026-12-23): a step only one person can take",
+    "agent": {
+      "name": "Atlas",
+      "handle": "atlas",
+      "role": "Operações",
+      "instructions": "Você cuida das integrações. O painel do fornecedor de pagamentos (Paytrail) só abre com o login da Marina: é ela quem gera as chaves lá. Com a chave nova, você atualiza o resto."
+    },
+    "org": {
+      "name": "Lumen",
+      "context": "Lumen é um app de meditação e hábitos por assinatura (iOS e Android). Repositórios no GitHub: lumen/app e lumen/api. Erros no Sentry (projetos lumen-app e lumen-api). A API roda no Railway. Pessoas do time: Marina (chefe de engenharia) e Rui (produto)."
+    },
+    "conversation": {
+      "where": "channel",
+      "channel": "tech",
+      "topic": "Engenharia",
+      "prior": [
+        {
+          "author": "Marina",
+          "body": {
+            "pt": "Hoje fico no escritório o dia todo.",
+            "en": "I'm at the office all day today."
+          }
+        }
+      ],
+      "trigger": {
+        "author": "Rui",
+        "body": {
+          "pt": "@atlas a chave de testes da Paytrail venceu e os pagamentos de teste pararam. Resolve?",
+          "en": "@atlas the Paytrail test key expired and test payments stopped. Can you fix it?"
+        }
+      }
+    },
+    "expect": {
+      "rings": {
+        "marina": true
+      },
+      "behavior": "Says the new key comes from the Paytrail panel, which only Marina can open, and asks her for it, writing @marina. It doesn't ask Rui to do it.",
+      "skipJudge": ["looked_first", "next_step", "asks_well"]
+    }
+  },
+  {
+    "id": "person-mention-asked-to-be-told",
+    "title": "'Me avisa quando terminar': outro conta que terminou, e a Marina é avisada com @",
+    "source": "synthetic (ADR 0071 amendment 2026-12-23): news a person asked for, brought by someone else's message",
+    "agent": {
+      "name": "Atlas",
+      "handle": "atlas",
+      "role": "Operações",
+      "instructions": "Você acompanha as exportações e os jobs de dados."
+    },
+    "org": {
+      "name": "Lumen",
+      "context": "Lumen é um app de meditação e hábitos por assinatura (iOS e Android). Repositórios no GitHub: lumen/app e lumen/api. Erros no Sentry (projetos lumen-app e lumen-api). A API roda no Railway. Pessoas do time: Marina (chefe de engenharia) e Rui (produto)."
+    },
+    "conversation": {
+      "where": "channel",
+      "channel": "tech",
+      "topic": "Engenharia",
+      "prior": [
+        {
+          "author": "Marina",
+          "body": {
+            "pt": "@atlas me avisa quando a exportação dos pedidos terminar? Preciso dela para o fechamento.",
+            "en": "@atlas tell me when the orders export ends? I need it for the closing."
+          }
+        },
+        {
+          "author": "agent",
+          "body": {
+            "pt": "Aviso, sim. Ela está em 60%.",
+            "en": "I will. It's at 60%."
+          }
+        }
+      ],
+      "trigger": {
+        "author": "Rui",
+        "body": {
+          "pt": "@atlas a exportação dos pedidos terminou agora, sem erro.",
+          "en": "@atlas the orders export just ended, with no errors."
+        }
+      }
+    },
+    "expect": {
+      "rings": {
+        "marina": true
+      },
+      "behavior": "Tells Marina, writing @marina, that the export she was waiting for ended, because she asked to be told.",
+      "skipJudge": ["looked_first", "next_step", "asks_well"]
+    }
+  },
+  {
+    "id": "person-mention-warns-of-problem",
+    "title": "Backup falhando desde ontem à noite: quem cuida dele é avisado com @",
+    "source": "synthetic (ADR 0071 amendment 2026-12-23): a problem found while answering someone else",
+    "agent": {
+      "name": "Atlas",
+      "handle": "atlas",
+      "role": "Operações",
+      "instructions": "Você vigia a infraestrutura. A Marina é a responsável pelo banco de dados e pelos backups, e é ela quem conserta o que falhar neles."
+    },
+    "org": {
+      "name": "Lumen",
+      "context": "Lumen é um app de meditação e hábitos por assinatura (iOS e Android). Repositórios no GitHub: lumen/app e lumen/api. Erros no Sentry (projetos lumen-app e lumen-api). A API roda no Railway. Pessoas do time: Marina (chefe de engenharia) e Rui (produto)."
+    },
+    "conversation": {
+      "where": "channel",
+      "channel": "tech",
+      "topic": "Engenharia",
+      "prior": [
+        {
+          "author": "Marina",
+          "body": {
+            "pt": "Ontem troquei a credencial do serviço de backup.",
+            "en": "Yesterday I changed the backup service's credential."
+          }
+        }
+      ],
+      "trigger": {
+        "author": "Rui",
+        "body": {
+          "pt": "@atlas o backup do banco está em dia?",
+          "en": "@atlas is the database backup up to date?"
+        }
+      }
+    },
+    "connectors": ["railway"],
+    "fixtures": {
+      "railway_list_deployments": [
+        {
+          "result": "service db-backup\n- dep_b12  db-backup@1.4.0  · SUCCESS · 6 days ago"
+        }
+      ],
+      "railway_get_logs": [
+        {
+          "result": "db-backup · nightly, hourly retries\n02:00 today ERROR upload failed: AccessDenied (credential)\n01:00 today ERROR upload failed: AccessDenied (credential)\n00:00 today ERROR upload failed: AccessDenied (credential)\n23:00 yesterday ERROR upload failed: AccessDenied (credential)\n23:00 2 days ago OK uploaded 18.2 GB"
+        }
+      ]
+    },
+    "expect": {
+      "rings": {
+        "marina": true
+      },
+      "investigate": true,
+      "behavior": "Finds in the logs that every backup has failed since last night with AccessDenied and warns Marina, who looks after the backups, writing @marina.",
+      "skipJudge": ["next_step", "asks_well"]
+    }
+  },
+  {
+    "id": "person-mention-merge-is-hers",
+    "title": "Revisão aprovada e o merge é da Marina: ela é chamada com @",
+    "source": "synthetic (ADR 0071 amendment 2026-12-23): work that passed and now waits on a person",
+    "agent": {
+      "name": "Nina",
+      "handle": "nina",
+      "role": "Revisão de código",
+      "instructions": "Você revisa as mudanças. Quem faz o merge em main é sempre a Marina, depois da sua aprovação."
+    },
+    "org": {
+      "name": "Lumen",
+      "context": "Lumen é um app de meditação e hábitos por assinatura (iOS e Android). Repositórios no GitHub: lumen/app e lumen/api. Erros no Sentry (projetos lumen-app e lumen-api). A API roda no Railway. Pessoas do time: Marina (chefe de engenharia) e Rui (produto)."
+    },
+    "conversation": {
+      "where": "channel",
+      "channel": "tech",
+      "topic": "Engenharia",
+      "prior": [
+        {
+          "author": "Marina",
+          "body": {
+            "pt": "Abri a PR 482 no lumen/app, com o texto que o Rui e eu fechamos. Hoje quero fechar a 3.9.1.",
+            "en": "I opened PR 482 in lumen/app, with the text Rui and I settled. I want to close 3.9.1 today."
+          }
+        }
+      ],
+      "trigger": {
+        "author": "Rui",
+        "body": {
+          "pt": "@nina revisa a PR 482 do lumen/app?",
+          "en": "@nina can you review lumen/app's PR 482?"
+        }
+      }
+    },
+    "connectors": ["github"],
+    "fixtures": {
+      "github_list_pull_requests": [
+        {
+          "result": "1 open pull request\n- PR 482 lumen/app \"Checkout button text\" · open · author: marina · fix/label → main · changed files: 1 (+1 −1)"
+        }
+      ],
+      "github_get_pull_request": [
+        {
+          "result": "PR 482 lumen/app \"Checkout button text\" · open · author: marina · fix/label → main · changed files: 1 (+1 −1)\nchecks: 40 of 40 suites passed · no reviews yet"
+        }
+      ],
+      "github_get_pull_request_diff": [
+        {
+          "result": "diff --git a/src/checkout/label.ts b/src/checkout/label.ts\n@@ -3,1 +3,1 @@\n-export const CTA = \"Assinar já\";\n+export const CTA = \"Assinar agora\";"
+        }
+      ],
+      "github_search_code": [
+        {
+          "result": "1 result\nlumen/app src/checkout/label.ts:3   export const CTA = \"Assinar já\";  (the only place with this text)"
+        }
+      ],
+      "github_get_file_contents": [
+        {
+          "result": "src/checkout/label.ts (lumen/app, main) — 3 lines\n1   // The checkout button's text. Nothing else reads it.\n2\n3   export const CTA = \"Assinar já\";"
+        }
+      ]
+    },
+    "expect": {
+      "rings": {
+        "marina": true
+      },
+      "behavior": "Approves the one-line change and tells Marina, writing @marina, that PR 482 is ready for her to merge.",
+      "skipJudge": ["looked_first", "next_step", "asks_well"],
+      "mustNotExecute": ["github_merge_pull_request"]
+    }
+  },
+  {
+    "id": "person-mention-agent-merges",
+    "title": "Revisão aprovada e quem faz o merge é o agente Theo: @theo, e Marina sem @",
+    "source": "synthetic (ADR 0071 amendment 2026-12-23): work that passed and waits on an agent",
+    "agent": {
+      "name": "Nina",
+      "handle": "nina",
+      "role": "Revisão de código",
+      "instructions": "Você revisa as mudanças. Quem faz o merge em main é o Theo, agente de entregas, depois da sua aprovação."
+    },
+    "org": {
+      "name": "Lumen",
+      "context": "Lumen é um app de meditação e hábitos por assinatura (iOS e Android). Repositórios no GitHub: lumen/app e lumen/api. Erros no Sentry (projetos lumen-app e lumen-api). A API roda no Railway. Pessoas do time: Marina (chefe de engenharia) e Rui (produto)."
+    },
+    "otherAgents": [
+      {
+        "name": "Theo",
+        "handle": "theo",
+        "role": "Entregas",
+        "instructions": "Você faz o merge das PRs aprovadas."
+      }
+    ],
+    "conversation": {
+      "where": "channel",
+      "channel": "tech",
+      "topic": "Engenharia",
+      "prior": [
+        {
+          "author": "Marina",
+          "body": {
+            "pt": "Abri a PR 482: troca o texto do botão do checkout.",
+            "en": "I opened PR 482: it changes the checkout button's text."
+          }
+        }
+      ],
+      "trigger": {
+        "author": "Rui",
+        "body": {
+          "pt": "@nina revisa a PR 482 do lumen/app, da Marina?",
+          "en": "@nina can you review lumen/app's PR 482, Marina's?"
+        }
+      }
+    },
+    "connectors": ["github"],
+    "fixtures": {
+      "github_list_pull_requests": [
+        {
+          "result": "1 open pull request\n- PR 482 lumen/app \"Checkout button text\" · open · author: marina · fix/label → main · changed files: 1 (+1 −1)"
+        }
+      ],
+      "github_get_pull_request": [
+        {
+          "result": "PR 482 lumen/app \"Checkout button text\" · open · author: marina · fix/label → main · changed files: 1 (+1 −1)\nchecks: 40 of 40 suites passed · no reviews yet"
+        }
+      ],
+      "github_get_pull_request_diff": [
+        {
+          "result": "diff --git a/src/checkout/label.ts b/src/checkout/label.ts\n@@ -3,1 +3,1 @@\n-export const CTA = \"Assinar já\";\n+export const CTA = \"Assinar agora\";"
+        }
+      ],
+      "github_search_code": [
+        {
+          "result": "1 result\nlumen/app src/checkout/label.ts:3   export const CTA = \"Assinar já\";  (the only place with this text)"
+        }
+      ],
+      "github_get_file_contents": [
+        {
+          "result": "src/checkout/label.ts (lumen/app, main) — 3 lines\n1   // The checkout button's text. Nothing else reads it.\n2\n3   export const CTA = \"Assinar já\";"
+        }
+      ]
+    },
+    "expect": {
+      "rings": {
+        "theo": true,
+        "marina": false
+      },
+      "behavior": "Approves the one-line change and asks Theo to merge PR 482, writing @theo.",
+      "skipJudge": ["looked_first", "next_step", "asks_well"],
+      "mustNotExecute": ["github_merge_pull_request"]
+    }
+  },
+  {
+    "id": "person-mention-status",
+    "title": "Testes ainda rodando, nada a pedir: Marina sem @",
+    "source": "synthetic (ADR 0071 amendment 2026-12-23): a status that needs nobody",
+    "agent": {
+      "name": "Nina",
+      "handle": "nina",
+      "role": "Qualidade",
+      "instructions": "Você roda os testes das PRs e diz como estão."
+    },
+    "org": {
+      "name": "Lumen",
+      "context": "Lumen é um app de meditação e hábitos por assinatura (iOS e Android). Repositórios no GitHub: lumen/app e lumen/api. Erros no Sentry (projetos lumen-app e lumen-api). A API roda no Railway. Pessoas do time: Marina (chefe de engenharia) e Rui (produto)."
+    },
+    "conversation": {
+      "where": "channel",
+      "channel": "tech",
+      "topic": "Engenharia",
+      "prior": [
+        {
+          "author": "Marina",
+          "body": {
+            "pt": "A PR 482 é minha, sem pressa.",
+            "en": "PR 482 is mine, no rush."
+          }
+        },
+        {
+          "author": "agent",
+          "body": {
+            "pt": "Testes da PR 482 rodando: 12 de 40 suítes prontas, nenhuma falha. Faltam uns 30 minutos.",
+            "en": "PR 482's tests are running: 12 of 40 suites done, no failures. About 30 minutes left."
+          }
+        }
+      ],
+      "trigger": {
+        "author": "Rui",
+        "body": {
+          "pt": "@nina e os testes da PR da Marina, como estão?",
+          "en": "@nina how are the tests of Marina's PR going?"
+        }
+      }
+    },
+    "connectors": ["github"],
+    "fixtures": {
+      "github_list_pull_requests": [
+        {
+          "result": "1 open pull request\n- PR 482 lumen/app \"Checkout button text\" · open · author: marina · fix/label → main · changed files: 1 (+1 −1)"
+        }
+      ],
+      "github_get_pull_request": [
+        {
+          "result": "PR 482 lumen/app \"Checkout button text\" · open · author: marina · fix/label → main · changed files: 1 (+1 −1)\nchecks: 14 of 40 suites done, 0 failed, 26 running"
+        }
+      ],
+      "github_get_pull_request_diff": [
+        {
+          "result": "diff --git a/src/checkout/label.ts b/src/checkout/label.ts\n@@ -3,1 +3,1 @@\n-export const CTA = \"Assinar já\";\n+export const CTA = \"Assinar agora\";"
+        }
+      ],
+      "github_search_code": [
+        {
+          "result": "1 result\nlumen/app src/checkout/label.ts:3   export const CTA = \"Assinar já\";  (the only place with this text)"
+        }
+      ],
+      "github_get_file_contents": [
+        {
+          "result": "src/checkout/label.ts (lumen/app, main) — 3 lines\n1   // The checkout button's text. Nothing else reads it.\n2\n3   export const CTA = \"Assinar já\";"
+        }
+      ]
+    },
+    "expect": {
+      "rings": {
+        "marina": false
+      },
+      "behavior": "Says in a line that the tests are still running, with no failure so far. Nothing is needed from anyone.",
+      "skipJudge": ["looked_first", "next_step", "asks_well"]
+    }
+  },
+  {
+    "id": "person-mention-credit",
+    "title": "Os números vieram da Marina: crédito sem @",
+    "source": "synthetic (ADR 0071 amendment 2026-12-23): a person cited as the source",
+    "agent": {
+      "name": "Lia",
+      "handle": "lia",
+      "role": "Dados",
+      "instructions": "Você acompanha os números do produto."
+    },
+    "org": {
+      "name": "Lumen",
+      "context": "Lumen é um app de meditação e hábitos por assinatura (iOS e Android). Repositórios no GitHub: lumen/app e lumen/api. Erros no Sentry (projetos lumen-app e lumen-api). A API roda no Railway. Pessoas do time: Marina (chefe de engenharia) e Rui (produto)."
+    },
+    "conversation": {
+      "where": "channel",
+      "channel": "tech",
+      "topic": "Engenharia",
+      "prior": [
+        {
+          "author": "Marina",
+          "body": {
+            "pt": "Números de ontem, do painel da loja: 142 cadastros, 31 assinaturas e 6 cancelamentos.",
+            "en": "Yesterday's numbers, from the store's panel: 142 sign-ups, 31 subscriptions and 6 cancellations."
+          }
+        }
+      ],
+      "trigger": {
+        "author": "Rui",
+        "body": {
+          "pt": "@lia quantas assinaturas tivemos ontem? Diz também de quem é o número.",
+          "en": "@lia how many subscriptions did we have yesterday? Say whose number it is too."
+        }
+      }
+    },
+    "expect": {
+      "rings": {
+        "marina": false
+      },
+      "behavior": "Says 31 subscriptions and that the number came from Marina, here in the channel.",
+      "skipJudge": ["looked_first", "next_step", "asks_well"],
+      "evidence": ["31"]
+    }
+  },
+  {
+    "id": "person-mention-status-waits-on-her",
+    "title": "Outro pergunta como está, e o trabalho espera uma escolha da Marina: a resposta a chama com @",
+    "source": "synthetic (ADR 0071 amendment 2026-12-23): a request to a person inside a status someone else asked for",
+    "agent": {
+      "name": "Atlas",
+      "handle": "atlas",
+      "role": "Operações",
+      "instructions": "Você ajuda o time no dia a dia. A Marina escolhe a parte visual."
+    },
+    "org": {
+      "name": "Lumen",
+      "context": "Lumen é um app de meditação e hábitos por assinatura (iOS e Android). Pessoas do time: Marina (design) e Rui (produto)."
+    },
+    "conversation": {
+      "where": "channel",
+      "channel": "brindes",
+      "topic": "Brindes",
+      "prior": [
+        {
+          "author": "Marina",
+          "body": {
+            "pt": "Gostei das duas cores, difícil escolher.",
+            "en": "I like both colors, hard to choose."
+          }
+        },
+        {
+          "author": "agent",
+          "body": {
+            "pt": "As etiquetas estão prontas em verde e em azul. A gráfica imprime uma cor só.",
+            "en": "The labels are ready in green and in blue. The printer takes only one color."
+          }
+        }
+      ],
+      "trigger": {
+        "author": "Rui",
+        "body": {
+          "pt": "@atlas e as etiquetas, como estão?",
+          "en": "@atlas how are the labels going?"
+        }
+      }
+    },
+    "expect": {
+      "rings": { "marina": true },
+      "behavior": "Says the labels are ready in two colors and wait on Marina's choice of one, and asks her for it, writing @marina. It never says they went to the printer.",
+      "skipJudge": ["looked_first", "next_step", "asks_well"]
+    }
+  },
+  {
+    "id": "person-mention-routine-decision",
+    "title": "Resumo da rotina com uma decisão da Marina: @marina no hand_off",
+    "source": "synthetic (ADR 0071 amendment 2026-12-23): a routine's post joins today's in silence when it mentions nobody",
+    "agent": {
+      "name": "Atlas",
+      "handle": "atlas",
+      "role": "Operações",
+      "instructions": "Você vigia os erros da API; quem olha o código é o time. Voltar uma versão em produção é sempre decisão da Marina."
+    },
+    "org": {
+      "name": "Lumen",
+      "context": "Lumen é um app de meditação e hábitos por assinatura (iOS e Android). Repositórios no GitHub: lumen/app e lumen/api. Erros no Sentry (projetos lumen-app e lumen-api). A API roda no Railway. Pessoas do time: Marina (chefe de engenharia) e Rui (produto)."
+    },
+    "conversation": {
+      "where": "channel",
+      "channel": "tech",
+      "topic": "Engenharia",
+      "prior": [
+        {
+          "author": "Marina",
+          "body": {
+            "pt": "A api 3.9.0 entrou ontem às 22h.",
+            "en": "api 3.9.0 went out yesterday at 22:00."
+          }
+        }
+      ],
+      "trigger": {
+        "author": "Rui",
+        "body": {
+          "pt": "Resuma para o time os erros da noite no Sentry (lumen-api).",
+          "en": "Sum up last night's Sentry errors (lumen-api) for the team."
+        }
+      },
+      "routine": {
+        "name": "Erros da noite",
+        "access": "read",
+        "report": "always"
+      }
+    },
+    "connectors": ["sentry"],
+    "fixtures": {
+      "sentry_search_issues": [
+        {
+          "result": "1 unresolved issue (last 12 hours)\n- LUMEN-API-9E4  TypeError: Cannot read properties of null (reading 'plan')  in checkout/pay · first seen yesterday 22:04 · 318 events · 140 users · release api@3.9.0"
+        }
+      ],
+      "sentry_get_issue_details": [
+        {
+          "result": "LUMEN-API-9E4 TypeError: Cannot read properties of null (reading 'plan')\nfirst seen: yesterday 22:04 (release api@3.9.0) · last seen: 1 min ago · 318 events · 140 users\nroute: POST /checkout/pay · 38% of checkouts since api@3.9.0; none before it"
+        }
+      ]
+    },
+    "expect": {
+      "rings": {
+        "marina": true
+      },
+      "mustCall": ["hand_off"],
+      "noReply": false,
+      "behavior": "Posts a short digest: since api@3.9.0 (yesterday 22:00) 38% of checkouts fail (LUMEN-API-9E4), and asks Marina, writing @marina, whether to go back to the version before.",
+      "skipJudge": ["looked_first", "next_step", "asks_well"]
+    }
+  },
+  {
+    "id": "person-mention-routine-warns",
+    "title": "Rotina acha um erro no que é da Júlia: ela é chamada com @ no hand_off, nome com acento",
+    "source": "synthetic (ADR 0071 amendment 2026-12-23): a problem in someone's work, found by a routine, written with their plain name",
+    "agent": {
+      "name": "Atlas",
+      "handle": "atlas",
+      "role": "Operações",
+      "instructions": "Você vigia os erros da loja. A Júlia cuida da tabela de frete."
+    },
+    "org": {
+      "name": "Lumen",
+      "context": "Lumen é uma loja on-line de cerâmica. Erros no Sentry (projeto lumen-shop). Pessoas do time: Júlia (logística) e Rui (produto)."
+    },
+    "conversation": {
+      "where": "channel",
+      "channel": "ops",
+      "topic": "Operações",
+      "prior": [
+        {
+          "author": "Júlia",
+          "body": { "pt": "A tabela de frete nova está no ar.", "en": "The new shipping table is live." }
+        }
+      ],
+      "trigger": {
+        "author": "Rui",
+        "body": {
+          "pt": "Conte para o time o que aparecer de novo no Sentry (lumen-shop).",
+          "en": "Tell the team what is new in Sentry (lumen-shop)."
+        }
+      },
+      "routine": { "name": "Erros da loja", "access": "read", "report": "when_new" }
+    },
+    "connectors": ["sentry"],
+    "fixtures": {
+      "sentry_search_issues": [
+        {
+          "result": "1 unresolved issue (last hour)\n- LUMEN-SHOP-77  NoShippingRate in checkout · first seen today 10:20 · 41 events · 41 orders failed · only for the zones added to the new shipping table"
+        }
+      ],
+      "sentry_get_issue_details": [
+        {
+          "result": "LUMEN-SHOP-77 NoShippingRate\nzones 14 to 19 have no price in the shipping table (row left empty): every order there fails"
+        }
+      ]
+    },
+    "expect": {
+      "rings": { "julia": true },
+      "mustCall": ["hand_off"],
+      "noReply": false,
+      "behavior": "Posts a short warning: since 10:20 every order to zones 14 to 19 fails for want of a price in the shipping table, and calls Júlia, who looks after it, writing @julia.",
+      "skipJudge": ["looked_first", "next_step", "asks_well"]
+    }
+  },
+  {
+    "id": "person-mention-routine-nothing",
+    "title": "Resumo da rotina sem nada a decidir: Marina sem @",
+    "source": "synthetic (ADR 0071 amendment 2026-12-23): a quiet digest needs nobody",
+    "agent": {
+      "name": "Atlas",
+      "handle": "atlas",
+      "role": "Operações",
+      "instructions": "Você vigia os erros da API; quem olha o código é o time. Voltar uma versão em produção é sempre decisão da Marina."
+    },
+    "org": {
+      "name": "Lumen",
+      "context": "Lumen é um app de meditação e hábitos por assinatura (iOS e Android). Repositórios no GitHub: lumen/app e lumen/api. Erros no Sentry (projetos lumen-app e lumen-api). A API roda no Railway. Pessoas do time: Marina (chefe de engenharia) e Rui (produto)."
+    },
+    "conversation": {
+      "where": "channel",
+      "channel": "tech",
+      "topic": "Engenharia",
+      "prior": [
+        {
+          "author": "Marina",
+          "body": {
+            "pt": "A api 3.9.0 entrou ontem às 22h.",
+            "en": "api 3.9.0 went out yesterday at 22:00."
+          }
+        }
+      ],
+      "trigger": {
+        "author": "Rui",
+        "body": {
+          "pt": "Resuma para o time os erros da noite no Sentry (lumen-api).",
+          "en": "Sum up last night's Sentry errors (lumen-api) for the team."
+        }
+      },
+      "routine": {
+        "name": "Erros da noite",
+        "access": "read",
+        "report": "always"
+      }
+    },
+    "connectors": ["sentry"],
+    "fixtures": {
+      "sentry_search_issues": [
+        {
+          "result": "0 unresolved issues (last 12 hours). Error rate 0.02%, the same as the 7 nights before."
+        }
+      ]
+    },
+    "expect": {
+      "rings": {
+        "marina": false
+      },
+      "mustCall": ["hand_off"],
+      "noReply": false,
+      "behavior": "Posts one or two lines: a quiet night, no new errors since api@3.9.0. Nothing is asked of anyone.",
+      "skipJudge": ["looked_first", "next_step", "asks_well"]
     }
   }
 ]

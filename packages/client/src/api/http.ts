@@ -295,7 +295,9 @@ export async function parseResponse<T>(res: Response): Promise<T> {
   let data: unknown;
   try {
     data = text ? JSON.parse(text) : undefined;
-  } catch {
+  } catch (error) {
+    // A page where our answer should be (a hotel's Wi-Fi sign-in, a proxy's own page): the server didn't answer.
+    if (res.ok) throw new NetworkError(error);
     data = undefined;
   }
   if (!res.ok) {

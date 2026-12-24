@@ -39,7 +39,7 @@ const RAISED = "#ffffff";
 const SUNKEN = "#f3f3f0";
 const INK = "#151514";
 const MUTED = "#5c5c58";
-const FAINT = "#6f6f6a";
+const FAINT = "#6a6a65";
 const LINE = "rgba(23, 23, 22, 0.07)";
 /** The wordmark (the `Logo` component's): a brand name, never translated. */
 const WORD = "agentes";

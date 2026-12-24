@@ -15,7 +15,7 @@
   align-items: flex-start;
   gap: 12px;
   padding: 9px 0;
-  font-size: 15px;
+  font-size: var(--text-base);
   line-height: 22px;
   overflow-wrap: anywhere;
 }
@@ -32,7 +32,7 @@
   border-radius: 50%;
   box-shadow: inset 0 0 0 1.5px var(--line-strong);
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   font-weight: 650;
   font-variant-numeric: tabular-nums;
 }
@@ -67,7 +67,7 @@
 }
 .onb-next__sub {
   color: var(--muted);
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   line-height: 19px;
 }
 /* "Change your photo": a quiet way under the list, a row of actions (`ac-acts`) so its icon sits on the rows' edge. Its

@@ -439,3 +439,31 @@ test("a conversation whose call is an outside meeting offers no Call and no Join
   expect(await drawn(null)).toEqual(["Join the call"]);
   expect(await drawn("m1")).toEqual([]);
 });
+
+test("Call in an agent's DM says why the agent won't answer, and still calls", async () => {
+  function Entry() {
+    const entry = useCallEntry({ channelId: GENERAL_ID, thread: false, dm: true, voice: false, agentId: ADA_ID });
+    return <Text>{`Menu: ${entry?.label ?? "none"}, ${entry?.sub ?? "nothing under it"}`}</Text>;
+  }
+  const drawn = (state: "ready" | "no_ai", ownAi = true) =>
+    show(<Entry />, {
+      state: { ...seedState(), aiStatus: { any: true, agents: [{ agentId: ADA_ID, state }] } },
+      server: (api) =>
+        Object.assign(api, {
+          calls: {
+            addAgent: async () => null,
+            available: async () => ({ available: true, ownAi }),
+            live: async () => [],
+          },
+        }),
+    });
+  await drawn("no_ai");
+  await until(() => expect(words()).toContain("Menu: Call, No AI"));
+  await drawn("ready");
+  await until(() => expect(words()).toContain("Menu: Call, nothing under it"));
+  // The server's own AI speaks in its calls: it answers there with none of its own.
+  await drawn("no_ai", false);
+  await until(() => expect(words()).toContain("Menu: Call, "));
+  await settle(4);
+  expect(words()).toContain("Menu: Call, nothing under it");
+});

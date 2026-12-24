@@ -286,11 +286,7 @@ export function UseOnAgentsDialog({
             searchPlaceholder={t("agentPage.work.brain.copy.search")}
             listLabel={t("agentPage.work.brain.copy.title")}
             isEmpty={shown.length === 0}
-            emptyText={
-              can.length === 0 && !query
-                ? t("agentPage.work.brain.copy.none")
-                : t("agentPage.work.brain.copy.noMatch", { q })
-            }
+            emptyText={can.length === 0 && !query ? t("agentPage.work.brain.copy.none") : t("common.noMatch", { q })}
           >
             <div className="aa-stays-list" aria-busy={stale || undefined}>
               {allRow}

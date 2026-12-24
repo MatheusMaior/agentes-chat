@@ -55,8 +55,11 @@ export const watchesControl = async (
   viewer: ControlViewer,
 ) => seesControl(open, viewer, await peopleOfControl(db, open));
 
-/** Control is taken from a live call only by someone in it, of the desktop of an agent in it. */
-export async function requireControlFromCall(
+/**
+ * What anyone in a live call may do to an agent there: the person is in it, and so is the agent. Control is taken from
+ * a call only like this too, of the desktop of an agent in it.
+ */
+export async function requireInCallWith(
   db: Executor,
   input: { orgId: string; callId: string; userId: string; agentId: string },
 ) {
@@ -94,7 +97,7 @@ export async function callControls(db: Executor, callId: string): Promise<Map<st
 
 /**
  * Whether a run waits for a person to hand back the desktop they took from this call: everyone there sees who has it.
- * Also when they did as the run was stopping: it waits on nobody and goes on by itself.
+ * One it stopped for counts though handed back by now (`pending`): it goes on by itself.
  */
 export async function waitsForHandBack(db: Executor, callId: string, runId: string): Promise<boolean> {
   const [held] = await db
@@ -103,11 +106,10 @@ export async function waitsForHandBack(db: Executor, callId: string, runId: stri
     .where(
       and(
         eq(browserHandoffs.callId, callId),
-        eq(browserHandoffs.runId, runId),
         or(
-          eq(browserHandoffs.status, "active"),
-          sql`exists (select 1 from ${agentRuns} r, jsonb_array_elements(r.transcript->'pending'->'calls') c
-            where r.id = ${browserHandoffs.runId} and c->>'waitId' = ${browserHandoffs.id}::text)`,
+          and(eq(browserHandoffs.runId, runId), eq(browserHandoffs.status, "active")),
+          sql`exists (select 1 from ${agentRuns}, jsonb_array_elements(${agentRuns.transcript}->'pending'->'calls') c
+            where ${agentRuns.id} = ${runId}::uuid and c->>'waitId' = ${browserHandoffs.id}::text)`,
         ),
       ),
     )

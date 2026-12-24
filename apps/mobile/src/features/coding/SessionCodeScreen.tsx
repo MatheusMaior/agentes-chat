@@ -294,7 +294,7 @@ export function FilesPane({
       {found ? (
         found.length === 0 ? (
           <Text variant="callout" tone="muted" style={styles.note}>
-            {t("codeSessions.files.noMatch", { query: q.trim() })}
+            {t("common.noMatch", { q: q.trim() })}
           </Text>
         ) : (
           <GroupedList>{found.map((p) => fileRow(p, true))}</GroupedList>

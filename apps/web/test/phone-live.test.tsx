@@ -4,7 +4,7 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 setupDom();
 
 import type { Agent, CodeSessionDevice, PhoneDevice } from "@agenteschat/client";
-import { act, cleanup, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { type ReactNode, useState } from "react";
 import { ComputerScreenBody, PhoneScreenBody } from "@/components/code/CodeScreen";
 import { PhoneLive, PhoneLiveCard } from "@/components/devices/PhoneLive";
@@ -109,6 +109,24 @@ describe("PhoneLive", () => {
     const full = within(slot).getByRole("button", { name: "Full screen" });
     expect(full.querySelector("svg")).toBeTruthy();
     expect(document.querySelector(".dv-screen__acts")).toBeNull();
+  });
+
+  test("an accent, which an Android phone has no key for, says so and isn't sent; plain letters go", async () => {
+    decodePictures();
+    const page = await draw(<InSlot phone={readyPixel} />);
+    await picture(page.screens().at(-1));
+    fireEvent.click(screen().getByRole("button", { name: "Take control" }));
+    await settle(3);
+    const socket = page.screens().at(-1);
+    await picture(socket);
+    const typed = () =>
+      ((socket?.sent ?? []) as { type: string; text?: string }[]).flatMap((f) => (f.type === "text" ? [f.text] : []));
+    const stage = screen().getByRole("application");
+    for (const key of ["o", "é"]) fireEvent.keyDown(stage, { key });
+    fireEvent.paste(stage, { clipboardData: { getData: () => "olá" } });
+    await settle(2);
+    expect(typed()).toEqual(["o"]);
+    expect(document.body.textContent).toContain("Type anything else on the phone itself.");
   });
 
   test("its page's card keeps the card, with a title id of its own per phone", async () => {

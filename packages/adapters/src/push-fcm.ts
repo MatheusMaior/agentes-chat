@@ -1,5 +1,5 @@
 import { createGoogleTokens, GoogleAuthError, type GoogleServiceAccount } from "./google-token";
-import { type PushMessage, type PushResult, type PushSender, pushFromOf } from "./push";
+import { type PushMessage, type PushResult, type PushSender, pushFromOf, pushWorkspaceOf } from "./push";
 import { mapLimit } from "./push-util";
 
 /**
@@ -47,9 +47,14 @@ export const FCM_CONCURRENCY = 10;
  * `message_type`, `google.*`, `gcm.*`): FCM refuses the whole message with a 400. A call that rings (`ring`) goes on
  * the app's calls channel, shown under its notification's id (`tag`, as expo-notifications reads it): the next push of
  * that ring replaces it instead of adding a line.
+ *
+ * The workspace's name (`workspace`, ADR 0071, addendum of 2026-12-23) goes in `subtitle`, which expo-notifications
+ * writes in the notification's header, in every version of the app. Android leaves the header out of a conversation:
+ * there the app's module writes it with the sender's name (`Conversations.kt`).
  */
 export function fcmMessage(m: PushMessage) {
   const from = m.from ? pushFromOf(m.from) : null;
+  const workspace = pushWorkspaceOf(m.workspace);
   const tag = m.ring && typeof m.data.notificationId === "string" ? m.data.notificationId : null;
   return {
     message: {
@@ -62,6 +67,7 @@ export function fcmMessage(m: PushMessage) {
         channelId: m.ring ? FCM_CALLS_CHANNEL : FCM_ANDROID_CHANNEL,
         sound: "default",
         ...(tag ? { tag } : {}),
+        ...(workspace ? { subtitle: workspace } : {}),
         ...(from ? { sender: JSON.stringify(from) } : {}),
       },
     },

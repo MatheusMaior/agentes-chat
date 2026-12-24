@@ -43,7 +43,7 @@ beforeEach(async () => {
   f = await setup({ reply: () => ({ chunks: ["Sure."] }) });
   await f.db.update(schema.users).set({ locale: "en" }).where(eq(schema.users.id, f.owner.id));
   forgetVoiceConfig();
-  voice = createFakeVoiceService();
+  voice = createFakeVoiceService({ ownAiOrgs: [] });
   calls = {
     db: f.db,
     pubsub: f.pubsub,

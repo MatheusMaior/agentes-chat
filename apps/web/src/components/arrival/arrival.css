@@ -180,7 +180,7 @@
 .arrival-lede__text {
   margin: 0;
   color: var(--muted);
-  font-size: 15px;
+  font-size: var(--text-base);
   line-height: 22px;
   text-wrap: pretty;
 }
@@ -222,7 +222,7 @@
 .arrival-opts__label {
   margin: 8px 2px 0;
   color: var(--ink-muted);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 .arrival-opts__label:first-child {
@@ -279,9 +279,7 @@
   flex-direction: column;
   gap: var(--space-2);
 }
-.arrival-for .ac-option[aria-pressed="true"] {
-  --pressed: inset 0 0 0 2px var(--ink);
-}
+
 .arrival-for .ac-option[aria-pressed="true"]::after {
   content: none;
 }
@@ -313,11 +311,11 @@
   min-width: 0;
   overflow-x: clip;
 }
-.arrival-for__title > * + * {
+.arrival-for__title > :where(:not(:first-child)) {
   margin-inline-start: calc(-1 * var(--sep));
   padding-inline-start: var(--sep);
 }
-.arrival-for__title > * + *::before {
+.arrival-for__title > :where(:not(:first-child))::before {
   content: "·";
   display: inline-block;
   width: var(--sep);
@@ -337,7 +335,7 @@
   margin-inline-start: -4px;
   color: #fff;
   font-family: var(--font-dot);
-  font-size: 15px;
+  font-size: var(--text-base);
   font-weight: 900;
   line-height: 1;
 }
@@ -348,7 +346,7 @@
   min-width: 0;
   margin-bottom: 6px;
   color: var(--ink-muted);
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 .arrival-forline > b {
   min-width: 0;
@@ -361,7 +359,7 @@
 .arrival-forline__pick {
   flex: none;
   margin-inline-start: auto;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
 }
 /* Whom of them: one row each, a long name whole (it wraps, never cut; ADR 0160 addendum) with the box and the face on
    its first line. No box of its own: the dialog's body scrolls it, only when the window can't hold it, the foot in
@@ -377,7 +375,7 @@
   align-items: start;
   min-height: 44px;
   padding: 10px 2px;
-  font-size: 15px;
+  font-size: var(--text-base);
   line-height: 24px;
   border-top: 1px solid var(--line);
   cursor: pointer;
@@ -408,13 +406,13 @@
 }
 .ai-turn__count {
   color: var(--ink-muted);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 .ai-turn__title {
   margin: 0;
   max-width: 440px;
-  font-size: 17px;
+  font-size: var(--text-h3);
   font-weight: 600;
   line-height: 24px;
   text-wrap: pretty;
@@ -422,7 +420,7 @@
 .ai-turn__help {
   max-width: 440px;
   color: var(--ink-muted);
-  font-size: 14.5px;
+  font-size: var(--text-md);
   line-height: 21px;
   text-wrap: pretty;
 }
@@ -474,7 +472,7 @@
   align-self: stretch;
   margin: 0;
   color: var(--ink-muted);
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
 }
 .ai-turn > :not(.ac-visually-hidden) ~ .ai-aud {
@@ -493,7 +491,7 @@
 }
 .agp-addacct__starting {
   color: var(--ink-muted);
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 
 /* What is already connected. A row: the mark, the name and how full the plan is on one line; who else thinks with it
@@ -533,7 +531,7 @@
 }
 .arrival-have__why {
   color: var(--ink-muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   overflow-wrap: anywhere;
 }
@@ -616,13 +614,13 @@ html:not([data-pointer]) button.arrival-have__row[data-state="checked"]:focus-vi
   overflow-wrap: anywhere;
 }
 .arrival-have__title {
-  font-size: 15px;
+  font-size: var(--text-base);
   font-weight: 600;
   line-height: 20px;
 }
 .arrival-have__line {
   color: var(--ink-muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
 }
 /* The title and, after it, the pencil that names the account (ADR 0059 §4): one line, in the title's size. */
@@ -631,7 +629,7 @@ html:not([data-pointer]) button.arrival-have__row[data-state="checked"]:focus-vi
   align-items: center;
   gap: 4px;
   min-width: 0;
-  font-size: 15px;
+  font-size: var(--text-base);
   line-height: 20px;
 }
 /* "Unnamed account": quieter than a name or an email, until its owner names it. */
@@ -675,7 +673,7 @@ html:not([data-pointer]) .arrival-have__edit:focus-visible {
   gap: 8px;
   height: 20px;
   color: var(--ink-muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
   line-height: 20px;
 }
@@ -719,7 +717,7 @@ html:not([data-pointer]) .arrival-have__edit:focus-visible {
   background: none;
   color: var(--ink2, var(--ink));
   font: inherit;
-  font-size: 14.5px;
+  font-size: var(--text-md);
   font-weight: 600;
   text-align: start;
   cursor: pointer;
@@ -767,7 +765,7 @@ html:not([data-pointer]) .arrival-have__link:focus-visible {
   background: none;
   color: var(--ink);
   font: inherit;
-  font-size: 15px;
+  font-size: var(--text-base);
 }
 .arrival-have__search:focus-within {
   box-shadow: inset 0 0 0 2px var(--ink);
@@ -783,13 +781,13 @@ html:not([data-pointer]) .arrival-have__link:focus-visible {
 .arrival-have__note {
   margin: 0 2px;
   color: var(--ink-muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
 }
 .arrival-have__none {
   margin: 12px 2px;
   color: var(--ink-muted);
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 
 /* A plan's or a key's panel is the dialog's own content here, not a card inside it: no face, no edge; its words start
@@ -806,7 +804,7 @@ html:not([data-pointer]) .arrival-have__link:focus-visible {
 }
 /* One instruction at a time: the step's title is what to do, its line under it the help. */
 .arrival-chat .agp-addacct__text b {
-  font-size: 17px;
+  font-size: var(--text-h3);
   font-weight: 600;
   line-height: 24px;
 }
@@ -865,7 +863,7 @@ html:not([data-pointer]) .arrival-have__link:focus-visible {
 }
 .arrival-about__title {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 .arrival-about__text {
@@ -874,7 +872,7 @@ html:not([data-pointer]) .arrival-have__link:focus-visible {
   max-width: 100%;
   margin: 0;
   color: var(--ink2);
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -888,7 +886,7 @@ html:not([data-pointer]) .arrival-have__link:focus-visible {
   background: none;
   color: var(--muted);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-sm);
   text-decoration: underline;
   text-decoration-color: var(--line2);
   text-underline-offset: 3px;
@@ -928,14 +926,14 @@ html:not([data-pointer]) .arrival-have__link:focus-visible {
 }
 .arrival-files__name {
   overflow: hidden;
-  font-size: 14px;
+  font-size: var(--text-md);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 .arrival-files__size {
   display: inline-flex;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
 }
 /* The button over its line of limits, both on the form's left edge: the button's own padding is taken back, so its
@@ -951,7 +949,7 @@ html:not([data-pointer]) .arrival-have__link:focus-visible {
 }
 .arrival-feedback__limits {
   color: var(--faint);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
 }
 
@@ -1039,7 +1037,7 @@ html:not([data-pointer]) .arrival-have__link:focus-visible {
   opacity: 1;
 }
 /* A phone: two faces, so the computer and the hello keep their room. */
-@media (max-width: 520px) {
+@media (max-width: 640px) {
   .paid-scene .team-scene__agent:nth-child(3) {
     display: none;
   }
@@ -1063,7 +1061,7 @@ html:not([data-pointer]) .arrival-have__link:focus-visible {
 .paid-computer {
   margin: 0;
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
   text-wrap: pretty;
 }
@@ -1125,7 +1123,7 @@ html:not([data-pointer]) .arrival-have__link:focus-visible {
 }
 .paid-card__title {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--text-lg);
   font-weight: 650;
   line-height: 22px;
   text-wrap: balance;
@@ -1133,7 +1131,7 @@ html:not([data-pointer]) .arrival-have__link:focus-visible {
 .paid-card__line {
   margin: 0;
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
   overflow-wrap: anywhere;
   text-wrap: pretty;
@@ -1142,7 +1140,7 @@ html:not([data-pointer]) .arrival-have__link:focus-visible {
   align-self: flex-start;
   margin-top: var(--space-2);
 }
-@media (max-width: 520px) {
+@media (max-width: 640px) {
   .paid-card {
     bottom: calc(env(safe-area-inset-bottom, 0px) + var(--space-4));
   }

@@ -84,8 +84,8 @@ test("a search that failed says so, never that nothing was found, and Try again 
     },
   });
   await until(() => expect(words()).toContain("Couldn't load this"));
-  expect(words()).not.toContain("Nothing for");
+  expect(words()).not.toContain("Nothing found for");
   down = false;
   await press("Try again");
-  expect(words()).toContain("Nothing for “zebra”");
+  expect(words()).toContain("Nothing found for “zebra”.");
 });

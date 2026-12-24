@@ -91,7 +91,6 @@ export function RoutineTemplateSelect({
         labels={{
           search: t("routines.presets.search"),
           searchPlaceholder: t("routines.presets.searchPlaceholder"),
-          noResults: t("routines.presets.noResults"),
           list: t("routines.presets.list"),
         }}
       />

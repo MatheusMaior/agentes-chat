@@ -191,7 +191,7 @@ function cliBlockLine(t: TFunction, locale: string, l: ToolLine, cli: CliLine): 
     label: cliVerbWord(t, cli.verb, l.state === "run" || l.state === "stop"),
     target: cli.target ?? null,
     hint: cli.about ?? null,
-    meta: cliMetaWords(t, cli.meta) ?? undefined,
+    meta: l.stopped ? t("run.canceled") : (cliMetaWords(t, cli.meta) ?? undefined),
     time: l.ms !== null && l.state !== "run" ? formatLineTime(locale, l.ms) : undefined,
     why: null,
     detail: l.result ? (
@@ -248,6 +248,7 @@ function blockLine(t: TFunction, locale: string, l: ToolLine, logo: ReactNode, p
     logo,
     label,
     hint: toolLineHint(t, l),
+    meta: l.stopped ? t("run.canceled") : undefined,
     time: l.ms !== null && l.state !== "run" ? formatLineTime(locale, l.ms) : undefined,
     count: l.count > 1 ? t("chat.work.times", { count: l.count }) : undefined,
     why: l.state === "fail" ? why : null,
@@ -292,7 +293,7 @@ export function LiveTools({
 }) {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
-  const items = toolItemsLive(work, stopped || done);
+  const items = toolItemsLive(work, stopped || done, stopped);
   const blockItems = useBlockItems(items);
   const logo = useCallLogo();
   const calls = toolCalls(items);
@@ -399,7 +400,7 @@ export function TaskStepsBlock({
   color,
 }: {
   steps: RunStep[];
-  run: Pick<Run, "createdAt" | "finishedAt">;
+  run: Pick<Run, "createdAt" | "finishedAt"> & Partial<Pick<Run, "status">>;
   working: boolean;
   agentName: string;
   color?: AgentColor;
@@ -645,7 +646,11 @@ export function LiveSubagents({
               logo,
               label: a.label,
               hint: [a.phase, doing].filter(Boolean).join(" · ") || null,
-              ...(a.calls ? { meta: t("chat.work.steps", { count: a.calls }) } : {}),
+              ...(state === "stop"
+                ? { meta: t("run.canceled") }
+                : a.calls
+                  ? { meta: t("chat.work.steps", { count: a.calls }) }
+                  : {}),
             },
           };
         });

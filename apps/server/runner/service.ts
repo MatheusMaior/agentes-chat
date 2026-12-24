@@ -258,6 +258,9 @@ function runnerService(
     env: [
       ["AGENTES_RUNNER_HOME", launch.home],
       ["AGENTES_RUNNER_SERVICE", o.manager],
+      // The system's certificates too: behind an antivirus or a company proxy that inspects TLS, only they vouch for
+      // what answers. Read by Bun and Node at start, so it is set wherever the runner is started.
+      ["NODE_USE_SYSTEM_CA", "1"],
       ["PATH", o.path],
     ],
     finalExits: [0, 2, 3],

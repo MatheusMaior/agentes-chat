@@ -22,6 +22,8 @@ export interface EventFields {
   rule: RecurrenceRule;
   /** Guests only. The organizer is fixed. */
   people: Actor[];
+  /** The channel it is held in as a call; null when it isn't one, or for a channel the viewer may not see. */
+  callIn: string | null;
 }
 
 export interface EventSave {
@@ -68,6 +70,7 @@ export function eventFields(source: CalendarEvent | EventDraft, viewZone: string
       ? fromApiRule(event.rule, times.startDay)
       : { freq: "once", interval: 1, start: times.startDay, times: [times.startTime], timezone },
     people: event?.participants.filter((p) => p.type !== event.createdBy.type || p.id !== event.createdBy.id) ?? [],
+    callIn: event?.call ? event.channelId : null,
   };
 }
 
@@ -166,6 +169,7 @@ export function saveEvent(fields: EventFields, event: CalendarEvent | null, meId
     ...(allDay ? { startDate: startDay, endDate: endDay } : {}),
     location: fields.location.trim() || null,
     description: fields.description.trim(),
+    ...(fields.callIn ? { channelId: fields.callIn, call: true } : {}),
   };
   const patch: CalendarEventPatch = {};
   let changesRule = false;
@@ -197,6 +201,10 @@ export function saveEvent(fields: EventFields, event: CalendarEvent | null, meId
       changesRule = preset === "custom" || preset !== eventPreset(eventRule(previous));
     }
     if (keys(participants) !== keys(event.participants)) patch.participants = participants;
+    if (fields.callIn !== previous.callIn) {
+      patch.channelId = fields.callIn;
+      patch.call = Boolean(fields.callIn);
+    }
   }
   return { input, patch, changesRule };
 }

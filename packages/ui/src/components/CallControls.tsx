@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { cx } from "../cx";
 import { Button } from "./Button";
+import { MenuCheckboxItem, MenuItem, MoreMenu } from "./Menu";
 
 /** The call bar's words, from the app. Each toggle keeps its words: `aria-pressed` says whether it is on. */
 export interface CallControlsWords {
@@ -69,7 +70,9 @@ export interface CallControlsProps {
 
 /**
  * The call's bar: the microphone, what I hear, the camera, share the screen, captions, record, invite an agent, and leave at the end. Each
- * toggle's icon says its state (a crossed microphone or camera while off) and its plate stays while it is on.
+ * toggle's icon says its state (a crossed microphone or camera while off) and its plate stays while it is on. One row
+ * at any width: a narrow bar keeps the microphone, the camera and leave, the rest behind its ⋯. Both are always there
+ * and the bar's own width picks (components.css), so nothing is measured.
  */
 export function CallControls({
   words,
@@ -120,6 +123,15 @@ export function CallControls({
       onClick={onCamera}
     />
   );
+  const recordWords = recording === "on" ? (words.stopRecording ?? words.record) : words.record;
+  const toggles = [
+    { icon: "screenShare", label: words.share, on: sharing, run: onShare },
+    { icon: "hand", label: words.hand, on: hand, run: onHand },
+    { icon: "captions", label: words.captions, on: captions, run: onCaptions },
+    { icon: "headphones", label: words.deafen, on: deafened, run: onDeafen },
+  ] as const;
+  const records = onRecord && recording && recordWords;
+  const more = !compact && (records || onInvite || toggles.some((x) => x.run && x.label));
   return (
     <div className={cx("ac-call-controls", compact && "ac-call-controls--sm", className)}>
       <div className="ac-call-controls__row">
@@ -141,6 +153,7 @@ export function CallControls({
           {onDeafen && words.deafen && (
             <Button
               {...toggle}
+              className="ac-call-controls__rest"
               icon={deafened ? "headphonesOff" : "headphones"}
               aria-pressed={!!deafened}
               aria-label={words.deafen}
@@ -153,6 +166,7 @@ export function CallControls({
           {onShare && (
             <Button
               {...toggle}
+              className="ac-call-controls__rest"
               icon="screenShare"
               aria-pressed={!!sharing}
               aria-label={words.share}
@@ -163,6 +177,7 @@ export function CallControls({
           {onCaptions && (
             <Button
               {...toggle}
+              className="ac-call-controls__rest"
               icon="captions"
               aria-pressed={!!captions}
               aria-label={words.captions}
@@ -173,6 +188,7 @@ export function CallControls({
           {onHand && words.hand && (
             <Button
               {...toggle}
+              className={compact ? undefined : "ac-call-controls__rest"}
               icon="hand"
               aria-pressed={!!hand}
               aria-label={words.hand}
@@ -180,13 +196,14 @@ export function CallControls({
               onClick={onHand}
             />
           )}
-          {onRecord && recording && words.record && (
+          {records && (
             <Button
               {...toggle}
+              className="ac-call-controls__rest"
               icon="recordCall"
               aria-pressed={recording === "on"}
-              aria-label={recording === "on" ? (words.stopRecording ?? words.record) : words.record}
-              title={recording === "on" ? (words.stopRecording ?? words.record) : words.record}
+              aria-label={recordWords}
+              title={recordWords}
               data-recording={recording === "on" ? "" : undefined}
               loading={recording === "starting"}
               disabled={connecting || recording === "starting"}
@@ -198,7 +215,7 @@ export function CallControls({
               size={size}
               iconOnly={compact}
               icon="plus"
-              className="ac-call-controls__icon-narrow"
+              className="ac-call-controls__rest ac-call-controls__icon-narrow"
               aria-label={words.invite}
               title={compact ? words.invite : undefined}
               disabled={connecting}
@@ -206,6 +223,32 @@ export function CallControls({
             >
               {words.invite}
             </Button>
+          )}
+          {more && (
+            // What I hear is off: the ⋯ that holds it says so, as its own button does on a wide bar.
+            <div className="ac-call-controls__more" data-off={deafened ? "" : undefined}>
+              <MoreMenu plain side="top" disabled={connecting}>
+                {toggles.map(
+                  (x) =>
+                    x.run &&
+                    x.label && (
+                      <MenuCheckboxItem key={x.icon} closes icon={x.icon} checked={!!x.on} onCheckedChange={x.run}>
+                        {x.label}
+                      </MenuCheckboxItem>
+                    ),
+                )}
+                {records && (
+                  <MenuItem icon="recordCall" disabled={recording === "starting"} onSelect={onRecord}>
+                    {recordWords}
+                  </MenuItem>
+                )}
+                {onInvite && (
+                  <MenuItem icon="plus" onSelect={onInvite}>
+                    {words.invite}
+                  </MenuItem>
+                )}
+              </MoreMenu>
+            </div>
           )}
         </div>
         <div className="ac-call-controls__end">

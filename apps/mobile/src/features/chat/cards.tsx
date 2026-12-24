@@ -1056,11 +1056,12 @@ export function ThreadLink({ thread }: { thread: ThreadInfo }) {
   const tone = state ? threadWorkTone(state) : null;
   // At work, its worker's face leads, in its aura: the one sign of its work (ADR 0084 §26).
   const worker = tone === "working" ? thread.worker : null;
+  const works = (f: { type: string; id: string | null }) => f.type === "agent" && f.id === worker;
   const faces = worker
-    ? [
-        { type: "agent" as const, id: worker },
-        ...threadFaces(thread.participants, 3).filter((f) => !(f.type === "agent" && f.id === worker)),
-      ].slice(0, 2)
+    ? [{ type: "agent" as const, id: worker }, ...threadFaces(thread.participants, 3).filter((f) => !works(f))].slice(
+        0,
+        2,
+      )
     : threadFaces(thread.participants, 2);
   const work = state ? threadWorkWord(t, state, { at: thread.laterAt, locale: i18n.language, now }) : null;
   // A return already says when it comes. Give a personal request room for "Waiting for you" on a narrow phone.
@@ -1080,15 +1081,9 @@ export function ThreadLink({ thread }: { thread: ThreadInfo }) {
       style={[styles.tlinkBox, surface, cardCorners]}
       contentStyle={styles.tlink}
     >
-      <FacePile size={20} ground={surface.backgroundColor} style={styles.faces}>
+      <FacePile size={20} ground={surface.backgroundColor} atWork={faces.map(works)} style={styles.faces}>
         {faces.map((f) => (
-          <Face
-            key={`${f.type}:${f.id}`}
-            who={f}
-            size={20}
-            live={false}
-            mode={f.type === "agent" && f.id === worker ? "run" : "idle"}
-          />
+          <Face key={`${f.type}:${f.id}`} who={f} size={20} live={false} mode={works(f) ? "run" : "idle"} />
         ))}
       </FacePile>
       {thread.replyCount > 0 ? (
@@ -1322,7 +1317,7 @@ export function ThreadReplyingLink({
       contentStyle={styles.tlink}
     >
       {/* Each replying agent's face in its own aura (ADR 0084 §26), never one sign in the first one's colour. */}
-      <FacePile size={20} ground={surface.backgroundColor} style={styles.faces}>
+      <FacePile size={20} ground={surface.backgroundColor} atWork={agentIds.map(() => true)} style={styles.faces}>
         {agentIds.slice(0, 2).map((id) => (
           <Face key={id} who={{ type: "agent", id }} size={20} live={false} mode="run" />
         ))}

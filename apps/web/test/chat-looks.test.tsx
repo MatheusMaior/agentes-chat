@@ -457,10 +457,12 @@ describe("the agents at work in each look", () => {
       const tail = document.querySelector<HTMLElement>(".working-tail");
       expect(tail?.parentElement?.dataset.look).toBe(style);
       expect(tail?.parentElement?.lastElementChild).toBe(tail);
-      // The one at work in the face's column and the other at it in the line.
-      const faces = [...(tail?.querySelectorAll(".ac-avatar") ?? [])];
+      // Both at work in the face's column, one group.
+      const faces = [...(tail?.querySelectorAll(".working-tail__face .ac-avatar-stack > .ac-avatar") ?? [])];
       const small = style === "compact";
       expect(faces.map((f) => f.classList.contains("ac-avatar--xs"))).toEqual([small, small]);
+      // Past Bolhas' text column, their words keep the plain gap (`looks.css`).
+      expect(tail?.dataset.several).toBe("true");
       cleanup();
     }
   });

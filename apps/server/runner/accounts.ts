@@ -25,6 +25,8 @@ import {
   type AccountSignOut,
   type AuthMethod,
   accountCodeAad,
+  CLI_NO_LINK,
+  CLI_NOT_INSTALLED,
   CURSOR_KEY_PROVIDER,
   type CursorModelInfo,
   isAccountId,
@@ -2101,8 +2103,10 @@ export class AccountManager {
         throw new RunnerError("bad_request", "This computer already has too many accounts. Remove one first.");
       }
     }
-    // The CLI it signs in with, before anything is written: the runner may bring the Antigravity or Devin CLI itself.
-    if (kind === "antigravity" || kind === "devin") await this.opts.prepare?.(kind);
+    // The CLI it signs in with, before anything is written: the runner may bring it itself (ADR 0228 §6), and the server
+    // lets a computer without it sign in for that reason. A turn would bring it too, but needs an account first. A
+    // key's sign-in runs no CLI.
+    if (!cliKey && (!provider || enterprise)) await this.opts.prepare?.(kind);
     // Claude Code and the Antigravity CLI: the key the browser seals the pasted code (or a plan's key) to; the private
     // half stays in memory.
     const pair =
@@ -2170,9 +2174,7 @@ export class AccountManager {
       const why = err instanceof Error ? err.message : String(err);
       throw new RunnerError(
         "internal",
-        errnoCode(err) === "ENOENT"
-          ? `${LABEL[kind]} is not installed on this computer.`
-          : `${LABEL[kind]} couldn't start: ${why}`,
+        errnoCode(err) === "ENOENT" ? `${LABEL[kind]} ${CLI_NOT_INSTALLED}` : `${LABEL[kind]} couldn't start: ${why}`,
       );
     }
     this.logins.set(loginId, login);
@@ -2212,14 +2214,15 @@ export class AccountManager {
     if (!found || login.state !== "waiting") {
       const missing = login.spawnError === "ENOENT";
       const message = missing
-        ? `${LABEL[kind]} is not installed on this computer.`
-        : `${LABEL[kind]} didn't show a sign-in link. Update it, or add the account from the agentes app on this computer.`;
+        ? `${LABEL[kind]} ${CLI_NOT_INSTALLED}`
+        : `${LABEL[kind]} ${CLI_NO_LINK} Update it, or add the account from the agentes app on this computer.`;
       this.log(`account sign-in ${loginId.slice(0, 8)} (${kind}) didn't start`);
       // Nobody polls a sign-in that never started.
       this.settle(login, "failed", message);
       this.logins.delete(loginId);
       await this.drop(login);
-      throw new RunnerError("internal", message);
+      // `tool_missing`: the apps say the CLI isn't on this computer, not that the computer didn't answer.
+      throw new RunnerError(missing ? "tool_missing" : "internal", message);
     }
     login.started = true;
     this.log(`account sign-in ${loginId.slice(0, 8)} (${kind}) started`);
@@ -2664,7 +2667,7 @@ export class AccountManager {
         const printed = this.printed(login);
         const said = saidIn(printed);
         if (login.spawnError === "ENOENT") {
-          this.failWith(login, "failed", "not_installed", `${LABEL[login.kind]} is not installed on this computer.`);
+          this.failWith(login, "failed", "not_installed", `${LABEL[login.kind]} ${CLI_NOT_INSTALLED}`);
         } else {
           this.failWith(
             login,

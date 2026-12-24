@@ -58,7 +58,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 17px;
+  font-size: var(--text-h3);
   line-height: 20px;
 }
 .lf-fontrow__note {
@@ -71,7 +71,7 @@
 /* "Aa": the text style menu's button. */
 .lf-aa {
   font-weight: 600;
-  font-size: 15px;
+  font-size: var(--text-base);
   letter-spacing: -0.01em;
 }
 

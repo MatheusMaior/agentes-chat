@@ -111,6 +111,21 @@ describe("Auditoria in words (web and phone)", () => {
     const worded = "approval.titles.github.merge_pull_request(12,,acme/app,Merge PR #12 in acme/app)";
     expect(auditHint(t, merge)).toBe(worded);
     expect(auditSubLine(t, merge)).toBe(`${worded} · audit.behind.person(Bia) · #geral`);
+    // A push to someone else's branch says the card's 24 h only when a card approved it.
+    const push = (over: Record<string, unknown>) =>
+      row({
+        target: { type: "tool", id: "gitlab_request_branch_push" },
+        details: {
+          kind: "external",
+          connector: "GitLab",
+          title: "Push (24 h)",
+          input: { repo: "acme/app", branch: "ana/fix" },
+          ...over,
+        },
+      });
+    expect(auditHint(t, push({ approvalsLevel: "never" }))).toBe("ana/fix (acme/app)");
+    expect(auditHint(t, push({ input: { repo: "acme/app" } }))).not.toContain("null");
+    expect(auditHint(t, push({ approvalId: "a1" }))).toContain("approval.titles.request_branch_push");
     // A change keeps its own name.
     expect(auditHint(t, row({ action: "wiki.page_created", details: { title: "Onboarding" } }))).toBe("Onboarding");
   });

@@ -71,7 +71,7 @@ export function CardMore({
 }) {
   return (
     <div className="ac-card-more">
-      <Button size="sm" onClick={onOpen} aria-label={hiddenLabel ? `${label}, ${hiddenLabel}` : undefined}>
+      <Button size="sm" wrap onClick={onOpen} aria-label={hiddenLabel ? `${label}, ${hiddenLabel}` : undefined}>
         {label}
         {hidden > 0 && (
           <span className="ac-card-more__n" aria-hidden="true">

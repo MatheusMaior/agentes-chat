@@ -1,14 +1,17 @@
 import { useEffect, useMemo } from "react";
 import { useSessionCookie } from "@/lib/auth";
-import { pushPermission } from "@/lib/push";
+import { usePlace, useSignedInServers } from "@/lib/server";
+import { useOrg } from "@/providers/org";
+import { usePush } from "@/providers/push";
 import { AfterLaunch } from "../launch/after-launch";
 import { useDirectory, useMeId } from "../shared/hooks";
 import { agentLook } from "../shared/logic";
 
 /**
  * The faces the app's pushes show in place of its icon (ADR 0071, addendum of 2026-12-10): the workspace's agents and
- * people, saved where the phone reads them when a push arrives, while notifications are allowed. A leaf of its own:
- * the directory's changes redraw nothing else. It starts once the app is in view (`AfterLaunch`).
+ * people, then those of the person's other workspaces, accounts and servers, saved where the phone reads them when a
+ * push arrives, from the moment notifications are allowed. A leaf of its own: the directory's changes redraw nothing
+ * else. It starts once the app is in view (`AfterLaunch`).
  */
 export function PushFacesWork() {
   return (
@@ -24,6 +27,10 @@ const faces = () => require("./faces") as typeof import("./faces");
 function PushFacesWriter() {
   const dir = useDirectory();
   const meId = useMeId();
+  const { allowed } = usePush();
+  const { orgId, orgs } = useOrg();
+  const place = usePlace();
+  const signedIn = useSignedInServers();
   // People's photos are read with the session: wait for its cookie.
   const cookie = useSessionCookie();
   const agents = useMemo(
@@ -37,17 +44,21 @@ function PushFacesWriter() {
         .map((m) => ({ id: m.userId, photo: m.avatarUrl ?? m.image ?? null })),
     [dir.memberById, meId],
   );
-  const ready = !dir.loading && cookie !== undefined;
+  // The workspaces it hears, as text: the list is a new one each time the account is read.
+  const heard = JSON.stringify({ places: signedIn.length ? signedIn : [place], orgs: orgs.map((o) => o.id) });
+  const ready = allowed && !dir.loading && cookie !== undefined;
   useEffect(() => {
     if (!ready) return;
     let live = true;
     void (async () => {
-      if ((await pushPermission()) !== "granted" || !live) return;
-      await faces().writePushFaces({ agents, people });
+      await faces().writePushFaces({ place, agents, people });
+      if (!live) return;
+      const ids = new Set([...agents, ...people].map((f) => f.id));
+      await faces().writeOtherPushFaces({ place, orgId, ids }, JSON.parse(heard), () => live);
     })();
     return () => {
       live = false;
     };
-  }, [ready, agents, people]);
+  }, [ready, agents, people, place, orgId, heard]);
   return null;
 }

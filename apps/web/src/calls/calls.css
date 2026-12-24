@@ -104,6 +104,54 @@
   display: flex;
 }
 
+/* A direct call I am a guest in, in the sidebar: its faces and Join at the row's end, its icon alone on the rail. */
+.call-guestrow__icon {
+  color: var(--ok);
+}
+/* Where the words of Join leave the name no room (Russian), the faces and Join take a line under it. */
+.call-guestrow {
+  flex-wrap: wrap;
+  row-gap: var(--space-1);
+  padding-block: var(--space-1);
+}
+.call-guestrow__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  display: flex;
+  align-items: center;
+  gap: inherit;
+}
+.call-guestrow__name > .sidebar__item-label {
+  flex: 1 1 auto;
+}
+.call-guestrow__end {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+}
+.call-guestrow__join {
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+.sidebar[data-rail="true"] .call-guestrow__name {
+  flex: none;
+}
+.sidebar[data-rail="true"] .call-guestrow__end {
+  display: none;
+}
+
+/* A guest's chat: the one line that says it isn't theirs. */
+.call-page__note {
+  margin: 0;
+  padding: var(--space-4);
+  font-size: var(--text-md);
+  line-height: 1.5;
+  color: var(--ink-muted);
+}
+
 /* An agent's page in the column: it scrolls, its rules for a narrow panel follow the column's width (responsive.css). */
 .call-page__profile {
   flex: 1;
@@ -337,10 +385,36 @@
 .call-stage__strip::-webkit-scrollbar {
   display: none;
 }
+/* More tiles past an edge: they fade out over the strip's own padding, which leaves the ones that fit whole. Not the
+   mask other rows have, which would cut the main tile too: it is in this list, drawn outside its box. */
+.call-stage__strip[data-fade-start="true"]::before,
+.call-stage__strip[data-fade-end="true"]::after {
+  --edge: calc(-1 * var(--space-4));
+  content: "";
+  position: sticky;
+  z-index: var(--z-lifted);
+  flex: none;
+  width: var(--space-4);
+  pointer-events: none;
+}
+.call-stage__strip[data-fade-start="true"]::before {
+  inset-inline-start: var(--edge);
+  margin-inline: var(--edge) calc(-1 * var(--space-2));
+  background: linear-gradient(to right, var(--bg), transparent);
+}
+.call-stage__strip[data-fade-end="true"]::after {
+  inset-inline-end: var(--edge);
+  margin-inline: calc(-1 * var(--space-2)) var(--edge);
+  background: linear-gradient(to left, var(--bg), transparent);
+}
 
 .call-stage__strip > .call-tile-slot {
   flex: none;
   width: var(--strip-tile-w);
+  /* Its own height, not `aspect-ratio`'s: WebKit keeps the one the grid gave a tile that stays as the box turns into
+     the strip, however narrow the tile gets. */
+  height: calc(var(--strip-tile-w) * 9 / 16);
+  aspect-ratio: auto;
 }
 
 .call-tile-slot {
@@ -379,6 +453,81 @@
   visibility: hidden;
 }
 
+/* A shared screen the person watching zooms in on (`ZoomScreen`): the picture moves inside this box, which clips it and
+   never changes size, so nothing beside it moves. */
+.call-zoom {
+  position: relative;
+  overflow: hidden;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+.call-zoom__view {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  transform-origin: 0 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .call-zoom__view[data-animate] {
+    transition: transform 0.2s var(--out);
+  }
+}
+.call-zoom__view > * {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.call-zoom__view > [data-screen] {
+  object-position: top;
+}
+.call-zoom__stage {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+  user-select: none;
+}
+.call-zoom[data-zoomed] > .call-zoom__stage {
+  cursor: grab;
+}
+.call-zoom > .call-zoom__stage[data-dragging] {
+  cursor: grabbing;
+}
+html:not([data-pointer]) .call-zoom__stage:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-inset);
+}
+/* Its one control, on the tiles' dark plate made solid (a shared page's words would read through its own): seen on
+   hover, on the keyboard's focus and while zoomed. */
+.call-zoom__bar {
+  background: var(--screen-bg);
+  position: absolute;
+  inset: auto auto var(--space-2) 50%;
+  translate: -50% 0;
+  z-index: var(--z-raised);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease-out;
+}
+.call-zoom[data-zoomed] > .call-zoom__bar,
+html:not([data-pointer]) .call-zoom:focus-within > .call-zoom__bar {
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (hover: hover) {
+  .call-zoom:hover > .call-zoom__bar {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+.call-zoom__level {
+  min-width: 5ch;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
 /* An agent's computer on its tile: the screen in its own shape, filling the tile from its top (the whole of it on the
    main tile, which has its shape). Laid over the tile, so nothing else the live view holds can push it. */
 .call-agent-screen {
@@ -401,6 +550,18 @@
   border-radius: 0;
   /* Flush with the tile, whose own edge frames it: a shadow there would be cut. */
   box-shadow: none;
+}
+
+/* On a small tile a name on the arrow would cover the screen: the arrow alone, smaller. Who is in control is the face in
+   the tile's band. */
+@container (max-width: 279px) {
+  .call-agent-screen :is(.lf-cur__tag, .brw-cur__who, .brw-cur__mark) {
+    display: none;
+  }
+  .call-agent-screen :is(.lf-cur__arrow, .brw-cur__arrow) {
+    scale: 0.6;
+    transform-origin: 0 0;
+  }
 }
 
 /* Its last picture while the window was out of sight, where the live view draws the same one. */
@@ -456,11 +617,11 @@
   flex-direction: column;
   gap: var(--space-2);
   /*
-   * About five lines until the person drags it (`PanelGrip`), the newest at the bottom: older ones scroll up, the tiles
-   * and the bar keep their place. Three held barely two lines of a long turn, which then read as a block jumping past.
+   * About five lines from its first one until the person drags it (`PanelGrip`), the newest at the bottom: older ones
+   * scroll up, the tiles and the bar keep their place. Three held barely two lines of a long turn, which then read as a
+   * block jumping past.
    */
-  height: var(--captions-h, auto);
-  max-height: var(--captions-h, calc(var(--space-6) * 5));
+  height: var(--captions-h, calc(var(--space-6) * 5));
   overflow-y: auto;
   overscroll-behavior: contain;
   font-size: var(--text-sm);
@@ -609,7 +770,12 @@
   font-size: var(--text-sm);
   line-height: var(--space-4);
   color: var(--ink);
-  overflow-wrap: anywhere;
+}
+/* One line, the whole name in its tip: more would squeeze the faces out of the small window. */
+.call-mini__who > b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Pop out and back to the call, quiet in the window's top corner over the faces, on the tiles' own label plate. */
@@ -619,6 +785,7 @@
   right: calc(var(--mini-pad) + var(--space-2));
   z-index: var(--z-lifted);
   display: flex;
+  gap: var(--space-2);
 }
 
 /* The microphone's warning over the foot of the faces, taking no height from them: the bar has no room for its words. */
@@ -706,13 +873,11 @@
   text-align: center;
 }
 
-/* The xl face's size and a face tile's corners (30%), so the rings follow a person's photo and an agent's sky alike. */
+/* The xl face's size, its rings the kit's (`ac-ring-out`). */
 .call-ring__face {
-  position: relative;
   display: grid;
   width: 112px;
   height: 112px;
-  border-radius: 30%;
 }
 
 .call-ring__face[data-agent] > * {
@@ -720,40 +885,9 @@
   overflow: hidden;
 }
 
-.call-ring__face::before,
-.call-ring__face::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border: 2px solid var(--line-strong);
-  border-radius: inherit;
-  opacity: 0;
-  pointer-events: none;
-}
-
 @media (prefers-reduced-motion: no-preference) {
-  .call-ring__face::before,
-  .call-ring__face::after {
-    animation: call-ring-out 2s cubic-bezier(0.2, 0.6, 0.3, 1) infinite;
-  }
-
-  .call-ring__face::after {
-    animation-delay: 0.6s;
-  }
-
   .call-ring__face {
     animation: call-ring-nudge 3s ease-in-out infinite;
-  }
-}
-
-@keyframes call-ring-out {
-  0% {
-    opacity: 0.7;
-    transform: scale(1);
-  }
-  100% {
-    opacity: 0;
-    transform: scale(1.45);
   }
 }
 
@@ -925,19 +1059,12 @@
   display: flex;
 }
 
-/* A name too long to share its line with the marks takes the line, and the marks wrap under it at the end. */
 .voice-roster__line {
   flex: 1;
   min-width: 0;
   display: flex;
-  flex-wrap: wrap;
   align-items: flex-start;
   column-gap: var(--space-2);
-}
-
-.voice-roster__name {
-  max-width: 100%;
-  overflow-wrap: anywhere;
 }
 
 /* The marks at the row's end, on the name's first line like the face. */
@@ -968,7 +1095,7 @@
   width: auto;
 }
 
-.voice-roster__mark:is([data-mark="quiet"], [data-mark="capped"]) {
+.voice-roster__mark:is([data-mark="ai"], [data-mark="quiet"], [data-mark="capped"]) {
   color: var(--warn);
 }
 
@@ -1171,6 +1298,30 @@
   .camera-pick__use {
     align-self: stretch;
   }
+}
+
+/* Why an agent isn't answering (`CallAiDetails`): what a tile's chip says, one sentence, then the one way out. */
+.call-ai__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-width: min(290px, calc(100vw - 34px));
+  box-sizing: border-box;
+  padding: var(--space-2);
+  font-size: var(--text-base);
+  overflow-wrap: anywhere;
+}
+.call-ai__body > p {
+  margin: 0;
+}
+.call-ai__title {
+  font-weight: 600;
+}
+.call-ai__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-block-start: var(--space-1);
 }
 
 /* Invite: the kit's `MediaRowButton`s, their plates reaching out by their padding so the faces line up with the

@@ -99,6 +99,9 @@ export function screensLack(m: Pick<Machine, "desktop" | "desktopUse">) {
   return null;
 }
 
+/** The computer's runner installs the desktops' packages by itself right now: its page says so until they run. */
+export const desktopsInstalling = (m: Pick<Machine, "desktop">) => m.desktop?.code === "desktop_installing";
+
 /**
  * Turns a tool on at the computer (`desktop`: the agents' screens): its runner's settings, which are root's in system
  * mode (ADR 0057).

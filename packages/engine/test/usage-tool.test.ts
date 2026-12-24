@@ -9,7 +9,6 @@ import {
   insertMessage,
   RIGHT_HAND,
   recordPlanUsage,
-  resyncBudgetCounter,
   type ToolContext,
   USAGE_TOOL,
 } from "../src";
@@ -212,7 +211,10 @@ test("on the API: how much of its budget it used, for an admin and a member alik
       costNanoUsd,
     });
     // The gateway adds each call to the agent's month counter, which the budget is read from.
-    await resyncBudgetCounter(f.db, f.org.id, agentId);
+    await f.db
+      .update(schema.agentBudgetPeriods)
+      .set({ spentNanoUsd: costNanoUsd })
+      .where(eq(schema.agentBudgetPeriods.agentId, agentId));
   };
   await spend(f.agent.id, 2_000_000_000, 1_000);
   await spend(atlas.id, 10_000_000_000, 9_000);

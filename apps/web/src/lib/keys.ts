@@ -1,4 +1,4 @@
-import { composes } from "@agenteschat/ui";
+import { composes, OPEN_LAYER, typingInField } from "@agenteschat/ui";
 
 /** The letter a shortcut names: the key's own letter, or on a layout without Latin letters its place on a US keyboard (as browsers do). */
 const letterOf = (e: KeyboardEvent) =>
@@ -51,6 +51,15 @@ export const aimsAtScreen = (e: KeyboardEvent, apple: boolean) =>
   pastes(e, apple) || (!e.ctrlKey && !e.metaKey && !e.altKey && !composes(e) && !NOT_AIMED.test(e.key));
 
 export { composes, typingInField } from "@agenteschat/ui";
+
+/** Nobody is typing and nothing is open over the page: a page's own single-key shortcut may act. */
+export const shortcutsFree = (e: KeyboardEvent) =>
+  !e.metaKey &&
+  !e.ctrlKey &&
+  !e.altKey &&
+  !e.defaultPrevented &&
+  !typingInField(e.target) &&
+  !document.querySelector(OPEN_LAYER);
 
 /** Whether the key landed in a text field that has something in it (not a checkbox or the like, which hold no text). */
 export const holdsText = (target: EventTarget | null) => {

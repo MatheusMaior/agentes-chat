@@ -30,7 +30,7 @@ export const Decorative: Story = {
 };
 export const Sizes: Story = {
   render: () => (
-    <div style={row}>
+    <div style={{ ...row, flexWrap: "wrap" }}>
       {[10, 14, 20, 32, 48].map((size) => (
         <span key={size} style={row}>
           <PixelDone size={size} />

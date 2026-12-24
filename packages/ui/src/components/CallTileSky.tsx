@@ -12,7 +12,8 @@ const MODE: Record<CallTileState, RippleMode> = {
   listening: "listening",
   thinking: "thinking",
   working: "thinking",
-  joining: "quiet",
+  ringing: "quiet",
+  connecting: "quiet",
 };
 
 const SILENT = { current: 0 };
@@ -72,7 +73,7 @@ export function CallTileSky({
   level = SILENT,
 }: {
   color?: AgentColorName;
-  /** The tile's state: speaking, listening, thinking; joining (or none) shows the field alone. */
+  /** The tile's state: speaking, listening, thinking; ringing, connecting or none shows the field alone. */
   state?: CallTileState;
   /** The voice's level, 0..1 (a ref the media layer writes), read on every frame while it speaks. */
   level?: { current: number };

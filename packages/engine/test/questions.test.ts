@@ -180,6 +180,29 @@ describe("ask_user", () => {
     ]);
   });
 
+  test("of two questions, typed words answer the oldest, as the card in front; one's own option answers that one", async () => {
+    const ask = (question: string, choices: string[]) => ({
+      name: "ask_user",
+      input: { why: "I need a person's answer before I go on: this decides what I change next.", question, choices },
+    });
+    const both = [ask("Qual ambiente?", ["staging", "production"]), ask("Qual região?", ["norte", "sul"])];
+    const answers = async () =>
+      Object.fromEntries((await questions()).map((q) => [q.text, q.status === "answered" ? q.answer : null]));
+    f = await setup({
+      askUser: true,
+      reply: (req) => (lastText(req).includes("deploy it") ? { chunks: [], toolUses: both } : { chunks: ["Feito."] }),
+    });
+    await post("@dev deploy it");
+    await drainOutbox(f.db, f.handlers);
+    expect(await questions()).toHaveLength(2);
+    await post("o de testes");
+    expect(await answers()).toEqual({ "Qual ambiente?": "o de testes", "Qual região?": null });
+
+    await f.db.update(schema.agentQuestions).set({ status: "open", answer: null, answeredByUserId: null });
+    await post("sul");
+    expect(await answers()).toEqual({ "Qual ambiente?": null, "Qual região?": "sul" });
+  });
+
   test("a quote of another agent answers the question only when it names the agent that asked", async () => {
     f = await setup({ askUser: true, reply });
     await post("@dev deploy it");

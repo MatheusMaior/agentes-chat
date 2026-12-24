@@ -69,6 +69,9 @@ export const SCRIPT_LIMITS = {
   logChars: 300,
 } as const;
 
+/** What another caller may set for itself: a browser script makes many more, far smaller, calls (ADR 0332). */
+export type ScriptLimits = { [K in "calls" | "reportChars"]: number };
+
 /** How a firing of the script ended (ADR 0317 §1; a widget's, its addendum). */
 export type ScriptEnding =
   /** The message the agent would hand off, posted as-is. */
@@ -535,9 +538,16 @@ type Outcome = { raw: string } | { thrown: string };
  */
 export async function runScript(
   code: string,
-  input: { state: Record<string, unknown>; times: ScriptTimes; host: ScriptHost; widget?: ScriptWidgetInput },
+  input: {
+    state: Record<string, unknown>;
+    times: ScriptTimes;
+    host: ScriptHost;
+    widget?: ScriptWidgetInput;
+    limits?: ScriptLimits;
+  },
 ): Promise<ScriptRun> {
   const started = Date.now();
+  const limits: ScriptLimits = input.limits ?? SCRIPT_LIMITS;
   const { host } = input;
   const calls: string[] = [];
   let failedCall = false;
@@ -694,9 +704,9 @@ export async function runScript(
               const name = ctx.getString(nameHandle);
               const inputText = ctx.getString(inputHandle);
               return promised(async () => {
-                if (calls.length >= SCRIPT_LIMITS.calls)
+                if (calls.length >= limits.calls)
                   throw breakWith(
-                    new ScriptError("script.limit", `The script called more than ${SCRIPT_LIMITS.calls} tools.`),
+                    new ScriptError("script.limit", `The script called more than ${limits.calls} tools.`),
                   );
                 // A read that failed however it failed (no such tool here, arguments refused, the call itself
                 // thrown, an error answer): the script may catch it, but its silence can't say nothing is new then.
@@ -829,7 +839,7 @@ export async function runScript(
     const settled = await Promise.race([finished, ended]);
     if (broke) throw broke;
     if ("thrown" in settled) throw new ScriptError(failureCode(settled.thrown), settled.thrown);
-    const { ending, state, readSource } = endingOf(settled.raw, Boolean(input.widget));
+    const { ending, state, readSource } = endingOf(settled.raw, Boolean(input.widget), limits.reportChars);
     const failedRead = refused.size > 0;
     return {
       // Its state stays as it came in: what it kept after a failed read may be what it never read.
@@ -885,7 +895,11 @@ const ENDINGS = {
 };
 
 /** The script's ending, read and checked against its limits (a widget's: `update` or `escalate`). */
-function endingOf(raw: string, widget: boolean): Pick<ScriptRun, "ending" | "state" | "readSource"> {
+function endingOf(
+  raw: string,
+  widget: boolean,
+  reportChars: number,
+): Pick<ScriptRun, "ending" | "state" | "readSource"> {
   let parsed: Record<string, unknown>;
   try {
     parsed = plainObject(JSON.parse(raw)) ?? {};
@@ -923,11 +937,8 @@ function endingOf(raw: string, widget: boolean): Pick<ScriptRun, "ending" | "sta
   if (parsed.kind === "report") {
     const message = text(parsed.message).trim();
     if (!message) throw new ScriptError("script.ending", "report() needs the message to post.");
-    if (message.length > SCRIPT_LIMITS.reportChars)
-      throw new ScriptError(
-        "script.ending",
-        `report()'s message is longer than ${SCRIPT_LIMITS.reportChars} characters.`,
-      );
+    if (message.length > reportChars)
+      throw new ScriptError("script.ending", `report()'s message is longer than ${reportChars} characters.`);
     return { ending: { kind: "report", message }, state, readSource };
   }
   if (parsed.kind === "silent") {

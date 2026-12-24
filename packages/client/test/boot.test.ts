@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, jest, test } from "bun:test";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import type { ApiClient, Message, WorkspaceBoot } from "../src/index";
 import {
@@ -15,6 +15,7 @@ import {
   rememberWorkspace,
   seedCards,
 } from "../src/index";
+import { LiveQueryClient } from "../src/lib/live-query-client";
 
 /*
  * Coming back to the app, and opening it, read as little as the screens need: the lists every screen shares in one
@@ -71,6 +72,9 @@ function countingApi(parts: WorkspaceBoot["parts"] | Error | null) {
   return { api, reads, release: () => held?.() };
 }
 
+/** The read leaves after what its caller's own turn asks for. */
+const sent = () => Promise.resolve();
+
 const ok = (body: unknown) => ({ status: 200, body });
 
 test("the first screen's lists come in one read; a screen mounting meanwhile waits for it instead of asking", async () => {
@@ -88,6 +92,7 @@ test("the first screen's lists come in one read; a screen mounting meanwhile wai
   const offs = [channels.subscribe(() => {}), dms.subscribe(() => {})];
   // Asked once more while on its way: the same read.
   expect(readBoot(qc, api, "o1")).toBe(booted);
+  await sent();
   expect(reads).toEqual(["boot"]);
   release();
   expect(await booted).toBe(true);
@@ -101,11 +106,95 @@ test("the first screen's lists come in one read; a screen mounting meanwhile wai
   for (const off of offs) off();
 });
 
+test("a list with nothing kept takes its part of the read on its way, and asks alone only when that part failed", async () => {
+  const qc = new LiveQueryClient({ defaultOptions: { queries: { retry: false } } });
+  const { api, reads, release } = countingApi({
+    channels: ok({ channels: [{ id: "c1", name: "geral", fromBoot: true }] }),
+    dms: { status: 503, body: { error: { code: "overloaded" } } },
+  });
+  const booted = readBoot(qc, api, "o1");
+  const offs = [
+    new QueryObserver(qc, channelsQuery(api, "o1")).subscribe(() => {}),
+    new QueryObserver(qc, dmsQuery(api, "o1")).subscribe(() => {}),
+  ];
+  await sent();
+  expect(reads).toEqual(["boot"]);
+  release();
+  expect(await booted).toBe(true);
+  await until(() => qc.isFetching() === 0);
+  expect(qc.getQueryData(keys.channels("o1"))).toEqual([{ id: "c1", name: "geral", fromBoot: true }]);
+  expect(qc.getQueryData(keys.dms("o1"))).toEqual([{ channelId: "d1", own: true }]);
+  expect(reads).toEqual(["boot", "dms"]);
+  for (const off of offs) off();
+});
+
+test("a list waiting for a read that fails asks for itself, once", async () => {
+  const qc = new LiveQueryClient({ defaultOptions: { queries: { retry: false } } });
+  const { api, reads } = countingApi(new Error("404"));
+  const booted = readBoot(qc, api, "o1");
+  const off = new QueryObserver(qc, channelsQuery(api, "o1")).subscribe(() => {});
+  expect(await booted).toBe(false);
+  await until(() => qc.isFetching() === 0);
+  expect(qc.getQueryData(keys.channels("o1"))).toEqual([{ id: "c1", name: "geral", own: true }]);
+  expect(reads).toEqual(["boot", "channels"]);
+  off();
+});
+
+test("a list waiting for a slow read asks for itself, and the late answer leaves it alone", async () => {
+  // The read leaves three seconds before the list's own answer lands.
+  jest.useFakeTimers({ now: Date.now() - 3_000 });
+  const qc = new LiveQueryClient({ defaultOptions: { queries: { retry: false } } });
+  const { api, reads, release } = countingApi({ channels: ok({ channels: [{ id: "late" }] }) });
+  const booted = readBoot(qc, api, "o1");
+  const off = new QueryObserver(qc, channelsQuery(api, "o1")).subscribe(() => {});
+  await sent();
+  expect(reads).toEqual(["boot"]);
+  jest.advanceTimersByTime(3_000);
+  jest.useRealTimers();
+  await until(() => qc.isFetching() === 0);
+  expect(reads).toEqual(["boot", "channels"]);
+  release();
+  expect(await booted).toBe(true);
+  expect(qc.getQueryData(keys.channels("o1"))).toEqual([{ id: "c1", name: "geral", own: true }]);
+  off();
+});
+
+test("a list that changed while the read is on its way is asked for at once", async () => {
+  const qc = new LiveQueryClient({ defaultOptions: { queries: { retry: false } } });
+  const { api, reads, release } = countingApi({ channels: ok({ channels: [] }), dms: ok({ dms: [] }) });
+  qc.setQueryData(keys.channels("o1"), [{ id: "c1", name: "velho" }]);
+  const off = new QueryObserver(qc, channelsQuery(api, "o1")).subscribe(() => {});
+  const booted = readBoot(qc, api, "o1");
+  await sent();
+  await qc.invalidateQueries({ queryKey: keys.channels("o1") });
+  expect(reads).toEqual(["boot", "channels"]);
+  release();
+  await booted;
+  off();
+});
+
+test("the next person's lists never take the part of a read the one before left on its way", async () => {
+  const qc = new LiveQueryClient({ defaultOptions: { queries: { retry: false } } });
+  const { api, reads, release } = countingApi({ channels: ok({ channels: [{ id: "theirs" }] }) });
+  qc.setQueryData(keys.me, { user: { id: "u1" } });
+  const booted = readBoot(qc, api, "o1");
+  await sent();
+  qc.clear();
+  const off = new QueryObserver(qc, channelsQuery(api, "o1")).subscribe(() => {});
+  release();
+  expect(await booted).toBe(false);
+  await until(() => qc.isFetching() === 0);
+  expect(qc.getQueryData(keys.channels("o1"))).toEqual([{ id: "c1", name: "geral", own: true }]);
+  expect(reads).toEqual(["boot", "channels"]);
+  off();
+});
+
 test("a sign-out while the read is out never puts the person's lists back in the cleared cache", async () => {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const { api, release } = countingApi({ channels: ok({ channels: [{ id: "c1", name: "geral" }] }) });
   qc.setQueryData(keys.me, { user: { id: "u1" } });
   const booted = readBoot(qc, api, "o1");
+  await sent();
   // Signed out: the cache is cleared before the answer lands.
   qc.clear();
   release();
@@ -151,6 +240,7 @@ test("a catch-up reads the shared lists in one go and the open conversation; the
     shown(keys.notificationList("o1", "all"), "inbox"),
   ];
   const caught = catchUpWorkspace(qc, true);
+  await sent();
   release();
   await caught;
   await until(() => reads.includes("messages:c1"));

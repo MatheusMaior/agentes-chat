@@ -15,7 +15,7 @@
   align-items: center;
   gap: 10px;
   margin-top: -6px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 
@@ -94,7 +94,7 @@ html:not([data-pointer]) .drive-table .drive-row:has(.drive-hit:focus-visible) {
   display: block;
   width: 100%;
   font-weight: 600;
-  font-size: 14px;
+  font-size: var(--text-md);
   letter-spacing: -0.01em;
   white-space: nowrap;
   overflow: hidden;
@@ -106,7 +106,7 @@ html:not([data-pointer]) .drive-table .drive-row:has(.drive-hit:focus-visible) {
   gap: 6px;
   min-width: 0;
   margin-top: 5px;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 .drive-card__name {
@@ -189,7 +189,7 @@ html:not([data-pointer]) .drive-table .drive-row:has(.drive-hit:focus-visible) {
 .drive-table__head {
   padding-top: 10px;
   padding-bottom: 10px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
   color: var(--faint);
 }
@@ -203,7 +203,7 @@ html:not([data-pointer]) .drive-table .drive-row:has(.drive-hit:focus-visible) {
 .drive-row > .drive-check {
   align-self: start;
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-md);
   translate: 0 calc(11px - var(--cap-mid) - 50%);
 }
 @supports (top: 1lh) {
@@ -230,7 +230,7 @@ html:not([data-pointer]) .drive-table .drive-row:has(.drive-hit:focus-visible) {
 .drive-row__icon {
   display: inline-flex;
   flex: none;
-  font-size: 14px;
+  font-size: var(--text-md);
   color: var(--muted);
 }
 .drive-row__text {
@@ -241,7 +241,7 @@ html:not([data-pointer]) .drive-table .drive-row:has(.drive-hit:focus-visible) {
 /* A row's name is meaning: it wraps whole. */
 .drive-row__title {
   font-weight: 600;
-  font-size: 14px;
+  font-size: var(--text-md);
   letter-spacing: -0.01em;
   overflow-wrap: anywhere;
 }
@@ -250,7 +250,7 @@ html:not([data-pointer]) .drive-table .drive-row:has(.drive-hit:focus-visible) {
   align-items: center;
   gap: 5px;
   min-width: 0;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--faint);
   white-space: nowrap;
 }
@@ -270,7 +270,7 @@ html:not([data-pointer]) .drive-table .drive-row:has(.drive-hit:focus-visible) {
   align-items: center;
   gap: 8px;
   min-width: 0;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   color: var(--ink2);
 }
 .drive-row__who span,
@@ -293,7 +293,7 @@ html:not([data-pointer]) .drive-table .drive-row:has(.drive-hit:focus-visible) {
 }
 .drive-row__where,
 .drive-row__when {
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 .drive-row__more {
@@ -389,7 +389,7 @@ html:not([data-pointer]) .drive-table .drive-row:has(.drive-hit:focus-visible) {
   flex-direction: row;
   align-items: center;
   gap: 6px;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--faint);
 }
 .drive-trash__meta > .ac-avatar {
@@ -438,7 +438,7 @@ html:not([data-pointer]) .drive-table .drive-row:has(.drive-hit:focus-visible) {
     display: inline;
   }
 }
-@media (max-width: 720px) {
+@media (max-width: 760px) {
   .drive-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
@@ -519,7 +519,7 @@ html:not([data-pointer]) .drive-table .drive-row:has(.drive-hit:focus-visible) {
 .drive-folder__name {
   flex: 1;
   font-weight: 600;
-  font-size: 14px;
+  font-size: var(--text-md);
   overflow-wrap: anywhere;
 }
 .drive-folder__more {
@@ -544,7 +544,7 @@ html:not([data-pointer]) .drive-folder:has(.drive-hit:focus-visible) {
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 .drive-crumbs__step {

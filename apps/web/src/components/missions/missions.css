@@ -42,7 +42,7 @@
   align-items: center;
   gap: 6px;
   margin-bottom: 6px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
   color: var(--faint);
 }
@@ -65,7 +65,7 @@
 .mi-hint {
   display: inline-flex;
   gap: 6px;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--faint);
 }
 .mi-hint code,
@@ -85,7 +85,7 @@
   border-radius: 999px;
   background: var(--tray, var(--sunken));
   font: inherit;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   font-weight: 600;
   line-height: normal;
   color: var(--ink2);
@@ -131,7 +131,7 @@ html:not([data-pointer]) button.mi-pill:focus-visible {
   box-shadow: var(--focus-ring);
 }
 .mi-pill small {
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
   color: var(--faint);
 }
@@ -162,7 +162,7 @@ button.mi-pill--need:hover {
   gap: 10px;
   border-radius: inherit;
   background: color-mix(in srgb, var(--raised) 86%, transparent);
-  font-size: 15px;
+  font-size: var(--text-base);
   font-weight: 650;
   animation: mi-fade 0.2s var(--out) both;
 }
@@ -189,13 +189,13 @@ button.mi-pill--need:hover {
 }
 .mi-decided__t b {
   display: block;
-  font-size: 14.5px;
+  font-size: var(--text-md);
   font-weight: 650;
   letter-spacing: -0.01em;
 }
 .mi-decided__t small {
   display: block;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 .mi-link {
@@ -245,7 +245,7 @@ button.mi-pill--need:hover {
 }
 .mi-plan__head p {
   margin-top: 4px;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 .mi-plan__list {
@@ -255,7 +255,7 @@ button.mi-pill--need:hover {
   margin: 10px 16px 0;
   padding: 0;
   list-style: none;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   color: var(--ink2);
 }
 .mi-plan__list li {
@@ -273,7 +273,7 @@ button.mi-pill--need:hover {
   list-style: none;
 }
 .mi-finding {
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 1.45;
   color: var(--ink2);
 }
@@ -310,7 +310,7 @@ code.mi-ref {
   background: var(--tray, var(--sunken));
   font-family: var(--font-mono);
   font-variant-ligatures: none;
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--ink2);
 }
 .mi-finding--decision .mi-ref code,
@@ -327,7 +327,7 @@ a.mi-ref:hover code {
   margin: 14px 16px 0;
   padding-top: 12px;
   border-top: 1px solid var(--line);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   font-weight: 600;
   color: var(--faint);
 }
@@ -339,7 +339,7 @@ a.mi-ref:hover code {
 }
 .mi-findings__note {
   margin: 0 16px 14px;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--faint);
 }
 .mi-box {
@@ -359,7 +359,7 @@ a.mi-ref:hover code {
 }
 .mi-plan__note {
   margin: 8px 16px 0 40px;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--faint);
 }
 /* No items and nobody drafting: the note sits on the card's own left edge. */
@@ -372,7 +372,7 @@ a.mi-ref:hover code {
   align-items: center;
   gap: 8px;
   margin: 12px 16px 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 .mi-plan__list--ghost li .mi-box {
@@ -398,7 +398,7 @@ a.mi-ref:hover code {
   justify-items: start;
   align-items: center;
   min-height: 28px;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 .mi-plan__label {
@@ -510,12 +510,12 @@ a.mi-ref:hover code {
 /* Beside the title the executor chip has the state chip's height (22px), not a pill's. */
 /* "· mission/x a partir de main": the branch in the meta line, code at the line's size. */
 .mh__branch code {
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .mh__exec .mi-pill {
   height: 22px;
   padding: 0 8px 0 6px;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .mh__mini {
   display: none;
@@ -536,7 +536,7 @@ a.mi-ref:hover code {
 }
 /* The words and their icon (an `.ac-iconline`) sit in the middle of the owner's button beside them. */
 .mh__note {
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--ink2);
 }
 .mh__items {
@@ -545,7 +545,7 @@ a.mi-ref:hover code {
   gap: 8px;
   min-width: 0;
   margin-right: 4px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--ink2);
 }
 .mh__items b {
@@ -619,7 +619,7 @@ a.mi-ref:hover code {
   border: 0;
   background: transparent;
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
   text-align: left;
   cursor: pointer;
@@ -645,7 +645,7 @@ a.mi-ref:hover code {
   gap: 10px;
   padding: 9px 14px;
   border-top: 1px solid var(--line);
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--ink2);
 }
 .mi-session:hover {
@@ -700,7 +700,7 @@ a.mi-ref:hover code {
 /* "só leitura": a quiet note after the title, never a badge. */
 .mi-session__mode {
   flex: none;
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   font-weight: 500;
   color: var(--faint);
 }
@@ -718,7 +718,7 @@ a.mi-ref:hover code {
   gap: 6px;
   min-width: 0;
   margin-top: 2px;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 .mi-session__line > span:first-child {
@@ -734,7 +734,7 @@ a.mi-ref:hover code {
   gap: 4px;
   min-width: 0;
   margin-top: 3px;
-  font-size: 11px;
+  font-size: var(--text-xs);
   color: var(--faint);
 }
 .mi-session__branch code {
@@ -754,7 +754,7 @@ a.mi-ref:hover code {
   padding-top: 1px;
 }
 .mi-session__time {
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   color: var(--faint);
@@ -773,7 +773,7 @@ a.mi-ref:hover code {
   border-radius: 999px;
   background: var(--tray, var(--sunken));
   font: inherit;
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   font-weight: 600;
   color: var(--ink2);
   white-space: nowrap;
@@ -799,7 +799,7 @@ a.mi-pr:hover {
   align-items: baseline;
   gap: 6px;
   margin: 0;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 650;
   color: var(--ink2);
 }
@@ -827,7 +827,7 @@ a.mi-pr:hover {
   color: var(--ink2);
 }
 .mi-session__none {
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--faint);
 }
 .mi-log {
@@ -855,7 +855,7 @@ a.mi-pr:hover {
 
 /* ── Decision and review cards ───────────────────────────────────────────── */
 .mi-q h3 {
-  font-size: 16.5px;
+  font-size: var(--text-lg);
   font-weight: 650;
   line-height: 1.3;
   letter-spacing: -0.015em;
@@ -863,7 +863,7 @@ a.mi-pr:hover {
 .mi-q p,
 .mi-q .folded-body {
   margin-top: 4px;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 .mi-opts {
@@ -881,7 +881,7 @@ a.mi-pr:hover {
   border-radius: 14px;
   background: var(--sunken);
   box-shadow: var(--sunken-edge, none);
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   color: var(--ink2);
 }
 .mi-why__k {
@@ -889,7 +889,7 @@ a.mi-pr:hover {
   align-items: flex-start;
   gap: 6px;
   padding-top: 1px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 650;
   white-space: nowrap;
   color: var(--faint);
@@ -899,7 +899,7 @@ a.mi-pr:hover {
   flex-wrap: wrap;
   gap: 4px 10px;
   margin-top: 10px;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 .mi-opinions b {
@@ -925,7 +925,7 @@ a.mi-pr:hover {
 .mi-evt__list code {
   font-family: var(--font-mono);
   font-variant-ligatures: none;
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--ink2);
   overflow-wrap: anywhere;
 }
@@ -950,7 +950,7 @@ a.mi-pr:hover {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--faint);
 }
 .mi-suggest {
@@ -958,7 +958,7 @@ a.mi-pr:hover {
   align-items: center;
   flex-wrap: wrap;
   gap: 6px 8px;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 
@@ -974,7 +974,7 @@ a.mi-pr:hover {
 }
 .mi-ephemeral__head b {
   flex: 1;
-  font-size: 14.5px;
+  font-size: var(--text-md);
   font-weight: 650;
 }
 .mi-ephemeral ul {
@@ -984,7 +984,7 @@ a.mi-pr:hover {
   margin: 10px 0 0;
   padding: 0;
   list-style: none;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   color: var(--ink2);
 }
 .mi-ephemeral li {
@@ -993,12 +993,12 @@ a.mi-pr:hover {
   gap: 10px;
 }
 .mi-ephemeral li small {
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--faint);
 }
 .mi-ephemeral__foot {
   margin-top: 10px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--faint);
 }
 
@@ -1017,7 +1017,7 @@ a.mi-pr:hover {
 .mi-files__tabs .ac-seg__item {
   font-family: var(--font-mono);
   font-variant-ligatures: none;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
 }
 .mi-files__tabs .ac-seg__item[data-on] {
@@ -1030,7 +1030,7 @@ a.mi-pr:hover {
   gap: 4px 8px;
   padding-bottom: 12px;
   border-bottom: 1px solid var(--line);
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--faint);
 }
 .mi-files__meta > b {
@@ -1043,7 +1043,7 @@ a.mi-pr:hover {
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--muted);
 }
 .mi-files__body {
@@ -1057,17 +1057,17 @@ a.mi-pr:hover {
   animation: mi-fade 0.3s var(--out) both;
 }
 .mi-files__diff small {
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--faint);
 }
 .mi-files__foot {
   flex: 1;
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 18px;
   color: var(--faint);
 }
 .mi-md {
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   line-height: 1.55;
   color: var(--ink2);
 }
@@ -1089,7 +1089,7 @@ a.mi-pr:hover {
 }
 .mi-md__h2 {
   margin-top: 12px;
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 650;
   color: var(--ink);
 }
@@ -1129,7 +1129,7 @@ a.mi-pr:hover {
 .mi-md__check small,
 .mi-md__at {
   margin-left: 4px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 400;
   white-space: nowrap;
   color: var(--faint);
@@ -1168,7 +1168,7 @@ a.mi-pr:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   font-weight: 600;
   color: var(--ink2);
 }
@@ -1185,13 +1185,13 @@ a.mi-pr:hover {
 .mi-optrow > div {
   flex: 1;
   min-width: 0;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   font-weight: 600;
   color: var(--ink2);
 }
 .mi-optrow small {
   display: block;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   font-weight: 500;
   color: var(--faint);
 }
@@ -1200,7 +1200,7 @@ a.mi-pr:hover {
   border-radius: 14px;
   background: var(--sunken);
   box-shadow: var(--sunken-edge, none);
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--ink2);
 }
 .mi-notes .ac-icon {
@@ -1240,7 +1240,7 @@ a.mi-pr:hover {
   min-width: 0;
   margin: 0;
   overflow-wrap: anywhere;
-  font-size: 16px;
+  font-size: var(--text-lg);
   font-weight: 650;
   line-height: 1.3;
   letter-spacing: -0.015em;
@@ -1261,7 +1261,7 @@ a.mi-pr:hover {
   align-items: center;
   gap: 2px 0;
   margin: 4px 0 0;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--muted);
 }
@@ -1278,7 +1278,7 @@ a.mi-pr:hover {
    its top. */
 .mi-head__r {
   gap: 4px;
-  font-size: 16px;
+  font-size: var(--text-lg);
 }
 /* A quiet text link (where the thread lives): muted, underlined only on hover. */
 .mi-quiet {
@@ -1317,7 +1317,7 @@ html:not([data-pointer]) .mi-quiet:focus-visible {
   gap: 10px;
   min-width: 0;
   margin-top: 12px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--ink2);
 }
 .mi-mc__strip b {
@@ -1337,7 +1337,7 @@ html:not([data-pointer]) .mi-quiet:focus-visible {
   border-top: 1px solid var(--line);
 }
 
-@media (max-width: 480px) {
+@media (max-width: 640px) {
   /* Narrow: the chip and menu go under the title, at the row's start, spread across it. */
   .mi-head__r {
     justify-self: stretch;
@@ -1443,7 +1443,7 @@ html:not([data-pointer]) .mi-quiet:focus-visible {
   background: var(--sunken);
   box-shadow: var(--sunken-edge, none);
   list-style: none;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--ink2);
 }
 /* An agent that can't take the mission, a MediaRow (the kit's `.ac-mediarow`): its face and name on one line with
@@ -1468,7 +1468,7 @@ html:not([data-pointer]) .mi-quiet:focus-visible {
   margin-top: 12px;
   padding-left: 44px;
 }
-@media (max-width: 480px) {
+@media (max-width: 640px) {
   .mi-linkcard__foot {
     padding-left: 0;
   }
@@ -1488,7 +1488,7 @@ html:not([data-pointer]) .mi-quiet:focus-visible {
   overflow-wrap: anywhere;
   font-family: var(--font-mono);
   font-variant-ligatures: none;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 1.5;
   color: var(--ink);
 }
@@ -1546,7 +1546,7 @@ html:not([data-pointer]) .mi-quiet:focus-visible {
   background: var(--sunken);
   font-family: var(--font-mono);
   font-variant-ligatures: none;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 18px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -1562,7 +1562,7 @@ html:not([data-pointer]) .mi-quiet:focus-visible {
 .mi-cmd-why {
   flex: 1 1 auto;
   min-width: 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--ink-muted);
 }
 
@@ -1601,7 +1601,7 @@ html:not([data-pointer]) .mi-quiet:focus-visible {
   align-items: center;
   gap: 8px;
   margin: 0;
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
   font-weight: 600;
   letter-spacing: 0.03em;
@@ -1629,7 +1629,7 @@ html:not([data-pointer]) .mi-quiet:focus-visible {
   align-items: start;
   gap: 12px;
   padding: 4px 0;
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 .mi-delivery__check li label {
   cursor: pointer;
@@ -1644,7 +1644,7 @@ html:not([data-pointer]) .mi-quiet:focus-visible {
   align-items: center;
   gap: 8px;
   margin-left: auto;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--ink2);
   cursor: pointer;
 }
@@ -1653,7 +1653,7 @@ html:not([data-pointer]) .mi-quiet:focus-visible {
   padding: 12px 16px;
 }
 .mi-delivery--auto .mi-q h3 {
-  font-size: 15px;
+  font-size: var(--text-base);
 }
 @media (max-width: 640px) {
   .mi-delivery__wiki {
@@ -1687,7 +1687,7 @@ html:not([data-pointer]) .mi-quiet:focus-visible {
   flex: 1;
   min-width: 0;
   gap: 6px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--faint);
 }
 .mi-cfg__saved[data-saved] {
@@ -1714,12 +1714,12 @@ html:not([data-pointer]) .mi-quiet:focus-visible {
 /* "Não consegui preparar o projeto" (ADR 0044): a neutral mission card; the error's end in the command block. */
 .mi-setup__title {
   margin: 0 0 10px;
-  font-size: 15px;
+  font-size: var(--text-base);
   font-weight: 600;
 }
 .mi-setup__error {
   max-height: 200px;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .mi-setup__now {
   margin: 12px 0 0;

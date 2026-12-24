@@ -7,7 +7,7 @@
 .imp-sheet__text {
   margin: 0;
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
 }
 /* A subheading and its list, closer to each other than to the rest. */
@@ -19,14 +19,14 @@
 .imp-sheet__sub {
   margin: 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 650;
 }
 .imp-sheet__alt {
   width: 100%;
   margin: 0;
   text-align: center;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
 }
 /* While the server's way in is still read: the steps that depend on it come once it's known. */
 .imp-sheet__wait {
@@ -53,7 +53,7 @@
   border-radius: 50%;
   background: var(--plate);
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 650;
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -75,12 +75,12 @@
 }
 .imp-do__hint {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
 }
 .imp-do__alt {
   align-self: flex-start;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .imp-do .imp-reading {
   border: 1.5px dashed var(--line2);
@@ -112,7 +112,7 @@
   flex: 1;
   flex-direction: column;
   min-width: 0;
-  font-size: 14.5px;
+  font-size: var(--text-md);
   line-height: 20px;
 }
 .imp-team__text b {
@@ -127,7 +127,7 @@
 }
 .imp-team__text span {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -137,7 +137,7 @@
   display: inline-flex;
   flex: none;
 }
-.imp-team__faces > * + * {
+.imp-team__faces > :where(:not(:first-child)) {
   margin-left: -8px;
 }
 
@@ -152,7 +152,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  font-size: 14.5px;
+  font-size: var(--text-md);
   line-height: 20px;
 }
 .imp-copy__line b {
@@ -160,7 +160,7 @@
 }
 .imp-copy__count {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -243,7 +243,7 @@ html:not([data-pointer]) .imp-row__open:focus-visible {
   display: flex;
   gap: 10px;
   align-items: flex-start;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   line-height: 20px;
   color: var(--ink2);
   overflow-wrap: anywhere;

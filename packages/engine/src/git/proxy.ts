@@ -13,6 +13,7 @@ import { place } from "../places";
 import { isRightHand } from "../right-hand";
 import { rightHandPlaceOn } from "../right-hand-seats";
 import { standingRefusal } from "../standing";
+import { approvalsLevelOf } from "../tools/run-policy";
 import { CONNECTOR_ALL, freshGrantedKeys, grantKey, isAllowed, toolAccess } from "../tools/scopes";
 import {
   branchBlock,
@@ -118,7 +119,7 @@ export function gitAccess(keys: Set<string>, connectionId: string, host: GitHost
  * A push command as the proxy reads it before any grant: the agent's own branch (`agentes/{handle}/…`, or under a
  * handle it had before a rename) goes; tags, deletes (`delete_branches` deletes), refs that aren't branches and
  * creating someone else's branch are refused; an update of any other existing branch goes only with a grant
- * (`request_branch_push`).
+ * (`request_branch_push`) or for an agent that never asks.
  */
 export type RefVerdict =
   | { ok: true }
@@ -233,7 +234,7 @@ export async function readBody(req: Request, max: number) {
  * - Policy is checked here, the same on every git host (ADR 0227; the host is the connection's): the agent's
  *   `git.read` / `git.write` grants on that connection (and repo list, when set); pushes to
  *   `agentes/{handle}/*`, or to another existing branch a person approved
- *   (`request_branch_push`) that its host says isn't the default or protected;
+ *   (`request_branch_push`), or any for an agent that never asks, that its host says isn't the default or protected;
  *   fast-forward only, no tags or deletes; size limits and at most 100 refs.
  * - The request goes to the host with the org's token added here (on GitHub, a GitHub App
  *   installation token when configured), never logged, never sent back.
@@ -461,17 +462,18 @@ async function proxyGit(
   }
   const pushTool = gitToolName(host.id, "request_branch_push");
   const granting = { orgId: claims.orgId, agentId: claims.agentId, connectionId: connection.id, host: host.id };
-  // A denied request_branch_push grants nothing: no rule or approval is read (ADR 0015).
+  const wanted = [...others.values()].map((b) => pushGrantKey(repoName, b));
+  // A denied request_branch_push grants nothing: no rule, approval or level is read (ADR 0015).
   const mayAsk = isAllowed(toolAccess(keys, { name: pushTool, scope: scopes.write, connectionId: connection.id }));
+  // "Nunca perguntar" (ADR 0173) is a grant by itself, read once the whole push is here: an upload can take minutes, and
+  // an agent moved to another level meanwhile must stop. A run that text from outside the team feeds, which the
+  // level doesn't cover, never pushes here: at that level it has no shell (`turnLock`) and no command (`outsideWrite`).
   const grants =
-    others.size > 0 && mayAsk
-      ? await pushGrants(
-          deps.db,
-          granting,
-          [...others.values()].map((b) => pushGrantKey(repoName, b)),
-          now,
-        )
-      : new Map<string, PushGrant>();
+    !mayAsk || wanted.length === 0
+      ? new Map<string, PushGrant>()
+      : (await approvalsLevelOf(deps.db, claims.orgId, claims.agentId)) === "never"
+        ? new Map(wanted.map((key): [string, PushGrant] => [key, { approvalsLevel: "never" }]))
+        : await pushGrants(deps.db, granting, wanted, now);
   const granted = new Map<string, { branch: string; grant: PushGrant }>();
   const ungranted: string[] = [];
   for (const [ref, branch] of others) {
@@ -500,7 +502,7 @@ async function proxyGit(
           : block === "missing"
             ? [
                 `not on ${host.label}`,
-                `${branch} isn't on ${host.label}: an approval covers updating a branch, never creating one`,
+                `${branch} isn't on ${host.label}: agents update someone else's branch, never create one`,
               ]
             : [
                 block === "default" ? "the default branch" : "protected",

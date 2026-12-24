@@ -11,7 +11,8 @@ import { STORAGE_KEYS, storage } from "./storage";
  */
 export type MenuEntry =
   | { kind: "item"; id: string; label: string; icon?: IconName; danger?: boolean; disabled?: boolean; run: () => void }
-  | { kind: "header"; label: string }
+  /** `plain`: a line about what the menu is of, under its name, as it is written. */
+  | { kind: "header"; label: string; plain?: boolean }
   | { kind: "separator" }
   | {
       kind: "reactions";

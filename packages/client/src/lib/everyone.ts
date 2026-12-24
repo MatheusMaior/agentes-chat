@@ -21,8 +21,13 @@ export function everyoneSuggestion(query: string, locale: string): string | null
 export const isEveryoneMention = (meta: Record<string, unknown> | null | undefined, handle: string) =>
   meta?.mentionsEveryone === true && isEveryoneWord(handle);
 
-/** Whether a message is a mention of its reader: their `@handle`, or a mention of everyone. */
+/**
+ * Whether a message is a mention of its reader: their `@handle`, or a mention of everyone. Never an agent's note to
+ * itself (`meta.notice`), whoever it names.
+ */
 export const mentionsReader = (
   message: { body: string; meta?: Record<string, unknown> | null },
   handle?: string | null,
-) => message.meta?.mentionsEveryone === true || (!!handle && mentionsHandle(message.body, handle));
+) =>
+  !message.meta?.notice &&
+  (message.meta?.mentionsEveryone === true || (!!handle && mentionsHandle(message.body, handle)));

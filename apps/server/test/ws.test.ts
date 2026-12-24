@@ -719,6 +719,30 @@ test("in a DM, agents talking to each other count as unread but never become its
   a.ws.close();
 });
 
+test("a line that doesn't count for one person reaches them uncounted, the others as ever, naming nobody", async () => {
+  const owner = browser(t);
+  await signUp(owner, "owner@example.com");
+  const { orgId, channelId } = await seedOrg(owner);
+  const ownerId = (await meId(owner)) ?? "";
+  const ana = await joinByInvitation(t, owner, orgId, "ana@example.com");
+  const a = connect(wsUrl(orgId), { origin: ORIGIN, cookie: ana.cookie() });
+  const o = connect(wsUrl(orgId), { origin: ORIGIN, cookie: owner.cookie() });
+  await Promise.all([a.opened, o.opened]);
+  await Promise.all([a.next((f) => f.type === "ready"), o.next((f) => f.type === "ready")]);
+  const last = { authorType: "agent", authorId: null, preview: "x", body: "x", meta: null, mediaKind: null };
+  const message = { id: crypto.randomUUID(), createdAt: new Date().toISOString(), counts: true, last };
+  const line = { ...message, quietFor: ownerId };
+  const activity = { type: "channel.activity", channelId, threadId: null, mentionedUserIds: [], line };
+  await t.adapters.pubsub.publish(chatActivityTopic, activity);
+  const heard = (socket: typeof a) =>
+    socket.next((f) => (f.event as { type?: string } | undefined)?.type === "channel.activity");
+  expect((await heard(o)).event).toMatchObject({ message: { ...message, counts: false }, mentioned: false });
+  const { message: anas } = (await heard(a)).event as { message: object };
+  expect(anas).toEqual(message);
+  a.ws.close();
+  o.ws.close();
+});
+
 test("a call rings on the web and a newer phone, never on a phone app too old to join it", async () => {
   const owner = browser(t);
   const { user } = (await (await signUp(owner, "owner@example.com")).json()) as { user: { id: string } };

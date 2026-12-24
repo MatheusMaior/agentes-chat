@@ -397,12 +397,7 @@ function AppsStep({ agent }: { agent: Agent }) {
       ) : null}
       {ordered.length > 0 ? <Gap /> : null}
       <GroupedList>
-        <GroupedRow
-          icon="plus"
-          label={t("agentSetup.apps.connectOther")}
-          chevron
-          onPress={() => router.push("/connectors/store")}
-        />
+        <GroupedRow icon="plus" label={t("connectors.add")} chevron onPress={() => router.push("/connectors/store")} />
       </GroupedList>
     </SettingsPage>
   );
@@ -565,7 +560,7 @@ function WhoStep({ agent }: { agent: Agent }) {
     });
   return (
     <SettingsPage
-      title={t("agentSetup.who.title", g)}
+      title={t("audience.title", g)}
       busy={busy}
       action={{ label: t("common.save"), onPress: () => void save(), disabled: !valid }}
     >

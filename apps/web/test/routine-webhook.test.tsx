@@ -8,7 +8,7 @@ import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { createFakeApi, ORG_ID, seedState } from "./fake-api";
 import { routineRun } from "./fakes/planning";
 import { hintOf, shownText } from "./hint";
-import { renderApp, screen, settle } from "./render";
+import { openRoutine, renderApp, routineRow, screen, settle } from "./render";
 
 /** ADR 0106: a routine started by a call to its own address, on its page and in the form. */
 
@@ -23,12 +23,6 @@ async function open(prepare?: (api: ApiClient) => Promise<unknown>, api: ApiClie
   await settle(8);
   return api;
 }
-const card = (name: string) => screen().getByRole("article", { name });
-const details = async (name: string) => {
-  await click(within(card(name)).getByRole("button", { name }));
-  await settle(6);
-  return screen().getByRole("dialog", { name });
-};
 const webhookRoutine = (api: ApiClient) =>
   api.routines.create(ORG_ID, {
     name: "Pedidos pagos",
@@ -51,7 +45,7 @@ describe("Rotinas: started by a webhook", () => {
       },
     };
     await open(undefined, api);
-    await click(screen().getAllByRole("button", { name: "Nova rotina" })[0] as HTMLElement);
+    await click(screen().getAllByRole("button", { name: "Criar" })[0] as HTMLElement);
     await settle(4);
     const form = screen().getByRole("dialog", { name: "Nova rotina" });
     await type(within(form).getByLabelText("O que fazer"), "Confira o pedido que chegou.");
@@ -71,14 +65,14 @@ describe("Rotinas: started by a webhook", () => {
     expect(page.textContent).toContain("Endereço");
     expect(page.textContent).toMatch(/https:\/\/app\.agentes\.test\/api\/hooks\/\S{43}/);
     await click(within(page).getByRole("button", { name: "Fechar detalhes" }));
-    expect(card("Pedidos pagos").textContent).toContain("Quando o webhook for chamado");
+    expect(routineRow("Pedidos pagos").textContent).toContain("Quando o webhook for chamado");
   });
 
   test("its page: a signing secret shown once, a new address after a confirmation, Testar and the latest calls", async () => {
     const state = seedState();
     const api = createFakeApi(state);
     await open(webhookRoutine, api);
-    const page = await details("Pedidos pagos");
+    const page = await openRoutine("Pedidos pagos");
     const url = /https:\/\/app\.agentes\.test\/api\/hooks\/\S{43}/;
     const first = page.textContent?.match(url)?.[0];
     expect(page.textContent).toContain("Desligada: o agente recebe qualquer chamada ao endereço.");
@@ -115,7 +109,7 @@ describe("Rotinas: started by a webhook", () => {
     const state = seedState();
     const api = createFakeApi(state);
     await open(webhookRoutine, api);
-    const page = await details("Pedidos pagos");
+    const page = await openRoutine("Pedidos pagos");
     await click(within(page).getByRole("button", { name: "Usar o segredo do serviço" }));
     await type(within(page).getByLabelText("Segredo de assinatura do serviço"), "lin_wh_fake_secret");
     await click(within(page).getByRole("button", { name: "Salvar" }));
@@ -152,7 +146,7 @@ describe("Rotinas: started by a webhook", () => {
       },
     };
     await open(webhookRoutine, api);
-    const page = await details("Pedidos pagos");
+    const page = await openRoutine("Pedidos pagos");
     await act(async () => fireEvent.mouseDown(within(page).getByRole("tab", { name: /^Execuções/ }), { button: 0 }));
     await settle(4);
     await click(within(page).getByRole("button", { name: "Chamadas (1)" }));
@@ -166,7 +160,7 @@ describe("Rotinas: started by a webhook", () => {
     const state = seedState();
     const api = createFakeApi(state);
     await open(webhookRoutine, api);
-    const page = await details("Pedidos pagos");
+    const page = await openRoutine("Pedidos pagos");
     expect(page.textContent).toContain("Aceita POST.");
     const pill = (m: string) => within(page).getByRole("checkbox", { name: m });
     expect(pill("POST").getAttribute("aria-checked")).toBe("true");
@@ -186,7 +180,7 @@ describe("Rotinas: started by a webhook", () => {
     const state = seedState();
     const api = createFakeApi(state);
     await open(webhookRoutine, api);
-    const page = await details("Pedidos pagos");
+    const page = await openRoutine("Pedidos pagos");
     expect(page.textContent).toContain("Todas as chamadas esperam numa fila só, em ordem.");
     const field = within(page).getByRole("textbox", { name: "Agrupar chamadas por" });
     expect(within(page).queryByRole("button", { name: "Salvar" })).toBeNull();
@@ -207,7 +201,7 @@ describe("Rotinas: started by a webhook", () => {
     const state = seedState();
     const api = createFakeApi(state);
     await open(webhookRoutine, api);
-    const page = await details("Pedidos pagos");
+    const page = await openRoutine("Pedidos pagos");
     const made = (method: string) => state.calls.filter((c) => c.method === method).length;
     await click(within(page).getByRole("button", { name: "Exigir assinatura" }));
     await settle(4);
@@ -258,7 +252,7 @@ describe("Rotinas: started by a webhook", () => {
       },
     };
     await open(webhookRoutine, api);
-    const page = await details("Pedidos pagos");
+    const page = await openRoutine("Pedidos pagos");
     expect(page.textContent).toContain("Só quem pode mudar a rotina vê o endereço.");
     expect(page.textContent).toContain(
       "Execuções iniciadas por uma chamada funcionam sem o e-mail, o Cofre e a memória de quem criou a rotina",
@@ -279,7 +273,7 @@ describe("Rotinas: started by a webhook", () => {
       },
     };
     await open(webhookRoutine, api);
-    const page = await details("Pedidos pagos");
+    const page = await openRoutine("Pedidos pagos");
     const toggle = within(page).getByRole("switch", { name: "Vem de um sistema nosso" });
     expect(toggle.getAttribute("aria-checked")).toBe("false");
     expect(toggle.hasAttribute("disabled")).toBe(false);
@@ -307,7 +301,7 @@ describe("Rotinas: started by a webhook", () => {
       },
     };
     await open(webhookRoutine, api);
-    const page = await details("Pedidos pagos");
+    const page = await openRoutine("Pedidos pagos");
     const toggle = within(page).getByRole("switch", { name: "Vem de um sistema nosso" });
     expect(toggle.hasAttribute("disabled")).toBe(true);
     expect(page.textContent).toContain("Só quem criou a rotina pode ligar.");

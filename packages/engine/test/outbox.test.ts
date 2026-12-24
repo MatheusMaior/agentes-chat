@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { type Database, eq, inArray, schema, sql, tracingLogger } from "@agenteschat/db";
 import { createTestDatabase } from "@agenteschat/db/testing";
 import {
@@ -142,6 +142,32 @@ test("a handler's `owned` is about its own claim, not its worker's", async () =>
   await first;
   expect(owned).toEqual({ first: false, second: true });
   expect((await rows())[0]).toMatchObject({ status: "done", attempts: 2 });
+});
+
+test("an agent's run that works for hours keeps its job; another job hung as long is taken over", async () => {
+  const takenOver = async (kind: string) => {
+    await enqueue(db, job(kind));
+    let stolen: OutboxJob[] = [];
+    try {
+      await processOutbox(
+        db,
+        {
+          [kind]: async () => {
+            setSystemTime(at(20 * 3600_000));
+            // Renewed every 100ms while it still may.
+            await Bun.sleep(400);
+            stolen = await claimJobs(db, { workerId: "b", leaseMs: 300 });
+          },
+        },
+        { workerId: "a", leaseMs: 300 },
+      );
+    } finally {
+      setSystemTime();
+    }
+    return stolen.map((j) => j.kind);
+  };
+  expect(await takenOver("agent_run.execute")).toEqual([]);
+  expect(await takenOver("test.job")).toEqual(["test.job"]);
 });
 
 test("renewLease does not extend a job another worker took over", async () => {
@@ -1177,22 +1203,57 @@ test("drainOutbox follows chains of jobs", async () => {
   expect(r?.status).toBe("done");
 });
 
+/** Statistics of a table that held one job, as an analyze leaves them: the planner expects one row in it ever after. */
+const expectOneJob = async () => {
+  await db.execute(sql`insert into outbox (id, kind, payload, status) values (gen_random_uuid(), 'x', '{}', 'done')`);
+  await db.execute(sql`analyze outbox`);
+};
+
+/** The statements that lock jobs, as `work` ran them. */
+async function lockingStatements(work: () => Promise<unknown>) {
+  const run: { query: string; params: unknown[] }[] = [];
+  const log = tracingLogger.logQuery;
+  tracingLogger.logQuery = (query = "", params: unknown[] = []) => {
+    if (query.includes("skip locked")) run.push({ query, params });
+  };
+  try {
+    await work();
+  } finally {
+    tracingLogger.logQuery = log;
+  }
+  return run;
+}
+
+test("a claim takes no more than its batch, also when the planner expects a nearly empty table", async () => {
+  await expectOneJob();
+  await db.execute(sql`insert into outbox (id, kind, payload, next_attempt_at)
+    select ('00000000-0000-7000-8000-' || lpad(i::text, 12, '0'))::uuid, 'test.job', '{}',
+      now() - (100 - i) * interval '1 second' from generate_series(1, 40) i`);
+  for (const batchSize of [1, 3]) expect(await claimJobs(db, { workerId: "w", batchSize })).toHaveLength(batchSize);
+  expect((await rows()).filter((r) => r.status === "processing")).toHaveLength(4);
+});
+
+test("the prune takes no more than its batch, also when the planner expects a nearly empty table", async () => {
+  await expectOneJob();
+  await db.execute(sql`insert into outbox (id, kind, payload, status, created_at)
+    select ('00000000-0000-7000-8000-' || lpad(i::text, 12, '0'))::uuid, 'email.send', '{}', 'done',
+      now() - interval '20 days' + i * interval '1 second' from generate_series(1, 7) i`);
+  let pruned: unknown;
+  const batches = await lockingStatements(async () => {
+    pruned = await pruneDoneJobs(db, { batch: 2 });
+  });
+  expect(pruned).toEqual({ jobs: 7, keys: 0 });
+  // Two, two, two, one, and the one that finds none.
+  expect(batches).toHaveLength(5);
+});
+
 test("a claim reads what is due in the order of its indexes, which clears finished jobs' entries: never a bitmap", async () => {
   // As a queue fills: in time order, the last few still pending, some of them for later.
   await db.execute(sql`insert into outbox (id, kind, payload, status, next_attempt_at)
     select gen_random_uuid(), 'test.job', '{}', (case when i <= 30000 then 'done' else 'pending' end)::outbox_status,
       now() - (32000 - i) * interval '1 second' from generate_series(1, 33000) i`);
   await db.execute(sql`analyze outbox`);
-  let claim: { query: string; params: unknown[] } | undefined;
-  const log = tracingLogger.logQuery;
-  tracingLogger.logQuery = (query = "", params: unknown[] = []) => {
-    if (query.includes("skip locked")) claim ??= { query, params };
-  };
-  try {
-    await claimJobs(db, { workerId: "w", batchSize: 5, kinds: ["test.job"] });
-  } finally {
-    tracingLogger.logQuery = log;
-  }
+  const [claim] = await lockingStatements(() => claimJobs(db, { workerId: "w", batchSize: 5, kinds: ["test.job"] }));
   const client = (db as unknown as { $client: { query(q: string, p: unknown[]): Promise<{ rows: object[] }> } })
     .$client;
   const plan = JSON.stringify((await client.query(`explain ${claim?.query}`, claim?.params ?? [])).rows);

@@ -569,7 +569,7 @@ export function createFakeMissions(
   };
 }
 
-const FAKE_BRAIN_OPTIONS: BrainOption[] = [
+export const FAKE_BRAIN_OPTIONS: BrainOption[] = [
   { kind: "model", available: true, models: [], defaultModel: null },
   {
     kind: "claude_code",

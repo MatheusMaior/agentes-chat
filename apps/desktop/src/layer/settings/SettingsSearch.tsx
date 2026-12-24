@@ -172,7 +172,7 @@ export function SettingsSearch({
       }))}
       onPick={({ value }) => choose(results.find((r) => r.value === value))}
       onSubmit={() => choose(results[0])}
-      emptyText={!results.length && t("desktop.settings.nav.noResults")}
+      emptyText={!results.length && t("common.noMatch", { q: query.trim() })}
       placeholder={search}
       labels={{ search, list: t("desktop.settings.nav.label"), clear: t("desktop.settings.nav.clearSearch") }}
     />

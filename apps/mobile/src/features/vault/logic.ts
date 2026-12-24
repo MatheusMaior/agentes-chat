@@ -585,9 +585,6 @@ export function codeLength(r: { codeDigits?: number | null }): number | null {
   return typeof n === "number" && Number.isInteger(n) && n >= 4 && n <= 12 ? n : null;
 }
 
-/** Whether every box of a code is filled with a digit. */
-export const codeComplete = (value: string, length: number) => new RegExp(`^\\d{${length}}$`).test(value);
-
 // ── Screens ─────────────────────────────────────────────────────────────────
 
 const param = (key: string, value: string) => `${key}=${encodeURIComponent(value)}`;

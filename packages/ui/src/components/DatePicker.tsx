@@ -54,7 +54,8 @@ export interface DatePickerProps {
   className?: string;
   /** The chosen day without its weekday, and its year only when it isn't this one ("10 de nov."): a compact trigger. */
   short?: boolean;
-  /** Under the month, at the start of the clear action's row: a way on from the date ("Ver no calendário"). */
+  /** Under the month, over the clear action: a link or a bare button, a way on from the date ("Ver no calendário"),
+   *  drawn as a menu's row. */
   footer?: ReactNode;
 }
 
@@ -114,7 +115,7 @@ export function DatePicker({
             }
           : { weekday: "short", day: "numeric", month: "short", year: "numeric" },
       ).format(selected)
-    : (placeholder ?? "");
+    : (placeholder ?? labels.choose);
   const monthTitle = new Intl.DateTimeFormat(locale, { month: "long", year: "numeric" }).format(focus);
   // The week starts where the reader's language starts it (CLDR: Sunday in the US, Brazil, Japan…; else Monday).
   const weekStart = localeInfo(appLocale([locale], true) ?? "en").weekStart;
@@ -248,19 +249,18 @@ export function DatePicker({
           </table>
           {(footer || (onClear && selected && labels.clear)) && (
             <div className="ac-date__foot">
-              {footer && <span className="ac-date__extra">{footer}</span>}
+              {footer}
               {onClear && selected && labels.clear && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  icon="close"
+                <button
+                  type="button"
                   onClick={() => {
                     onClear();
                     setOpen(false);
                   }}
                 >
+                  <Icon name="close" size={16} />
                   {labels.clear}
-                </Button>
+                </button>
               )}
             </div>
           )}

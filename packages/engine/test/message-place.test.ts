@@ -187,6 +187,7 @@ test("posted after someone read, in a place before their read: unread for them, 
   const text = await catchUpText(
     f.db,
     {
+      id: crypto.randomUUID(),
       orgId: f.org.id,
       agentId: crypto.randomUUID(),
       channelId: f.general.id,

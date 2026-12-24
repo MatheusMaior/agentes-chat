@@ -12,6 +12,7 @@ export function KitText({ children }: { children: ReactNode }) {
       discardChanges: t("common.discardChanges"),
       discard: t("common.discard"),
       keepEditing: t("common.keepEditing"),
+      noMatch: (q: string) => t("common.noMatch", { q }),
     }),
     [t],
   );

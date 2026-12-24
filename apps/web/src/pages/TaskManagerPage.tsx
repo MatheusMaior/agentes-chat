@@ -472,7 +472,7 @@ export function TaskManagerPage({
             </div>
             {shown.length === 0 ? (
               <EmptyState size="panel" actions={<Button onClick={() => setQ("")}>{t("filters.clearSearch")}</Button>}>
-                {t("taskManager.noResults")}
+                {t("common.noMatch", { q: q.trim() })}
               </EmptyState>
             ) : card ? (
               <TaskTable>

@@ -802,7 +802,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
               <GroupedRow
                 key="connect"
                 icon="plus"
-                label={t("mobile.connectors.fromAgent")}
+                label={t("connectors.add")}
                 chevron
                 onPress={() => router.push("/connectors/store")}
               />

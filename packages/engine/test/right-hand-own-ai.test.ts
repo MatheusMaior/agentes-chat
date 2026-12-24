@@ -7,11 +7,13 @@ import {
   type BrainTurn,
   createDashboard,
   createJobHandlers,
+  createRoutine,
   createWidget,
   decideProposal,
   drainOutbox,
   executeRoutineRun,
   getAgentBrain,
+  getRoutineModel,
   insertMessage,
   listAiAccounts,
   listMachineAccounts,
@@ -26,11 +28,13 @@ import {
   releaseMemberAccounts,
   resolveBrain,
   runAuthority,
+  runRoutineNow,
   setAccountServes,
   setAgentBrain,
   sha256,
   TASK_OFFLINE_GRACE_MS,
   takeBackPlan,
+  updateRoutine,
   updateWidget,
   warmWhileTyping,
 } from "../src";
@@ -955,4 +959,38 @@ test("a model or effort alone keeps a person's own Lodi on their computer's own 
     account: null,
   });
   expect(await runIn(bia.id)).toMatchObject({ kind: "claude_code", session: { machineId } });
+});
+
+test("a routine of Lodi's thinks on its creator's plan with the model picked for the routine (ADR 0331)", async () => {
+  const w = await world();
+  const { fx, deps, caio, lodi } = w;
+  await setAgentBrain(deps, caio.id, fx.org.id, lodi.id, {
+    scope: "mine",
+    brain: "claude_code",
+    account: CAIOS,
+    model: "opus",
+  });
+  const routines = await sharedDeps(w);
+  const dm = await openPersonAgentDm(fx.db, fx.org.id, caio.id, lodi.id);
+  const routine = await createRoutine(routines, caio.id, fx.org.id, {
+    agentId: lodi.id,
+    prompt: "Veja se há algo novo.",
+    target: { type: "channel", channelId: dm.id },
+    trigger: { type: "schedule", phrase: "todo dia às 8h" },
+  });
+  expect(await getRoutineModel(routines, caio.id, fx.org.id, routine.id)).toMatchObject({ brain: "claude_code" });
+  await updateRoutine(routines, caio.id, fx.org.id, routine.id, { model: "haiku" });
+
+  const turns: (string | undefined)[][] = [];
+  const brain: Brain = {
+    kind: "claude_code",
+    async *run(turn) {
+      turns.push([turn.account?.id, turn.model]);
+      yield { type: "done", text: "Nada novo." };
+    },
+  };
+  const handlers = createJobHandlers({ ...fx.jobDeps, brains: { claude_code: () => brain }, machines });
+  await runRoutineNow(routines, caio.id, fx.org.id, routine.id);
+  await drainOutbox(fx.db, handlers);
+  expect(turns).toEqual([[CAIOS, "haiku"]]);
 });

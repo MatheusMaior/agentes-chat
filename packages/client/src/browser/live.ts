@@ -64,6 +64,16 @@ export interface BrowserLiveStatus {
  */
 export type BrowserLiveUnavailable = (typeof UNAVAILABLE)[number];
 
+/** What the computer said with why the browser can't be shown. */
+export interface BrowserRefusal {
+  /** In its own words (English). */
+  message?: string;
+  /** What its Google Chrome needs (`browser.chrome_missing`…), as `openRefusalKey` words it. */
+  code?: string;
+  /** The computer that was asked: the browser may be on another one than the agent's own. */
+  machineId?: string;
+}
+
 const UNAVAILABLE = ["reconnecting", "offline", "no_computer", "closed", "unavailable", "forbidden"] as const;
 
 /** Bits of the modifier mask: Alt 1, Control 2, Meta 4, Shift 8. */
@@ -152,7 +162,7 @@ export type BrowserLiveMessage =
   | ({ type: "browser.frame" } & BrowserFrame)
   | ({ type: "browser.pointer"; agentId: string } & BrowserPointer)
   | ({ type: "browser.status" } & BrowserLiveStatus)
-  | { type: "browser.unavailable"; agentId: string; reason: BrowserLiveUnavailable; message?: string }
+  | ({ type: "browser.unavailable"; agentId: string; reason: BrowserLiveUnavailable } & BrowserRefusal)
   | {
       type: "browser.ended";
       agentId: string;
@@ -239,6 +249,8 @@ export function parseBrowserLiveMessage(v: unknown): BrowserLiveMessage | null {
           ? (v.reason as BrowserLiveUnavailable)
           : "unavailable",
         ...(typeof v.message === "string" ? { message: v.message } : {}),
+        ...(typeof v.code === "string" ? { code: v.code } : {}),
+        ...(typeof v.machineId === "string" ? { machineId: v.machineId } : {}),
       };
     case "browser.ended":
       return {
@@ -271,7 +283,7 @@ export interface BrowserLiveOptions {
   onStatus(status: BrowserLiveStatus): void;
   /** The agent's pointer goes somewhere on the page: one call per gesture, even to the point it is on. */
   onPointer?(pointer: BrowserPointer): void;
-  onUnavailable?(reason: BrowserLiveUnavailable, message?: string): void;
+  onUnavailable?(reason: BrowserLiveUnavailable, refusal: BrowserRefusal): void;
   /** The stream ended: the browser closed, an error, or someone pressed Parar (`by`: who and when). */
   onEnded?(reason: "stopped" | "closed" | "error", message?: string, by?: { userId?: string; at?: string }): void;
   /** `forbidden`, `not_found`, `not_in_control`, `input_failed`, `no_field`, `too_many_browsers`, `rate_limited`. */
@@ -457,7 +469,7 @@ export function createBrowserLiveConnection(options: BrowserLiveOptions): Browse
           options.onStatus(m);
           return;
         case "browser.unavailable":
-          options.onUnavailable?.(m.reason, m.message);
+          options.onUnavailable?.(m.reason, m);
           // Try again later unless it can't change by waiting (no computer, no access).
           // ponytail: a closed browser is polled (backoff up to 10 s); a runner push when it opens if that costs.
           if (m.reason !== "no_computer" && m.reason !== "forbidden") retryLater();

@@ -1,6 +1,6 @@
 import { MEETING_BRIEF_CHARS, MEETING_FILES, UTTERANCE_MARKS } from "@agenteschat/engine";
 import { z } from "@hono/zod-openapi";
-import { CallMarks } from "../routes/app/call-schemas";
+import { CallMarks, CallPace } from "../routes/app/call-schemas";
 import { MEETING_REASONS, MEETING_STATES } from "../routes/app/meetings";
 
 const Id = z.string().min(1).max(64);
@@ -9,6 +9,9 @@ const Identity = z
   .string()
   .regex(/^[ua]:[A-Za-z0-9_-]{1,64}$/)
   .openapi({ description: "`u:<userId>` for a person, `a:<agentId>` for an agent." });
+
+/** A person who spoke in the call. */
+const Speaker = z.string().regex(/^u:[A-Za-z0-9_-]{1,64}$/);
 
 const Participant = z.object({
   id: Id,
@@ -377,8 +380,24 @@ export const VoiceReply = z
       .regex(/^u:[A-Za-z0-9_-]{1,64}$/)
       .optional()
       .openapi({ description: "The person whose turn this answers: the turn's date and time are in their zone." }),
+    lang: z.string().max(20).optional().openapi({
+      description:
+        "The language the call is in (`pt`, `en`), for the line an agent says when its AI can't answer. Without it, the speaker's.",
+    }),
   })
   .openapi("VoiceReply");
+
+export const VoiceWarm = z
+  .object({
+    callId: z.uuid(),
+    agentId: z.uuid(),
+    system: z.string().max(40_000).default("").openapi({ description: "As in its answers." }),
+    own: z.string().max(40_000).optional().openapi({
+      description: "The agent's own prompt, the first of its answers' messages. Left out in an outside meeting.",
+    }),
+    end: z.boolean().optional().openapi({ description: "The agent left the call: what was made ready is closed." }),
+  })
+  .openapi("VoiceWarm");
 
 export const VoiceHandoff = z
   .object({
@@ -392,24 +411,35 @@ export const VoiceHandoff = z
   .openapi("VoiceHandoff");
 
 export const VoiceChat = z
-  .object({ callId: z.uuid(), agentId: z.uuid(), text: z.string().min(1).max(4000) })
+  .object({
+    callId: z.uuid(),
+    agentId: z.uuid(),
+    text: z.string().min(1).max(4000),
+    speaker: Speaker.optional().openapi({
+      description: "Whom it is for: a guest reads it in their own conversation with the agent. Absent: the call's.",
+    }),
+  })
   .openapi("VoiceChat");
 
 export const VoiceControl = z
   .object({
     callId: z.uuid(),
     agentId: z.uuid(),
-    speaker: z
-      .string()
-      .regex(/^u:[A-Za-z0-9_-]{1,64}$/)
-      .openapi({ description: "The person who asked: the control moves as them, with their permissions." }),
-    action: z.enum(["record", "stop_recording", "invite", "stop_work"]).openapi({
+    speaker: Speaker.openapi({
+      description: "The person who asked: the control moves as them, with their permissions.",
+    }),
+    action: z.enum(["record", "stop_recording", "invite", "stop_work", "pace"]).openapi({
       description:
-        "`stop_work`: what the agent does for this call, asked by them (or by anyone, when they may stop it).",
+        "`stop_work`: what the agent does for this call, asked by them (or by anyone, when they may stop it). `pace`: keep the agent's `pace` for every call.",
     }),
     name: z.string().min(1).max(200).optional().openapi({ description: "`invite`: whom, as said aloud." }),
+    pace: CallPace.optional().openapi({ description: "`pace`: how fast the agent speaks from now on." }),
   })
+  .refine((v) => v.action !== "pace" || v.pace, { path: ["pace"], message: "Needed for `pace`" })
   .openapi("VoiceControl");
+
+/** `pace` alone answers this: whether who asked may change the agent, so it was saved. */
+export const VoiceKept = z.object({ kept: z.boolean() }).openapi("VoiceKept");
 
 export const VoicePosted = z.object({ messageId: z.uuid() }).openapi("VoicePosted");
 

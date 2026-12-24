@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { Stack } from "../src/components/Stack";
 import { Alert } from "../src/components/Surfaces";
 import { MorphRoom } from "../src/motion";
 
@@ -27,12 +28,12 @@ export const SeveralParts: Story = {
   name: "Several parts",
   args: {
     children: (
-      <>
+      <Stack gap={2}>
         <Alert>First notice.</Alert>
         <Alert tone="neutral" icon="info">
           Second notice, a quieter one.
         </Alert>
-      </>
+      </Stack>
     ),
   },
 };

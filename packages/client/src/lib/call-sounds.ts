@@ -42,10 +42,6 @@ export function callSoundsBetween(prev: CallSoundState, next: CallSoundState, me
   return [...out];
 }
 
-/** I called someone in a DM and they haven't come yet: the caller's ring plays. */
-export const ringsBack = (kind: string | null | undefined, s: CallSoundState, me: string) =>
-  kind === "dm" && s.status === "connected" && s.members.every((m) => m.identity === me);
-
 /** How often a ring (mine, or the caller's) plays again. */
 export const RING_EVERY_MS = 3000;
 /** The caller's first ring waits for the call's start sound to end. */

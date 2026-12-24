@@ -254,7 +254,7 @@ export function DialogShell({
             <div className="ac-discard" role="alert">
               <span className="ac-discard__words">{words.discardChanges}</span>
               <span className="ac-discard__acts">
-                <Button variant="ghost" autoFocus onClick={() => setAsking(false)}>
+                <Button autoFocus onClick={() => setAsking(false)}>
                   {words.keepEditing}
                 </Button>
                 <Button

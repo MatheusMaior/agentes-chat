@@ -10,6 +10,7 @@ import {
   wallpaperGrid,
   wallpaperSkyField,
   wallpaperSkyIndex,
+  wallpaperSkyIndexes,
   wallpaperSkyTones,
   wallpaperStrength,
 } from "../src/sky/wallpaper";
@@ -34,6 +35,18 @@ describe("the sky behind a conversation", () => {
           expect(i).toBeLessThan(tones.length);
         }
     }
+  });
+
+  test("the web's whole sky is the phone's, pixel by pixel, whatever was painted before it", () => {
+    for (const [w, h] of [
+      [131, 97],
+      [97, 131],
+    ] as const)
+      for (const dark of [false, true, false]) {
+        const one: number[] = [];
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) one.push(wallpaperSkyIndex(x, y, w, h, dark));
+        expect(Array.from(wallpaperSkyIndexes(w, h, dark))).toEqual(one);
+      }
   });
 });
 

@@ -122,6 +122,16 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   if (new Set(extraTokens).size !== extraTokens.length || extraTokens.some((t) => otherTokens.includes(t))) {
     throw new ConfigError(["SURFACES: every token must differ from the others and from every other token"]);
   }
+  const agentMail = [
+    "AGENT_MAIL_API_KEY",
+    "AGENT_MAIL_API_URL",
+    "AGENT_MAIL_WEBHOOK_SECRET",
+    "AGENT_MAIL_DOMAIN",
+  ] as const;
+  const missingMail = agentMail.filter((name) => !config[name]);
+  if (missingMail.length > 0 && missingMail.length < agentMail.length) {
+    throw new ConfigError([`${agentMail.join(", ")} go together: set ${missingMail.join(", ")} too, or none`]);
+  }
   const voiceSet = [config.VOICE_SERVICE_URL, config.VOICE_SERVICE_TOKEN, config.VOICE_BRIDGE_TOKEN].filter(Boolean);
   if (voiceSet.length > 0 && voiceSet.length < 3) {
     throw new ConfigError([
@@ -256,6 +266,29 @@ export function productAnalyticsOf(
     cookiePrefix: config.ANALYTICS_COOKIE_PREFIX,
     cookieDomain: config.ANALYTICS_COOKIE_DOMAIN ?? null,
     webScriptUrl: config.ANALYTICS_WEB_SCRIPT_URL ?? null,
+  };
+}
+
+/** Agents' own email addresses as this server runs them (`AGENT_MAIL_*`, ADR 0333); null: none. */
+export function agentMailOf(
+  config: Pick<
+    Config,
+    | "AGENT_MAIL_API_KEY"
+    | "AGENT_MAIL_API_URL"
+    | "AGENT_MAIL_WEBHOOK_SECRET"
+    | "AGENT_MAIL_DOMAIN"
+    | "AGENT_MAIL_ONLY_ORGS"
+  >,
+) {
+  const { AGENT_MAIL_API_KEY, AGENT_MAIL_API_URL, AGENT_MAIL_WEBHOOK_SECRET, AGENT_MAIL_DOMAIN } = config;
+  if (!AGENT_MAIL_API_KEY || !AGENT_MAIL_API_URL || !AGENT_MAIL_WEBHOOK_SECRET || !AGENT_MAIL_DOMAIN) return null;
+  return {
+    apiKey: AGENT_MAIL_API_KEY,
+    baseUrl: AGENT_MAIL_API_URL,
+    webhookSecret: AGENT_MAIL_WEBHOOK_SECRET,
+    domain: AGENT_MAIL_DOMAIN,
+    /** The only workspaces that have it; null: every one. */
+    onlyOrgs: config.AGENT_MAIL_ONLY_ORGS ?? null,
   };
 }
 

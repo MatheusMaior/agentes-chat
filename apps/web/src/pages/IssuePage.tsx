@@ -52,7 +52,7 @@ import {
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { renderIdRef } from "@/chat/IdRef";
 import { ActorAvatar, AgentAvatar } from "@/components/AgentAvatar";
@@ -78,6 +78,7 @@ import { WikiRichEditor, type WikiRichEditorHandle } from "@/components/wiki/Wik
 import { useOpenConversation } from "@/hooks/useOpenConversation";
 import { usePersonalView } from "@/hooks/usePersonalView";
 import { useTextLimit } from "@/hooks/useTextLimit";
+import { Trans } from "@/i18n/Trans";
 import {
   columnIdOf,
   columnsOf,
@@ -457,11 +458,17 @@ function IssueDescription({ issue: i, hasFiles, onSaved }: { issue: Issue; hasFi
   const sent = useSent<string>(i.description);
   const description = sent.pending ?? i.description;
   const limit = useTextLimit(FIELD_LIMITS.issueDescription);
-  const send = (next: string) => {
+  const send = (next: string, failed?: () => void) => {
     sent.send(next);
     action.mutate(
       { type: "update", id: i.id, patch: { description: next } },
-      { onSuccess: onSaved, onError: sent.clear },
+      {
+        onSuccess: onSaved,
+        onError: () => {
+          sent.clear();
+          failed?.();
+        },
+      },
     );
   };
   const save = () => {
@@ -474,7 +481,8 @@ function IssueDescription({ issue: i, hasFiles, onSaved }: { issue: Issue; hasFi
     }
     const next = text.trim();
     setDraft(null);
-    if (next !== description.trim()) send(next);
+    // Not saved: the box comes back with what was typed.
+    if (next !== description.trim()) send(next, () => setDraft((now) => now ?? next));
   };
   if (draft !== null)
     return (
@@ -984,7 +992,6 @@ function AfterField({ issue: i }: { issue: Issue }) {
       labels={{
         search: t("issues.after.search"),
         searchPlaceholder: t("issues.after.search"),
-        noResults: t("issues.after.noResults"),
         list: label,
       }}
     />

@@ -61,7 +61,7 @@ const meta = {
   },
   decorators: [
     (Story) => (
-      <div style={{ width: 280 }}>
+      <div style={{ width: 280, maxWidth: "100%" }}>
         <Story />
       </div>
     ),
@@ -161,7 +161,7 @@ export const WorstCase: Story = {
 };
 export const Bleed: Story = {
   render: (args) => (
-    <div style={{ position: "relative", height: 120, width: 280 }}>
+    <div style={{ position: "relative", height: 120, width: 280, maxWidth: "100%" }}>
       <WidgetBleed spec={args.spec} color="sky" size={{ w: 2, h: 2 }} locale="en" label="Revenue today" />
     </div>
   ),

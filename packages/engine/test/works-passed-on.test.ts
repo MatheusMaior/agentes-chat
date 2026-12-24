@@ -32,6 +32,7 @@ import {
   moveRun,
   notifyMessage,
   pendingReturns,
+  RUN_STALE_MS,
   recoverStaleRuns,
   releaseHeldInbox,
   releaseInbox,
@@ -935,7 +936,7 @@ test("a restart that cuts a tool mid-work: what was passed on to it, read or not
   await addRunStep(f.db, run, "tool_call", { toolUseId: "tu_cut", name: "run_command" });
   await finishRun(run.id, { status: "running", heartbeatAt: new Date(Date.now() - 10 * 60_000) });
   await f.db.delete(schema.outbox).where(eq(schema.outbox.kind, "agent_run.execute"));
-  await recoverStaleRuns(deps());
+  await recoverStaleRuns(deps(), { now: new Date(Date.now() + 2 * RUN_STALE_MS) });
   expect((await works())[0]?.status).toBe("failed");
   expect(await jobIds()).toEqual([first.triggerMessageId, second.triggerMessageId].sort());
   expect((await runById(run.id))?.pendingMessageIds).toEqual([]);

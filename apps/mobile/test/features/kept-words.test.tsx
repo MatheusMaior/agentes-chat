@@ -86,7 +86,7 @@ const PLACES: [
     <ApprovalSheet key="" id="ask" refuse onClose={nothing} />,
     async () => {},
     /./,
-    "Decline",
+    "Refuse",
     "approvals.refuse",
   ],
   [

@@ -111,7 +111,7 @@ describe("an agent seen from outside its audience", () => {
     if (ada) ada.audience = { mode: "people", userIds: ["u-someone"] };
     await renderApp(`/org/${ORG_ID}/team`, { api: createFakeApi(state) });
     await settle(4);
-    await act(async () => fireEvent.click(screen().getByRole("radio", { name: "Mapa" })));
+    await act(async () => fireEvent.mouseDown(screen().getByRole("tab", { name: "Mapa" }), { button: 0 }));
     await settle(2);
     const link = screen().getAllByRole("link", { name: /^Ada/ })[0];
     const card = link?.closest(".team-map__card");

@@ -10,6 +10,7 @@ import {
 } from "@agenteschat/client";
 import { upperFirst } from "@agenteschat/client/lib/format";
 import {
+  accessLines,
   addedWords,
   appLabel,
   type ChangedLine,
@@ -538,7 +539,7 @@ function SettingChange({ p }: { p: Proposal }) {
   if (p.target.type !== "agent_access") return null;
   return (
     <View style={styles.chips}>
-      {(p.access ?? []).map((l) => (
+      {accessLines(p.access).map((l) => (
         <Chip
           key={l.id}
           icon={l.on ? "plus" : "x"}

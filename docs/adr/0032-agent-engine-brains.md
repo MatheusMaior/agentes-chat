@@ -435,7 +435,7 @@ Adding an AI is one flow that ends asking who uses it (ADR 0061, addendum of the
 - **On the web**, "Adicionar IA" at the foot of the account list closes "Quem pensa" and opens the flow with that agent checked. Back on its first step opens "Quem pensa" again. An account at its limit with nowhere else to go opens it on that maker's sign-in; before the limit, as a spare one, with nobody checked.
 - **On the phone**, "Pensa com" opens the same flow (`/connect-ai?add=1&agentId=`). `/agent-add-account`, `/agent-sign-in` and `/agent-key` are gone, with `brain-flow.ts`: an account signed in again, or one more login of it for this agent, is that flow's plan page.
 - **Links.** `?brain=add`, `add:<plan>`, `key` and `key:<provider>` still work: they open the flow for that agent on that step. `switch`, `model` and `more` open "Quem pensa".
-- **A notice about one agent** opens "Quem pensa" on its account list, as before, or the flow when it asks for a key or a plan (`useAgentBrainOpener`).
+- **A notice about one agent** opened "Quem pensa" on its account list, or the flow when it asked for a key or a plan. Superseded on 2026-12-23: it opens Connect (ADR 0061).
 
 ## Addendum (2026-12-22): a turn's tools are worked out by the process running the turn
 
@@ -450,3 +450,7 @@ One app process holds every computer's socket; the turns themselves run in worke
 ## Addendum (2026-12-22): a run no worker can take holds back nobody in its computer's line
 
 A run first in its computer's line asks for room with an `agent_run.execute` job, and a routine's run needs one of the background job slots for it (ADR 0053 §10). With those slots all held by long routines, its wakes sat due for minutes while it kept the head of the line, so an agent's question behind it waited too, on a computer with room. Now a run whose wake has been due for `ROOM_SLOT_GRACE_MS` (5 s) with no worker taking it doesn't count as ahead of anyone (`roomGate`) and gets no kick (`roomHead`): the next that can ask does. It keeps its rank and its wait, so once a worker takes the wake it asks first again. Routines still never take a person's job slots.
+
+## Addendum (2026-12-23): one dialog for "Quem pensa"
+
+The agent's page opened a dialog of its own, with the same title as the one every other place opens. Now both are `WhoThinksDialog`: the account, the model, the effort and "Mais opções". On the agent's page its account list also has what only the page knows (the computer's own sign-in, a plan that would move the agent), and picking one of those switches in the page's own screens (`BrainDialog`), with its note and "Desfazer". Those screens open from "Mais opções", whose Back leads to what the page says about the account in use: its limits, who thinks after it, a program missing on the computer. A failed run, a widget's wait and the queue open the dialog over their own page (`WhoThinksHost`), never the agent's.

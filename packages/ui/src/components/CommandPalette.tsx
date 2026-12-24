@@ -1,5 +1,5 @@
 import { Dialog as RDialog } from "radix-ui";
-import { type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { cx } from "../cx";
 import { Kbd } from "./Kbd";
 
@@ -91,13 +91,16 @@ export function CommandPalette({
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const movedByKey = useRef(false);
-  useEffect(() => {
+  // Cleared while it opens, not in an effect after: one would wipe the letters typed before it ran.
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
     if (open) {
       setQ("");
       setActive(0);
       setLimit(PAGE);
     }
-  }, [open]);
+  }
   // Opening needs no search index. Once the person types, fold each label just once across keystrokes.
   const searching = open && q.trim().length > 0;
   const indexed = useMemo(() => (searching ? indexPalette(items) : []), [searching, items]);

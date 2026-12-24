@@ -312,7 +312,7 @@ export function EndpointForm({
                 />
               )}
               {searching && shown.length === 0 && (
-                <SettingNote icon="search">{t("endpoint.noMatch", { query: query.trim() })}</SettingNote>
+                <SettingNote icon="search">{t("common.noMatch", { q: query.trim() })}</SettingNote>
               )}
               {shown.map((m) => {
                 const problem = m.on ? pricesProblem(m) : null;

@@ -9,7 +9,7 @@
   column-gap: var(--space-3);
   row-gap: var(--space-1);
   margin: var(--space-1) 0 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
 }
 .plan-model {
@@ -20,10 +20,10 @@
 }
 .plan-model__text {
   color: var(--danger);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 .plan-models__none {
   margin: var(--space-1) 0 0;
   color: var(--muted);
-  font-size: 13.5px;
+  font-size: var(--text-sm);
 }

@@ -199,13 +199,11 @@ export function DevicesSection({ start }: { start?: ConnectStart | null }) {
           <EmptyState
             size="panel"
             icon={query ? "search" : "computer"}
-            title={t(
+            title={
               query
-                ? "devices.empty.searchTitle"
-                : filter === "phones"
-                  ? "devices.empty.phonesTitle"
-                  : "devices.empty.title",
-            )}
+                ? t("common.noMatch", { q: query.trim() })
+                : t(filter === "phones" ? "devices.empty.phonesTitle" : "devices.empty.title")
+            }
             // Connect a device is the toolbar's: the empty state adds only a phone's own way in.
             actions={
               !query && canConnect && filter === "phones" ? (

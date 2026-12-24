@@ -4,7 +4,9 @@
  * its first surface; desktop computer use reuses it as is.
  */
 export * from "./checks";
+export * from "./costly";
 export * from "./observation";
 export * from "./plan";
 export * from "./report";
+export * from "./script";
 export * from "./targets";

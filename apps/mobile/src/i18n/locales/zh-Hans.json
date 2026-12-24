@@ -163,8 +163,5 @@
   },
   "search": {
     "placeholder": "搜索"
-  },
-  "picker": {
-    "none": "没有与“{{text}}”匹配的内容。"
   }
 }

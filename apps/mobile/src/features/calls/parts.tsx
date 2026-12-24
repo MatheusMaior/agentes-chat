@@ -1,11 +1,22 @@
+import { CALL_AI_ICON, callAiSilent } from "@agenteschat/client/lib/call-ai";
 import { NAME_WAIT_MS } from "@agenteschat/client/lib/call-card";
 import { cameraSceneMeta } from "@agenteschat/ui/camera/catalog";
 import type { OfficeView } from "@agenteschat/ui/camera/office";
 import type { TFunction } from "i18next";
-import { useEffect, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { type ReactNode, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Pressable, type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
+import Animated, {
+  Easing,
+  FadeIn,
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withRepeat,
+  withTiming,
+} from "react-native-reanimated";
 import { RippleSky } from "@/sky/Sky";
-import { Icon, type IconName, InkOrbit, InlineIcon, PressScale, Text, useTheme } from "@/ui";
+import { Icon, type IconName, InkOrbit, InlineIcon, PressScale, Text, useReducedMotion, useTheme } from "@/ui";
 import { withAlpha } from "@/ui/palette";
 import { SPACE } from "@/ui/rhythm";
 import { AgentFace, Face } from "../shared/Face";
@@ -19,8 +30,65 @@ import { type FaceState, videoOf, watchVideo } from "./session";
 
 /** A round call control: 56 across, its words under it; on while `on` (it keeps its plate), red for leaving. */
 export const CONTROL = 56;
+/** Narrower than this (the strip), a tile says why an AI can't answer with its icon alone: the words are a press away. */
+const WORDS_FROM = 120;
 /** A reaction plays on an agent's face this long (the web's run 1 to 3 s). */
 const REACTION_MS = 2000;
+/** Picked up, the camera fades in this long over the sky the tile rang on. */
+const ARRIVE_MS = 300;
+const ARRIVES = FadeIn.duration(ARRIVE_MS);
+
+/**
+ * A face with rings going out from it while it rings, as on the web; still with reduced motion. The rings take the
+ * face's corners: an agent's body has its small bottom-left one.
+ */
+export function RingingFace({
+  agent,
+  size,
+  rings = true,
+  style,
+  children,
+}: {
+  agent: boolean;
+  size: number;
+  rings?: boolean;
+  style?: StyleProp<ViewStyle>;
+  children: ReactNode;
+}) {
+  const still = useReducedMotion();
+  return (
+    <View style={[{ width: size, height: size }, style]}>
+      {rings && !still ? (
+        <>
+          <RingOut delay={0} size={size} agent={agent} />
+          <RingOut delay={600} size={size} agent={agent} />
+        </>
+      ) : null}
+      {children}
+    </View>
+  );
+}
+
+function RingOut({ delay, size, agent }: { delay: number; size: number; agent: boolean }) {
+  const { colors } = useTheme();
+  const k = useSharedValue(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: started once, as it mounts.
+  useEffect(() => {
+    k.value = withDelay(delay, withRepeat(withTiming(1, { duration: 2000, easing: Easing.out(Easing.cubic) }), -1));
+  }, []);
+  const style = useAnimatedStyle(() => ({ opacity: 0.7 * (1 - k.value), transform: [{ scale: 1 + 0.45 * k.value }] }));
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[
+        styles.ringOut,
+        { borderColor: colors.outline, borderRadius: size * 0.3 },
+        agent && { borderBottomLeftRadius: size * 0.09 },
+        style,
+      ]}
+    />
+  );
+}
 
 export function RoundControl({
   icon,
@@ -93,7 +161,7 @@ export function CallVideo({
 /**
  * One tile of the call: a person's camera or face, an agent's live face looking where its worker says, the name and
  * its chip under it, a ring while speaking, and the marks: a person's microphone off, an agent's voice used up for the
- * month (a tap explains it).
+ * month (a tap explains it). An agent whose AI can't answer says why in the chip, and a tap on it explains.
  */
 export function CallTile({
   t,
@@ -104,7 +172,7 @@ export function CallTile({
   still,
   dropped,
   silenced = false,
-  onCapped,
+  onWhy,
   onMenu,
   onWatch,
   handPlace = 0,
@@ -128,13 +196,15 @@ export function CallTile({
   dropped?: "trying" | "lost";
   /** Turned down on this phone only ("Mute for me"). */
   silenced?: boolean;
-  onCapped: (agentId: string) => void;
+  /** What stops an agent pressed, its AI or its voice time (`voice`): its explanation opens. */
+  onWhy: (agentId: string, voice?: boolean) => void;
   /** A long press: what can be done to them (the web's ⋯). */
   onMenu?: () => void;
   /** An agent showing its screen: a tap opens its computer. */
   onWatch: (agentId: string) => void;
 }) {
   const { colors, scheme } = useTheme();
+  const { language } = useTranslation().i18n;
   const dir = useDirectory();
   const agent = tile.kind === "agent" ? dir.anyAgent(tile.id) : undefined;
   const known = tile.me ? t("mobile.phoneCall.you") : dir.nameOf({ type: tile.kind, id: tile.id });
@@ -147,20 +217,18 @@ export function CallTile({
     return () => clearTimeout(timer);
   }, [known]);
   const naming = !known && !late;
-  // "{name} will join in a moment" waits for the name too.
-  const chip =
-    naming && tile.chip === "joining"
-      ? null
-      : chipText(t, tile, name, viewer, (id) => dir.nameOf({ type: "person", id }));
+  const chip = chipText(t, tile, viewer, (id) => dir.nameOf({ type: "person", id }), language);
   const { controlledBy } = tile;
   const opens = tile.kind === "agent" && tile.screen;
-  const down = dropped ?? (tile.chip === "reconnecting" ? "trying" : undefined);
+  const down = dropped ?? (tile.chip === "reconnecting" || tile.chip === "connecting" ? "trying" : undefined);
   const look = agent ? agentLook(agent) : null;
   // The agent's own tone: its colour's name ("sky", "violet") is no colour React Native draws as ours.
   const ring = tileRing(tile.speaking, tile.hand !== null, look?.color, scheme === "dark", colors);
   const size = Math.round(width * 0.4);
   const now = Date.now();
-  const gaze = face ? gazeOf(face.gaze, viewer, tile.identity) : undefined;
+  const why = tile.chip === "ai" ? tile.ai : null;
+  // It answers nobody here: it follows nobody either.
+  const gaze = face && !callAiSilent(tile.ai) ? gazeOf(face.gaze, viewer, tile.identity) : undefined;
   const hand =
     tile.hand !== null
       ? handPlace
@@ -168,7 +236,17 @@ export function CallTile({
         : t("call.tile.handRaised", { name })
       : null;
   const [box, setBox] = useState({ width: 0, height: 0 });
-  const onCamera = tile.agentCamera && tile.chip !== "joining";
+  const onCamera = tile.agentCamera;
+  const ringing = tile.chip === "ringing";
+  // Picked up: the camera fades in over the sky it rang on.
+  const [rang, setRang] = useState(ringing);
+  if (ringing && !rang) setRang(true);
+  const arriving = rang && !ringing;
+  useEffect(() => {
+    if (!arriving) return;
+    const timer = setTimeout(() => setRang(false), ARRIVE_MS);
+    return () => clearTimeout(timer);
+  }, [arriving]);
   const { micOff, weak, cameraOn } = nameMarks(tile);
   const scene = cameraSceneMeta(tile.scene) ?? cameraSceneMeta(agent?.cameraScene);
   const reacting = !still && face?.reaction && now - face.reaction.at < REACTION_MS ? face.reaction.id : undefined;
@@ -190,44 +268,52 @@ export function CallTile({
         .join(", ")}
       accessibilityActions={onMenu ? [{ name: "longpress", label: t("call.tile.actions", { name }) }] : undefined}
       onAccessibilityAction={(e) => e.nativeEvent.actionName === "longpress" && onMenu?.()}
+      {...(why && !opens && { onPress: () => onWhy(tile.id), accessibilityRole: "button" as const })}
       onLongPress={onMenu}
       onLayout={(e) => setBox({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}
       style={[styles.tile, { width, minHeight: width, borderColor: ring, backgroundColor: colors.raised }]}
     >
-      {onCamera && tile.kind === "agent" ? (
-        <AgentCamera
-          agentId={tile.id}
-          scene={scene?.id ?? "office"}
-          width={box.width}
-          height={box.height}
-          thinking={tile.chip === "thinking"}
-          gaze={gaze}
-          expression={expression}
-          handUp={tile.hand !== null}
-          color={look?.color}
-          office={office}
-          nodKey={still ? undefined : face?.nodAt}
-        />
-      ) : look && !tile.camera ? (
+      {look && !tile.camera && (!onCamera || arriving) ? (
         <RippleSky color={look.color} mode={rippleModeOf(tile)} style={StyleSheet.absoluteFill} />
       ) : null}
-      <View style={[styles.faceRoom, (tile.chip === "joining" || down) && styles.joining]}>
+      {onCamera && tile.kind === "agent" ? (
+        <Animated.View entering={arriving && !still ? ARRIVES : undefined} style={StyleSheet.absoluteFill}>
+          <AgentCamera
+            agentId={tile.id}
+            scene={scene?.id ?? "office"}
+            width={box.width}
+            height={box.height}
+            thinking={tile.chip === "thinking"}
+            gaze={gaze}
+            expression={expression}
+            handUp={tile.hand !== null}
+            color={look?.color}
+            office={office}
+            nodKey={still ? undefined : face?.nodAt}
+          />
+        </Animated.View>
+      ) : null}
+      <View style={[styles.faceRoom, (tile.chip === "connecting" || down) && styles.waiting]}>
         {tile.camera ? (
           <CallVideo identity={tile.identity} mirror={tile.me && !backCamera} width={width} />
-        ) : onCamera ? null : tile.kind === "agent" ? (
-          <HandFace up={tile.hand !== null} color={look?.color} size={size}>
-            <AgentFace
-              agentId={tile.id}
-              size={size}
-              mode={tile.atWork ? "think" : "idle"}
-              aura={tile.atWork}
-              gaze={faceGaze(tile.hand !== null, tile.speaking, gaze)}
-              expression={expression}
-              nodKey={still ? undefined : face?.nodAt}
-            />
-          </HandFace>
-        ) : (
-          <Face who={{ type: "person", id: tile.id }} size={size} />
+        ) : onCamera ? null : (
+          <RingingFace agent={tile.kind === "agent"} size={size} rings={ringing}>
+            {tile.kind === "agent" ? (
+              <HandFace up={tile.hand !== null} color={look?.color} size={size}>
+                <AgentFace
+                  agentId={tile.id}
+                  size={size}
+                  mode={tile.atWork ? "think" : "idle"}
+                  aura={tile.atWork}
+                  gaze={faceGaze(tile.hand !== null, tile.speaking, gaze)}
+                  expression={expression}
+                  nodKey={still ? undefined : face?.nodAt}
+                />
+              </HandFace>
+            ) : (
+              <Face who={{ type: "person", id: tile.id }} size={size} />
+            )}
+          </RingingFace>
         )}
       </View>
       {down ? (
@@ -246,15 +332,19 @@ export function CallTile({
         {chip ? (
           <View style={styles.chip}>
             {controlledBy ? (
-              <Icon name="person" size={16} color={colors.muted} />
+              <Face who={{ type: "person", id: controlledBy }} size={16} live={false} />
             ) : tile.atWork ? (
               <InkOrbit size={12} />
             ) : tile.chip === "sharing" ? (
               <Icon name="laptop" size={16} color={colors.muted} />
+            ) : why ? (
+              <Icon name={CALL_AI_ICON[why.code]} size={16} color={colors.amberInk} />
             ) : null}
-            <Text variant="caption" tone="muted" numberOfLines={2} style={styles.chipWords}>
-              {chip}
-            </Text>
+            {why && !controlledBy && width < WORDS_FROM ? null : (
+              <Text variant="caption" tone="muted" numberOfLines={2} style={styles.chipWords}>
+                {chip}
+              </Text>
+            )}
           </View>
         ) : null}
       </View>
@@ -269,7 +359,7 @@ export function CallTile({
       ) : null}
       {tile.capped && !micOff ? (
         <PressScale
-          onPress={() => onCapped(tile.id)}
+          onPress={() => onWhy(tile.id, true)}
           accessibilityRole="button"
           accessibilityLabel={t("mobile.phoneCall.capMark", { name })}
           style={[styles.mark, { backgroundColor: colors.bg }]}
@@ -311,7 +401,8 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   faceRoom: { flex: 1, alignItems: "center", justifyContent: "center" },
-  joining: { opacity: 0.5 },
+  waiting: { opacity: 0.5 },
+  ringOut: { ...StyleSheet.absoluteFill, borderWidth: 2 },
   words: { gap: SPACE[1] },
   // Over a camera's room, the name on a plate of the page's color, so it reads on any room.
   wordsOnCamera: {

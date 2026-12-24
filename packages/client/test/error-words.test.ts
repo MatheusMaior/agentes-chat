@@ -10,6 +10,7 @@ import {
   deviceFailure,
   errorText,
   hasWordsFor,
+  loginStartErrorText,
   noAnswer,
   oauthReturnText,
   saveErrorText,
@@ -140,6 +141,23 @@ describe("a computer that couldn't start an AI account's sign-in", () => {
     expect(errorText(t, new ApiError(503, "machine.internal", "spawn /usr/bin/claude ENOENT"))).toBe(
       "common.ourSide {}",
     );
+  });
+  test("a CLI that is missing, couldn't be fetched or gave no link says which, with its name and the computer's", () => {
+    const params = { program: "Codex", computer: "MacBook" };
+    for (const [code, key] of [
+      ["account.cli_missing", "errors.machine.signInCliMissing"],
+      ["account.cli_no_link", "errors.machine.signInNoLink"],
+      ["account.cli_offline", "connectAi.cliFetch.failed.offline"],
+      ["account.cli_hash_mismatch", "connectAi.cliFetch.failed.hash_mismatch"],
+      ["account.cli_no_build", "connectAi.cliFetch.failed.no_build"],
+      ["account.cli_disk_full", "connectAi.cliFetch.failed.disk_full"],
+      ["account.cli_not_fetched", "connectAi.cliFetch.failed.failed"],
+    ] as const) {
+      const said = loginStartErrorText(t, new ApiError(409, code, "x", params), "MacBook");
+      expect(said.split(" ")[0]).toBe(key);
+      expect(said).toContain('"program":"Codex"');
+      expect(said).toContain('"computer":"MacBook"');
+    }
   });
   test("every language has both lines", () => {
     for (const lng of Object.keys(resources)) {
@@ -285,6 +303,9 @@ describe("a failed request in the person's words (errorText)", () => {
     expect(errorText(lang("en"), error)).toBe("That thing is busy right now.");
     expect(errorText(lang("pt-BR"), error)).toBe(ptBR.errors.said.conflict);
     expect(errorText(lang("pt-BR"), new ApiError(400, "thing.bad", "Bad thing"))).toBe(ptBR.errors.said.input);
+    const card = new ApiError(400, "card.not_applicable", "At most 5 agents");
+    expect(errorText(lang("pt-BR"), card)).toBe(ptBR.errors.said.card);
+    expect(errorText(lang("en"), card)).toBe("At most 5 agents");
     expect(errorText(lang("pt-BR"), new ApiError(404, "thing.gone", "No thing"))).toBe(ptBR.errors.said.gone);
     expect(errorText(lang("pt-BR"), new ApiError(503, "machine.busy", "Busy computer"))).toBe(
       ptBR.errors.said.computer,
@@ -544,6 +565,8 @@ test("a provider refused this server's own OAuth app: what's wrong and who fixes
  * hit goes in `KNOWN` instead.
  */
 const PLAIN_LINE = new Set([
+  // An agent's card refused by its values: the server's sentence in English, `errors.said.card` in any other language.
+  "card.not_applicable",
   // A right hand's catalog action on a server that didn't pass it what its screen needs: only the agent reads it, and
   // the app's own routes always pass it (`actionServices`).
   "action.no_service",
@@ -559,6 +582,8 @@ const PLAIN_LINE = new Set([
   "machine.own_mcp_vault_off",
   // Calls (ADR 0298): the apps offer a call only in a channel or a DM; the rest only the voice service meets, on its
   // own bridge routes.
+  "call.ai",
+  "call.hung_up",
   "call.not_here",
   "call.agent_not_in",
   "call.no_model",

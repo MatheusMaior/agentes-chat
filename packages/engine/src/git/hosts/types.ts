@@ -4,7 +4,7 @@ import type { GitHostId } from "./refs";
  * A git host (ADR 0227): everything the proxy, the git tools and the code sessions need to know about where
  * repositories live, behind one contract. GitHub is the first one; GitLab, Bitbucket and a git server by address
  * are the others. What agents may do is decided once, above this contract (their own branch, fast-forward only, no
- * tags, a person's approval for someone else's branch): a host only answers questions and carries out what was
+ * tags, a person's approval for someone else's branch unless the agent never asks): a host only answers questions and carries out what was
  * already allowed.
  *
  * A host that has no answer for a question leaves the method out, and whoever asks takes the careful way: no

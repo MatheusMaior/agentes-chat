@@ -220,7 +220,7 @@ html:not([data-pointer]) .channel__icon.ac-btn:focus-visible {
 .channel__search .search-box__input {
   min-width: 0;
   height: 26px;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
 }
 .channel__search .ac-token {
   flex: none;

@@ -179,6 +179,32 @@ test("a file some in the conversation can't read is never filmed, and leaves the
   expect((await s.recorder(file)).status).toBe(404);
 });
 
+test("a file the agent opened for another conversation's work never reaches the film", async () => {
+  const s = await recorded();
+  const file = await s.makeFile("spreadsheet", "Budget");
+  const [run] = await s.srv.db
+    .insert(schema.agentRuns)
+    .values({
+      orgId: s.org.orgId,
+      agentId: s.org.agentId,
+      channelId: crypto.randomUUID(),
+      threadRootId: crypto.randomUUID(),
+      triggerMessageId: crypto.randomUUID(),
+      trigger: "mention",
+      hop: 1,
+      status: "running",
+    })
+    .returning();
+  const other = { agentId: s.org.agentId, runId: run?.id ?? "" };
+  await s.srv.engine.live.setAgentPresence(s.org.orgId, file, other, { mode: "editing" });
+  await Bun.sleep(500);
+  expect((await s.recorder(file)).status).toBe(404);
+  expect(await upgradeStatus(s.socketUrl(file), s.view)).toBe(404);
+  // The same file, once the call's own work is in it.
+  await s.works(file);
+  expect((await s.recorder(file)).status).toBe(200);
+});
+
 test("an open view closes when the file goes to the trash and when the recording stops, and never opens for another workspace", async () => {
   const s = await recorded();
   const file = await s.makeFile("spreadsheet", "Budget");

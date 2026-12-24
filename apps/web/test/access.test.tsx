@@ -395,7 +395,7 @@ describe("Configurações → Agentes e acesso: the agents, each with the apps i
     state.agents = [];
     await goAccess(state);
     expect(screen().getByText("Dê a cada agente o acesso certo")).toBeTruthy();
-    expect(screen().getByRole("button", { name: "Criar agente" })).toBeTruthy();
+    expect(within(screen().getByRole("main")).getByRole("button", { name: "Criar agente" })).toBeTruthy();
     expect(screen().queryByRole("list", { name: "Agentes e acesso" })).toBeNull();
   });
 

@@ -129,7 +129,7 @@
   background: transparent;
   color: var(--ink2);
   font: inherit;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
@@ -228,7 +228,7 @@
 .sheet-bar__fx-box.sheet-fx--formula :is(.sheet-bar__input, .sheet-fx__back) {
   font-family: var(--font-mono);
   font-variant-ligatures: none;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .sheet-bar__input[readonly] {
   color: var(--ink);
@@ -296,7 +296,7 @@
   border: 2px solid var(--ink);
   background: var(--raised);
   box-shadow: var(--e2);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
   line-height: 17px;
 }

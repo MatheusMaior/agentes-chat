@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { ApiError, createApiClient, createHttpApi, createRequester } from "../src/index";
+import { noAnswer, sendWaits } from "../src/lib/errors";
 
 type Call = { url: string; init: RequestInit };
 
@@ -47,6 +48,16 @@ describe("requester", () => {
     expect(error).toBeInstanceOf(ApiError);
     expect(error).toMatchObject({ status: 409, code: "conflict", message: "@ada is already taken" });
     expect(await request("/gone", { method: "DELETE" })).toBeUndefined();
+  });
+
+  test("a page where the server's answer should be is no answer, as with no network", async () => {
+    const request = createRequester({
+      fetch: async () => new Response("<html>Sign in to this Wi-Fi</html>", { status: 200 }),
+    });
+    const error = await request("/a").catch((e) => e);
+    expect(error).toBeInstanceOf(TypeError);
+    expect(noAnswer(error)).toBe(true);
+    expect(sendWaits(error)).toBe(true);
   });
 
   test("deleting: a code is asked for that deletion, the proof rides in a DELETE's body, a restore goes bare", async () => {

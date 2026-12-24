@@ -244,7 +244,6 @@ export function ShareDialog({ artifact, onClose }: { artifact: Artifact; onClose
         add: t(offersRoles ? "share.addAll" : "share.addAllPersonal"),
         addList: t(offersRoles ? "share.addAll" : "share.addAllPersonal"),
         addSearch: t(offersRoles ? "share.addAllSearch" : "share.addAllSearchPersonal"),
-        noResults: t("share.noResults"),
         removeOf: (name) => t("share.remove", { name }),
         levelOf: (name) => t("share.levelOf", { name }),
         close: t("common.close"),

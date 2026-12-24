@@ -11,8 +11,8 @@ const labels: GifPickerLabels = {
   trending: "Trending",
   results: "GIFs",
   loading: "Loading GIFs",
-  empty: "No GIF found. Try another word.",
-  error: "Could not search GIFs right now.",
+  empty: "No GIFs found. Try another word.",
+  error: "Couldn't load GIFs. Check your connection.",
   retry: "Try again",
   attribution: "GIFs from Acme GIFs",
 };
@@ -42,7 +42,7 @@ const meta = {
   parameters: { layout: "centered" },
   decorators: [
     (Story) => (
-      <div style={{ width: 340, height: 480, display: "flex", flexDirection: "column" }}>
+      <div style={{ width: 340, maxWidth: "100%", height: 480, display: "flex", flexDirection: "column" }}>
         <Story />
       </div>
     ),

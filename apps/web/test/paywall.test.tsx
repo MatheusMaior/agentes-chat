@@ -96,7 +96,7 @@ describe("the wall", () => {
     const pay = within(card()).getByRole("button", { name: PLANS });
     expect(pay.className).toContain("ac-btn--primary");
     expect(pay.parentElement?.className).toBe("rq__foot");
-    expect(within(card()).queryByRole("button", { name: "Conectar" })).toBeNull();
+    expect(within(card()).queryByRole("button", { name: "Conectar uma IA" })).toBeNull();
     expect(document.querySelector(".noai-banner")).toBeNull();
     await click(about, 2);
     expect(screen().getByRole("tooltip").textContent).toContain("O plano traz o computador dos agentes");
@@ -166,7 +166,7 @@ describe("after the plan", () => {
       "Plano ativo",
       "Conecte uma IA e Ada responde aqui.",
     ]);
-    await click(within(card()).getByRole("button", { name: "Conectar" }));
+    await click(within(card()).getByRole("button", { name: "Conectar uma IA" }));
     expect(screen().getByRole("dialog", { name: "Adicionar IA" })).toBeTruthy();
   });
 
@@ -495,5 +495,5 @@ test("the receipt of a channel message nobody mentioned says it is kept, with th
   const receipt = row.querySelector(".ac-receipt") as HTMLElement;
   expect(receipt.textContent).toContain("Guardada. Os agentes respondem quando o workspace tiver um plano");
   expect(within(receipt).getByRole("button", { name: PLANS })).toBeTruthy();
-  expect(within(receipt).queryByRole("button", { name: "Conectar" })).toBeNull();
+  expect(within(receipt).queryByRole("button", { name: "Conectar uma IA" })).toBeNull();
 });

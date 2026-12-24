@@ -1,6 +1,15 @@
 import { afterEach, expect, test } from "bun:test";
 import { asc, eq, inArray, schema } from "@agenteschat/db";
-import { approvalTarget, decideApproval, drainOutbox, postPersonMessage, type ToolSource } from "../src";
+import { systemText } from "@agenteschat/providers";
+import {
+  approvalTarget,
+  createChannel,
+  createWithdrawRequestToolSource,
+  decideApproval,
+  drainOutbox,
+  postPersonMessage,
+  type ToolSource,
+} from "../src";
 import { type Fixture, setup } from "./fixtures";
 
 let f: Fixture;
@@ -35,15 +44,15 @@ const mail: ToolSource = {
   ],
 };
 
-const reply = (emailId: string, text: string) => ({
+const reply = (emailId: string, text: string, subject = "Re: Feedback") => ({
   name: "reply_to_received_email",
-  input: { email_id: emailId, subject: "Re: Feedback", text, why: WHY },
+  input: { email_id: emailId, subject, text, why: WHY },
 });
 
 /** What each model call got, in order: the old run's resume reads its replaced request there. */
 const prompts: string[] = [];
 
-async function twoAsks(second: string) {
+async function twoAsks(second: string, subject?: string) {
   sent.length = 0;
   prompts.length = 0;
   f = await setup({
@@ -51,7 +60,8 @@ async function twoAsks(second: string) {
     reply: (req, call) => {
       prompts.push(JSON.stringify(req));
       if (call === 1) return { chunks: ["Rascunho pronto."], toolUses: [reply(EMAIL, "Oi, Rita. Obrigado.")] };
-      if (call === 2) return { chunks: ["Ajustei."], toolUses: [reply(second, "Oi, Rita. Obrigado pelo beta.")] };
+      if (call === 2)
+        return { chunks: ["Ajustei."], toolUses: [reply(second, "Oi, Rita. Obrigado pelo beta.", subject)] };
       // The replaced run, resumed: nothing left to say.
       return { chunks: [] };
     },
@@ -104,8 +114,11 @@ test("asked again in a later turn for the same email: the older request is repla
   expect(sent).toEqual(["Oi, Rita. Obrigado pelo beta."]);
 });
 
-test("another email is another action: both requests keep waiting, on one card", async () => {
-  const { rows } = await twoAsks(OTHER);
+test.each([
+  ["another email", OTHER, undefined],
+  ["another subject to the same address", EMAIL, "Convite"],
+])("%s is another action: both requests keep waiting, on one card", async (_, second, subject) => {
+  const { rows } = await twoAsks(second, subject);
   expect(rows.map((r) => [r.status, r.supersededById])).toEqual([
     ["pending", null],
     ["pending", null],
@@ -164,6 +177,56 @@ test("a turn that asks two actions again keeps them on one new card; asking one 
   expect(new Set(rows.map((r) => r.card)).size).toBe(3);
 });
 
+test("the person no longer wants it: the agent takes back what waits here, its card closes and the older run ends quietly", async () => {
+  sent.length = 0;
+  prompts.length = 0;
+  const systems: string[] = [];
+  f = await setup({
+    askUser: true,
+    toolSources: [mail, createWithdrawRequestToolSource()],
+    reply: (req, call) => {
+      prompts.push(JSON.stringify(req.messages));
+      if (call === 1) return { chunks: ["Rascunho pronto."], toolUses: [reply(EMAIL, "Oi, Rita.")] };
+      systems.push(systemText(req.system ?? ""));
+      const id = /- ([0-9a-f-]{36}): /.exec(systems[0] ?? "")?.[1] ?? "";
+      if (call === 2)
+        return { chunks: [], toolUses: [{ name: "withdraw_request", input: { id, reason: "Ficou para amanhã" } }] };
+      return { chunks: JSON.stringify(req.messages.at(-1)).includes("Withdrawn:") ? ["Ok, não envio."] : [] };
+    },
+  });
+  const post = (body: string) =>
+    postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, { body });
+  const ask = await post("@dev responde o feedback que chegou");
+  await drainOutbox(f.db, f.handlers);
+  const [waits] = await f.db.select().from(schema.approvals);
+  if (!waits) throw new Error("a request expected");
+  // From another conversation it isn't offered, nor taken back by its id.
+  const elsewhere = await createChannel(f.db, f.owner.id, f.org.id, { name: "random" });
+  const source = createWithdrawRequestToolSource();
+  const ctx = (agentId: string, channelId: string) => ({
+    db: f.db,
+    orgId: f.org.id,
+    agentId,
+    runId: crypto.randomUUID(),
+    channelId,
+    threadRootId: ask.id,
+    triggerMessageId: ask.id,
+  });
+  expect(await source.tools(ctx(f.agent.id, elsewhere.id))).toEqual([]);
+  const [tool] = await source.tools(ctx(f.agent.id, waits.channelId));
+  for (const other of [ctx(f.agent.id, elsewhere.id), ctx(crypto.randomUUID(), waits.channelId)])
+    expect((await tool?.execute({ id: waits.id }, other))?.content).toContain("No open request of yours");
+
+  await post("@dev deixa pra lá, não responde");
+  await drainOutbox(f.db, f.handlers);
+  const [row] = await f.db.select().from(schema.approvals);
+  expect(row).toMatchObject({ status: "canceled", decidedByUserId: null, reason: "Ficou para amanhã" });
+  expect(prompts.some((p) => p.includes("You withdrew this request yourself"))).toBe(true);
+  expect(sent).toEqual([]);
+  const runs = await f.db.select().from(schema.agentRuns);
+  expect(runs.map((r) => r.status)).toEqual(["done", "done"]);
+});
+
 test("an action's target: its ids and names, one level into a wrapped call; none, and nothing is ever replaced", () => {
   expect(approvalTarget({ email_id: EMAIL, text: "a" })).toBe(approvalTarget({ text: "b", email_id: EMAIL }));
   expect(approvalTarget({ email_id: EMAIL })).not.toBe(approvalTarget({ email_id: OTHER }));
@@ -171,4 +234,15 @@ test("an action's target: its ids and names, one level into a wrapped call; none
     approvalTarget({ name: "SEND", arguments: { to: "a@example.com", body: "y" } }),
   );
   expect(approvalTarget({ month: "2026-11", revenue: 1 })).toBeNull();
+  // The same place, another item in it.
+  const items: [object, object, object][] = [
+    [{ to: "ana@example.com" }, { subject: "Invoice 10" }, { subject: "Invoice 11" }],
+    [{ owner: "acme", repo: "app" }, { title: "Login fails" }, { title: "Search is slow" }],
+    [{ calendar_id: "team" }, { summary: "Planning" }, { summary: "Review" }],
+    [{ spreadsheet_id: "s1" }, { range: "Sales!A1" }, { range: "Costs!A1" }],
+  ];
+  for (const [place, one, other] of items) {
+    expect(approvalTarget({ ...place, ...one })).not.toBe(approvalTarget({ ...place, ...other }));
+    expect(approvalTarget({ ...place, ...one, body: "a" })).toBe(approvalTarget({ ...place, ...one, body: "b" }));
+  }
 });

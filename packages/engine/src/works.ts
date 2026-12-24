@@ -1036,8 +1036,9 @@ export async function lastExchange(
       (select max(s.created_at) from ${agentRunSteps} s
         where s.org_id = ${run.orgId}::uuid and s.run_id = ${run.id}::uuid and s.kind = 'context' and s.created_at >= ${from}::timestamptz
           and jsonb_typeof(s.data->'steeredMessageIds') = 'array'
-          and exists (select 1 from ${messages} pm where pm.org_id = ${run.orgId}::uuid and pm.author_type = 'person'
-            and pm.id in (select jsonb_array_elements_text(s.data->'steeredMessageIds')::uuid)))
+          and exists (select 1 from jsonb_array_elements_text(s.data->'steeredMessageIds') read(id)
+            join ${messages} pm on pm.id = read.id::uuid
+            where pm.org_id = ${run.orgId}::uuid and pm.author_type = 'person'))
     ) as at`),
   );
   return row?.at ? new Date(row.at) : null;

@@ -84,8 +84,8 @@ describe("composer row and formatting", () => {
       within(menu)
         .getAllByRole("menuitem")
         .map((i) => i.textContent),
-    ).toEqual(["Anexar arquivo", "Emojis, GIFs e figurinhas:", "Chamar um agente@", "Comandos/"]);
-    await act(async () => fireEvent.click(within(menu).getByRole("menuitem", { name: /Chamar um agente/ })));
+    ).toEqual(["Anexar arquivo", "Emojis, GIFs e figurinhas:", "Mencionar um agente@", "Comandos/"]);
+    await act(async () => fireEvent.click(within(menu).getByRole("menuitem", { name: /Mencionar um agente/ })));
     await settle(2);
     const dm = screen().getByRole("combobox", { name: "Mensagem para Ada" }) as HTMLTextAreaElement;
     expect(dm.value).toBe("@");

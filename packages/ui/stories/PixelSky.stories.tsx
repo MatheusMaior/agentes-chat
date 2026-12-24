@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { CalmHorizon, glowOptions, PixelSky } from "../src/components/PixelSky";
 
 // The sky fills its parent, which must be positioned and clip it.
-const box = { position: "relative", width: 320, height: 200, overflow: "hidden" } as const;
+const box = { position: "relative", width: "min(320px, 100vw - 32px)", height: 200, overflow: "hidden" } as const;
 
 const meta = {
   title: "Kit/Art/PixelSky",

@@ -260,8 +260,8 @@ export function SettingRow({
 /**
  * Settings rows in a card: hairlines between them, each the card's full width, so a row's hover reaches the card's
  * edges. Under a card's head the rows start below it; over its foot the last ends on the foot's hairline. `dialog`:
- * no card, in a dialog's body after its fields: the rows on the dialog's inset and its full width, the last on the
- * dialog's bottom edge.
+ * no card, in a dialog's body after its fields or in its list: the rows on the dialog's inset and its full width, the
+ * last on a body's bottom edge.
  */
 export function SettingRows({
   className,

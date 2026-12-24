@@ -15,7 +15,7 @@ import { StyleSheet, View } from "react-native";
 import { Button, GroupedList, GroupedRow, Sheet } from "@/ui";
 import { router } from "@/ui/navigation";
 import { Note } from "../ai/parts";
-import { chatHref, routineHref } from "../links/logic";
+import { chatHref } from "../links/logic";
 import { useDirectory } from "../shared/hooks";
 import { agentLook } from "../shared/logic";
 import { useRunWords, useSay } from "./hooks";
@@ -23,20 +23,9 @@ import { RunStrip } from "./RunPixels";
 
 /**
  * A routine's last runs as bars, as the web's row: a tap on one opens its details in a sheet (how it went, when, how
- * long), with the way to the message it left and, from the list (`toRoutine`), to the routine and its runs.
+ * long), with the way to the message it left.
  */
-export function RoutineRunBars({
-  routine: r,
-  running,
-  toRoutine = false,
-  slots,
-}: {
-  routine: Routine;
-  running: boolean;
-  toRoutine?: boolean;
-  /** How many of the last runs the strip draws (`RunStrip`'s). */
-  slots?: number;
-}) {
+export function RoutineRunBars({ routine: r, running }: { routine: Routine; running: boolean }) {
   const { t, i18n } = useTranslation();
   const dir = useDirectory();
   const say = useSay();
@@ -69,7 +58,6 @@ export function RoutineRunBars({
         running={running}
         label={words.label(r)}
         onPick={(i) => pick(i < 0 ? atWork : (finished[i] ?? null))}
-        {...(slots ? { slots } : {})}
       />
       {picked ? (
         <Sheet open={open} onClose={() => setOpen(false)} onGone={() => setPicked(null)}>
@@ -86,9 +74,6 @@ export function RoutineRunBars({
                 chevron
                 onPress={() => go(chatHref(link.channelId, link.threadId))}
               />
-            ) : null}
-            {toRoutine ? (
-              <GroupedRow icon="clock" label={t("routines.runs")} chevron onPress={() => go(routineHref(r.id))} />
             ) : null}
           </GroupedList>
         </Sheet>

@@ -217,7 +217,7 @@ export function RolesScreen() {
       {list.length === 0 ? <GroupedFooter>{t("mobile.roles.none")}</GroupedFooter> : null}
       {query.trim() && shown.length === 0 && !showOwner ? (
         <>
-          <GroupedFooter>{t("mobile.roles.noMatch", { q: query.trim() })}</GroupedFooter>
+          <GroupedFooter>{t("common.noMatch", { q: query.trim() })}</GroupedFooter>
           <GroupedList>
             <GroupedRow icon="x" label={t("filters.clearSearch")} onPress={() => setQuery("")} />
           </GroupedList>

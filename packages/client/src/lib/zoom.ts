@@ -18,6 +18,13 @@ export interface ZoomView extends Point {
 
 /** The furthest zoom, in real pixels per screen pixel. */
 export const ZOOM_MAX = 8;
+/** The furthest zoom of a shared screen in a call, in times its fitted size. */
+export const ZOOM_VIEW_MAX = 4;
+/**
+ * Whether a shared screen that changed size still shows the same window: the media sends it at several sizes, each
+ * rounded to whole pixels, and zooming in asks for a bigger one.
+ */
+export const sameShape = (before: number, now: number) => Math.abs(now / before - 1) <= 0.02;
 /** Where − and + stop (besides the fitted size). */
 export const ZOOM_STEPS = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8];
 const EPS = 1e-3;
@@ -44,9 +51,9 @@ export function clampPan(v: ZoomView, img: Size, stage: Size): ZoomView {
 export const fitView = (img: Size, stage: Size): ZoomView =>
   clampPan({ scale: fitScale(img, stage), x: 0, y: 0 }, img, stage);
 
-/** `scale` (kept between the fitted size and ZOOM_MAX) with the picture's point under `at` staying under it. */
-export function zoomAt(v: ZoomView, scale: number, at: Point, img: Size, stage: Size): ZoomView {
-  const s = clamp(scale, fitScale(img, stage), ZOOM_MAX);
+/** `scale` (kept between the fitted size and `max`) with the picture's point under `at` staying under it. */
+export function zoomAt(v: ZoomView, scale: number, at: Point, img: Size, stage: Size, max = ZOOM_MAX): ZoomView {
+  const s = clamp(scale, fitScale(img, stage), max);
   const k = s / v.scale;
   return clampPan({ scale: s, x: at.x - (at.x - v.x) * k, y: at.y - (at.y - v.y) * k }, img, stage);
 }

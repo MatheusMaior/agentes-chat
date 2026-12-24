@@ -287,7 +287,7 @@ describe("what waits on a plan's limit: Não rodar", () => {
         .map((b) => b.getAttribute("aria-label")),
     ).toEqual(["Mais opções"]);
     expect(pill.querySelector(".rq-wait")).not.toBeNull();
-    expect(menuItems(await pillMenu(pill))).toEqual(["Adicionar outra conta", "Ver fila", "Não rodar"]);
+    expect(menuItems(await pillMenu(pill))).toEqual(["Adicionar IA", "Ver fila", "Não rodar"]);
     await click(screen().getByRole("menuitem", { name: "Não rodar" }));
     expect(state.calls.some((c) => c.method === "agents.cancelRun" && c.args[1] === "r-w-open")).toBe(true);
     expect(screen().getByRole("group", { name: /^Atlas volta às \d{2}:\d{2}$/ })).toBeTruthy();
@@ -303,17 +303,17 @@ describe("what waits on a plan's limit: Não rodar", () => {
     state.messages.push(note("w-three", { runIds: ["r-later-1", "r-later-2"] }));
     await open(state);
     const pill = screen().getByRole("group", { name: "Atlas volta quando o plano renovar" });
-    expect(menuItems(await pillMenu(pill))).toEqual(["Adicionar outra conta", "Ver fila", "Não rodar estas 3"]);
+    expect(menuItems(await pillMenu(pill))).toEqual(["Adicionar IA", "Ver fila", "Não rodar estas 3"]);
   });
 
-  test("for who may change its AI: Adicionar outra conta opens its Quem pensa in place, never another page", async () => {
+  test("for who may change its AI: Adicionar IA opens in place, never another page", async () => {
     const state = seedState();
     state.messages.push(note("w-add", {}));
     await open(state);
     await pillMenu(screen().getByRole("group", { name: "Atlas volta quando o plano renovar" }));
-    await click(screen().getByRole("menuitem", { name: "Adicionar outra conta" }));
+    await click(screen().getByRole("menuitem", { name: "Adicionar IA" }));
     await settle(8);
-    expect(screen().getByRole("dialog", { name: /^Quem pensa pel[oa] Atlas$/ })).toBeTruthy();
+    expect(screen().getByRole("dialog", { name: "Adicionar IA" })).toBeTruthy();
   });
 
   test("Ver fila: one short row each in order, Não rodar only where the viewer may, Não rodar nenhuma for all", async () => {
@@ -375,9 +375,7 @@ describe("what waits on a plan's limit: Não rodar", () => {
     expect(within(dialog).getAllByRole("button", { name: "Não rodar" })).toHaveLength(1);
     expect(within(rows[2] as HTMLElement).queryByRole("button", { name: "Não rodar" })).toBeNull();
     expect(dialog.textContent).toContain("+1 que você não vê");
-    expect(within(dialog).getByRole("link", { name: "Trocar a IA do Atlas" }).getAttribute("href")).toContain(
-      "sec=brain",
-    );
+    expect(within(dialog).getByRole("button", { name: "Trocar a IA do Atlas" })).toBeTruthy();
     await click(within(dialog).getByRole("button", { name: "Não rodar" }));
     expect(state.calls.some((c) => c.method === "agents.cancelRun" && c.args[1] === "r-b")).toBe(true);
     // Counts only what is still in line: two rows and the hidden one, never the one answering.

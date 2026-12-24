@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { coverage, desktopStates, unknownCovers } from "./coverage";
+import known from "./uncovered.json";
 
 const roots: string[] = [];
 function tree(files: Record<string, string>) {
@@ -104,6 +105,27 @@ test("a story's covers naming a route or a file that does not exist", () => {
 
 test("no story covers what does not exist", () => {
   expect(unknownCovers(join(import.meta.dir, "../.."))).toEqual([]);
+});
+
+/**
+ * What has no story is what nobody looks at: no picture, no layout rule and no reviewer sees it. `uncovered.json` is what
+ * had none when this began, and only shrinks: a new component, route, dialog or menu brings its story with it.
+ */
+test("every shared component, route, dialog and menu has a story, but for the ones that never had", () => {
+  const now = coverage(join(import.meta.dir, "../.."));
+  for (const group of ["kit", "routes", "overlays"] as const) {
+    const without = now[group].uncovered;
+    expect([group, "needs a story", without.filter((x) => !known[group].includes(x))]).toEqual([
+      group,
+      "needs a story",
+      [],
+    ]);
+    expect([
+      group,
+      "has one now, drop it from uncovered.json",
+      known[group].filter((x) => !without.includes(x)),
+    ]).toEqual([group, "has one now, drop it from uncovered.json", []]);
+  }
 });
 
 const DESKTOP = {

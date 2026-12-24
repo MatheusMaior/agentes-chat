@@ -11,7 +11,6 @@ import { CallOverlays } from "@/calls/CallOverlays";
 import { CallProvider } from "@/calls/CallProvider";
 import { usePageTextSize } from "@/chat/look";
 import { ServerUpdateNotice } from "@/components/AboutSettings";
-import { AgentBrainPanelHost } from "@/components/AgentBrainPanel";
 import { useFollowPickedAgent } from "@/components/AppIconPicker";
 import { ArchiveAgentProvider } from "@/components/ArchiveAgentDialog";
 import { AppStoreProvider } from "@/components/app-store-context";
@@ -48,6 +47,7 @@ import { DeletingBanner, HoldBanner, SuspendedScreen } from "@/components/Standi
 import { SupportChatHost } from "@/components/SupportChat";
 import { useWebPushClear, useWebPushRefresh } from "@/components/WebPush";
 import { WereAt } from "@/components/WereAt";
+import { WhoThinksHost } from "@/components/WhoThinksHost";
 import { ComputerSetupNotice } from "@/components/WorkspaceComputer";
 import { HeaderSearchProvider } from "@/hooks/useWorkspaceSearch";
 import { useServerLocale } from "@/i18n";
@@ -228,8 +228,8 @@ function OrgLayout() {
                                   <div ref={watchSheets} className="shell__pages">
                                     <ComputerDialogProvider>
                                       <DetailsHost>
-                                        {/* An agent's "Who thinks" over a page with no conversation's panel (a no-AI notice). */}
-                                        <AgentBrainPanelHost>
+                                        {/* An agent's "Who thinks", and its page beside, over any page. */}
+                                        <WhoThinksHost>
                                           <PushOpens />
                                           {/* What reaches me while I'm here, at the top of the work area (ADR 0071 §9). */}
                                           {!focused && <NoticeIsland />}
@@ -239,7 +239,7 @@ function OrgLayout() {
                                           <SupportChatHost />
                                           <ServerUpdateNotice />
                                           <ConversationOutlet orgId={membership.id} />
-                                        </AgentBrainPanelHost>
+                                        </WhoThinksHost>
                                       </DetailsHost>
                                     </ComputerDialogProvider>
                                   </div>

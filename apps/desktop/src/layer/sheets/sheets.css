@@ -102,7 +102,7 @@
   margin: 0;
 }
 /* The rhythm: 16 between blocks; the label 8 over the title, the lead 8 under it, the content 24 under the head. */
-.dk-sh__body > * + * {
+.dk-sh__body > :where(:not(:first-child)) {
   margin-top: var(--space-4);
 }
 .dk-sh__body > .dk-sh__step + .dk-sh__title,
@@ -135,7 +135,7 @@
   gap: var(--space-1);
 }
 .dk-sh__step {
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
   font-weight: 600;
   color: var(--muted);
@@ -152,7 +152,7 @@
 /* Its first line takes the sheet's width: balanced, two sentences would break mid-phrase ("With / Not now"). */
 .dk-sh__lead {
   color: var(--muted);
-  font-size: 14.5px;
+  font-size: var(--text-md);
   line-height: 21px;
   text-wrap: pretty;
   /* A workspace's name kept whole breaks only when it is wider than the sheet. */
@@ -160,7 +160,7 @@
 }
 /* A paragraph of the body (who asked, what to do in System Settings). */
 .dk-sh__text {
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--muted);
   text-wrap: pretty;
@@ -169,7 +169,7 @@
 .dk-sh__code {
   font-family: var(--font-mono);
   font-variant-ligatures: none;
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--ink2);
   overflow-wrap: anywhere;
   -webkit-user-select: text;
@@ -191,7 +191,7 @@
 }
 /* "How to allow it": the steps in System Settings, closed until asked, in the body's text size. */
 .dk-sh__how {
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
 }
 
@@ -211,7 +211,7 @@
 .dk-sh__help {
   flex: 1 1 auto;
   min-width: 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--muted);
   text-wrap: pretty;
@@ -291,13 +291,13 @@
 }
 /* A switch's row too: every row title in a sheet is the same. */
 .dk-sh .dk-sh__rows .dk-crow .dk-crow__text .dk-crow__title {
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
   font-weight: 600;
 }
 .dk-sh .dk-sh__rows .dk-crow__text small {
   display: block;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--muted);
   text-wrap: pretty;
@@ -312,7 +312,7 @@
 /* A group's caption over its rows, on their edge. */
 .dk-sh .dk-ctitle {
   margin: 0 0 var(--space-2);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
   font-weight: 600;
   letter-spacing: 0.04em;
@@ -325,7 +325,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   font-weight: 600;
   color: var(--ok);
@@ -335,7 +335,7 @@
 .dk-sh__wait,
 .dk-sh__problem,
 .dk-sh__warn {
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--ink2);
   text-wrap: pretty;
@@ -346,7 +346,7 @@
   gap: var(--space-1);
 }
 .dk-sh__wait small {
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--muted);
 }
@@ -370,20 +370,20 @@
 }
 .dk-sh .dk-fr__stepname small,
 .dk-sh .dk-fr__stepline {
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--muted);
 }
 .dk-sh .dk-ip__cmd {
   background: none;
   box-shadow: inset 0 0 0 1px var(--line);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 18px;
 }
 .dk-sh .dk-code-inline {
   padding: 0;
   background: none;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .dk-sh .dk-ip__qr svg {
   outline: 1px solid var(--line);
@@ -392,7 +392,7 @@
 /* The iPhone tip as the footer's note: its words on the sheet's edge. */
 .dk-sh__help > .dk-ip__tip {
   padding-inline: 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--muted);
 }

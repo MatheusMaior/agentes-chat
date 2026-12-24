@@ -273,6 +273,13 @@ function useScreenOptions(stack: "main" | "sheet") {
         gestureEnabled: false,
         contentStyle: { backgroundColor: "#000000" },
       },
+      // The usage period's story: its pictures over the whole screen, as a presentation's slides. × leaves.
+      "usage-recap": {
+        ...base,
+        animation: "fade",
+        gestureEnabled: false,
+        contentStyle: { backgroundColor: "#07080f" },
+      },
       // An agent's computer and a shared browser profile's live view: pushed with the opaque bar, their picture laid
       // out below it. Never a modal: the app's sheets, pickers and toasts they open present over them, where under a
       // modal they opened hidden and the screen stopped answering.

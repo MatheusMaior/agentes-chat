@@ -3,15 +3,18 @@ import type { CallMember } from "./call-store";
 
 /** A mark before the voice slot, in the order they show. */
 export type RosterMark = "hand" | "screen" | "camera" | "silenced";
-/** What the voice slot at a roster row's end says: a person's microphone off, an agent stopped or out of voice time. */
-export type RosterVoiceMark = "micOff" | "quiet" | "capped";
+/**
+ * What the voice slot at a roster row's end says: a person's microphone off, an agent whose AI can't answer, stopped or
+ * out of voice time.
+ */
+export type RosterVoiceMark = "micOff" | "ai" | "quiet" | "capped";
 
 /**
  * Someone in a call as a roster row reads them: the room's member while this device is in the call, else what the
  * server says (each device's own microphone, camera and screen, an agent's voice). `hand` and `quiet` come from the room
  * when it carries them.
  */
-export type RosterSubject = Pick<CallMember, "kind" | "voice"> &
+export type RosterSubject = Pick<CallMember, "kind" | "voice" | "ai"> &
   Partial<CallMediaState> & { hand?: number | null; quiet?: boolean };
 
 /**
@@ -30,11 +33,13 @@ export function rosterMarks(
   if (silenced) marks.push("silenced");
   const voice =
     who.kind === "agent"
-      ? who.voice === "capped"
-        ? "capped"
-        : who.quiet
-          ? "quiet"
-          : null
+      ? who.ai
+        ? "ai"
+        : who.voice === "capped"
+          ? "capped"
+          : who.quiet
+            ? "quiet"
+            : null
       : who.micOn === false
         ? "micOff"
         : null;

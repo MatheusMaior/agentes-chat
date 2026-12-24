@@ -2,6 +2,8 @@ import {
   type Routine,
   type RoutineAhead,
   type RoutineRun,
+  useModels,
+  useRoutineModel,
   useRoutineRunCalls,
   useRoutineRuns,
   useRoutines,
@@ -14,6 +16,13 @@ import { formatTokensShort, formatUsd, whenAt } from "@agenteschat/client/lib/fo
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { can } from "@agenteschat/client/lib/permissions";
 import { isGitHubPrEvent } from "@agenteschat/client/lib/routine-github";
+import {
+  AGENTS_MODEL,
+  pickedRoutineModel,
+  routineModelRows,
+  routineModelSeen,
+  routineModelText,
+} from "@agenteschat/client/lib/routine-model";
 import {
   busyOnComputer,
   eventWebhook,
@@ -75,6 +84,7 @@ import {
   useOrgId,
   usePullRefresh,
 } from "../shared/hooks";
+import { pickOne } from "../shared/PickerSheet";
 import { FocusLive, goBack, PushedHeader } from "../shared/parts";
 import { EventWebhookSetup } from "./EventWebhookSetup";
 import {
@@ -548,6 +558,8 @@ function Details({ routine: r, refetch }: { routine: Routine; refetch: () => Pro
             </Section>
           ) : null}
 
+          {routineModelSeen(r) ? <ModelSection routine={r} agent={agentName} controls={controls} /> : null}
+
           <Section title={t("routines.panel.week")}>
             <Block>
               {/* No run this week: the last run's line below says it, no "none" line over it. */}
@@ -618,6 +630,54 @@ function Section({
       <GroupedHeader {...(hint ? { hint } : {})}>{title}</GroupedHeader>
       <GroupedList>{children}</GroupedList>
     </>
+  );
+}
+
+/**
+ * The model its runs think with (ADR 0331), a widget's routine's too: its agent's, or one its agent's AI offers. Who may
+ * change the routine picks it in the app's sheet, saved at once; anyone else reads it while it has one of its own.
+ */
+function ModelSection({
+  routine: r,
+  agent,
+  controls,
+}: {
+  routine: Routine;
+  agent: string;
+  controls: ReturnType<typeof useRoutineControls>;
+}) {
+  const { t } = useTranslation();
+  const offered = useRoutineModel(useOrgId(), r.id, r.canManage);
+  const catalog = useModels();
+  const label = t("routines.panel.model");
+  const pick = async () => {
+    const rows = routineModelRows(t, r, agent, offered.data, catalog.data?.models ?? []);
+    const value = rows.find((m) => m.checked)?.value ?? AGENTS_MODEL;
+    const picked = await pickOne({
+      title: label,
+      options: rows.map((m) => ({
+        key: m.value,
+        label: m.label,
+        ...(m.sub ? { sub: m.sub } : {}),
+        ...(m.maker ? { keywords: m.maker } : {}),
+      })),
+      value,
+      search: rows.length > 6,
+      lit: true,
+    });
+    if (picked !== null && picked !== value) controls.setModel(pickedRoutineModel(picked));
+  };
+  return (
+    <Section title={label} hint={{ name: t("common.about", { label }), text: t("routines.model.hint") }}>
+      <GroupedRow
+        icon="brain"
+        label={routineModelText(t, r, agent)}
+        labelLines={2}
+        {...(r.canManage
+          ? { menu: true, disabled: controls.action.isPending || !offered.data, onPress: () => void pick() }
+          : {})}
+      />
+    </Section>
   );
 }
 

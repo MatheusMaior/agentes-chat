@@ -86,7 +86,7 @@ export const StoreSearchNothing: StoryObj = screen(STORE, {
   play: async () => {
     const { page } = await searchFor("zzz");
     await within(await page.findByRole("listbox", { name: "Suggestions" }, { timeout: 5000 })).findByText(
-      "No app matches “zzz”",
+      "Nothing found for “zzz”.",
     );
   },
 });

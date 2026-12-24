@@ -18,8 +18,11 @@ import { can } from "../organizations";
 import { enqueue } from "../outbox";
 import { personLocale } from "../requester";
 import { seesSharedSeat } from "../right-hand";
-import { type CallsDeps, callFor, callRoomTitle, callView, outsideMeetingOf, publishCall, voiceConfig } from "./calls";
+import { screenPersonOf, viewerSeat } from "../right-hand-seats";
+import { callAskBehind } from "./asked";
+import { type CallsDeps, callHere, callRoomTitle, callView, outsideMeetingOf, publishCall, voiceConfig } from "./calls";
 import { callRecapOf, recapAuthor } from "./recap";
+import { startedRuns } from "./seats";
 import type {
   CallJoin,
   CallRecapCard,
@@ -132,7 +135,9 @@ const actorOf = (userId: string | null, agentId?: string | null): CallRecordingE
  * recording for a person the voice service just heard speak in the call, which proves them there.
  */
 async function requireRecorder(deps: Deps, userId: string, orgId: string, callId: string, heard = false) {
-  const { call, membership } = await callFor(deps, userId, orgId, callId);
+  const { call, membership, guest } = await callHere(deps, userId, orgId, callId);
+  if (guest)
+    throw new ForbiddenError("Only people in the direct conversation can record this call.", "recording.guest");
   if (call.state !== "live") throw new ConflictError("This call has ended", "call.ended");
   const [me] = await deps.db
     .select({ state: callParticipants.state })
@@ -661,7 +666,10 @@ export async function recorderAuth(deps: Pick<CallsDeps, "db" | "now">, token: s
 
 /**
  * The recording view's look at the computer of an agent in the call, watch only, as the person who started the
- * recording: their own right to watch that computer still decides what the film shows.
+ * recording: their own right to watch that computer still decides what the film shows. `busy`: nothing of it now, since
+ * the agent is on work that is neither the call's conversation's nor asked in the call, or in a confidential thread.
+ * Whoever may read that work, the video goes to everyone who reads the call's conversation. The right hand's work in
+ * another person's place is on a screen of its own.
  */
 export async function recorderAgentViewer(deps: Pick<CallsDeps, "db" | "now">, token: string, agentId: string) {
   const { recording, call } = await recorderAuth(deps, token);
@@ -682,7 +690,15 @@ export async function recorderAgentViewer(deps: Pick<CallsDeps, "db" | "now">, t
   const userId = recording.startedByUserId;
   // The right hand's screen in a call others are in is its shared place (ADR 0175): the starter's own stays theirs.
   const shared = await seesSharedSeat(deps.db, call.orgId, call.channelId, userId, agentId);
-  return { userId, orgId: call.orgId, recording: call.id, shared };
+  const seat = viewerSeat({ userId, shared });
+  let busy = false;
+  for (const run of await startedRuns(deps.db, call.orgId, agentId)) {
+    const place = await screenPersonOf(deps.db, { ...run, runId: run.id });
+    const asked = await callAskBehind(deps.db, run, undefined, { unheard: true });
+    const ours = run.channelId === call.channelId || asked?.callId === call.id;
+    if ((run.confidential || !ours) && (!place || place === seat)) busy = true;
+  }
+  return { userId, orgId: call.orgId, recording: call.id, shared, busy };
 }
 
 /** What the recording view loads: the call as everyone sees it, how to draw it, and a hidden, receive-only join. */

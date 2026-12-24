@@ -238,7 +238,7 @@ export const AgentsTalk: StoryObj = screen(ENG, {
   },
 });
 
-/** Nobody picked my message: its check says so, and "Call an agent" lists the channel's agents. */
+/** Nobody picked my message: its check says so, and "Mention an agent" lists the channel's agents. */
 export const CallAnAgent: StoryObj = screen(ENG, {
   state: edit((s) => {
     s.messages.push(
@@ -251,7 +251,7 @@ export const CallAnAgent: StoryObj = screen(ENG, {
     const [check] = await page().findAllByRole("button", { name: /No agent will answer/ }, { timeout: 5000 });
     await userEvent.click(check as HTMLElement);
     const seen = await dialogOpen();
-    await userEvent.click(within(seen).getByRole("button", { name: "Call an agent" }));
+    await userEvent.click(within(seen).getByRole("button", { name: "Mention an agent" }));
     await page().findByRole("menu", {}, { timeout: 5000 });
   },
 });

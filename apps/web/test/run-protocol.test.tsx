@@ -156,7 +156,7 @@ describe("in the channel", () => {
     await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
     await settle(5);
     const report = document.querySelector('[data-message-id="failed-job"]') as HTMLElement;
-    expect(within(report).getByRole("link", { name: "Trocar modelo" }).getAttribute("href")).toContain("brain=model");
+    expect(within(report).getByRole("button", { name: "Trocar modelo" })).toBeTruthy();
     await act(async () => fireEvent.click(within(report).getByRole("button", { name: "Continuar" })));
     await settle(5);
     expect(report.textContent).toContain("O trabalho foi retomado.");

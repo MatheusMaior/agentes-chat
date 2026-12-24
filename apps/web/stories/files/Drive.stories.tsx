@@ -333,6 +333,16 @@ export const PublicFileUntilRevoked: StoryObj = screen(drive, {
   },
 });
 
+/** Revoking asks first: the link never comes back. */
+export const RevokePublicLink: StoryObj = screen(drive, {
+  prepare: published(null),
+  play: async () => {
+    const sheet = await showSharing();
+    await userEvent.click(await sheet.findByRole("button", { name: "Revoke link" }));
+    await dialogOpen("Revoke the public link?");
+  },
+});
+
 /** Two files picked, the first with a long name; `upload` is what becomes of each. */
 const picked = (upload: ApiClient["artifacts"]["upload"], writes = 0) => ({
   writes,

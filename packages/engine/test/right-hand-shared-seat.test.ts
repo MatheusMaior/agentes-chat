@@ -281,11 +281,10 @@ test("which seat a run works in: a person's own for every run of theirs, the sha
   expect(rightHandTools("shared")).toContain("shared with the whole workspace");
   expect(rightHandTools("shared")).toContain("nothing private belongs there");
   // Only a run with no computer is told to hand on the work that needs one.
-  const said = (computer?: "seat" | "shared" | "none") =>
-    rightHandPrompt(
-      { db: f.db },
-      { orgId: f.org.id, agent: lodi, personId: bia.id, inDm: true, ...(computer ? { computer } : {}) },
-    );
+  const said = (state?: "seat" | "shared" | "none") => {
+    const seat = state && Promise.resolve({ state, oneUser: false });
+    return rightHandPrompt({ db: f.db }, { orgId: f.org.id, agent: lodi, personId: bia.id, inDm: true, seat });
+  };
   for (const computer of ["seat", "shared"] as const) {
     expect(await said(computer)).toContain("you have a computer");
     expect(await said(computer)).not.toContain("or needs a computer");

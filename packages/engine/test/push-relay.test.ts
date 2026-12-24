@@ -208,6 +208,25 @@ describe("relay sending", () => {
     expect(sent.get(token(5))?.data).toEqual(data);
   });
 
+  test("the workspace's name goes on to both phones; one that doesn't check out is dropped, never the push", async () => {
+    const { instance } = await registered();
+    const sender = createFakePushSender();
+    const deps = { db, sender, rateLimiter: createMemoryRateLimiter() };
+    const odd = msg(3, { workspace: { name: "Acme" } as unknown as string });
+    const results = await relaySend(deps, instance, [
+      msg(1, { workspace: "Acme" }),
+      iphone(2, { workspace: "Acme" }),
+      odd,
+      msg(4, { workspace: "x".repeat(200) }),
+    ]);
+    expect(results.map((r) => r.ok)).toEqual([true, true, true, true]);
+    const sent = new Map(sender.sent.map((m) => [m.to, m]));
+    expect(sent.get(token(1))?.workspace).toBe("Acme");
+    expect(sent.get(iphoneToken(2))?.workspace).toBe("Acme");
+    expect(sent.get(token(3))).toEqual(msg(3));
+    expect(sent.get(token(4))).toEqual(msg(4));
+  });
+
   test("a platform the relay sends nothing to comes back skipped", async () => {
     const { instance } = await registered();
     const sender = createPhonePushSender({ android: createFakePushSender(), ios: null });

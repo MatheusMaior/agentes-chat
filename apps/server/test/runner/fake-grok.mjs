@@ -8,8 +8,9 @@
 // call (none with "BRIDGE_ONLY"), a `use_tool` call to our bridge (to another server's with "OTHER_SERVER"), more
 // text and the result with usage. Not signed in: an error result. "LIMIT": a usage-limit result. "ENV": the shell
 // call prints the env. A `--resume` of a session it never made: "Session not found" on stderr, exit 1.
+// "WORDS": words alone, no tool. "SLOW": stops after the first words. A session is kept in its folder, by where it ran.
 // `--prompt-file <path>` instead of `-p` reads the prompt from that file (logged as `prompt`).
-import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 const args = process.argv.slice(2);
@@ -77,6 +78,7 @@ if (args[0] === "-p" || promptFile) {
   }
   const session = resume ?? `9a0c0000-0000-4000-8000-${String(sessions.length + 1).padStart(12, "0")}`;
   if (!resume) writeFileSync(known, JSON.stringify([...sessions, session]));
+  mkdirSync(path.join(home, "sessions", encodeURIComponent(process.cwd()), session), { recursive: true });
   const allowed = flag("--tools");
   const tools = env.FAKE_GROK_TOOLS
     ? env.FAKE_GROK_TOOLS.split(",")
@@ -133,8 +135,9 @@ if (args[0] === "-p" || promptFile) {
   });
   delta("Let me ");
   delta("check.");
+  if (prompt.includes("SLOW")) await new Promise((resolve) => setTimeout(resolve, 120_000));
   const calls = [];
-  if (!prompt.includes("BRIDGE_ONLY")) {
+  if (!/BRIDGE_ONLY|WORDS/.test(prompt)) {
     calls.push({
       type: "tool_use",
       id: "call_1",
@@ -143,12 +146,14 @@ if (args[0] === "-p" || promptFile) {
     });
   }
   const server = prompt.includes("OTHER_SERVER") ? "linear" : "agenteschat_agentes";
-  calls.push({
-    type: "tool_use",
-    id: "call_2",
-    name: "use_tool",
-    input: { tool_name: `${server}__post_message`, arguments: {} },
-  });
+  if (!prompt.includes("WORDS")) {
+    calls.push({
+      type: "tool_use",
+      id: "call_2",
+      name: "use_tool",
+      input: { tool_name: `${server}__post_message`, arguments: {} },
+    });
+  }
   out(msg([{ type: "text", text: "Let me check." }, ...calls]));
   for (const c of calls) {
     const outText =

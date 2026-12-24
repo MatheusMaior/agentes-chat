@@ -311,7 +311,7 @@ describe("Settings › This computer: its sections", () => {
           act(async () => input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
         await search("backup");
         expect(el.querySelector('[role="option"]')).toBeNull();
-        expect(el.textContent).toContain("No settings found");
+        expect(el.textContent).toContain("Nothing found for");
         await search("language");
         await enter();
         expect(el.querySelector(".ac-dialog__page-title")?.textContent).toBe("App settings");

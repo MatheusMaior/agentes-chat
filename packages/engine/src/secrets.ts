@@ -184,7 +184,7 @@ export function secretResult(row: SecretRequestRow | undefined): { content: stri
         const host = new URL(target.site).host;
         // A one-time code and the account's username, when the request had them (ADR 0144).
         const code = row.codeDigits
-          ? ` It is a ${row.codeDigits}-digit code: type it now, into the code field (a plain text box too); when the site shows one box per digit, give \`targets\` with every box in order.`
+          ? ` It is a one-time code (you asked for ${row.codeDigits} digits, it may have another count): type it now, into the code field (a plain text box too); when the site shows one box per digit, give \`targets\` with every box in order.`
           : "";
         const account = row.typedUsername ?? row.username;
         const user = account

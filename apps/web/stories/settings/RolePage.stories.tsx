@@ -192,7 +192,7 @@ export const WhoTalksToAgent: StoryObj = role(
   SUPPORT,
   async () => {
     await userEvent.click(await page().findByRole("checkbox", { name: /^Ada/ }, { timeout: 5000 }));
-    await dialogOpen("Who talks to Ada");
+    await dialogOpen("Who can talk to Ada");
   },
   "agents",
 );

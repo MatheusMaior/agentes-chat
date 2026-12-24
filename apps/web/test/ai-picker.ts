@@ -56,14 +56,17 @@ export async function chooseBrain(box: HTMLElement, name: RegExp) {
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const startsWith = (name: string | RegExp) => (typeof name === "string" ? new RegExp(`^${escaped(name)}`) : name);
 
-/**
- * Opens "Quem pensa" from the overview's Como trabalha (`button`: the row's name, its title first: the account's row
- * "Conta", or with no AI "Pensa com"). `name`: the dialog's name on the screen it opens on; at its limit that is "A
- * conta da … está no limite".
- */
-export async function brainDialog(name: string | RegExp = /^Quem pensa/, button: string | RegExp = /^Conta/) {
+/** "Quem pensa" as every place opens it, from the account's row in the overview's Como trabalha. */
+export async function whoThinks(name: string | RegExp = /^Quem pensa/) {
   const work = screen().getByRole("region", { name: "Como trabalha" });
-  await clicked(within(work).getByRole("button", { name: button }));
+  await clicked(within(work).getByRole("button", { name: /^Conta/ }));
+  return screen().getByRole("dialog", { name });
+}
+
+/** Past "Quem pensa"'s "Mais opções", back on the page's own first screen: everything the agent's page knows of it. */
+export async function brainDialog(name: string | RegExp = /^Quem pensa/) {
+  await toScreen(await whoThinks(name), "Mais opções");
+  await toScreen(screen().getByRole("dialog"), "Voltar");
   return screen().getByRole("dialog", { name });
 }
 

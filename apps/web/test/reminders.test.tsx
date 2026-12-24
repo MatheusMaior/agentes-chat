@@ -16,7 +16,7 @@ import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { createI18n } from "@/i18n";
 import { isDoneOnce } from "@/pages/RoutinesPage";
 import { ADA_ID, createFakeApi, ENG_ID, GENERAL_ID, ORG_ID, seedState } from "./fake-api";
-import { renderApp, screen, settle } from "./render";
+import { openRoutine, renderApp, routineRow, screen, settle } from "./render";
 
 afterEach(() => cleanup());
 
@@ -92,34 +92,30 @@ describe("Rotinas: reminders and one-offs from the chat", () => {
     await settle(8);
   };
 
-  test("a reminder's row: its bell for a trigger, 'Uma vez · sex, 16/10 às 09:00', its zone named only on a device elsewhere", async () => {
+  test("a reminder's row: 'Uma vez · sex, 16/10 às 09:00', its zone named only on a device elsewhere; where it goes is in its details", async () => {
     await open();
-    const dm = screen().getByRole("article", { name: "Lembrete: ligar para o fornecedor" });
-    // No chip: the trigger's icon is the reminder's bell. Where it goes is in its details.
-    expect(dm.querySelector(".ac-chip")).toBeNull();
-    expect(dm.querySelector(".routine-row__to > svg")).not.toBeNull();
-    expect(dm.textContent).toContain("Uma vez · sex, 16/10 às 09:00");
-    expect(dm.textContent?.includes("(horário\u00a0de\u00a0Brasília)")).toBe(browserTimezone() !== "America/Sao_Paulo");
-    expect(dm.textContent).not.toContain("na DM com o Jorge");
+    const row = routineRow("Lembrete: ligar para o fornecedor");
+    expect(row.querySelector(".ac-chip")).toBeNull();
+    expect(row.textContent).toContain("Uma vez · sex, 16/10 às 09:00");
+    expect(row.textContent?.includes("(horário\u00a0de\u00a0Brasília)")).toBe(
+      browserTimezone() !== "America/Sao_Paulo",
+    );
+    expect(row.textContent).not.toContain("na DM com o Jorge");
     // A plain reminder has nothing to run now.
-    expect(within(dm).queryByRole("button", { name: "Rodar agora" })).toBeNull();
-    const thread = screen().getByRole("article", { name: "Resumo do deploy" });
-    expect(thread.textContent).not.toContain("Lembrete");
-    // Active is a switch on the row.
-    expect(within(thread).getByRole("switch", { name: "Ativa: Resumo do deploy" })).toBeTruthy();
+    const details = await openRoutine("Lembrete: ligar para o fornecedor");
+    expect(details.textContent).toContain("Jorge");
+    expect(within(details).queryByRole("button", { name: "Rodar agora" })).toBeNull();
   });
 
   test("fired one-offs are muted under 'Concluídos'", async () => {
     await open();
-    expect(screen().queryByRole("article", { name: "Lembrete: revisar o PR" })).toBeNull();
+    const done = () => screen().queryByText("Lembrete: revisar o PR", { selector: ".routine-row__name > span" });
+    expect(done()).toBeNull();
     const toggle = screen().getByRole("button", { name: "Concluídos (1)" });
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     await act(async () => fireEvent.click(toggle));
-    const done = screen().getByRole("article", { name: "Lembrete: revisar o PR" });
-    expect(done.hasAttribute("data-done")).toBe(true);
-    expect(done.textContent).toContain("Rodou");
-    expect(within(done).queryByRole("switch")).toBeNull();
-    expect(within(done).queryByRole("checkbox")).toBeNull();
+    expect(done()?.closest("li")?.hasAttribute("data-quiet")).toBe(true);
+    expect(done()?.closest("li")?.textContent).toContain("Rodou");
   });
 
   test("rules", () => {

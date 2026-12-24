@@ -84,7 +84,7 @@
 /* Settings › Conversations' Background row: the DMs' background beside Choose…. */
 .wallpaper-row__name {
   color: var(--ink-muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   white-space: nowrap;
 }
@@ -118,7 +118,7 @@
   gap: 8px;
 }
 .wallpaper-dialog__family-name {
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--faint);
 }
@@ -139,7 +139,7 @@
 }
 .wallpaper-dialog__note {
   margin: 8px 0 0;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 17px;
   color: var(--faint);
 }
@@ -171,7 +171,7 @@
     order: -1;
   }
 }
-@media (max-width: 520px) {
+@media (max-width: 640px) {
   .wallpaper-dialog__tiles {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
@@ -297,7 +297,7 @@ html:not([data-pointer]) .wallpaper-tile[aria-pressed="true"]:focus-visible {
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--ink);
 }

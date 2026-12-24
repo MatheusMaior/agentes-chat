@@ -10,7 +10,7 @@ const meta = {
   args: { name: "About the time zone", children: "Routines, reminders and the calendar follow this time zone." },
   decorators: [
     (Story) => (
-      <div style={{ padding: "96px 160px" }}>
+      <div style={{ padding: "96px min(160px, 50vw - 48px)" }}>
         <Story />
       </div>
     ),

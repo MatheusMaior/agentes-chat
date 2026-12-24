@@ -562,7 +562,9 @@ function WikiNav({
             <div className="wiki-nav__list">
               {root.folders.map((f) => folderRows(f))}
               {root.pages.map((p) => pageRow(p))}
-              {filtering && shown.length === 0 && <p className="small muted wiki-nav__empty">{t("wiki.noMatch")}</p>}
+              {filtering && shown.length === 0 && (
+                <p className="small muted wiki-nav__empty">{t("common.noMatch", { q: q.trim() || tag })}</p>
+              )}
             </div>
           )}
         </nav>

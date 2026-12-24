@@ -816,6 +816,23 @@ test("a not-logged-in Codex is not_logged_in (the server marks the account signe
   ]);
 });
 
+test("ChatGPT refusing the sign-in as Codex looks up its workspace is not_logged_in; that lookup's other failures aren't", () => {
+  const ends = (message: string) => {
+    const m = new CodexEventMapper({ cwd: "/w" });
+    m.event({ type: "turn.failed", error: { message } });
+    return m.finish({ exitCode: 1, sessionId: SESSION });
+  };
+  const refused = "workspace routing discovery unauthorized (401)";
+  expect(ends(refused)).toEqual([{ type: "error", code: "not_logged_in", message: refused, retryable: true }]);
+  for (const other of [
+    "workspace routing discovery failed",
+    "workspace routing discovery timed out",
+    "selected workspace missing from routing discovery",
+  ]) {
+    expect(ends(other)).toEqual([{ type: "error", code: "codex_failed", message: other }]);
+  }
+});
+
 test.skipIf(!posix)(
   "an account turn runs with CODEX_HOME at the account's folder and keeps its own thread; a missing one fails",
   async () => {

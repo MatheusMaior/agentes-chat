@@ -32,7 +32,7 @@ async function unknownTile(call: CallView | undefined, room: RoomMember[], ident
         face={undefined}
         viewer="u:u-walter"
         still
-        onCapped={() => {}}
+        onWhy={() => {}}
         onWatch={() => {}}
       />,
     );
@@ -54,10 +54,11 @@ test("someone the workspace's lists don't have yet: no word for them until 8 s h
   expect(on().getByText("Person")).toBeTruthy();
 });
 
-test("an agent on its way in, not in the lists yet: no made-up name in its chip either, then Agent, never Person", async () => {
+test("an agent being called, not in the lists yet: no made-up name, then Agent, never Person, and Ringing throughout", async () => {
   const call = { participants: [{ kind: "agent", id: "a-new", state: "joining", voice: "live" }] };
   const { before } = await unknownTile(call as never, [], "a:a-new");
-  expect(before).not.toContain("will join in a moment");
+  expect(before).not.toContain(">Agent<");
+  expect(before).toContain("Ringing");
   expect(on().getByText("Agent")).toBeTruthy();
-  expect(on().getByText("Agent will join in a moment")).toBeTruthy();
+  expect(on().getByText("Ringing")).toBeTruthy();
 });

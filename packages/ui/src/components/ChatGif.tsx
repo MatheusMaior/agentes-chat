@@ -31,8 +31,10 @@ export interface ChatGifProps {
   height: number;
   /** The accessible name ("GIF: gato dançando"). */
   label: string;
-  /** Its title (the provider's words): what its place shows when its file no longer loads. */
+  /** Its title (the provider's words), under `gone`. */
   title?: string;
+  /** What its place says when its file no longer loads ("GIF no longer available"). */
+  gone: string;
   /** The small mark on its corner ("GIF"). */
   mark: string;
   /** Where it comes from, shown on hover ("GIPHY"). */
@@ -44,9 +46,9 @@ export interface ChatGifProps {
  * A GIF in a message (ADR 0091): the picture itself in the cut-corner frame, as wide as it is up to 300px, with a
  * small "GIF" mark and its source on hover. With reduced motion it stands still and plays only while hovered or
  * focused (it takes the keyboard's focus for that). A file that no longer loads (GIFs turned off in the workspace,
- * the GIF gone) leaves a quiet card of its size with its title and the mark, never a broken picture.
+ * the GIF gone) leaves a quiet card of its size that says so, with its title, never a broken picture.
  */
-export function ChatGif({ src, still, width, height, label, title, mark, source, className }: ChatGifProps) {
+export function ChatGif({ src, still, width, height, label, title, gone, mark, source, className }: ChatGifProps) {
   const reduced = useReducedMotion();
   const [playing, setPlaying] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -58,15 +60,15 @@ export function ChatGif({ src, still, width, height, label, title, mark, source,
   } as CSSProperties;
   if (failed) {
     return (
-      <span className={cx("ac-gif ac-gif--off", className)} style={style} role="img" aria-label={label}>
+      <span className={cx("ac-gif ac-gif--off", className)} style={style} role="img" aria-label={`${gone}. ${label}`}>
+        <span className="ac-gif__gone" aria-hidden="true">
+          {gone}
+        </span>
         {title?.trim() && (
           <span className="ac-gif__title" aria-hidden="true">
             {title.trim()}
           </span>
         )}
-        <span className="ac-gif__mark" aria-hidden="true">
-          {mark}
-        </span>
       </span>
     );
   }

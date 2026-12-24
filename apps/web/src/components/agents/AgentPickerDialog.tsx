@@ -96,7 +96,7 @@ function PickerList({
       searchPlaceholder={t("agentPicker.search")}
       listLabel={t("agentPicker.list")}
       isEmpty={shown.length === 0}
-      emptyText={t("agentPicker.empty", { q: query.trim() })}
+      emptyText={t("common.noMatch", { q: query.trim() })}
     >
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys between the rows' own buttons */}
       <div className="apk-list" onKeyDown={move}>

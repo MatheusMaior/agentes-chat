@@ -213,6 +213,27 @@ export function aiChoiceRows(hub: AiHub | null | undefined, ctx: AiChoiceContext
   return AI_CHOICE_GROUPS.flatMap((g) => rows.filter((r) => r.group === g));
 }
 
+/** The models an API key calls, Automático first: its provider's in the catalog, or its endpoint's own. */
+export function apiKeyModels(
+  t: TFunction,
+  key: { provider: string | null; endpointKey: string | null },
+  chosen: string | null,
+  models: readonly Model[],
+): ModelRow[] {
+  const list = models.filter((m) =>
+    key.endpointKey ? m.endpoint?.credentialId === key.endpointKey : m.provider === key.provider && m.pick !== false,
+  );
+  return [
+    {
+      value: AUTO,
+      label: t("brain.auto.label"),
+      sub: t("brain.auto.hint"),
+      checked: chosen !== null && isAuto(chosen),
+    },
+    ...list.map((m) => ({ value: m.id, label: m.label, checked: m.id === chosen })),
+  ];
+}
+
 /**
  * The "Modelo" select for a row: a plan's models from its computer's brain options (`options`, Automático first), an
  * API key's from the catalog for its provider (its endpoint's own for a workspace endpoint), the chosen one checked.
@@ -226,14 +247,8 @@ export function aiChoiceModels(
   const same = ctx.current?.brain === row.brain && (row.type !== "plan" || row.selected);
   if (row.type === "key") {
     const k = row.apiKey;
-    const chosen = same ? (ctx.current?.model ?? AUTO) : AUTO;
-    const list = ctx.models.filter((m) =>
-      k?.endpoint ? m.endpoint?.credentialId === k.id : m.provider === k?.provider && m.pick !== false,
-    );
-    return [
-      { value: AUTO, label: t("brain.auto.label"), sub: t("brain.auto.hint"), checked: isAuto(chosen) },
-      ...list.map((m) => ({ value: m.id, label: m.label, checked: m.id === chosen })),
-    ];
+    const key = { provider: k?.provider ?? null, endpointKey: k?.endpoint ? k.id : null };
+    return apiKeyModels(t, key, same ? (ctx.current?.model ?? AUTO) : AUTO, ctx.models);
   }
   return modelRows(
     t,

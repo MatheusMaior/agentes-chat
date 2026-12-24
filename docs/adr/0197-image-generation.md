@@ -82,3 +82,8 @@ image AIs take only raster pictures.
 *Amended 2026-11-18.* The canvas's own "Generate image" panel (a prompt, a model, a shape, a count) is gone, with
 the route that made pictures for a person directly: pictures are asked for in a conversation, where the agent can
 also write an SVG or find a real photo when that fits better.
+
+*Amended 2026-12-21.* OpenAI retired `gpt-image-1-mini` on 2026-12-01: it left `IMAGE_CATALOG`, and a stored selection
+maps through `currentImageModelId` (`RETIRED_IMAGE_MODELS`) to GPT Image 2.5 Flare, which stands first for OpenAI.
+`gpt-image-2` (direct and OpenRouter) retires on 2027-02-10: it stays selectable and is marked deprecated with that
+date and its direct replacement.

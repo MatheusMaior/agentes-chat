@@ -155,6 +155,17 @@ export const BoardStates: StoryObj = {
         layout: { position: 1, w: 2, h: 2 },
       });
       if (failed) fake?.finish(failed.id, { failure: "agent_reported", detail: "The source is not connected." });
+      const lacking = fake?.addWidget("dash-states", {
+        agentId: ADA_ID,
+        title: "Waiting for permission",
+        layout: { position: 3, w: 2, h: 2 },
+      });
+      if (lacking) {
+        fake?.finish(lacking.id, { failure: "agent_reported", detail: "I need permission to run the report." });
+        Object.assign(lacking.failure ?? {}, {
+          allow: [{ key: "report", app: "Acme CRM", tool: "Run report", reads: false, target: null }],
+        });
+      }
       fake?.addWidget("dash-states", {
         agentId: ADA_ID,
         title: "Revenue from the quarterly enterprise renewals cohort compared with the previous fiscal year",

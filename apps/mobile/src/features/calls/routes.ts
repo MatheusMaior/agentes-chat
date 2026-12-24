@@ -1,4 +1,4 @@
-import { enc, type Requester } from "@agenteschat/client";
+import { type CallPace, enc, type Requester } from "@agenteschat/client";
 import type {
   CallJoin,
   CallLook,
@@ -12,9 +12,18 @@ import type {
   VoiceOption,
 } from "./types";
 
+export interface AgentVoicePatch {
+  voiceId?: string;
+  callPace?: CallPace;
+  callLook?: CallLook;
+  cameraScene?: string;
+  shareOffice?: boolean;
+}
+
 /** The calls routes (`/api/app/organizations/{orgId}/…`, ADR 0297). */
 export interface CallsApi {
-  available(orgId: string): Promise<{ available: boolean }>;
+  /** `guests`: people outside a direct conversation may be invited into its call. Absent from an older server: no. */
+  available(orgId: string): Promise<{ available: boolean; guests?: boolean; ownAi?: boolean }>;
   live(orgId: string): Promise<CallView[]>;
   /** Who is in a live call now; the call's channel only where I may see it (never a DM). */
   presence(orgId: string): Promise<CallPresence[]>;
@@ -35,21 +44,19 @@ export interface CallsApi {
   removeAgent(orgId: string, callId: string, agentId: string): Promise<void>;
   /** Stops an agent speaking for everyone (it still listens and answers in the chat), or lets it speak again. */
   quietAgent(orgId: string, callId: string, agentId: string, quiet: boolean): Promise<unknown>;
-  /** Takes a person out of the call (owners and admins). */
+  /** Takes an agent's screen off the call for everyone, until someone asks to see it again. */
+  stopAgentScreen(orgId: string, callId: string, agentId: string): Promise<unknown>;
+  /** Takes a person out of the call (owners and admins; a guest, anyone of the conversation). */
   removePerson(orgId: string, callId: string, userId: string): Promise<unknown>;
   /** Turns a person's microphone off for everyone (owners and admins); they turn it back on themselves. */
   mutePerson(orgId: string, callId: string, userId: string): Promise<unknown>;
   transcript(orgId: string, callId: string): Promise<{ items: TranscriptItem[] }>;
   makeTasks(orgId: string, callId: string): Promise<unknown>;
   voices(orgId: string): Promise<VoiceOption[]>;
-  /** The address of a voice's short sample (audio), fetched with the session. */
-  previewUrl(orgId: string, voiceId: string, lang: string): string;
-  /** An agent's voice and how it reacts on camera. */
-  setAgentVoice(
-    orgId: string,
-    agentId: string,
-    patch: { voiceId?: string; callLook?: CallLook; cameraScene?: string; shareOffice?: boolean },
-  ): Promise<unknown>;
+  /** The address of a voice's short sample (audio) at a speaking pace, fetched with the session. */
+  previewUrl(orgId: string, voiceId: string, lang: string, pace: CallPace): string;
+  /** An agent's voice, how fast it speaks and how it reacts on camera. */
+  setAgentVoice(orgId: string, agentId: string, patch: AgentVoicePatch): Promise<unknown>;
 }
 
 const org = (orgId: string) => `/api/app/organizations/${enc(orgId)}`;
@@ -78,6 +85,8 @@ export function callsOver(request: Requester, base: string): CallsApi {
       request(`${call(orgId, callId)}/agents/${enc(agentId)}`, { method: "DELETE" }),
     quietAgent: (orgId, callId, agentId, quiet) =>
       request(`${call(orgId, callId)}/agents/${enc(agentId)}/quiet`, { method: "POST", json: { quiet } }),
+    stopAgentScreen: (orgId, callId, agentId) =>
+      request(`${call(orgId, callId)}/agents/${enc(agentId)}/screen`, { method: "DELETE" }),
     removePerson: (orgId, callId, userId) =>
       request(`${call(orgId, callId)}/people/${enc(userId)}`, { method: "DELETE" }),
     mutePerson: (orgId, callId, userId) =>
@@ -85,7 +94,8 @@ export function callsOver(request: Requester, base: string): CallsApi {
     transcript: (orgId, callId) => request(`${call(orgId, callId)}/transcript`),
     makeTasks: (orgId, callId) => request(`${call(orgId, callId)}/recap/tasks`, { method: "POST", json: {} }),
     voices: (orgId) => request(`${org(orgId)}/voices`),
-    previewUrl: (orgId, voiceId, lang) => `${base}${org(orgId)}/voices/${enc(voiceId)}/preview?lang=${enc(lang)}`,
+    previewUrl: (orgId, voiceId, lang, pace) =>
+      `${base}${org(orgId)}/voices/${enc(voiceId)}/preview?lang=${enc(lang)}&pace=${pace}`,
     setAgentVoice: (orgId, agentId, patch) =>
       request(`${org(orgId)}/agents/${enc(agentId)}`, { method: "PATCH", json: patch }),
   };

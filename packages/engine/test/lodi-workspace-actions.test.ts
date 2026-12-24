@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { createFakeVoiceService } from "@agenteschat/adapters";
 import { and, eq, isNull, schema } from "@agenteschat/db";
 import {
   type ActionServices,
@@ -14,6 +15,7 @@ import {
   createToolGateway,
   createWikiPage,
   decideWorkspaceAction,
+  forgetVoiceConfig,
   insertMessage,
   linkRunActions,
   openPersonAgentDm,
@@ -485,6 +487,39 @@ describe("knowledge", () => {
     expect(await live()).toEqual(["Planning 2030-01-07T13:00:00.000Z"]);
     const del = await act(f, ctx, { action: "calendar_event", input: { op: "delete", event: made.id } });
     expect(del.content).toContain("Posted a card");
+  });
+
+  test("an event becomes a call with an agent, named on its receipt, and Undo takes the call and the guest back", async () => {
+    f = await setup({ rightHand: true });
+    forgetVoiceConfig();
+    const services: ActionServices = { calls: { voice: createFakeVoiceService() } };
+    const made = await createCalendarEvent({ db: f.db }, f.owner.id, f.org.id, {
+      title: "Planning",
+      start: "2030-01-07T13:00:00Z",
+      end: "2030-01-07T14:00:00Z",
+      participants: [],
+    });
+    const ctx = await lodiRun(f, f.owner.id, "faz o planning numa chamada no geral com o dev");
+    const input = { op: "update", event: made.id, call: `#${f.general.name}`, participants: [`@${f.agent.handle}`] };
+    const held = await act(f, ctx, { action: "calendar_event", input }, services);
+    expect(held.content).toContain("Done at once, with Undo");
+    const [receipt] = await f.db.select().from(schema.agentActions).where(eq(schema.agentActions.runId, ctx.runId));
+    expect(JSON.stringify(receipt)).toContain(`Planning (@${f.agent.handle})`);
+    const live = async () => {
+      const [e] = await f.db.select().from(schema.calendarEvents).where(eq(schema.calendarEvents.id, made.id));
+      const guests = await f.db
+        .select({ id: schema.calendarAttendees.attendeeId })
+        .from(schema.calendarAttendees)
+        .where(eq(schema.calendarAttendees.eventId, made.id));
+      return { call: e?.call, channelId: e?.channelId, guests: guests.map((g) => g.id).sort() };
+    };
+    expect(await live()).toEqual({
+      call: true,
+      channelId: f.general.id,
+      guests: [f.owner.id, f.agent.id].sort(),
+    });
+    await undoAll(f, ctx, services);
+    expect(await live()).toEqual({ call: false, channelId: null, guests: [f.owner.id] });
   });
 
   test("someone else's limited task or event is never named on a card; what nothing undoes is a card", async () => {

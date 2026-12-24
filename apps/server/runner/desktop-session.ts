@@ -27,7 +27,7 @@ import {
   type MachineReplies,
   type RunnerDesktopInfo,
 } from "@agenteschat/adapters/machine-protocol";
-import { DESKTOP_APT_PACKAGES, DESKTOP_PROGRAMS } from "@agenteschat/setup/src/programs";
+import { DESKTOP_APT_PACKAGES, DESKTOP_PROGRAMS, DESKTOP_USE_PACKAGES } from "@agenteschat/setup/src/programs";
 import type { Launcher } from "./agent-users";
 import { cpuTimes } from "./computer-now";
 import { BROWSER_SOCKET, closeBrowser, serveBrowser } from "./desktop-browser";
@@ -42,6 +42,7 @@ import {
 } from "./desktop-look";
 import { RunnerError } from "./errors";
 import { resolveCommand } from "./executors";
+import { DESKTOP_CJK_APT_PACKAGES, DESKTOP_DOCK_APT_PACKAGES, DESKTOP_LOOK_APT_PACKAGES } from "./install-script";
 import { readJson, readSmallJson, writeJson } from "./json-file";
 import { hasBunTerminal, runtimeName, thisRunner } from "./launch";
 import { seconds, tailLines } from "./logfile";
@@ -836,6 +837,10 @@ export class DesktopSessions {
   private relieving = false;
   /** The runner is stopping (`close`). */
   private stopping = false;
+  /** `installMissing` runs apt now: `info` says so. */
+  private installing = false;
+  /** `installMissing` ran (or found it can't): once per runner, a failure leaving the command to the person. */
+  private installTried = false;
   private readonly sys: DesktopSystem;
   private readonly dir: string;
   private readonly now: () => number;
@@ -866,6 +871,13 @@ export class DesktopSessions {
     }
     const missing = DESKTOP_PROGRAMS.filter(([command]) => !this.sys.which(command)).map(([, pkg]) => pkg);
     if (missing.length > 0) {
+      if (this.installing) {
+        return {
+          available: false,
+          reason: "The runner is installing the agents' desktops on this computer",
+          code: "desktop_installing",
+        };
+      }
       return {
         available: false,
         reason: `Install the agents' desktops: \`${INSTALL}\` (missing: ${missing.join(", ")})`,
@@ -873,6 +885,45 @@ export class DesktopSessions {
       };
     }
     return { available: true, ...DESKTOP_SIZE };
+  }
+
+  /**
+   * The desktops' missing packages, installed by the runner itself in system mode alone (its runner is root, set up by
+   * an install run as root). A person's runner never escalates (no `sudo -n`), even where sudo asks no password: an
+   * update would otherwise put system packages on their computer that nobody asked for. Once per runner, with apt only
+   * (Debian, Ubuntu; elsewhere `info` keeps naming the packages); `changed` hears when it starts and ends, `info`
+   * saying meanwhile that it installs. The theme, the CJK fonts and the dock each go in an apt call of their own, as in
+   * the installer: some releases lack them.
+   */
+  async installMissing(changed: () => void): Promise<void> {
+    if (this.installTried || this.sys.uid !== 0 || this.info().code !== "desktop_install") return;
+    if (!this.sys.which("apt-get")) return;
+    this.installTried = true;
+    const run = async (argv: string[]) =>
+      (await this.sys.spawn(argv, { cwd: "/", env: { PATH: process.env.PATH || "/usr/sbin:/usr/bin:/sbin:/bin" } })
+        .exited) === 0;
+    const apt = (...args: string[]) =>
+      run(["env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "-qq", "-o", "DPkg::Lock::Timeout=600", ...args]);
+    const install = (packages: readonly string[]) => apt("install", "-y", "--no-install-recommends", ...packages);
+    this.installing = true;
+    this.opts.log("installing the agents' desktops on this computer");
+    // Never within the caller: started while a `hello` is built, that `hello` already says it installs.
+    queueMicrotask(changed);
+    try {
+      await apt("update");
+      const ok = await install([...DESKTOP_APT_PACKAGES, ...DESKTOP_USE_PACKAGES]);
+      if (ok) {
+        for (const extra of [DESKTOP_LOOK_APT_PACKAGES, DESKTOP_CJK_APT_PACKAGES, DESKTOP_DOCK_APT_PACKAGES]) {
+          await install(extra);
+        }
+      }
+      this.opts.log(
+        ok ? "the agents' desktops are installed" : "installing the agents' desktops failed: apt-get failed",
+      );
+    } finally {
+      this.installing = false;
+      changed();
+    }
   }
 
   /**

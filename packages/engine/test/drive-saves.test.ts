@@ -340,6 +340,20 @@ describe("shared_drive", () => {
     expect((await driveOf(bob.id)).map((a) => a.audience)).toEqual([{ kind: "workspace" }, { kind: "workspace" }]);
   });
 
+  test("an agent whose Drive writing is off saves in the conversation, never for the whole workspace", async () => {
+    const { bob } = await world();
+    const { agentScopes } = schema;
+    await f.db
+      .delete(agentScopes)
+      .where(and(eq(agentScopes.agentId, f.agent.id), eq(agentScopes.scope, "drive:write")));
+    const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id });
+    const ctx = ctxOf(await runAfter(f.agent.id, dm.id, "salva no drive compartilhado"));
+    computerFiles().set("nota.md", new TextEncoder().encode("# nota"));
+    const out = await call(ctx, "export_file", { path: "nota.md", shared_drive: true });
+    expect(out.content).toContain("It isn't in the shared Drive");
+    expect(await titles(bob.id)).toEqual([]);
+  });
+
   test("export_file too", async () => {
     const { bob } = await world();
     const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id });

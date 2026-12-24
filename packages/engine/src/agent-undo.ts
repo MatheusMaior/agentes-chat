@@ -215,6 +215,7 @@ const ROUTINE_FIELDS = [
   "access",
   "report",
   "ownActions",
+  "model",
 ] as const;
 
 /** The fields a routine change can touch (what undo restores). */
@@ -375,7 +376,9 @@ const handlers: Record<string, Handler> = {
     const row = await routineRow(deps.db, a.orgId, a.targetId);
     if (!row) throw new NotFoundError("The routine is gone", "action.target_gone");
     if (direction === "undo") {
-      if (row.deletedAt || !same(routineSnapshot(row), a.after)) throw changedSince();
+      // By the fields the receipt holds: one written before a field existed says nothing of it.
+      const now = routineSnapshot(row);
+      if (row.deletedAt || Object.entries(obj(a.after)).some(([k, v]) => !same(now[k], v))) throw changedSince();
       await setRoutine(deps.db, row, {}, true);
     } else {
       if (!row.deletedAt) throw changedSince();

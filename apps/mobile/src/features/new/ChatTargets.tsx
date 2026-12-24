@@ -50,9 +50,7 @@ export function ChatTargets({
   const agents = !typed && byRecency ? byRecency : found.agents;
   if (!agents.length && !found.people.length && !invite && !dir.loading) {
     if (typed)
-      return (
-        <NoResults title={t("mobile.find.nothing", { q: typed })} label={t("filters.clearSearch")} onPress={onClear} />
-      );
+      return <NoResults title={t("common.noMatch", { q: typed })} label={t("filters.clearSearch")} onPress={onClear} />;
     if (recent) return null;
     return (
       <FirstUse

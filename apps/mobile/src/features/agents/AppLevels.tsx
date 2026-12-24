@@ -91,7 +91,7 @@ export function useAppLevels(agent: Agent | undefined, access: AgentAccess | und
           ? [
               {
                 key: STORE,
-                label: t("newAgent.connectOther"),
+                label: t("connectors.add"),
                 section: t("appStore.title"),
                 leading: { kind: "icon" as const, name: "apps" as const },
               },

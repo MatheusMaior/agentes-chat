@@ -2,7 +2,7 @@ import { ApiError } from "@agenteschat/client";
 import { joinNames } from "@agenteschat/client/lib/format";
 import { hostOf } from "@agenteschat/client/lib/import/shared";
 import { sealSecret, secretAad } from "@agenteschat/client/lib/secret-box";
-import { secretValueProblem } from "@agenteschat/client/lib/secret-requests";
+import { CODE_DIGITS, codeSendable, secretValueProblem } from "@agenteschat/client/lib/secret-requests";
 import type { ViewApi, ViewSecret, ViewSecretValue } from "@agenteschat/client/lib/surface-view";
 import { Button, Checkbox, CodeInput, Field, Input, Segmented } from "@agenteschat/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -144,7 +144,7 @@ function SecretForm({
     e.preventDefault();
     const wrong = secretValueProblem(value);
     if (wrong) return setProblem(t(wrong));
-    if (codeDigits && value.length !== codeDigits) return setProblem(t("vault.card.codeShort", { count: codeDigits }));
+    if (codeDigits && !codeSendable(value)) return setProblem(t("vault.card.codeShort", { count: codeDigits }));
     setProblem(null);
     send.mutate(value, { onSettled: () => send.reset() });
   };
@@ -186,6 +186,7 @@ function SecretForm({
           {codeDigits ? (
             <CodeInput
               length={codeDigits}
+              max={CODE_DIGITS.max}
               value={value}
               onChange={setValue}
               label={valueLabel}

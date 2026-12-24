@@ -196,7 +196,7 @@ describe("the invite dialog, one screen", () => {
     expect(note(document.body)?.getAttribute("role")).toBe("status");
     expect(document.body.querySelector('[role="alert"]')).toBeNull();
     const invite = await openInvite();
-    expect(note(invite)?.classList.contains("ac-alert--neutral")).toBe(true);
+    expect(note(invite)?.classList.contains("ac-notice--danger")).toBe(false);
     expect(invite.textContent).toContain(
       "ligue Acessar pelo celular e pela equipe em Configurações\u00a0›\u00a0Servidor neste Mac",
     );
@@ -978,7 +978,7 @@ describe("People › Convites", () => {
     const rows = within(screen().getByRole("region", { name: "Convites por e-mail" })).getAllByRole("group");
     expect(rows.map((r) => r.getAttribute("aria-label"))).toEqual(["Convite para sup@example.com"]);
     await type(search, "ninguém");
-    expect(text()).toContain("Nenhum convite com “ninguém”.");
+    expect(text()).toContain("Nada encontrado com “ninguém”.");
     cleanup();
 
     await members(seedState(), "invites");

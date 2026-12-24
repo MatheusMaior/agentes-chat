@@ -15,7 +15,9 @@ import {
   voiceContext,
   voiceControl,
   voiceHandoff,
+  voicePace,
   voiceReply,
+  voiceWarm,
   voiceWho,
 } from "@agenteschat/engine";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
@@ -28,12 +30,14 @@ import {
   VoiceControl,
   VoiceEvents,
   VoiceHandoff,
+  VoiceKept,
   VoiceOk,
   VoicePosted,
   VoiceRecordingUpload,
   VoiceRecordingUploadUrl,
   VoiceReply,
   VoiceRoom,
+  VoiceWarm,
   VoiceWho,
   VoiceWhoAnswer,
 } from "./schemas";
@@ -46,7 +50,11 @@ const errors = {
   401: errorResponse("Missing or wrong bridge token"),
   403: errorResponse("Not allowed (`call.agent_not_in`, `call.speaker`)"),
   404: errorResponse("No such call (`call.not_found`)"),
-  409: errorResponse("The call ended (`call.ended`); no answer on who answers (`call.who_failed`, `call.who_off`)"),
+  409: errorResponse(
+    "The call ended (`call.ended`); no answer on who answers (`call.who_failed`, `call.who_off`); the agent's own AI can't answer " +
+      "(`call.ai`, on `/reply` alone, before any word: `params.ai` is why, `params.say` the line to say for it, empty for " +
+      "none, `params.forYou` whether it is only for the speaker)",
+  ),
 };
 const body = <T extends z.ZodType>(schema: T) => ({ required: true, content: { "application/json": { schema } } });
 
@@ -165,7 +173,8 @@ export function createVoiceBridgeApp(calls: CallsEngine, token: string, version:
       tags,
       summary: "An agent's spoken answer, streamed as it is written",
       description:
-        'NDJSON: one `{"delta":"…"}` line per piece of text, then `{"done":true,"costNanoUsd":n}`; ' +
+        'NDJSON: one `{"delta":"…"}` line per piece of text, then `{"done":true,"costNanoUsd":n}` ' +
+        "(0 when the agent's own AI answered); " +
         "the first also has `screen`: whether the agent's screen can show in the call now (as in its context, which " +
         "a person's permission or switch may have changed since it joined); " +
         'a failure after the first line ends with `{"error":"<code>"}`. Refused before any line when the call ' +
@@ -199,7 +208,9 @@ export function createVoiceBridgeApp(calls: CallsEngine, token: string, version:
         spoke = resolve;
       });
       let first = true;
-      const reply = voiceReply(calls, { ...input, signal: hangUp.signal }, (delta, screen) => {
+      // Before the first word there is no stream to cancel yet: the request itself tells the service hung up.
+      const signal = AbortSignal.any([hangUp.signal, c.req.raw.signal]);
+      const reply = voiceReply(calls, { ...input, signal }, (delta, screen) => {
         spoke();
         line({ delta, ...(first ? { screen } : {}) });
         first = false;
@@ -219,6 +230,23 @@ export function createVoiceBridgeApp(calls: CallsEngine, token: string, version:
       return new Response(stream, {
         headers: { "content-type": "application/x-ndjson", "cache-control": "no-store" },
       }) as never;
+    },
+  );
+
+  api.openapi(
+    createRoute({
+      method: "post",
+      path: "/warm",
+      tags,
+      summary: "An agent will speak in the call, or no longer: its own AI is made ready, or let go",
+      description:
+        "Answered at once. An agent whose AI can't get ready is found out by its first answer (`call.ai`), never here.",
+      request: { body: body(VoiceWarm) },
+      responses: { 200: json(VoiceOk), ...errors },
+    }),
+    async (c) => {
+      await voiceWarm(calls, c.req.valid("json"));
+      return c.json({ ok: true as const }, 200);
     },
   );
 
@@ -281,15 +309,17 @@ export function createVoiceBridgeApp(calls: CallsEngine, token: string, version:
       path: "/control",
       tags,
       summary:
-        "A call control an agent moves when someone asks it out loud: start or stop the recording, invite someone, stop its work",
+        "A call control an agent moves when someone asks it out loud: start or stop the recording, invite someone, stop its work, keep its pace",
       description:
         "Moves as the person who asked, with their permissions: a refusal (`recording.forbidden`, `call.invitee_not_found`, " +
-        "…) comes back with a message the agent can say. Starting a recording already on, or stopping one that is off or work already over, is done.",
+        "…) comes back with a message the agent can say. Starting a recording already on, or stopping one that is off or work already over, is done. `pace` answers `kept`: false when who asked can't change the agent, so it holds for this call alone.",
       request: { body: body(VoiceControl) },
-      responses: { 200: json(VoiceOk), ...errors },
+      responses: { 200: json(z.union([VoiceOk, VoiceKept])), ...errors },
     }),
     async (c) => {
-      await voiceControl(calls, c.req.valid("json"));
+      const { action, pace, ...by } = c.req.valid("json");
+      if (action === "pace" && pace) return c.json({ kept: await voicePace(calls, { ...by, pace }) }, 200);
+      if (action !== "pace") await voiceControl(calls, { ...by, action });
       return c.json({ ok: true as const }, 200);
     },
   );

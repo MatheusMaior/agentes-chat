@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Routine, RoutineRun, RoutineScript } from "@agenteschat/client";
 import {
-  byAgent,
   cleanFilter,
   draftChanges,
   draftInput,
@@ -11,20 +10,12 @@ import {
   draftTrigger,
   everyMinutes,
   fixFor,
-  futureRuns,
-  HORIZON_AGENTS,
   hasFired,
-  horizonAgents,
-  horizonLanes,
-  horizonPos,
-  horizonRange,
-  horizonTicks,
   inboxOf,
   isAtWork,
   isDoneOnce,
   isEventDriven,
   isPaused,
-  laneTag,
   mailTrouble,
   nextLine,
   routineSections,
@@ -36,7 +27,6 @@ import {
   scriptChoices,
   targetChoice,
   targetIcon,
-  tickHours,
   toastParts,
   whenIcon,
   zoneOf,
@@ -235,43 +225,27 @@ describe("the list", () => {
   const ids = (rs: Routine[]) => rs.map((r) => r.id);
 
   test("everything: live, paused and the one-offs that ran apart, with the counts", () => {
-    const s = routineSections(list, { status: "all", agentId: null, query: "" }, whenOf);
+    const s = routineSections(list, { status: "all", query: "" }, whenOf);
     expect([ids(s.live), ids(s.paused), ids(s.done)]).toEqual([["a", "c", "e"], ["b"], ["d"]]);
     expect(s.counts).toEqual({ all: 4, active: 3, paused: 1, event: 2 });
     expect(s.filtered).toBe(false);
   });
 
   test("a status narrows the groups, not the counts", () => {
-    const s = routineSections(list, { status: "event", agentId: null, query: "" }, whenOf);
+    const s = routineSections(list, { status: "event", query: "" }, whenOf);
     expect([ids(s.live), ids(s.paused)]).toEqual([["c", "e"], []]);
     expect(s.counts.all).toBe(4);
     expect(s.filtered).toBe(true);
-    expect(ids(routineSections(list, { status: "paused", agentId: null, query: "" }, whenOf).paused)).toEqual(["b"]);
+    expect(ids(routineSections(list, { status: "paused", query: "" }, whenOf).paused)).toEqual(["b"]);
   });
 
-  test("an agent and a search narrow everything, the counts too", () => {
-    const s = routineSections(list, { status: "all", agentId: "infra", query: "" }, whenOf);
-    expect([ids(s.live), ids(s.paused), ids(s.done)]).toEqual([["e"], ["b"], ["d"]]);
-    expect(s.counts).toEqual({ all: 2, active: 1, paused: 1, event: 1 });
-    expect(ids(routineSections(list, { status: "all", agentId: null, query: " BACKUP " }, whenOf).paused)).toEqual([
-      "b",
-    ]);
+  test("a search narrows everything, the counts too", () => {
+    const s = routineSections(list, { status: "all", query: "backup" }, whenOf);
+    expect([ids(s.live), ids(s.paused), ids(s.done)]).toEqual([[], ["b"], []]);
+    expect(s.counts).toEqual({ all: 1, active: 0, paused: 1, event: 0 });
+    expect(ids(routineSections(list, { status: "all", query: " BACKUP " }, whenOf).paused)).toEqual(["b"]);
     // The "when" in words is searched too.
-    expect(ids(routineSections(list, { status: "all", agentId: null, query: "email" }, whenOf).live)).toEqual(["e"]);
-  });
-
-  test("broken by agent as the web reads them: one section each, A to Z, live before paused in each", () => {
-    const names: Record<string, string> = { dev: "Theo", infra: "Ana" };
-    const s = routineSections(list, { status: "all", agentId: null, query: "" }, whenOf);
-    const groups = byAgent([...s.live, ...s.paused], (id) => names[id] ?? id, "pt-BR");
-    expect(groups.map((g) => [g.agentId, ids(g.routines)])).toEqual([
-      ["infra", ["e", "b"]],
-      ["dev", ["a", "c"]],
-    ]);
-    // Accents and case aside, as a phone's lists sort names.
-    const sorted = byAgent([a, b], (id) => (id === "dev" ? "álvaro" : "Bia"), "pt-BR");
-    expect(sorted.map((g) => g.agentId)).toEqual(["dev", "infra"]);
-    expect(byAgent([], () => "")).toEqual([]);
+    expect(ids(routineSections(list, { status: "all", query: "email" }, whenOf).live)).toEqual(["e"]);
   });
 });
 
@@ -533,118 +507,6 @@ describe("the form", () => {
     expect(inboxOf(undefined)).toBe("INBOX");
     expect(cleanFilter({ from: [], subject: "  ", text: " fatura " })).toEqual({ text: "fatura" });
     expect(cleanFilter({ from: ["@acme.com"] })).toEqual({ from: ["@acme.com"] });
-  });
-});
-
-describe("the horizon", () => {
-  test("lanes: active routines on the clock, not a one-off that already ran", () => {
-    const list = [
-      routine({ id: "a" }),
-      routine({ id: "b", active: false }),
-      routine({ id: "c", trigger: event }),
-      routine({ id: "d", trigger: once(later(-DAY)), active: false }),
-      routine({ id: "f", trigger: once(later(HOUR)) }),
-    ];
-    expect(horizonLanes(list).map((r) => r.id)).toEqual(["a", "f"]);
-  });
-
-  test("the calendar is asked from this hour on, once an hour", () => {
-    expect(horizonRange(new Date("2026-10-28T15:42:00.000Z"))).toEqual({
-      from: "2026-10-28T15:00:00.000Z",
-      to: "2026-10-29T12:00:00.000Z",
-    });
-  });
-
-  test("a routine's coming runs: the calendar's within the window, else its next run", () => {
-    const to = new Date(NOW.getTime() + 20 * HOUR);
-    const slots = [
-      { routineId: "r", at: later(3 * HOUR) },
-      { routineId: "r", at: later(HOUR) },
-      { routineId: "r", at: later(-HOUR) },
-      { routineId: "r", at: later(25 * HOUR) },
-      { routineId: "other", at: later(2 * HOUR) },
-    ];
-    expect(futureRuns({ id: "r", nextRunAt: null }, slots, NOW, to)).toEqual([later(HOUR), later(3 * HOUR)]);
-    expect(futureRuns({ id: "s", nextRunAt: later(5 * HOUR) }, [], NOW, to)).toEqual([later(5 * HOUR)]);
-    expect(futureRuns({ id: "s", nextRunAt: later(30 * HOUR) }, [], NOW, to)).toEqual([]);
-  });
-
-  test("the scale: every three hours, off the edges and away from now", () => {
-    const from = new Date(NOW.getTime() - 4 * HOUR);
-    const to = new Date(NOW.getTime() + 20 * HOUR);
-    const ticks = horizonTicks(from, to, NOW);
-    expect(ticks.length).toBeGreaterThan(4);
-    for (const k of ticks) {
-      expect(k.pos).toBeGreaterThanOrEqual(0.03);
-      expect(k.pos).toBeLessThanOrEqual(0.97);
-      expect(Math.abs(k.at.getTime() - NOW.getTime())).toBeGreaterThanOrEqual(1.2 * HOUR);
-      expect(k.at.getMinutes()).toBe(0);
-      expect(k.at.getHours() % 3).toBe(0);
-      expect(k.day).toBe(k.at.getHours() === 0);
-      expect(k.pos).toBeCloseTo(horizonPos(k.at, from, to), 10);
-    }
-    expect(horizonPos(NOW, from, to)).toBeCloseTo(4 / 24, 10);
-    // On a phone's track the labels need room: a 300-point track over a day steps every six hours, each label clear.
-    const every = tickHours(300, from, to, 56);
-    expect(every).toBe(6);
-    const wide = horizonTicks(from, to, NOW, every);
-    for (const [a, b] of wide.slice(1).map((k, i) => [wide[i], k] as const))
-      expect(((b?.pos ?? 0) - (a?.pos ?? 0)) * 300).toBeGreaterThanOrEqual(56);
-    for (const k of wide) expect(k.at.getHours() % 6).toBe(0);
-    expect(tickHours(1000, from, to, 56)).toBe(3);
-  });
-
-  test("full clock labels have room on compact phones at large text sizes", () => {
-    const from = new Date(NOW.getTime() - 4 * HOUR);
-    const to = new Date(NOW.getTime() + 20 * HOUR);
-    for (const width of [234, 280, 320, 600]) {
-      const ticks = horizonTicks(from, to, NOW, tickHours(width, from, to, 84), 84 / width);
-      expect(ticks.length).toBeGreaterThan(0);
-      let end = 0;
-      for (const tick of ticks) {
-        expect(tick.pos * width - 42).toBeGreaterThanOrEqual(end);
-        end = tick.pos * width + 42;
-        expect(end).toBeLessThanOrEqual(width);
-      }
-    }
-  });
-
-  test("a lane's tag: minutes within the hour, else the time; none while the agent works", () => {
-    expect(laneTag(later(30 * MIN), false, NOW)).toEqual({ kind: "soon", minutes: 30 });
-    expect(laneTag(later(10_000), false, NOW)).toEqual({ kind: "soon", minutes: 1 });
-    expect(laneTag(later(3 * HOUR), false, NOW)).toEqual({ kind: "at", at: later(3 * HOUR) });
-    expect(laneTag(undefined, false, NOW)).toBeNull();
-    expect(laneTag(later(HOUR), true, NOW)).toBeNull();
-  });
-
-  test("one lane per agent: at work first, then the soonest; the next run named, with what runs with it", () => {
-    const from = new Date(NOW.getTime() - 4 * HOUR);
-    const soon = routine({ id: "s", agentId: "infra", name: "Backup" });
-    const also = routine({ id: "t", agentId: "infra", name: "Limpeza" });
-    const late = routine({ id: "l", agentId: "dev", name: "Resumo" });
-    const busy = routine({ id: "b", agentId: "ops", state: "running" });
-    const quiet = routine({ id: "q", agentId: "quiet" });
-    const ran = routine({
-      id: "r",
-      agentId: "past",
-      recentRuns: [run({ id: "x", at: later(-HOUR), status: "reported" })],
-    });
-    const future: Record<string, string[]> = {
-      s: [later(HOUR), later(5 * HOUR)],
-      t: [later(HOUR + 10 * MIN)],
-      l: [later(3 * HOUR)],
-    };
-    const { agents, idle } = horizonAgents([late, soon, also, busy, quiet, ran], (r) => future[r.id] ?? [], from, NOW);
-    expect(agents.map((x) => x.agentId)).toEqual(["ops", "infra", "dev", "past"]);
-    // An agent with nothing in the window has no lane.
-    expect(idle).toBe(1);
-    const infra = agents[1];
-    expect(infra?.next?.routine.id).toBe("s");
-    expect(infra?.next?.together).toBe(1);
-    expect(infra?.future).toEqual([later(HOUR), later(HOUR + 10 * MIN), later(5 * HOUR)]);
-    expect(agents[3]?.past.map((x) => x.at)).toEqual([later(-HOUR)]);
-    expect(agents[0]?.running).toBe(true);
-    expect(HORIZON_AGENTS).toBeLessThanOrEqual(5);
   });
 });
 

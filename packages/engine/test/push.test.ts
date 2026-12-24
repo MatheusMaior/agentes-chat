@@ -20,6 +20,7 @@ import {
   approvalIsHighRisk,
   createJobHandlers,
   createLocalKeyWrapper,
+  createOrganization,
   deliverPush,
   drainOutbox,
   listMembers,
@@ -567,6 +568,35 @@ describe("push delivery", () => {
       priority: "high",
       data: { kind: "agent_question", notificationId: question?.id },
     });
+  });
+
+  test("a push names its workspace once the person has another one, or the phone another account or server", async () => {
+    f = await setup();
+    const { bia, push, drain } = await withPhone();
+    const mention = async (body: string) => {
+      await postPersonMessage(deps(), f.owner.id, f.org.id, f.general.id, { body: `@bia ${body}` });
+      await drain();
+      const sent = push.sent.splice(0);
+      return Object.fromEntries(sent.map((m) => [m.platform, m.workspace]));
+    };
+    // The only workspace there is: its name would say nothing.
+    expect(await mention("um")).toEqual({ ios: undefined });
+    // Another server, which only that phone knows.
+    await registerPushDevice(f.db, bia.id, { token: FCM_BIA, platform: "android", locale: "pt-BR", elsewhere: true });
+    expect(await mention("dois")).toEqual({ ios: undefined, android: f.org.name });
+    // Signed out there: the phone says so as it registers again.
+    await registerPushDevice(f.db, bia.id, { token: FCM_BIA, platform: "android", locale: "pt-BR" });
+    expect(await mention("três")).toEqual({ ios: undefined, android: undefined });
+    // Another account on this server.
+    await registerPushDevice(f.db, bia.id, {
+      token: FCM_BIA,
+      platform: "android",
+      locale: "pt-BR",
+      sharedWith: [f.owner.id],
+    });
+    expect(await mention("quatro")).toEqual({ ios: undefined, android: f.org.name });
+    await createOrganization(f.db, bia.id, { name: "Padaria do Zé" });
+    expect(await mention("cinco")).toEqual({ ios: f.org.name, android: f.org.name });
   });
 
   test("the day's one reminder reaches the phone saying how many things still wait", async () => {
@@ -1147,6 +1177,15 @@ describe("web push delivery", () => {
         data: { orgId: f.org.id, kind: "mention", notificationId: n?.id, channelId: f.general.id },
       },
     });
+  });
+
+  test("in more than one workspace, the title ends with the one it is from", async () => {
+    f = await setup();
+    const { bia, webPush } = await withBrowser();
+    await createOrganization(f.db, bia.id, { name: "Padaria do Zé" });
+    await postPersonMessage(deps(), f.owner.id, f.org.id, f.general.id, { body: "@bia pode revisar?" });
+    await drainOutbox(f.db, createJobHandlers({ ...f.jobDeps, webPush }));
+    expect(webPush.sent[0]).toMatchObject({ payload: { title: `ana mencionou você · ${f.org.name}` } });
   });
 
   test("a subscription its push service says is gone is deleted; the phone still gets it", async () => {

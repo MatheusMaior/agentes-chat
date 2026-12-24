@@ -12,8 +12,11 @@ import {
   like,
   lte,
   ne,
+  rowsOf,
+  type SQL,
   schema,
   sql,
+  type Transaction,
   untimedTransaction,
 } from "@agenteschat/db";
 import { enqueueAccountContact, enqueueMemberContacts } from "./account-contacts";
@@ -62,6 +65,7 @@ import {
 } from "./standing";
 
 const {
+  agentRuns,
   agents,
   organizations,
   organizationMembers,
@@ -506,16 +510,57 @@ export interface PurgeDeps {
   };
 }
 
+/** Runs deleted per statement ahead of a purge's or a reset's transaction: each takes its steps with it. */
+export const RUN_BATCH = 500;
+/** Usage rows deleted per statement ahead of a purge's transaction. */
+const USAGE_BATCH = 5000;
+
+/**
+ * Runs `statement`, a delete of at most `batch` rows that returns each, until it finds fewer, each time in a
+ * transaction of its own that asks `allowed` first (with the workspace's row held). False when it stopped for that. In
+ * the one transaction that ends a purge or a reset, a big workspace's rows would hold a snapshot for many minutes, and
+ * until it ends no vacuum clears any table's dead rows: every claim of a job reads past them.
+ */
+export async function eraseInBatches(
+  db: Database,
+  statement: SQL,
+  batch: number,
+  allowed: (tx: Transaction) => Promise<boolean>,
+) {
+  for (;;) {
+    const gone = await untimedTransaction(db, async (tx) =>
+      (await allowed(tx)) ? rowsOf(await tx.execute(statement)).length : null,
+    );
+    if (gone === null) return false;
+    if (gone < batch) return true;
+  }
+}
+
+/** Deletes a workspace's runs, and with them their steps, questions and approvals (`eraseInBatches`). */
+export const eraseRuns = (db: Database, orgId: string, batch: number, allowed: (tx: Transaction) => Promise<boolean>) =>
+  eraseInBatches(
+    db,
+    sql`delete from ${agentRuns} where id in (select id from ${agentRuns} where org_id = ${orgId}::uuid limit ${batch})
+      returning 1 as gone`,
+    batch,
+    allowed,
+  );
+
 /**
  * The `org.delete` job: deletes a workspace past its date that nothing keeps, else does nothing (restored, kept or
  * gone; the hourly `enqueueOverdueDeletions` comes back once a hold lifts). First its AI accounts leave its online
  * computers (an offline one keeps them, and its token dies with the workspace). Then its outside grants are revoked
  * while their sealed copies exist: a failure fails the job, which retries, and its final attempt goes on and logs the
- * ids it couldn't revoke. Then one transaction, which checks again under the row's lock (a hold that committed first
- * wins), deletes it with everything that cascades and what doesn't (`PURGED_BY_HAND`), and queues its files' purge.
+ * ids it couldn't revoke. Its usage and its runs go next, in batches that each check again: a hold placed meanwhile
+ * keeps the rest. Then one transaction, which checks again under the row's lock (a hold that committed first wins),
+ * deletes it with everything that cascades and what doesn't (`PURGED_BY_HAND`), and queues its files' purge.
  * Its computers are told they were removed. Returns whether it was deleted.
  */
-export async function purgeWorkspace(deps: PurgeDeps, orgId: string, options: { finalAttempt?: boolean } = {}) {
+export async function purgeWorkspace(
+  deps: PurgeDeps,
+  orgId: string,
+  options: { finalAttempt?: boolean; runBatch?: number } = {},
+) {
   const { db } = deps;
   const dueColumns = { ...STANDING_COLUMNS, deletionHoldAt: organizations.deletionHoldAt };
   // Under the lock restoring takes: a restore under way commits first and is seen here, and a later one finds its date
@@ -540,7 +585,21 @@ export async function purgeWorkspace(deps: PurgeDeps, orgId: string, options: { 
     deps.log?.warn("workspace deletion went on with grants not revoked", { orgId, ids: left });
   }
 
-  // Untimed: the cascading delete takes every row the workspace has.
+  const stillDue = async (tx: Transaction) => {
+    const [row] = await tx
+      .select(dueColumns)
+      .from(organizations)
+      .where(and(eq(organizations.id, orgId), pastDue))
+      .for("share");
+    return row !== undefined && !keptFromDeletion(row);
+  };
+  // Usage before the runs: a run's end would otherwise write its usage rows once more, to clear the run they name.
+  const usage = sql`delete from ${usageRecords} where id in
+    (select id from ${usageRecords} where org_id = ${orgId}::uuid limit ${USAGE_BATCH}) returning 1 as gone`;
+  if (!(await eraseInBatches(db, usage, USAGE_BATCH, stillDue))) return false;
+  if (!(await eraseRuns(db, orgId, options.runBatch ?? RUN_BATCH, stillDue))) return false;
+
+  // Untimed: the cascading delete takes every row the workspace has left.
   const gone = await untimedTransaction(db, async (tx) => {
     await lockOrgMembers(tx, orgId);
     const [row] = await tx
@@ -580,7 +639,8 @@ export async function purgeWorkspace(deps: PurgeDeps, orgId: string, options: { 
       .from(githubAppInstallations)
       .where(eq(githubAppInstallations.orgId, orgId));
     await enqueueMemberContacts(tx, orgId);
-    // ponytail: one cascading delete; batch it by table if a workspace's delete ever outlives the job's renewed lease.
+    // ponytail: one cascading delete for all but usage and runs; batch other tables if a workspace's delete ever
+    // outlives the job's renewed lease.
     await tx.delete(organizations).where(eq(organizations.id, orgId));
     return { computers, installs, requestedBy: row.requestedBy, via };
   });

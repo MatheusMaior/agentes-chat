@@ -123,7 +123,7 @@ export function SettingsSearchScreen() {
         )}
         {q.trim() && found.length === 0 ? (
           <NoResults
-            title={t("mobile.find.nothing", { q: q.trim() })}
+            title={t("common.noMatch", { q: q.trim() })}
             label={t("filters.clearSearch")}
             onPress={() => setQ("")}
           />

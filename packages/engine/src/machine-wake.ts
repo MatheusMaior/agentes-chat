@@ -5,7 +5,7 @@ import { runBrainOf } from "./brains/select";
 import { type MachineRow, machineOnline, publishMachineUpdated, shownStandby, TASK_OFFLINE_GRACE_MS } from "./machines";
 import { recordWakeWanted } from "./operator-events";
 import { enqueue } from "./outbox";
-import { RIGHT_HAND } from "./right-hand";
+import { isRightHand, RIGHT_HAND, rightHandPerson, thinkingAgent } from "./right-hand";
 import { routineFiresAt } from "./routines";
 import { openOrg, standingRefusal } from "./standing";
 
@@ -91,21 +91,32 @@ export const setWakeAtRunStart = (on: boolean) => {
 };
 
 /**
- * Runs just written (committed) for these agents: with `WAKE_AT_RUN_START`, the computer each one thinks on is asked to
- * wake now (`run`), so the wake overlaps the run's wait for a job slot and its context build instead of following
- * them; the run asks again where it lines up for the computer (`executor.ts`). Never for an agent that thinks with the
- * API (its run never waits on the computer), nor a run `standingRefusal` fails (a workspace that can't work, a held
- * agent). Reads go through the per-process caches, so a warm server adds no statement for an API agent. Never throws:
- * callers don't wait for it.
+ * Runs just written (committed) for these agents, or just picked up (`executor.ts`): with `WAKE_AT_RUN_START`, the
+ * computer each one thinks on is asked to wake now (`run`), so the wake overlaps the run's wait for a job slot and its
+ * context build instead of following them; the run asks again where it lines up for the computer. Never for an agent
+ * that thinks with the API (its run never waits on the computer), nor a run `standingRefusal` fails (a workspace that
+ * can't work, a held agent). Reads go through the per-process caches, so a warm server adds no statement for an API
+ * agent. The right hand is on no computer: its run's is where the plan that thinks for its person is signed in
+ * (`thinkingAgent`). Never throws: callers don't wait for it.
  */
-export function wakeForRuns(db: Database, orgId: string, agentIds: readonly string[]): Promise<void> {
-  if (!wakeAtRunStart || agentIds.length === 0) return Promise.resolve();
-  // ponytail: the right hand (no computer of its own, a person's plan picks one) wakes where it lines up, as before.
+export function wakeForRuns(
+  db: Database,
+  orgId: string,
+  triggerMessageId: string,
+  runs: readonly { id: string; agentId: string }[],
+): Promise<void> {
+  if (!wakeAtRunStart || runs.length === 0) return Promise.resolve();
   const wake = async () => {
     const machineIds = new Set<string>();
-    for (const agentId of new Set(agentIds)) {
-      const agent = await getAgentCached(db, orgId, agentId);
+    for (const { id, agentId } of runs) {
+      const stored = await getAgentCached(db, orgId, agentId);
+      const agent =
+        stored && isRightHand(stored)
+          ? await thinkingAgent(db, stored, await rightHandPerson(db, stored, { id, orgId, triggerMessageId }))
+          : stored;
       if (!agent?.machineId || runBrainOf({}, agent) === "model") continue;
+      // A plan that doesn't serve the person: the run is refused (`rightHandPlanRefusal`).
+      if (isRightHand(stored) && !agent.planForOthers) continue;
       if (await standingRefusal(db, orgId, agentId)) continue;
       machineIds.add(agent.machineId);
     }

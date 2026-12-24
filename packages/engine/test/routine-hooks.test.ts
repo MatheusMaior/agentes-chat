@@ -676,7 +676,7 @@ describe("routine webhooks: every call delivered, grouped calls in parallel", ()
     const stuck = await agentRunRow(f, (await routineRunRow(f, first)).agentRunId);
     await f.db.update(schema.agentRuns).set({ status: "running" }).where(eq(schema.agentRuns.id, stuck.id));
     expect(await releaseStalledRoutineRuns(ledger(), new Date(Date.now() + ROUTINE_STALL_MS + 60_000))).toBe(1);
-    expect(await routineRunRow(f, first)).toMatchObject({ status: "canceled", code: "stalled" });
+    expect(await routineRunRow(f, first)).toMatchObject({ status: "failed", code: "stalled" });
     const back = (await ordered(routine.id)).find((r) => r.id !== first && r.id !== later);
     expect(callsIn(back?.event ?? null)).toEqual([{ lead: 1, tries: 1 }]);
     expect(await hasJob(back?.id ?? "")).toBe(true);

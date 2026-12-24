@@ -1,14 +1,13 @@
-import { createFileRoute, useSearch } from "@tanstack/react-router";
-import { Main } from "@/components/Main";
-import { routineSearch } from "@/lib/calendar-search";
+import { createFileRoute } from "@tanstack/react-router";
+import { openSearch } from "@/lib/open-param";
 import { RoutinesPage } from "@/pages/RoutinesPage";
 
 /** Rotinas. `?open=<id>` opens a routine's details. */
 export const Route = createFileRoute("/org/$orgId/routines")({
-  validateSearch: routineSearch,
+  validateSearch: openSearch,
   component: () => (
-    <Main>
-      <RoutinesPage {...useSearch({ from: "/org/$orgId/routines" })} />
-    </Main>
+    <main className="shell__main shell__main--chat">
+      <RoutinesPage />
+    </main>
   ),
 });

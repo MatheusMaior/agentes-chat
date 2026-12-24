@@ -1478,6 +1478,10 @@ export function mayTakePhone(p: Pick<PhoneDevice, "mayUse" | "mayManage" | "stat
   return p.mayManage || s.userId === userId;
 }
 
+/** Whether the phone can't take `text` typed from here: Android's `input text` fails on anything but ASCII. */
+export const phoneCantType = (p: Pick<PhoneDevice, "platform">, text: string) =>
+  p.platform === "android" && /\P{ASCII}/u.test(text);
+
 /** A tap, or a swipe from where the finger (or the pointer) went down: a hold in place is a long press. */
 export function screenGesture(
   from: { x: number; y: number; at: number },

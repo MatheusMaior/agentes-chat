@@ -376,6 +376,12 @@ test("the real gateway routes only the owner's DM to its chosen browser and acce
   expect((await extension("answer", { id, answer })).status).toBe(409);
   expect(await t.db.select().from(schema.browserDeviceCalls)).toHaveLength(0);
 
+  // A secret's label is not its value: refused before the browser hears of it.
+  const label = { deviceId: browser.id, action: "fill", tab: "order", ref: "e1", text: "[secret:ACME_TOKEN]" };
+  const refused = await invoke(label);
+  expect(refused.isError).toBe(true);
+  expect(refused.content).toContain("browser_type_secret");
+
   const available = async () => (await t.engine.tools.list(ctx)).some((tool) => tool.name === "personal_browser");
   expect(await available()).toBe(true);
   await t.db.update(schema.agentRuns).set({ background: true }).where(eq(schema.agentRuns.id, ctx.runId));

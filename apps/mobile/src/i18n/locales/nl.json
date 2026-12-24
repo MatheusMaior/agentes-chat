@@ -164,8 +164,5 @@
   },
   "search": {
     "placeholder": "Zoeken"
-  },
-  "picker": {
-    "none": "Niets komt overeen met “{{text}}”."
   }
 }

@@ -310,18 +310,18 @@ export async function assertStorageRoom(db: Executor, orgId: string, incoming: n
   }
 }
 
+/**
+ * Usage billed to the platform, the value written into the query: Postgres reads `usage_records_platform_month_idx`,
+ * partial on it, only when it sees the value, and a prepared statement's reused plan never sees a parameter's.
+ */
+export const billedToPlatform = sql`${usageRecords.billedTo} = 'platform'`;
+
 /** What the platform's own AI (usage billed to the platform) cost for the workspace this UTC month, in nano-US$. */
 async function platformSpendNano(db: Executor, orgId: string, now: Date) {
   const [row] = await db
     .select({ total: sql<string>`coalesce(sum(${usageRecords.costNanoUsd}), 0)` })
     .from(usageRecords)
-    .where(
-      and(
-        eq(usageRecords.orgId, orgId),
-        eq(usageRecords.billedTo, "platform"),
-        gte(usageRecords.createdAt, monthStartUtc(now)),
-      ),
-    );
+    .where(and(eq(usageRecords.orgId, orgId), billedToPlatform, gte(usageRecords.createdAt, monthStartUtc(now))));
   return Number(row?.total ?? 0);
 }
 

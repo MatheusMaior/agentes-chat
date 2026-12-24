@@ -125,9 +125,13 @@ now.
     one Skia shape on the UI thread) in "run" or "think" (or `aura`). Its "working" badge goes while it wears it. Still
     under reduced motion (the line alone, stronger); paused off screen. It replaces the ring and the halo.
 26. **One sign per agent.** A spinner, a turning chip or a band beside a face that already says it goes. In a group each
-    face wears its own, never one sign in the first agent's colour. Where an agent's work showed only as a spinner, its
-    face in its aura takes its place. What is no agent's work (sending a file, a button waiting, a page loading) keeps a
-    neutral loader.
+    face wears its own, never one sign in the first agent's colour. Agents at work together (the working row) stand as
+    every group of faces does (the web's `AvatarStack`, the phone's `FacePile`), each about a quarter over the one
+    before it: apart, two faces read as unrelated. Each keeps its tile, so the first looks the same alone and in the
+    group and only the words move as others come and go. A face's aura is part of it there: the overlap goes from aura
+    to aura and the cut starts past the light, so no light runs over another face and the eyes stay whole. Where an
+    agent's work showed only as a spinner, its face in its aura takes its place. What is no agent's work (sending a
+    file, a button waiting, a page loading) keeps a neutral loader.
 27. **The working row says only what the agent does now**: its face in its aura with the app it is in now as a mark on
     its corner (`barApp`: its last call to an app, held `BAR_APP_HOLD_MS` past its end so a burst of calls reads as
     one), then one line. No trail of past steps (its reply's block holds them, failures included) and, on the web, no

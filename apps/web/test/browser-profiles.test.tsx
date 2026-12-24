@@ -209,7 +209,7 @@ test("the agent's browser: which profile Ada uses, the default tagged, and a mem
     "Empresa B · WhatsApp vendas",
   ]);
   expect(rows[0]?.textContent).toContain("Só dela, com os logins que ela fizer");
-  expect(rows[1]?.querySelector(".ac-optrow__tag")?.textContent).toBe("Padrão");
+  expect(rows[1]?.querySelector(".ac-optrow__chip")?.textContent).toBe("Padrão");
   expect(d.textContent).toContain("Um admin decide quais perfis a Ada pode usar.");
   await click(within(d).getByRole("button", { name: "Pedir mais um perfil" }));
   expect(s.calls.find((c) => c.method === "request")?.args).toEqual([ADA_ID]);

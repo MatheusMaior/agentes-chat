@@ -63,7 +63,7 @@
   border-radius: var(--control-r-md);
   background: none;
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 400;
   line-height: 20px;
   color: var(--muted);
@@ -137,7 +137,7 @@ html:not([data-pointer]) .members-side__row.profile-trigger:focus-visible {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 400;
   line-height: 20px;
   color: var(--ink);
@@ -150,7 +150,7 @@ html:not([data-pointer]) .members-side__row.profile-trigger:focus-visible {
 }
 .members-side__you {
   flex: none;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 /* What someone is doing: one line under the name, ending in "…" (the row's title and the profile have it whole), so
@@ -160,7 +160,7 @@ html:not([data-pointer]) .members-side__row.profile-trigger:focus-visible {
   display: block;
   min-width: 0;
   overflow: hidden;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--muted);
   white-space: nowrap;
@@ -174,9 +174,13 @@ html:not([data-pointer]) .members-side__row.profile-trigger:focus-visible {
 .members-side__line.status-line:not(.ac-iconline) {
   align-items: center;
 }
-/* Everyone under Offline (people, and agents out of office, held or with no AI) is faded alike, whatever its badge. */
-.members-side__group[data-off] .members-side__inner {
+/* Everyone under Offline (people, and agents out of office, held or with no AI) is faded alike, whatever its badge: the face, and quiet
+   words that still read. */
+.members-side__group[data-off] .members-side__inner > :first-child {
   opacity: 0.45;
+}
+.members-side__group[data-off] :is(.members-side__label, .members-side__line, .status-line__text) {
+  color: var(--muted);
 }
 .members-side__crown {
   flex: none;
@@ -251,7 +255,7 @@ html:not([data-pointer]) .members-side__row.profile-trigger:focus-visible {
   align-items: flex-start;
   gap: 6px;
   padding-block: var(--space-1);
-  font-size: 17px;
+  font-size: var(--text-h3);
   font-weight: 650;
   line-height: 24px;
 }

@@ -55,6 +55,7 @@ export function registerRunAbort(runId: string) {
 export function unregisterRunAbort(runId: string, controller: AbortController) {
   if (active.get(runId) !== controller) return;
   active.delete(runId);
+  turns.delete(runId);
   missedInterrupts.delete(runId);
 }
 

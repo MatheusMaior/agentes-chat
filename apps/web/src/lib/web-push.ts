@@ -1,4 +1,5 @@
 import type { ApiClient, NotificationCount, NotificationEvent, PushDeviceInput } from "@agenteschat/client";
+import { isNotificationTag, pushTagsToClear, stalePushTags } from "@agenteschat/client/lib/shown-pushes";
 import type { AuthClient } from "@/auth/client";
 import { inDesktopApp } from "./desktop";
 import { ownOrigins } from "./public-origin";
@@ -327,30 +328,10 @@ export function listenForPushOpens(open: (click: PushOpen) => void): () => void 
 export const PUSH_CLEAR_MESSAGE = "push-clear";
 /** Page → service worker: which tags are shown now; the answer comes back on the message's port. */
 export const PUSH_SHOWN_MESSAGE = "push-shown";
-/** At most this many ids in one `api.push.stale` call (the route's limit). */
-export const STALE_BATCH = 100;
 /** How long to wait for the service worker's answer: an older worker never answers. */
 export const SHOWN_WAIT_MS = 2000;
 /** After the badge drops, wait this long, so a burst of reads ("Marcar tudo como lido") asks the server once. */
 export const SWEEP_DELAY_MS = 1500;
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/** A shown notification's tag that is a notification's id (one shown while the app was in front has its own). */
-export const isNotificationTag = (tag: unknown): tag is string => typeof tag === "string" && UUID.test(tag);
-
-/**
- * The shown notifications a realtime event makes stale: one read, done or snoozed until later comes in again
- * (`notification.upserted`), and one gone from the inbox (`notification.removed`: done, snoozed, resolved).
- */
-export function pushTagsToClear(event: NotificationEvent, now: number = Date.now()): string[] {
-  if (event.type === "notification.removed") return [event.id];
-  if (event.type !== "notification.upserted") return [];
-  const n = event.notification;
-  if (n.readAt || n.doneAt) return [n.id];
-  if (n.snoozedUntil && Date.parse(n.snoozedUntil) > now) return [n.id];
-  return [];
-}
 
 /**
  * Whether the badge went down: something was read or resolved without its own event ("Marcar tudo como lido"
@@ -358,14 +339,6 @@ export function pushTagsToClear(event: NotificationEvent, now: number = Date.now
  */
 export function countsDropped(before: NotificationCount | undefined, after: NotificationCount): boolean {
   return before !== undefined && (after.unread < before.unread || after.waiting < before.waiting);
-}
-
-/** The shown tags worth asking the server about, once each, in groups of at most `STALE_BATCH`. */
-export function staleBatches(tags: readonly string[], size: number = STALE_BATCH): string[][] {
-  const ids = [...new Set(tags.filter(isNotificationTag))];
-  const batches: string[][] = [];
-  for (let i = 0; i < ids.length; i += size) batches.push(ids.slice(i, i + size));
-  return batches;
 }
 
 /** The service worker's answer to `PUSH_SHOWN_MESSAGE`: its tags, nothing else. */
@@ -425,10 +398,7 @@ export async function sweepStalePushes(api: ApiClient): Promise<void> {
   try {
     const worker = await pushWorker();
     if (!worker) return;
-    const batches = staleBatches(await askShownTags(worker));
-    const stale: string[] = [];
-    for (const batch of batches) stale.push(...(await api.push.stale(batch)));
-    const tags = [...new Set(stale.filter(isNotificationTag))];
+    const tags = await stalePushTags(api, await askShownTags(worker));
     if (tags.length > 0) worker.postMessage({ type: PUSH_CLEAR_MESSAGE, tags });
   } catch {
     // Quiet: the next sweep tries again.

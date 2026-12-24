@@ -99,6 +99,7 @@ export const actionServices = (deps: AppDeps): ActionServices => {
     },
     ...(deps.extras?.artifacts ? { artifacts: deps.extras.artifacts } : {}),
     hub: deps.extras?.sandbox?.machines?.hub ?? null,
+    calls: deps.extras?.calls,
   };
 };
 

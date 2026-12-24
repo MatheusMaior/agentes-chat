@@ -95,7 +95,7 @@ async function endWithRun(
   deps: FiringDeps,
   rr: Pick<RunRow, "id" | "orgId" | "routineId">,
   seen: AgentRunRow | null,
-  end: { status: "canceled" | "superseded" | "missed"; code: string; byUserId?: string | null },
+  end: { status: "canceled" | "superseded" | "missed" | "failed"; code: string; byUserId?: string | null },
 ) {
   await endRoutineRun(deps, { orgId: rr.orgId, routineId: rr.routineId, routineRunId: rr.id }, end);
   const ar = seen ?? (await agentRunOfRoutineRun(deps.db, rr.id));
@@ -234,7 +234,7 @@ export async function makeWayForRun(
     if (!ar || !ACTIVE_RUN.includes(ar.status)) continue;
     // Working, but nothing has moved in it for `ROUTINE_STALL_MS`: it is let go and this slot runs.
     if (ar.status === "running" && goneQuiet(work, now)) {
-      await endWithRun(deps, rr, ar, { status: "canceled", code: "stalled" });
+      await endWithRun(deps, rr, ar, { status: "failed", code: "stalled" });
       continue;
     }
     if (ar.status === "queued" || ar.status === "running") return blocked("previous_running");
@@ -360,7 +360,8 @@ export async function releaseStalledRoutineRuns(deps: FiringDeps, now = new Date
     )
     .limit(100);
   for (const { rr, ar } of rows) {
-    await endWithRun(deps, rr, ar, { status: "canceled", code: "stalled" }).catch(() => {});
+    // A failure like any other: a person hears it, and the fifth in a row pauses the routine.
+    await endWithRun(deps, rr, ar, { status: "failed", code: "stalled" }).catch(() => {});
   }
   return rows.length;
 }

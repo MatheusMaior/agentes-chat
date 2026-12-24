@@ -124,7 +124,7 @@ export function WhoList({ who, uses }: { who: WhoListState; uses?: (agentId: str
           />
         )}
         {shown.length === 0 ? (
-          <p className="plan-empty">{t("agentPage.work.brain.copy.noMatch", { q })}</p>
+          <p className="plan-empty">{t("common.noMatch", { q })}</p>
         ) : (
           <div className="who-list__rows">
             {all.total > 1 && (

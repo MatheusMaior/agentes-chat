@@ -254,6 +254,7 @@ export function planMeterText(
 ): {
   window(w: Pick<MeterWindow, "kind" | "label">): string;
   short(w: Pick<MeterWindow, "kind" | "label">): string;
+  used(percent: number): string;
   resets(iso: string): string;
   almost: string;
   limited(until: string | null): string;
@@ -273,6 +274,7 @@ export function planMeterText(
   return {
     window: (w) => named(w, "window"),
     short: (w) => named(w, "short"),
+    used: (percent) => t("billing.shareUsed", { share: `${percent}%` }),
     resets: (iso) => {
       const { day, time } = resetWhen(locale, iso, now);
       return day ? t("aiAccounts.usage.resetsOn", { day, time }) : t("aiAccounts.usage.resetsAt", { time });

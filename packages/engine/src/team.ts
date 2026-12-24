@@ -34,6 +34,7 @@ import { maySql } from "./permissions";
 import { PLUGIN_NAMES } from "./plugins/catalog";
 import { matchingPlugins, pluginMatchesFor } from "./plugins/context";
 import { personBehindCall, routineCreatorOfCall } from "./requester";
+import { isRightHand, personalBrain, personalModel } from "./right-hand";
 import { getSandboxSettings } from "./sandbox";
 import { SANDBOX_FILES_SCOPE, SANDBOX_SCOPE } from "./sandbox-scope";
 import { enabledSkills } from "./skills";
@@ -150,10 +151,13 @@ const NANO_PER_USD = 1_000_000_000;
 
 /**
  * The settings `read_agent` shows of its page, in English for the model: who answers for it and edits it, how it
- * thinks, when it asks, its budget and its switches. Names, never ids.
+ * thinks, when it asks, its budget and its switches. Names, never ids. The right hand thinks for `reader` with their
+ * own AI when they chose one, and its row is for people with none (ADR 0137 §11): both are said, theirs first.
  */
-async function pageSettings(db: Database, agent: Agent) {
-  const people = [agent.ownerUserId, ...agent.editorUserIds].filter((id): id is string => Boolean(id));
+async function pageSettings(db: Database, agent: Agent, reader: string) {
+  const own = isRightHand(agent) ? await personalBrain(db, agent.orgId, reader) : null;
+  const accountIds = [agent.brainAccountId, own?.brainAccountId].filter((id): id is string => Boolean(id));
+  const people = [agent.ownerUserId, ...agent.editorUserIds, own && reader].filter((id): id is string => Boolean(id));
   const roles = [agent.ownerRoleId, ...agent.editorRoleIds].filter((id): id is string => Boolean(id));
   const [users, orgRoles, accounts] = await Promise.all([
     people.length
@@ -168,26 +172,35 @@ async function pageSettings(db: Database, agent: Agent) {
           .from(schema.orgRoles)
           .where(and(eq(schema.orgRoles.orgId, agent.orgId), inArray(schema.orgRoles.id, roles)))
       : [],
-    agent.brainAccountId
+    accountIds.length
       ? db
-          .select({ label: schema.machineAccounts.label })
+          .select({ id: schema.machineAccounts.id, label: schema.machineAccounts.label })
           .from(schema.machineAccounts)
-          .where(
-            and(eq(schema.machineAccounts.orgId, agent.orgId), eq(schema.machineAccounts.id, agent.brainAccountId)),
-          )
+          .where(and(eq(schema.machineAccounts.orgId, agent.orgId), inArray(schema.machineAccounts.id, accountIds)))
       : [],
   ]);
   const person = (id: string) => users.find((u) => u.id === id)?.name ?? "a former member";
   const role = (id: string) => `the role ${orgRoles.find((r) => r.id === id)?.name ?? "(gone)"}`;
   const owner = agent.ownerRoleId ? role(agent.ownerRoleId) : agent.ownerUserId ? person(agent.ownerUserId) : "nobody";
   const editors = [...agent.editorRoleIds.map(role), ...agent.editorUserIds.map(person)];
-  const brain =
-    agent.brain === "model"
-      ? `model ${agent.model}${agent.credentialId ? " on one of the workspace's API keys" : ""}`
-      : `${agent.brain} on ${accounts[0]?.label ? `the AI account ${accounts[0].label}` : "a computer"}${agent.brainModel ? `, model ${agent.brainModel}` : ""}`;
+  const thinksWith = (a: {
+    brain: string;
+    brainModel: string | null;
+    brainEffort: string | null;
+    brainAccountId: string | null;
+  }) => {
+    const account = accounts.find((x) => x.id === a.brainAccountId)?.label;
+    const brain =
+      a.brain === "model"
+        ? `model ${agent.model}${agent.credentialId ? " on one of the workspace's API keys" : ""}`
+        : `${a.brain} on ${account ? `the AI account ${account}` : "a computer"}${a.brainModel ? `, model ${a.brainModel}` : ""}`;
+    return `${brain}${a.brainEffort ? `, effort ${a.brainEffort}` : ""}`;
+  };
   return [
     `Owner (Responsável): ${owner}. Who can edit besides: ${editors.length ? editors.join(", ") : "only its owner and who manages agents"}.`,
-    `Thinks with: ${brain}${agent.brainEffort ? `, effort ${agent.brainEffort}` : ""}.`,
+    own
+      ? `Thinks with: ${thinksWith({ ...own, brainModel: personalModel(own, agent) })} (${person(reader)}'s own AI, for them alone). For people with no AI of their own here: ${thinksWith(agent)}.`
+      : `Thinks with: ${thinksWith(agent)}.`,
     `Approvals: ${agent.approvalsLevel}${agent.approvalsLevelOwn ? "" : " (follows the workspace's)"}. Monthly budget: ${
       agent.monthlyBudgetNanoUsd === null
         ? "the workspace's default"
@@ -582,7 +595,7 @@ export function createFindAgentToolSource(deps: { machines?: Pick<MachineCaller,
         content: [
           `@${agent.handle}: ${agent.name}${agent.role ? `, ${agent.role}` : ""}`,
           agent.groupName ? `Department: ${agent.groupName}` : "",
-          full ? await pageSettings(ctx.db, full) : "",
+          full ? await pageSettings(ctx.db, full, person) : "",
           `Skills on: ${on.length ? on.map((s) => s.name).join(", ") : "none"}`,
           `Apps (its own, as its Access tab shows them): ${
             apps.length

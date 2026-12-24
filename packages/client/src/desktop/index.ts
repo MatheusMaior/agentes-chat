@@ -85,6 +85,8 @@ function closeState(code: number, reason: string): { state: DesktopViewState; re
     case DESKTOP_CLOSE.hidden:
       return { state: "hidden", retry: "later" };
     case DESKTOP_CLOSE.forbidden:
+      // A hidden view's: its agent is on other work, which may be over already. The screen's state says when it isn't.
+      if (reason === "not_shown") return { state: "connecting", retry: "later" };
       return { state: "forbidden", retry: "never" };
     case DESKTOP_CLOSE.notFound:
       return { state: "unavailable", retry: "never" };

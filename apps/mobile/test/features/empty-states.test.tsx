@@ -80,9 +80,9 @@ describe("an empty place offers its first step, and its bar the +, only to who m
   test("an agent's page of apps: who edits it but adds no app to the workspace isn't sent to the store", async () => {
     const page = <AgentAccessScreen agentId={ADA_ID} />;
     await empty(page, ["manage_agents", "talk_to_agents", "manage_connectors"]);
-    expect(offered("Connect an app")).toHaveLength(1);
+    expect(offered("Add an app")).toHaveLength(1);
     await empty(page, ["manage_agents", "talk_to_agents"]);
-    expect(offered("Connect an app")).toEqual([]);
+    expect(offered("Add an app")).toEqual([]);
   });
 
   test.each([true, false])(

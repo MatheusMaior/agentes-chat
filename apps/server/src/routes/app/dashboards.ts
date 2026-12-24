@@ -1,4 +1,5 @@
 import {
+  allowWidgetTools,
   askWidgetChange,
   confirmWidget,
   createDashboard,
@@ -58,6 +59,7 @@ import {
   UpdateWidgetBody,
   Widget,
   WidgetAgentParams,
+  WidgetAllowBody,
   WidgetChangeBody,
   WidgetCostEstimate,
   WidgetCostQuery,
@@ -428,6 +430,27 @@ export function dashboardRoutes(deps: AppDeps) {
       const { orgId, widgetId } = c.req.valid("param");
       const { auto } = c.req.valid("json");
       const widget = await refreshWidgetNow(boards, c.get("user").id, orgId, widgetId, { auto: auto === true });
+      wake();
+      return c.json(widget, 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/organizations/{orgId}/widgets/{widgetId}/allow",
+      tags,
+      security,
+      summary: "Allow what a failed widget needs: its agent uses those tools without asking from now on, and redoes it",
+      description:
+        "`keys`: the entries of `failure.allow` the person agreed to. The same as \"Always approve\" on those tools' cards, for whoever decides the agent's approvals. Any that is no longer offered refuses them all: 409 `widget.allow_changed`.",
+      request: { params: WidgetParams, body: body(WidgetAllowBody) },
+      responses: { 200: json(Widget), ...errors },
+    }),
+    async (c) => {
+      const { orgId, widgetId } = c.req.valid("param");
+      const { keys } = c.req.valid("json");
+      const widget = await allowWidgetTools(boards, c.get("user").id, orgId, widgetId, keys);
       wake();
       return c.json(widget, 200);
     },

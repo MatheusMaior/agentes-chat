@@ -7,6 +7,10 @@ import { type AppLocale, localeInfo } from "@agenteschat/i18n/locale";
  */
 export const cutText = (text: string, max: number) => text.slice(0, max).replace(/[\uD800-\uDBFF]$/, "");
 
+/** `cutText` for an item in a prompt that opens whole by its id: the cut says how, never passing for the whole. */
+export const cutExpandable = (text: string, max: number) =>
+  text.length > max ? `${cutText(text, max)}… [more with expand]` : text;
+
 /** `cutText` for text people read: a cut ends in "…", never passing for the whole. */
 export const cutMarked = (text: string, max: number) => (text.length > max ? `${cutText(text, max - 1)}…` : text);
 

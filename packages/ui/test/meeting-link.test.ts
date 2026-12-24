@@ -9,11 +9,16 @@ test("a Meet, Teams or Zoom meeting is known by its host and path", () => {
   expect(is("https://teams.live.com/meet/9312345678901?p=abc")).toBe("teams");
   expect(is("https://teams.cloud.microsoft/meet/9312345678901?p=abc")).toBe("teams");
   expect(is("https://us02web.zoom.us/j/81234567890?pwd=abc")).toBe("zoom");
+  // Written with http, it opens the same meeting over https.
+  expect(meetingLink("http://meet.google.com/abc-defg-hij")).toEqual(
+    meetingLink("https://meet.google.com/abc-defg-hij"),
+  );
 });
 
 test("an address that only looks like one, or isn't a meeting, is none", () => {
   for (const raw of [
-    "http://meet.google.com/abc-defg-hij",
+    "http://meet.google.com:8443/abc-defg-hij",
+    "ftp://meet.google.com/abc-defg-hij",
     "https://meet.google.com/lookup/abcdefghij",
     "https://meet.google.com.example.com/abc-defg-hij",
     "https://example.com/?u=https://meet.google.com/abc-defg-hij",

@@ -2,10 +2,10 @@ import type { Agent } from "@agenteschat/client";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { routineReachWarnings } from "@agenteschat/client/lib/reach";
 import { Icon } from "@agenteschat/ui";
-import { Trans } from "react-i18next";
 import { useOrg } from "@/components/org-context";
 import { AllowTalkButton } from "@/components/ReachLines";
 import { useDirectory } from "@/hooks/useDirectory";
+import { Trans } from "@/i18n/Trans";
 import "./agent-actions.css";
 
 /**

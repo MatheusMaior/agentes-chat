@@ -521,6 +521,25 @@ describe("providerCause", () => {
     expect(cause(status, message, said)).toBe(expected);
   });
 
+  test.each([
+    // llama.cpp, then vLLM, then Ollama
+    ["request (9000 tokens) exceeds the available context size (4096 tokens), try increasing it", "small_context"],
+    [
+      "This model's maximum context length is 8192 tokens. However, your prompt contains 9000 input tokens, which exceeds this limit even without any output tokens.",
+      "small_context",
+    ],
+    [
+      "the prompt is longer than the context length currently available to the model; shorten the prompt, adjust the context length in settings, or use a model with a longer context length",
+      "small_context",
+    ],
+    // A long conversation over a large window
+    ["request (140000 tokens) exceeds the available context size (131072 tokens), try increasing it", null],
+    ["This model's maximum context length is 200000 tokens. However, you requested 210000 tokens.", null],
+    ["prompt is too long: 215000 tokens > 200000 maximum", null],
+  ] as const)("a window too small for an agent has a cause of its own: %s", (said, expected) => {
+    expect(cause(400, `provider rejected the request (400): ${said}`, said)).toBe(expected);
+  });
+
   test("a refusal that names no cause stays the provider's to say", () => {
     expect(cause(400, "provider rejected the request (400)", "tools: too many")).toBeNull();
     expect(cause(undefined, "could not read the model's reply: the stream ended early")).toBeNull();

@@ -68,10 +68,10 @@ const withSectors = (s: FakeState) => {
   return s;
 };
 
-/** Team › Departments, the view picked with the header's control. */
+/** Team › Departments, the view picked with the header's tabs. */
 const departments = async () => {
-  const group = await page().findByRole("radiogroup", { name: "Team view" }, { timeout: 5000 });
-  await userEvent.click(within(group).getByRole("radio", { name: "Departments" }));
+  const tabs = await page().findByRole("tablist", { name: "Team view" }, { timeout: 5000 });
+  await userEvent.click(within(tabs).getByRole("tab", { name: "Departments" }));
 };
 
 const team = (play: () => Promise<unknown>): StoryObj =>

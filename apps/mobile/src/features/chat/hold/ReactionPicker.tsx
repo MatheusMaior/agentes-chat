@@ -67,7 +67,7 @@ export function ReactionPicker({ message: m }: { message: Message }) {
         found.length > 0 ? (
           grid(found)
         ) : (
-          <EmptyState size="inline" title={t("emoji.noResults")} />
+          <EmptyState size="inline" title={t("common.noMatch", { q: q.trim() })} />
         )
       ) : (
         (whole ? groups : groups.slice(0, 1)).map(({ category, list }) => (

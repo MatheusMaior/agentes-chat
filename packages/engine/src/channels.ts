@@ -16,6 +16,7 @@ import {
   sql,
 } from "@agenteschat/db";
 import { resolveChannelAgentAsks } from "./admin-asks";
+import { answersAppSql } from "./app-answers";
 import { managesAgent, OWNER_COLUMNS, ownsAgent, REACH_COLUMNS } from "./audience";
 import { caches } from "./cache";
 import { noteJoined, writeLeftLine } from "./channel-joins";
@@ -55,7 +56,7 @@ import {
   resolvePermissions,
 } from "./permissions";
 import { refuseRightHand } from "./right-hand";
-import { isRoutineRoomKey } from "./routine-brief";
+import { isHiddenRoomKey } from "./routine-brief";
 import { accountInUse, readRefusal, STANDING_COLUMNS } from "./standing";
 import {
   adminChannelSql,
@@ -461,8 +462,8 @@ export async function listChannels(db: Database, userId: string, orgId: string):
     and (u.thread_id is null or ((${userId} = any(u.mentioned_user_ids)
         or ${followsThreadSql(orgId, userId, sql`u.thread_id`)})
       and ${landedAfterSql(u, threadReadAtSql(orgId, userId, sql`u.thread_id`))}))
-    -- Nor one more unread (ADR 0091): it is silent.
-    and u.meta->>'mediaAfter' is null`;
+    -- Nor one more unread (ADR 0091): it is silent, as what my own AI app asked for and reads is for me (ADR 0071).
+    and u.meta->>'mediaAfter' is null and not ${answersAppSql(sql`u.meta`, userId)}`;
   const rows = rowsOf<ChannelListRow>(
     await db.execute(sql`select c.id, c.org_id, c.name, c.topic, c.visibility, c.audience_role_ids, c.created_by_user_id, c.created_at,
         c.group_id, c.position, c.reply_in_threads, c.voice, c.lead_agent_id,
@@ -728,7 +729,7 @@ export async function personReach(db: Database, orgId: string, userId: string) {
     .select({ id: channels.id, dmKey: channels.dmKey })
     .from(channels)
     .where(and(eq(channels.orgId, orgId), isNull(channels.archivedAt), isNull(channels.deletedAt)));
-  const ids = rows.filter((c) => !isRoutineRoomKey(c.dmKey)).map((c) => c.id);
+  const ids = rows.filter((c) => !isHiddenRoomKey(c.dmKey)).map((c) => c.id);
   return [...(await readsOrMayJoin(db, orgId, userId, ids))];
 }
 
@@ -1297,7 +1298,7 @@ export async function listArchivedChannels(db: Database, actorId: string, orgId:
     .limit(200);
   const mine: { id: string; name: string; topic: string; visibility: "public" | "private"; archivedAt: string }[] = [];
   for (const c of rows) {
-    if (isRoutineRoomKey(c.dmKey) || !c.archivedAt || !(await managesChannel(db, membership, actorId, c))) continue;
+    if (isHiddenRoomKey(c.dmKey) || !c.archivedAt || !(await managesChannel(db, membership, actorId, c))) continue;
     mine.push({
       id: c.id,
       name: c.name,

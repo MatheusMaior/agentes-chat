@@ -461,23 +461,26 @@ export async function updateOrganization(
   orgId: string,
   input: { name?: string; context?: string },
 ) {
-  const before = await requirePermission(db, actorId, orgId, "configure");
-  const [row] = await db.update(organizations).set(input).where(eq(organizations.id, orgId)).returning();
-  if (row && row.name !== before.orgName) await followWorkspaceName(db, orgId, before.orgName, row.name);
-  if (row) {
+  await requirePermission(db, actorId, orgId, "configure");
+  const { name } = input;
+  const row = await db.transaction(async (tx) => {
+    const from = name === undefined ? null : await followWorkspaceName(tx, orgId, name);
+    const [saved] = await tx.update(organizations).set(input).where(eq(organizations.id, orgId)).returning();
+    if (!saved) return undefined;
     // The context goes into every agent's prompt: the audit says it changed, not what it says.
-    await recordAudit(db, {
+    await recordAudit(tx, {
       orgId,
       actor: { type: "person", id: actorId },
       action: "organization.updated",
       target: { type: "organization", id: orgId },
       details: {
-        name: row.name,
-        ...(row.name !== before.orgName ? { from: before.orgName } : {}),
+        name: saved.name,
+        ...(from !== null && from !== saved.name ? { from } : {}),
         ...(input.context !== undefined ? { contextChanged: true } : {}),
       },
     });
-  }
+    return saved;
+  });
   caches.orgs.delete(`${orgId}:`);
   caches.membership.deletePrefix(`${orgId}:`);
   return row;

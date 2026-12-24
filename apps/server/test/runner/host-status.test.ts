@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { configFromGrant } from "../../runner/daemon";
 import { removeDirs, tempDir } from "./helpers";
 
 /**
@@ -104,6 +105,26 @@ test("tools disable: writes the organization's access.tools, leaving the machine
   // And status reads it back as off.
   const after = await runner(home, "status");
   expect(after.output).toContain("desktop off");
+});
+
+test("not connected yet (install.sh --system --no-pair --no-desktop): the desktop's off is kept, and pair keeps it", async () => {
+  const home = tempDir("host-status-");
+  dirs.push(home);
+  machineConfig(home);
+  const r = await runner(home, "tools", "disable", "desktop");
+  expect(r.exit).toBe(0);
+  const stored = JSON.parse(readFileSync(path.join(home, "config.json"), "utf8"));
+  expect(stored.access.tools.desktop).toBe(false);
+  // Only the desktop: other tools still need a connection.
+  expect((await runner(home, "tools", "disable", "browser")).exit).toBe(1);
+  const paired = configFromGrant(stored, {
+    server: SERVER,
+    grant: { machineId: "m", token: "t", name: "n", org: { id: "o", name: "O" } } as never,
+    workspace: "/w",
+    tools: { claude: true, codex: true, commands: true } as never,
+    desktop: false,
+  });
+  expect(paired.access?.tools).toMatchObject({ claude: true, commands: true, desktop: false });
 });
 
 test("tools disable takes several tools at once; an unknown one among them changes nothing", async () => {

@@ -7,7 +7,8 @@
 // Sessions are kept in its data folder, as Devin's are: one that isn't there fails `session/load`. What the prompt
 // says decides the turn: by default a paragraph, a call to our bridge, a shell command of its own that asks
 // permission (`Exec(ls)`) and the answer, with tokens. "OUTSIDE": an edit outside the folder that asks
-// (`Write(/etc/fake)`); "LIMIT": the plan's weekly quota; "AUTH": a refused sign-in; "SILENT": no answer at all.
+// (`Write(/etc/fake)`); "LIMIT": the plan's weekly quota; "AUTH": a refused sign-in; "SILENT": no answer at all;
+// "WORDS": words alone, no tool; "SLOW": no more than its first words.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
@@ -108,6 +109,7 @@ log({
   cwd: process.cwd(),
   home: env.HOME ?? null,
   dataHome: env.XDG_DATA_HOME ?? null,
+  signedIn: existsSync(creds),
   configHome: env.XDG_CONFIG_HOME ?? null,
   devinEnv: Object.keys(env).filter((k) => /^(DEVIN_|WINDSURF_)/.test(k)),
   config: existsSync(configFile) ? JSON.parse(readFileSync(configFile, "utf8")) : null,
@@ -165,6 +167,11 @@ async function prompt(id, params) {
     });
   }
   update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Working." } });
+  if (text.includes("SLOW")) return;
+  if (text.includes("WORDS")) {
+    const usage = { inputTokens: 10, outputTokens: 1 };
+    return send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn", usage } });
+  }
   update(sid, {
     sessionUpdate: "tool_call",
     toolCallId: "call_ours",

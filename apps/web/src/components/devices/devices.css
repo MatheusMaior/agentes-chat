@@ -85,7 +85,7 @@ html:not([data-pointer]) .dv-status-tip:focus-visible {
   display: flex;
   align-items: center;
   min-height: 22px;
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
   overflow-wrap: anywhere;
 }
@@ -245,7 +245,7 @@ a.dv-row__detail {
 .dv-statusline__text {
   flex: 1;
   min-width: 0;
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
   color: var(--ink2);
   overflow-wrap: anywhere;
@@ -308,7 +308,7 @@ a.dv-row__detail {
   grid-area: title;
   min-width: 0;
   margin: 0;
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
   font-weight: 600;
   color: var(--ink);
@@ -789,7 +789,7 @@ a.dv-row__detail {
 }
 .dv-qr__line {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
   color: var(--ink);
   font-weight: 600;
@@ -866,7 +866,7 @@ a.dv-row__detail {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
   font-weight: 600;
   color: var(--ink);
@@ -903,7 +903,7 @@ a.dv-row__detail {
 }
 .dv-cmd > .machine-command__code {
   padding-inline-end: 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -928,14 +928,14 @@ a.dv-row__detail {
   min-width: 0;
 }
 .dv-fact > dt {
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 18px;
   font-weight: 600;
   color: var(--ink-muted);
 }
 .dv-fact > dd {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
   color: var(--ink);
   font-variant-numeric: tabular-nums;
@@ -970,7 +970,7 @@ a.dv-row__detail {
   gap: var(--space-1);
   align-items: center;
   flex-wrap: nowrap;
-  font-size: 18px;
+  font-size: var(--text-h3);
   line-height: 24px;
 }
 .dv-title > h2 {
@@ -1102,7 +1102,7 @@ a.dv-chiplink:hover {
 /* ---------- Narrow screens: no picture owns a column of three lines -------------------------
    The chooser's line, a connected device's facts and the page header's chips drop under the picture at the full
    width; what stays beside it (a title, a name) centres on it. */
-@media (width <= 480px) {
+@media (width <= 640px) {
   .ac-faceline:has(> .dv-connected__text) {
     flex-wrap: wrap;
   }
@@ -1202,7 +1202,7 @@ html:not([data-pointer]) .dv-screen:focus-visible {
 .dv-screen__keys {
   justify-content: center;
 }
-@media (width <= 480px) {
+@media (width <= 640px) {
   .dv-screen {
     padding: var(--space-3);
   }

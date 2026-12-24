@@ -1505,6 +1505,11 @@ export async function detachMachine(tx: Executor, machine: Pick<MachineRow, "id"
     .set({ machineId: null, brainAccountId: null, updatedAt: now })
     .where(and(eq(agents.orgId, machine.orgId), eq(agents.machineId, machine.id)))
     .returning({ id: agents.id });
+  // Agents of other computers too: a mission or a run may have taken their browser to this one.
+  await tx
+    .update(agents)
+    .set({ browserMachineId: null })
+    .where(and(eq(agents.orgId, machine.orgId), eq(agents.browserMachineId, machine.id)));
   const ids = rows.map((r) => r.id);
   // Remembered so reconnecting this computer gives them back (`confirmDeviceCode`). A connected
   // computer's token hash stays too: a removed row never authenticates (`authenticateMachine`), and

@@ -24,7 +24,8 @@ const meets = (a: MarkBox, b: MarkBox) =>
 /**
  * The boxes of the chart's words. `now` goes up and to the left of its point (to the right of it near the plot's
  * left edge, under it where the limit's tag is), clear of the dashed line going on to the right. The end goes over
- * its point (`end`), else under it, else nowhere: the point stays, and its words are in the chart's tip and label.
+ * its point (`end`) unless the limit's line would strike them through, else under it, else nowhere: the point stays, and
+ * its words are in the chart's tip and label.
  * At the limit there is no dashed line (`renew`): when it renews goes low in the red stretch, at its end, over the
  * bars it would sit on (today's, where the limit was reached).
  */
@@ -38,6 +39,7 @@ export function burnMarks({
   endWidth,
   renew,
   tag,
+  limit = null,
   bars = [],
 }: {
   width: number;
@@ -53,6 +55,8 @@ export function burnMarks({
   renew: boolean;
   /** The limit's tag, at the plot's left over the limit's line. */
   tag: MarkBox | null;
+  /** How far down the limit's line is. */
+  limit?: number | null;
   /** The bars as drawn: when it renews keeps off them. */
   bars?: readonly MarkBox[];
 }): { now: MarkBox | null; end: MarkBox | null } {
@@ -77,5 +81,7 @@ export function burnMarks({
   const left = Math.max(0, Math.min(x - endWidth / 2, width - endWidth));
   const over = { left, top: y - OFF - 2 - line, width: endWidth, height: line };
   const under = { ...over, top: y + OFF };
-  return { now: nowBox, end: [over, under].find((b) => clear(b, nowBox, tag)) ?? null };
+  const struck = (b: MarkBox) => limit !== null && b.top < limit && limit < b.top + b.height;
+  const fits = [over, under].filter((b) => clear(b, nowBox, tag));
+  return { now: nowBox, end: fits.find((b) => !struck(b)) ?? fits[0] ?? null };
 }

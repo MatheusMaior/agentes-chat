@@ -156,6 +156,16 @@ export const OneOrAll: StoryObj = screen(`/org/${ORG_ID}/c/${ENG_ID}`, {
   },
 });
 
+/** One agent with no AI, from the line over its conversation: Connect for it, never its "Who thinks". */
+export const FromConversation: StoryObj = screen(`/org/${ORG_ID}/dm/agent/${ATLAS_ID}`, {
+  state: (s) => noAi(s),
+  prepare: plans,
+  play: async () => {
+    await press("Connect an AI");
+    await shown();
+  },
+});
+
 /** The right hand alone, from its conversation: each person's own AI thinks for it. */
 export const RightHand: StoryObj = screen(`/org/${ORG_ID}/dm/agent/${LODI_ID}`, {
   state: (s) => {

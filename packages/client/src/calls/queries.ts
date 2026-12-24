@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useApi } from "../api/context";
 import { keys } from "../api/keys";
-import type { CallParticipantKind, CallPresence, CallView, CallWork } from "./types";
+import type { CallParticipantKind, CallPresence, CallView, CallWork, MeetingPlatform } from "./types";
 
 /**
  * React Query hooks around calls (ADR 0297). Joining, leaving and the media are the call session's (one per device);
@@ -21,6 +21,7 @@ export const callKeys = {
   one: (orgId: string, callId: string) => ["org", orgId, "calls", "one", callId] as const,
   transcript: (orgId: string, callId: string) => ["org", orgId, "calls", "transcript", callId] as const,
   voices: (orgId: string) => ["org", orgId, "calls", "voices"] as const,
+  ways: (orgId: string) => ["org", orgId, "calls", "ways"] as const,
 };
 
 /** `GET …/calls/available`: whether calls are on here, and whether the server records them. */
@@ -47,7 +48,17 @@ export function useCallsRecordable(orgId: string | null | undefined): boolean {
   return useAvailableAnswer(orgId)?.recording === true;
 }
 
-/** Live calls in conversations I can read (the sidebar's voice rooms and call marks). */
+/** Whether people outside a direct conversation can be invited into its call: false on a server that can't yet. */
+export function useCallsTakeGuests(orgId: string | null | undefined): boolean {
+  return useAvailableAnswer(orgId)?.guests === true;
+}
+
+/** Whether agents here speak on their own AI in calls: one that has none can't answer there. */
+export function useCallsOnOwnAi(orgId: string | null | undefined): boolean {
+  return useAvailableAnswer(orgId)?.ownAi === true;
+}
+
+/** Live calls in conversations I can read, and those I am a guest in (the sidebar's voice rooms and call marks). */
 export function useLiveCalls(orgId: string, enabled = true) {
   const api = useApi();
   return useQuery({
@@ -83,6 +94,19 @@ export function useInCallWhere(orgId: string, kind: CallParticipantKind, id: str
 export function useChannelCall(orgId: string, channelId: string | null | undefined, enabled = true): CallView | null {
   const { data } = useLiveCalls(orgId, enabled && !!channelId);
   return data?.find((c) => c.channelId === channelId && c.state === "live") ?? null;
+}
+
+/** The outside meetings Lodi can be sent to from here; none where the server has no calls. */
+export function useMeetingWays(orgId: string, enabled = true): readonly MeetingPlatform[] {
+  const api = useApi();
+  const { data } = useQuery({
+    queryKey: callKeys.ways(orgId),
+    queryFn: () => api.calls.meetingWays(orgId),
+    enabled,
+    retry: false,
+    meta: { quiet: true },
+  });
+  return data?.guest ?? [];
 }
 
 export function useCallTranscript(orgId: string, callId: string, enabled = true) {
@@ -132,6 +156,33 @@ export function useQuietAgentInCall(orgId: string, callId: string) {
   return useCallWrite(orgId, (v: { agentId: string; quiet: boolean }) =>
     api.calls.quietAgent(orgId, callId, v.agentId, v.quiet),
   );
+}
+
+export function useStopAgentScreenInCall(orgId: string, callId: string) {
+  const api = useApi();
+  return useCallWrite(orgId, (agentId: string) => api.calls.stopAgentScreen(orgId, callId, agentId));
+}
+
+/**
+ * Tells this person that someone else in the call took over the computer they had control of (`onTaken`: which agent's,
+ * and who has it now). A control handed back, or that ended, is nobody's taking.
+ */
+export function useControlTakenOver(
+  call: Pick<CallView, "id" | "participants"> | null | undefined,
+  meId: string,
+  onTaken: (agentId: string, userId: string) => void,
+) {
+  const mine = useRef<{ callId: string; agents: string[] } | null>(null);
+  const tell = useRef(onTaken);
+  tell.current = onTaken;
+  useEffect(() => {
+    const had = mine.current?.callId === call?.id ? (mine.current?.agents ?? []) : [];
+    for (const p of call?.participants ?? [])
+      if (p.controlledBy && p.controlledBy !== meId && had.includes(p.id)) tell.current(p.id, p.controlledBy);
+    mine.current = call
+      ? { callId: call.id, agents: call.participants.filter((p) => p.controlledBy === meId).map((p) => p.id) }
+      : null;
+  }, [call, meId]);
 }
 
 export function useRemovePersonFromCall(orgId: string, callId: string) {

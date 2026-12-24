@@ -16,6 +16,8 @@ test("opening a workspace asks for the shell's lists with the page's own reads, 
     params: { orgId: string };
   }) => void;
   load({ context: { queryClient, api }, params: { orgId: ORG_ID } });
+  // The page's own loader, which starts right after this one, goes first.
+  await Promise.resolve();
   for (const key of [
     keys.channels(ORG_ID),
     keys.dms(ORG_ID),

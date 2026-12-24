@@ -2140,8 +2140,8 @@ test("a canary in every text column of the database: each answer holds its own f
     organization_members: ["role"],
     organizations: ["standing", "standing_notice"],
     connector_connections: ["server_url"],
-    // The database holds it to three words.
-    agents: ["call_look"],
+    // The database holds each to three words.
+    agents: ["call_look", "call_pace"],
   };
   expect(await poison(db, kept)).toBeGreaterThan(500);
   const mine = { requestId: requests.owner };

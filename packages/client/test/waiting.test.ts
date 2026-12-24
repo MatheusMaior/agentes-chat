@@ -229,6 +229,8 @@ test("See opens a request's own message, in its thread, never the Approvals page
     params: { threadId: "t1" },
     search: { m: "m1" },
   });
+  // A change to apply has no page of its own: its card in the conversation is where it goes.
+  expect(openTarget(waitingOpen({ ...approval, kind: "change_request" }))).toMatchObject({ search: { m: "m1" } });
   // Without its message, as its inbox row.
   const bare: WaitingItem = { ...approval, source: { approvalId: "ap1" } };
   expect(waitingOpen(bare).kind).toBe("approval");

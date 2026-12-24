@@ -6,7 +6,7 @@ import { createContext, useContext } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
 
-/** What rows deeper in the timeline can do with the composer ("Chamar um agente", retry). */
+/** What rows deeper in the timeline can do with the composer ("Mencionar um agente", retry). */
 export interface ChannelActions {
   insertMention: (handle: string) => void;
   retry: (local: MessageType) => void;
@@ -70,7 +70,7 @@ const inlineButton = {
   color: "inherit",
 };
 
-/** "Chamar um agente": inserts `@handle` into the composer. */
+/** "Mencionar um agente": inserts `@handle` into the composer. */
 export function CallAgentMenu() {
   const { t } = useTranslation();
   const actions = useChannelActions();

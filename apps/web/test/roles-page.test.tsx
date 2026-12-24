@@ -414,7 +414,7 @@ describe("Settings › Cargos, the list (W1)", () => {
     await act(async () => fireEvent.change(search, { target: { value: "financ" } }));
     expect([...document.querySelectorAll(".roles-row__name")].map((n) => n.textContent)).toEqual(["Financeiro"]);
     await act(async () => fireEvent.change(search, { target: { value: "zzz" } }));
-    expect(screen().getByText("Nenhum cargo com “zzz”.")).toBeTruthy();
+    expect(screen().getByText("Nada encontrado com “zzz”.")).toBeTruthy();
   });
 });
 
@@ -627,12 +627,25 @@ describe("a cargo's Canais and Agentes (W5–W8)", () => {
     expect(last(state, "chat.update")?.slice(1)).toEqual([ENG_ID, { visibility: "private", audienceRoleIds: [FIN] }]);
   });
 
+  test("with no agent yet, Create agent opens its dialog over the role", async () => {
+    const state = acme();
+    state.agents = [];
+    const { router } = await renderApp(`/org/${ORG_ID}/settings/roles/${SUPORTE}?tab=agents`, {
+      api: createFakeApi(state),
+    });
+    await settle(8);
+    const panel = screen().getByText("Ainda não há agentes.").closest("p") as HTMLElement;
+    await click(within(panel).getByRole("button", { name: "Criar agente" }));
+    expect(await screen().findByRole("dialog", { name: "Criar agente" })).toBeTruthy();
+    expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/settings/roles/${SUPORTE}`);
+  });
+
   test("unticking an agent everyone talks to asks who talks to it: every other cargo ticked, Administrador's too", async () => {
     // Talking to an agent has no Administrador pass: saving as it opens takes Ada from no cargo's people but Suporte's.
     for (const page of [SUPORTE, "everyone"]) {
       await open(`roles/${page}?tab=agents`);
       await click(screen().getByRole("checkbox", { name: /^Ada/ }));
-      const dialog = screen().getByRole("dialog", { name: "Quem fala com Ada" });
+      const dialog = screen().getByRole("dialog", { name: "Quem pode falar com a Ada" });
       const ticked = (name: string) =>
         within(dialog)
           .getByRole("checkbox", { name: new RegExp(`^${name}`) })
@@ -654,7 +667,7 @@ describe("a cargo's Canais and Agentes (W5–W8)", () => {
     expect(box("Ada").getAttribute("aria-checked")).toBe("true");
     expect(box("Atlas").getAttribute("aria-checked")).toBe("false");
     await click(box("Atlas"));
-    const dialog = screen().getByRole("dialog", { name: "Quem fala com Atlas" });
+    const dialog = screen().getByRole("dialog", { name: "Quem pode falar com o Atlas" });
     expect(
       within(dialog)
         .getByRole("radio", { name: /Só alguns cargos e pessoas/ })

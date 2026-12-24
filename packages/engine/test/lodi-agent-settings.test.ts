@@ -20,6 +20,7 @@ import {
   type ToolContext,
   undoAgentAction,
 } from "../src";
+import { pairedComputer } from "./code-session-helpers";
 import { addMember, type Fixture, setup } from "./fixtures";
 
 let f: Fixture;
@@ -257,6 +258,41 @@ describe("Lodi sets what an agent may use, as its Access tab does", () => {
 });
 
 describe("Lodi changes the rest of an agent's page", () => {
+  test("the right hand reads as the AI that thinks for who asked, then the one for people with none of their own", async () => {
+    f = await setup({ rightHand: true });
+    const admin = await addMember(f.db, f.org.id, "admin", "Ana");
+    const plan = crypto.randomUUID();
+    await f.db.insert(schema.machineAccounts).values({
+      id: plan,
+      orgId: f.org.id,
+      machineId: await pairedComputer(f),
+      kind: "claude_code",
+      label: "Claude Max",
+      status: "active",
+      createdBy: f.owner.id,
+    });
+    await f.db.insert(schema.rightHandBrains).values({
+      orgId: f.org.id,
+      userId: f.owner.id,
+      brain: "claude_code",
+      brainModel: "claude-opus-5-5",
+      brainEffort: "xhigh",
+      brainAccountId: plan,
+    });
+    const { handle } = await lodiOf();
+    const read = async (userId: string) =>
+      (await call(await lodiRun(userId, "which model are you on?"), "read_agent", { agent: `@${handle}` })).content;
+    const mine = await read(f.owner.id);
+    expect(mine).toContain(
+      "Thinks with: claude_code on the AI account Claude Max, model claude-opus-5-5, effort xhigh (",
+    );
+    expect(mine).toContain("For people with no AI of their own here: model auto, effort auto.");
+    // Someone with none of their own reads the workspace's, and nothing of anyone else's.
+    const theirs = await read(admin.id);
+    expect(theirs).toContain("Thinks with: model auto, effort auto.");
+    expect(theirs).not.toContain("claude-opus-5-5");
+  });
+
   test("handle, who edits it, GIFs, learning and a role as owner apply at once with Undo; bringing it back from the archive too", async () => {
     f = await setup({ rightHand: true });
     const bia = await addMember(f.db, f.org.id, "member", "Bia Example");

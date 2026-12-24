@@ -226,7 +226,7 @@ export function pixelBurst(el: HTMLElement, color: string | null) {
   const css = getComputedStyle(el);
   const tones = color
     ? bodyTones(color)
-    : ["--ink", "--ink2", "--muted", "--faint"].map((v) => css.getPropertyValue(v).trim() || "#6f6f6a");
+    : ["--ink", "--ink2", "--muted", "--faint"].map((v) => css.getPropertyValue(v).trim() || "#6a6a65");
   const pixels = Array.from({ length: 18 }, (_, i) => {
     const edge = i % 4;
     const u = Math.random();
@@ -239,7 +239,7 @@ export function pixelBurst(el: HTMLElement, color: string | null) {
       y,
       vx: Math.cos(a) * speed,
       vy: Math.sin(a) * speed - 0.4,
-      color: tones[(i % 3) + 1] ?? tones[0] ?? "#6f6f6a",
+      color: tones[(i % 3) + 1] ?? tones[0] ?? "#6a6a65",
       size: Math.random() < 0.5 ? 3 : 4,
     };
   });

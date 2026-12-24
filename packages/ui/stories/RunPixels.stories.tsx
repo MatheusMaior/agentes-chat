@@ -1,5 +1,4 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { fn } from "storybook/test";
 import {
   BrowserMark,
   type BrowserPixelKind,
@@ -8,39 +7,18 @@ import {
   MonthRuns,
   PlanStrip,
   type PlanStripCell,
-  RunKey,
-  RunLane,
   RunMark,
-  type RunPixel,
-  RunStrip,
   SkyStrip,
 } from "../src/components/RunPixels";
 
 const row = { display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap" } as const;
-const NOW = new Date("2026-10-14T13:44:00Z");
-const at = (hours: number) => new Date(NOW.getTime() + hours * 3_600_000);
-
-// Newest first, as the API sends them.
-const MIXED: RunPixel[] = [
-  { status: "ok", weight: 0.9 },
-  { status: "silent" },
-  { status: "failed", weight: 0.5 },
-  { status: "ok", weight: 0.3 },
-  { status: "skipped" },
-  { status: "ok", weight: 1 },
-  { status: "ok", weight: 0.6 },
-];
-
 const KINDS: BrowserPixelKind[] = ["open", "read", "read", "act", "act", "shot", "act", "failed"];
 const CELLS: PlanStripCell[] = ["done", "done", "doing", "waiting", "stopped", "todo", "todo", "dropped"];
 
 const meta = {
   title: "Kit/Pixels/RunPixels",
-  component: RunStrip,
+  component: RunMark,
   subcomponents: {
-    RunLane,
-    RunMark,
-    RunKey,
     MonthRuns,
     BrowserStrip,
     BrowserMark,
@@ -49,87 +27,18 @@ const meta = {
     SkyStrip,
   },
   parameters: { layout: "centered" },
-  args: { runs: MIXED },
-} satisfies Meta<typeof RunStrip>;
+} satisfies Meta<typeof RunMark>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const Strip: Story = {};
-export const StripEmpty: Story = { name: "Strip: empty", args: { runs: [] } };
-export const StripRunning: Story = { name: "Strip: running", args: { running: true } };
-export const StripFull: Story = {
-  name: "Strip: more runs than slots",
-  args: { runs: [...MIXED, ...MIXED, ...MIXED], slots: 14 },
-};
-export const StripColors: Story = {
-  name: "Strip: agent colors",
-  render: (args) => (
-    <div style={{ display: "grid", gap: 10 }}>
-      {(["sky", "violet", "rose", "amber", "green", "teal", "graphite", "#d4a017"] as const).map((color) => (
-        <RunStrip key={color} {...args} color={color} />
-      ))}
-    </div>
-  ),
-};
-export const StripWithBars: Story = {
-  name: "Strip: runs as buttons",
-  args: {
-    bar: (index) => ({ label: `Run ${index + 1}`, tip: `Run ${index + 1} · Oct 14, 13:44`, onPick: fn() }),
-  },
-};
-export const Lane: Story = {
-  render: () => (
-    <div style={{ width: "min(420px, 100vw - 32px)" }}>
-      <RunLane
-        from={at(-24)}
-        to={at(24)}
-        now={NOW}
-        past={[
-          { status: "ok", weight: 0.8, at: at(-20) },
-          { status: "failed", weight: 0.4, at: at(-12) },
-          { status: "skipped", at: at(-6) },
-          { status: "ok", weight: 0.3, at: at(-1) },
-        ]}
-        future={[at(4), at(10), at(18)]}
-      />
-    </div>
-  ),
-};
-export const LaneRunning: Story = {
-  name: "Lane: running",
-  render: () => (
-    <div style={{ width: "min(420px, 100vw - 32px)" }}>
-      <RunLane
-        from={at(-24)}
-        to={at(24)}
-        now={NOW}
-        past={[{ status: "ok", weight: 0.8, at: at(-20) }]}
-        future={[at(10)]}
-        running
-        color="violet"
-        eyes="dots"
-      />
-    </div>
-  ),
-};
-export const LaneNothingNext: Story = {
-  name: "Lane: nothing next",
-  render: () => (
-    <div style={{ width: "min(420px, 100vw - 32px)" }}>
-      <RunLane from={at(-24)} to={at(24)} now={NOW} past={[]} future={[]} />
-    </div>
-  ),
-};
-export const MarksAndKeys: Story = {
-  name: "Marks and keys",
+export const Marks: Story = {
   render: () => (
     <div style={{ display: "grid", gap: 10 }}>
       <div style={row}>
         {(["ok", "silent", "failed", "skipped", "next"] as const).map((status) => (
           <span key={status} style={row}>
             <RunMark status={status} />
-            <RunKey status={status} />
             <span>{status}</span>
           </span>
         ))}

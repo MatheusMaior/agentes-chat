@@ -494,6 +494,8 @@ async function start(): Promise<number> {
     log,
     print: (line) => console.log(line),
     cliCopies: true,
+    // Not on a computer with no browser (the installer's `--no-browser`: too small for one, so for a screen too).
+    installDesktops: () => findChrome() !== null,
     taskRoom: taskRoomNow,
   });
   const stop = () => void daemon.stop();
@@ -1184,9 +1186,24 @@ function safeReal(p: string) {
 
 /** `agentes-runner tools …`. */
 function tools(p: Parsed): number {
-  const paired = pairedOrExit(p, runnerHome());
-  if (!paired) return 1;
   const [, sub = "list", ...names] = p.positional;
+  const home = runnerHome();
+  const stored = storedOrNull(home);
+  // Not connected yet (the installer's `--no-pair --no-desktop`): the desktop's "off" is kept in this home's config,
+  // and `pair` keeps it (`configFromGrant`), so the runner never installs the desktops itself.
+  if (
+    sub === "disable" &&
+    names.length === 1 &&
+    names[0] === "desktop" &&
+    !stored?.token &&
+    hostOrgHomes(home).length === 0
+  ) {
+    updateConfig((c) => ({ ...c, access: setTool(effectiveAccess(c), "desktop", false) }), home);
+    console.log(`${TOOL_LABELS.desktop} off.`);
+    return 0;
+  }
+  const paired = pairedOrExit(p, home);
+  if (!paired) return 1;
   const access = effectiveAccess(paired.stored);
   if (sub === "list") {
     for (const t of TOOL_NAMES) console.log(`${t.padEnd(9)} ${access.tools[t] ? "on " : "off"}  ${TOOL_LABELS[t]}`);

@@ -206,7 +206,7 @@ export async function eraseAgent(deps: AgentDeletionDeps, actorId: string, orgId
   });
   invalidateOrg(orgId);
   await Promise.all(browsers.map((browser) => notifyBrowser(deps, browser)));
-  // What it waited on people for (approvals, questions, handoffs, secrets) leaves their inboxes, as a closed source
+  // What it waited on people for (approvals, questions, handoffs, secrets, cards) leaves their inboxes, as a closed source
   // does.
   const waiting = await db
     .selectDistinct({ groupKey: notifications.groupKey })
@@ -216,7 +216,13 @@ export async function eraseAgent(deps: AgentDeletionDeps, actorId: string, orgId
         eq(notifications.orgId, orgId),
         isNull(notifications.doneAt),
         eq(notifications.waiting, true),
-        inArray(notifications.kind, ["approval", "agent_question", "browser_handoff", "secret_request"]),
+        inArray(notifications.kind, [
+          "approval",
+          "agent_question",
+          "browser_handoff",
+          "secret_request",
+          "change_request",
+        ]),
         sql`${notifications.actors} @> ${JSON.stringify([{ type: "agent", id: agentId }])}::jsonb`,
       ),
     );

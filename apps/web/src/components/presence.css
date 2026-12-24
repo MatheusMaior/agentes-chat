@@ -26,7 +26,7 @@
 /* A line's emoji beside a name; its words on hover. */
 .status-emoji {
   flex: none;
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 400;
   line-height: 1;
   cursor: default;
@@ -54,7 +54,7 @@
 }
 .status-line__emoji {
   flex: none;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 1;
 }
 .status-line__icon {
@@ -85,14 +85,14 @@
   border-radius: 11px 11px 11px 3px;
   background: var(--card-well, var(--sunken));
   box-shadow: var(--card-well-shadow, none);
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--ink2);
   overflow-wrap: anywhere;
 }
 .profile-card__status-emoji {
   flex: none;
-  font-size: 15px;
+  font-size: var(--text-base);
 }
 /* A limit's icon: its box as tall as it, which .ac-iconline centres on the first of the text's 18px lines. */
 .profile-card__status-emoji .ac-icon {
@@ -103,7 +103,7 @@
 }
 .profile-card__status small {
   display: block;
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
   color: var(--faint);
 }
@@ -111,7 +111,7 @@
 .profile-card__status .cq-link {
   display: block;
   margin-top: 4px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
 }
 
@@ -135,7 +135,7 @@
   border-radius: var(--control-r-sm);
   background: transparent;
   color: var(--ink-muted);
-  font-size: 18px;
+  font-size: var(--text-h3);
   line-height: 1;
   cursor: pointer;
 }
@@ -161,13 +161,13 @@ html:not([data-pointer]) .status-field__emoji:focus-visible {
 .status-dialog__row > label {
   flex: 1;
   min-width: 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 .status-dialog__label {
   display: block;
   margin: 0 0 6px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 650;
   color: var(--ink);
 }
@@ -196,7 +196,7 @@ html:not([data-pointer]) .status-field__emoji:focus-visible {
   min-width: 0;
 }
 .status-avail__title {
-  font-size: 14.5px;
+  font-size: var(--text-md);
   font-weight: 600;
 }
 .status-avail__opt .ac-radio {

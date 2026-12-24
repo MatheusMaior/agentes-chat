@@ -621,7 +621,7 @@ export function createBlockToolSource(deps: ArtifactDeps): ToolSource {
         });
         return {
           content: `The vote is in your reply. It closes on ${closesAt.toISOString()} or when everyone has voted, and you'll hear the result then. Say in a line what you're asking and end your turn.`,
-          data: { artifact: { id: a.id, version: a.version, title: a.title } },
+          data: { artifact: { id: a.id, version: a.version, title: a.title, waitsForVotes: true } },
         };
       } catch (error) {
         return failed(error);
@@ -689,7 +689,9 @@ export function createBlockToolSource(deps: ArtifactDeps): ToolSource {
         return {
           content: goOn
             ? "The card is in your reply, your recommendation marked as what you went with. Go on with it now, in this turn, and say in one line that another pick redoes it. A different pick reaches you as their next message: redo the work from there."
-            : "The card is in your reply. Their pick reaches you as their next message: end your turn now.",
+            : // What it wrote before this call is narration, never in the message: with work done, a reply about the card
+              // alone leaves the person not knowing of it.
+              "The card is in your reply. Their pick reaches you as their next message: write that reply now and end your turn. They haven't seen anything you wrote before this card. If you did something for them in this turn, the reply tells all of it, as it would without the card, then at most one line about the card. If you did nothing yet, one short line is enough.",
           data: {
             artifact: { id: a.id, version: a.version, title: a.title, ...(goOn ? {} : { waitsForChoice: true }) },
           },

@@ -25,6 +25,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
 import { useCallState, useCalls } from "./CallProvider";
+import { useCallSeats } from "./CallStage";
 import { CameraPanel } from "./CameraPanel";
 import { useConversationName, useOpenCall } from "./conversation";
 import { cameraSupported, outputPickSupported, screenShareSupported, strongNoiseSupported } from "./media";
@@ -182,12 +183,13 @@ function Connection({ channelId }: { channelId: string }) {
   const place = useConversationName()(channelId);
   const openCall = useOpenCall();
   const rtt = useRtt(status === "connected");
+  const { ringing } = useCallSeats(channelId);
   if (!calls) return null;
   const state = status === "connected" || status === "reconnecting" || status === "lost" ? status : "connecting";
   const quality = callQualityOf(rtt);
   const stateText = {
     connecting: t("call.voice.connecting"),
-    connected: t("call.voice.connected"),
+    connected: t(ringing ? "call.ringing" : "call.voice.connected"),
     reconnecting: t("call.drop.title"),
     lost: t("call.drop.lost"),
   }[state];

@@ -2,7 +2,7 @@
 .code-suggest__request {
   margin: 0;
   color: var(--ink2);
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;

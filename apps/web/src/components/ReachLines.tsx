@@ -24,12 +24,13 @@ import { joinsChannels } from "@agenteschat/client/lib/right-hand";
 import { Button, Dialog, DialogFooter, EventPill, EventPillAction, Icon, Tip } from "@agenteschat/ui";
 import { useNavigate } from "@tanstack/react-router";
 import { type SyntheticEvent, useState } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 import { AgentTalkLine } from "@/chat/AgentTalkLine";
 import { ConsultPairRow, useConsultById } from "@/components/ConsultGroup";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useMyRoleIds } from "@/hooks/useMyRoleIds";
+import { Trans } from "@/i18n/Trans";
 import { useToast } from "@/lib/toast";
 import "@/chat/agent-talk.css";
 
@@ -116,7 +117,7 @@ function ReachRow({
         ) : (
           <AgentTalkLine askers={[authorId]} asked={[e.agentId]} state={null} />
         )}
-        {addButton && <span className="ac-eventpill__actions">{addButton}</span>}
+        {addButton && <span className="ac-eventpill__actions ac-acts">{addButton}</span>}
       </div>
     );
   const allow = agent && e.userId && <AllowTalkButton agent={agent} userId={e.userId} pill />;

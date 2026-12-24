@@ -270,6 +270,17 @@ export function desktopOn(socketPath: string, over: { running?: boolean } = {}) 
   return { desktops, holds, state };
 }
 
+/**
+ * PATH for running install.sh as a person: the test's own Bun first (it has Bun.Terminal, so the installer fetches
+ * none), and a `sudo` that always asks a password, so a CI runner's passwordless sudo never installs real packages.
+ */
+export function installerPath(dirs: string[]): string {
+  const bin = tempDir("no-sudo-");
+  dirs.push(bin);
+  writeFileSync(path.join(bin, "sudo"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  return `${bin}:${path.dirname(process.execPath)}:${process.env.PATH}`;
+}
+
 /** The DevTools socket of a Chrome with one maximized window of one tab: `set` gets each state its window is given. */
 export function chromeWindow(set: unknown[]): StreamSocket {
   let windowState: unknown = "maximized";

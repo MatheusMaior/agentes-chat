@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
-import { Button } from "../src/components/Button";
 import { DatePicker } from "../src/components/DatePicker";
+import { Icon } from "../src/icons/Icon";
 
 const labels = {
   previousMonth: "Previous month",
@@ -50,9 +50,10 @@ export const OpenWithClear: Story = {
   args: {
     onClear: fn(),
     footer: (
-      <Button size="sm" variant="ghost" icon="calendar">
+      <a href="https://example.com/calendar">
+        <Icon name="calendar" size={16} />
         View in calendar
-      </Button>
+      </a>
     ),
   },
   play: openIt,

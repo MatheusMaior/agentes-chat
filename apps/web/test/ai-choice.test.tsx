@@ -145,7 +145,7 @@ describe("Quem pensa: the one picker", () => {
     await act(async () => fireEvent.change(search, { target: { value: "ninguém" } }));
     await settle(2);
     expect(screen().queryAllByRole("option")).toHaveLength(0);
-    expect(screen().getByText("Nenhuma conta encontrada.")).toBeTruthy();
+    expect(screen().getByText(/^Nada encontrado com/)).toBeTruthy();
   });
 
   test("Modelo and Esforço side by side, each saved as it is picked; Automático picks the effort too", async () => {

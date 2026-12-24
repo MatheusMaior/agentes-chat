@@ -110,7 +110,17 @@ const specs = {
 function Frame({ width, children }: { width: number; children: ReactNode }) {
   const tones = widgetTileVars(base.color, useDarkTheme());
   return (
-    <div style={{ width, padding: 16, border: "1px solid var(--line, #8884)", borderRadius: 12, ...tones }}>
+    <div
+      style={{
+        width,
+        maxWidth: "100%",
+        boxSizing: "border-box",
+        padding: 16,
+        border: "1px solid var(--line, #8884)",
+        borderRadius: 12,
+        ...tones,
+      }}
+    >
       {children}
     </div>
   );

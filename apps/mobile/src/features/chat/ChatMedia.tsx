@@ -66,8 +66,8 @@ function markShown(key: string) {
 
 /**
  * A GIF (`gifImageSource`), at its own proportions up to 260pt in the app's cut-corner frame, a small "GIF" mark on its corner; with reduced motion, its still frame. A file
- * that no longer loads (an admin turned GIFs off, the GIF gone) leaves a quiet card of its size with its title and
- * the mark, never a broken picture. Kept decoded in memory as well as on disk (`memory-disk`): scrolled back into view
+ * that no longer loads (an admin turned GIFs off, the GIF gone) leaves a quiet card of its size that says so, with its
+ * title, never a broken picture. Kept decoded in memory as well as on disk (`memory-disk`): scrolled back into view
  * it shows at once, never decoded again, and fades in only the first time.
  */
 function ChatGif({ media, align }: { media: GifMedia; align: "start" | "end" }) {
@@ -95,7 +95,7 @@ function ChatGif({ media, align }: { media: GifMedia; align: "start" | "end" }) 
       <View
         accessible
         accessibilityRole="image"
-        accessibilityLabel={gifLabel(t, media.title)}
+        accessibilityLabel={[off ? t("media.gifGone") : null, gifLabel(t, media.title)].filter(Boolean).join(". ")}
         style={[
           styles.gif,
           { width: box.width, height: box.height, backgroundColor: c.sunken, borderColor: c.line },
@@ -103,13 +103,16 @@ function ChatGif({ media, align }: { media: GifMedia; align: "start" | "end" }) 
         ]}
       >
         {cookie === undefined ? null : off ? (
-          title ? (
-            <View style={styles.offTitle}>
+          <View style={styles.offTitle}>
+            <Text variant="footnote" tone="ink2" style={[styles.center, styles.gone]}>
+              {t("media.gifGone")}
+            </Text>
+            {title ? (
               <Text variant="footnote" tone="muted" numberOfLines={3} style={styles.center}>
                 {title}
               </Text>
-            </View>
-          ) : null
+            ) : null}
+          </View>
         ) : (
           <Image
             source={source}
@@ -124,15 +127,17 @@ function ChatGif({ media, align }: { media: GifMedia; align: "start" | "end" }) 
             accessible={false}
           />
         )}
-        <View style={[styles.mark, off ? [styles.markOff, { borderColor: c.faint }] : styles.markOn]}>
-          <Text
-            variant="caption"
-            maxFontSizeMultiplier={CHROME_MAX_SCALE}
-            style={[styles.markText, { color: off ? c.faint : "#ffffff" }]}
-          >
-            {t("media.gifMark")}
-          </Text>
-        </View>
+        {off ? null : (
+          <View style={[styles.mark, styles.markOn]}>
+            <Text
+              variant="caption"
+              maxFontSizeMultiplier={CHROME_MAX_SCALE}
+              style={[styles.markText, { color: "#ffffff" }]}
+            >
+              {t("media.gifMark")}
+            </Text>
+          </View>
+        )}
       </View>
     </View>
   );
@@ -195,14 +200,13 @@ const styles = StyleSheet.create({
     bottom: 0,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 12,
-    paddingTop: 12,
-    paddingBottom: 32,
+    gap: 4,
+    padding: 12,
   },
+  gone: { fontWeight: "600" },
   center: { textAlign: "center" },
   mark: { position: "absolute", left: 8, bottom: 8, paddingHorizontal: 6, paddingVertical: 1, borderRadius: 6 },
   markOn: { backgroundColor: "rgba(0, 0, 0, 0.55)" },
-  markOff: { borderWidth: 1.5 },
   markText: { fontSize: 10.5, lineHeight: 14, fontWeight: "700", letterSpacing: 0.5 },
   sticker: { width: MESSAGE_STICKER, height: MESSAGE_STICKER },
 });

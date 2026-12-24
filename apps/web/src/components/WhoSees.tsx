@@ -19,9 +19,9 @@ import {
   DialogBody,
   DialogFooter,
   Icon,
-  Input,
   Locked,
   OptionCard,
+  SearchField,
 } from "@agenteschat/ui";
 import { type ReactNode, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -193,9 +193,11 @@ export function WhoSeesDialog({
           </div>
           {kind === "people" && (
             <>
-              <Input
+              <SearchField
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
+                onClear={() => setQ("")}
+                clearLabel={t("filters.clearSearch")}
                 placeholder={t("whoSees.search")}
                 aria-label={t("whoSees.search")}
               />
@@ -217,7 +219,7 @@ export function WhoSeesDialog({
                     </li>
                   );
                 })}
-                {people.length === 0 && <li className="small muted">{t("whoSees.noMatch")}</li>}
+                {people.length === 0 && <li className="small muted">{t("common.noMatch", { q: q.trim() })}</li>}
               </ul>
             </>
           )}

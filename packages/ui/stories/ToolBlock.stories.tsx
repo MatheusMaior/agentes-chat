@@ -44,7 +44,7 @@ const lines: ToolBlockItem[] = [
       time: "0.4 s",
     },
   },
-  { kind: "line", line: { key: "d", state: "stop", logo, label: "Deployed to Acme" } },
+  { kind: "line", line: { key: "d", state: "stop", logo, label: "Deploying to Acme", meta: "Stopped" } },
   { kind: "line", line: { key: "e", state: "run", logo, label: "Checking the logs…" } },
 ];
 

@@ -48,7 +48,7 @@ export function EventPill({
           <span className="ac-eventpill__text">{children}</span>
           {time && <span className="ac-eventpill__time">{time}</span>}
         </span>
-        {actions && <span className="ac-eventpill__actions">{actions}</span>}
+        {actions && <span className="ac-eventpill__actions ac-acts">{actions}</span>}
       </span>
       {below}
     </div>
@@ -59,30 +59,31 @@ export interface EventPillActionProps extends ButtonHTMLAttributes<HTMLButtonEle
   lead?: ReactNode;
   /** What a request waiting for the viewer asks for ("Connect", "Try again"): the kit's small button. */
   primary?: boolean;
+  /** Render the child (a router link) as the action. */
+  asChild?: boolean;
 }
 
-/** One action of an `EventPill` ("Continue", "Cancel", "Show"): its words, set apart from the next by space. */
-export function EventPillAction({
-  lead,
-  primary = false,
-  className,
-  children,
-  type = "button",
-  ...rest
-}: EventPillActionProps) {
+/** One action of an `EventPill` ("Continue", "Cancel", "Show"): the house link, set apart from the next by space. */
+export function EventPillAction({ lead, primary = false, className, children, ...rest }: EventPillActionProps) {
   // A plated button like every other (32 tall, 8 from a tab's edges), so the geometry check's `edge` rule holds it too.
   if (primary)
     return (
-      <Button size="sm" type={type} className={cx("ac-eventpill__action--primary", className)} {...rest}>
+      <Button size="sm" className={cx("ac-eventpill__action--primary", className)} {...rest}>
         {lead}
         {children}
       </Button>
     );
   return (
-    <button type={type} className={cx("ac-eventpill__action", className)} {...rest}>
-      {lead}
-      {children}
-    </button>
+    <Button variant="link" className={cx("ac-eventpill__action", className)} {...rest}>
+      {lead ? (
+        <>
+          {lead}
+          {children}
+        </>
+      ) : (
+        children
+      )}
+    </Button>
   );
 }
 
@@ -92,7 +93,7 @@ export function EventPillMore({
   className,
   children,
   ...rest
-}: Omit<EventPillActionProps, "lead"> & { open: boolean }) {
+}: Omit<EventPillActionProps, "lead" | "primary" | "asChild"> & { open: boolean }) {
   return (
     <EventPillAction aria-expanded={open} className={cx("ac-eventpill__more", className)} {...rest}>
       {children}

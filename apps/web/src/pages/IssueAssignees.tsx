@@ -87,7 +87,7 @@ export function AssigneesDialog({
         <PeoplePicker
           label={t("issues.assignees.people")}
           searchLabel={t("newChannel.membersSearch")}
-          emptyText={(q) => t("newChannel.membersEmpty", { q })}
+          emptyText={(q) => t("common.noMatch", { q })}
           selected={selected}
           onChange={(next) => onChange([...next].flatMap((k) => actorFromKey(k) ?? []))}
           me

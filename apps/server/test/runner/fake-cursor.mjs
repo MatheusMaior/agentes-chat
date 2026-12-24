@@ -6,6 +6,7 @@
 // default 200 ms) writes `auth.json` and exits 0.
 // `-p … <prompt>` prints stream-json for one turn: init (the chat: `--resume`'s, or a new one), three text deltas
 // with a pre-tool flush, a shell call (none with "BRIDGE_ONLY" in the prompt), a call to our MCP bridge, the end-of-turn flush and the result with usage.
+// "WORDS": words alone, no tool. "SLOW": stops after the first words. The chat is kept in its config folder.
 // Not signed in: "Authentication required" on stderr, exit 1. A prompt with "LIMIT": a usage limit, exit 1.
 import { appendFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -90,6 +91,7 @@ if (args[0] === "-p") {
     line({ type: "result", subtype: "success", is_error: false, result: out, session_id: chat });
     process.exit(0);
   }
+  mkdirSync(path.join(config, "chats", "0123abcd", chat), { recursive: true });
   const text = (t, extra = {}) => ({
     type: "assistant",
     message: { role: "assistant", content: [{ type: "text", text: t }] },
@@ -109,9 +111,10 @@ if (args[0] === "-p") {
   line(text("Let me ", { timestamp_ms: 1 }));
   line(text("check.", { timestamp_ms: 2 }));
   line(text("Let me check.", { timestamp_ms: 3, model_call_id: "m1" }));
+  if (prompt.includes("SLOW")) await new Promise((resolve) => setTimeout(resolve, 120_000));
   const shell = { shellToolCall: { args: { command: "npm test" } } };
   // "BRIDGE_ONLY": a turn that calls our bridge alone.
-  if (!prompt.includes("BRIDGE_ONLY")) {
+  if (!/BRIDGE_ONLY|WORDS/.test(prompt)) {
     line({ type: "tool_call", subtype: "started", call_id: "call_1", tool_call: shell, session_id: chat });
     line({
       type: "tool_call",
@@ -123,13 +126,15 @@ if (args[0] === "-p") {
       session_id: chat,
     });
   }
-  line({
-    type: "tool_call",
-    subtype: "completed",
-    call_id: "call_2",
-    tool_call: { mcpToolCall: { args: { name: "agenteschat_agentes-search" }, result: { success: { content: "x" } } } },
-    session_id: chat,
-  });
+  const search = { args: { name: "agenteschat_agentes-search" }, result: { success: { content: "x" } } };
+  if (!prompt.includes("WORDS"))
+    line({
+      type: "tool_call",
+      subtype: "completed",
+      call_id: "call_2",
+      tool_call: { mcpToolCall: search },
+      session_id: chat,
+    });
   line(text(" All good.", { timestamp_ms: 4 }));
   line(text("Let me check. All good."));
   line({

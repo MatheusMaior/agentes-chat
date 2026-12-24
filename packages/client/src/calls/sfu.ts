@@ -62,8 +62,11 @@ export interface SfuDeps<T extends SfuTrack> {
   gatherMs?: number;
 }
 
-/** `moved`: the same person's newer device took the call, so this one stopped. */
-export type SfuStatus = "connected" | "reconnecting" | "ended" | "moved";
+/**
+ * `moved`: the same person's newer device took the call, so this one stopped. `removed`: the call goes on without me
+ * (`call.not_in`, never its end).
+ */
+export type SfuStatus = "connected" | "reconnecting" | "ended" | "moved" | "removed";
 
 export type SfuState = { mic: boolean; camera: boolean; screen: boolean; hand?: number | null; weak?: boolean };
 
@@ -98,7 +101,7 @@ export interface SfuSession<T extends SfuTrack> {
 const HEARTBEAT_MS = 10_000;
 /** A connection that dropped gets this long to come back by itself before the session is rebuilt. */
 const DROP_GRACE_MS = 5_000;
-const ENDED = new Set(["call.ended", "call.not_found", "call.not_in", "call.media_full"]);
+const ENDED = new Set(["call.ended", "call.not_found", "call.media_full"]);
 /** Out of the call: an owner took me out, or I was away past the media server's presence window and must join again. */
 const NOT_IN = "call.not_in";
 const GONE = "call.media_gone";
@@ -365,7 +368,7 @@ export async function openSfu<T extends SfuTrack>(deps: SfuDeps<T>, first: { mic
     }
   };
 
-  const end = (why: "ended" | "moved" = "ended") => {
+  const end = (why: "ended" | "moved" | "removed" = "ended") => {
     if (closed) return;
     closed = true;
     stopTimers();
@@ -384,6 +387,7 @@ export async function openSfu<T extends SfuTrack>(deps: SfuDeps<T>, first: { mic
     const code = String(codeOf(error));
     if (code === NOT_IN && (rebuilding || status === "reconnecting" || beatMissed) && deps.refresh) return false;
     if (code === REPLACED) end("moved");
+    else if (code === NOT_IN) end("removed");
     else if (ENDED.has(code)) end();
     else return false;
     return true;
@@ -466,7 +470,8 @@ export async function openSfu<T extends SfuTrack>(deps: SfuDeps<T>, first: { mic
         if (fresh || ice.expiresAt - Date.now() < ICE_EARLY_MS) {
           // A failed join keeps the servers we have, unless it says the call is over for me.
           await refreshIce().catch((error) => {
-            if (ENDED.has(String(codeOf(error))) || codeOf(error) === REPLACED) throw error;
+            const code = String(codeOf(error));
+            if (ENDED.has(code) || code === NOT_IN || code === REPLACED) throw error;
           });
         }
         await republishMissing(await openSession());
@@ -509,7 +514,7 @@ export async function openSfu<T extends SfuTrack>(deps: SfuDeps<T>, first: { mic
       .catch((error) => {
         // A heartbeat that didn't arrive is sent again in 10 s; only a lost or taken session, or an ended call, matter.
         const code = String(codeOf(error));
-        if (ENDED.has(code) || code === GONE || code === REPLACED) failed(error);
+        if (ENDED.has(code) || code === NOT_IN || code === GONE || code === REPLACED) failed(error);
         else beatMissed = true;
       })
       .finally(() => {

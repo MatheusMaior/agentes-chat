@@ -1775,6 +1775,41 @@ describe("text and faces that are never cut", () => {
     expect(agent?.getAttribute("data-kind")).toBe("agent");
     expect(agent?.classList.contains("ac-avatar--framed")).toBe(false);
     expect(initials?.classList.contains("ac-avatar--framed")).toBe(true);
+    // A `framed` stack leaves each agent as it stands alone: its tile, and the receipts' size with none.
+    const tiles = render(
+      <AvatarStack framed>
+        <Avatar name="Theo" size="sm" kind="agent" />
+        <Avatar name="Nina" size="xs" kind="agent" />
+      </AvatarStack>,
+    ).container;
+    expect(
+      Array.from(tiles.querySelectorAll(".ac-avatar"), (face) => face.classList.contains("ac-avatar--framed")),
+    ).toEqual([true, false]);
+    // At work, a face's aura is part of it: only the light counts, on both of its sides, and an idle face has none.
+    const undo = applyStyles(css);
+    try {
+      const mixed = render(
+        <AvatarStack>
+          <Avatar name="Nina" size="sm" kind="agent" running />
+          <Avatar name="Theo" size="sm" kind="agent" />
+          <Avatar name="Maya" size="sm" kind="agent" running />
+          <Avatar name="Otis" size="sm" kind="agent" running />
+        </AvatarStack>,
+      ).container;
+      const faces = [...mixed.querySelectorAll(".ac-avatar")];
+      const sides = faces.map((face) =>
+        ["start", "end"].map((side) => px(styleOf(face, `margin-inline-${side}`) || "0px")),
+      );
+      const light = px(styleOf(faces[0] as Element, "--aura-width"));
+      expect(sides).toEqual([
+        [0, light],
+        [-6, 0],
+        [light - 6, light],
+        [light - 6, 0],
+      ]);
+    } finally {
+      undo();
+    }
     const alone = render(<Avatar name="Marina Alves" size="sm" />).container;
     expect(alone.querySelector(".ac-avatar")?.textContent).toBe("MA");
   });

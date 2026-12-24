@@ -151,7 +151,7 @@ export function MergeReposScreen({ agentId }: { agentId: string }) {
           {q.trim() && shown.length === 0 ? (
             // A search that names nothing says so, and offers to clear it.
             <>
-              <GroupedFooter>{t("repos.noMatch", { q: q.trim() })}</GroupedFooter>
+              <GroupedFooter>{t("common.noMatch", { q: q.trim() })}</GroupedFooter>
               <GroupedList>
                 <GroupedRow icon="x" label={t("filters.clearSearch")} onPress={() => setQ("")} />
               </GroupedList>

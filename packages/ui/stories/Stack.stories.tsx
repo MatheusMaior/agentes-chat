@@ -66,15 +66,13 @@ export const ZeroSizeChild: Story = {
 };
 export const Aligned: Story = {
   render: () => (
-    <Row gap={2} align="start">
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", gap: 8 }}>
       {(["start", "center", "end", "stretch"] as const).map((align) => (
-        <Fill key={align}>
-          <Stack align={align} gap={2}>
-            {tiles([align, "Ada"])}
-          </Stack>
-        </Fill>
+        <Stack key={align} align={align} gap={2}>
+          {tiles([align, "Ada"])}
+        </Stack>
       ))}
-    </Row>
+    </div>
   ),
 };
 
@@ -147,7 +145,7 @@ export const RowWrapWithFill: Story = {
       <Row gap={2} wrap rowGap={2}>
         <Tile>Ada</Tile>
         <Fill>
-          <Tile style={{ display: "block" }}>Reads the Acme planning channel every morning</Tile>
+          <Tile style={{ display: "block" }}>Reads the Acme plan</Tile>
         </Fill>
         <Button size="sm">Open</Button>
         <Button size="sm">Mute</Button>

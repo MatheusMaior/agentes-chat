@@ -571,6 +571,10 @@ export function buildEngine(o: EngineOptions) {
     mail: { keyWrappers, mail: adapters.mail, publicUrl: config.PUBLIC_URL, resolveHost: o.resolveHost },
     artifacts,
     hub: machineHub,
+    // Made below, from the same parts as these.
+    get calls() {
+      return calls;
+    },
   };
   const callVoice = adapters.voice;
   const tools = createToolGateway({
@@ -705,13 +709,22 @@ export function buildEngine(o: EngineOptions) {
         computer: sandbox,
         context,
       }),
-      createCalendarToolSource({ db, pubsub: adapters.pubsub, publicUrl: config.PUBLIC_URL }),
+      createCalendarToolSource({
+        db,
+        pubsub: adapters.pubsub,
+        publicUrl: config.PUBLIC_URL,
+        // Made below, from the same parts as these tools.
+        get calls() {
+          return calls;
+        },
+      }),
       createScheduleToolSource({
         pubsub: adapters.pubsub,
         context,
         mail: adapters.mail,
         hooks: hookConfig(config),
         connectors: connectorDeps,
+        ai: { gateway, machines: machineHub },
       }),
       createWikiToolSource({ pubsub: adapters.pubsub, search: context }),
       createContextToolSource(context),

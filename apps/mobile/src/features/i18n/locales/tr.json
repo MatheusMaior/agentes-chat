@@ -373,7 +373,6 @@
     "switchAgents": "Ajanlar",
     "switchChannels": "Kanallar",
     "switchPeople": "Kişiler",
-    "switchNone": "Bu adla bir sohbet yok.",
     "switchWorking": "çalışıyor",
     "join": "Kanala katıl",
     "sending": "Gönderiliyor…",
@@ -1027,7 +1026,6 @@
     "filter": {
       "all": "Tümü"
     },
-    "nothing": "“{{q}}” için bir şey yok.",
     "filters": "Filtreler",
     "filterWord": {
       "from": "Kimden",
@@ -1234,8 +1232,7 @@
       "search": "Şehir veya saat dilimi arayın",
       "useOrg": "Çalışma alanının saat dilimini kullan",
       "suggested": "Önerilenler",
-      "all": "Tümü",
-      "none": "Bu adla bir saat dilimi yok"
+      "all": "Tümü"
     }
   },
   "delete": {
@@ -1324,7 +1321,6 @@
     "viewList": "Liste",
     "viewBoard": "Pano",
     "search": "Görevlerde ara",
-    "noMatch": "Bu adla bir görev yok.",
     "list": {
       "mine": "Sizin için",
       "in_progress": "Devam ediyor",
@@ -1445,7 +1441,6 @@
     "all": "Tümü",
     "recent": "Yeni öğrenilenler",
     "mostUsed": "En çok kullanılanlar",
-    "noMatch": "Bununla ilgili bellek kaydı yok.",
     "gone": "Bu bellek kaydı artık yok.",
     "of": "{{name}} adlı ajanın bellek kaydı",
     "uses_one": "{{count}} kez kullanıldı",
@@ -1514,30 +1509,32 @@
   },
   "calendar": {
     "proposalBy": "{{name}} adlı ajanın önerisi",
+    "withNames": "Katılanlar: {{names}}",
     "confirm": "Onayla",
-    "due": "son tarih",
+    "tomorrow": "Yarın",
+    "earlier": "Bugün daha önce",
+    "line": "{{what}}, {{more}}",
+    "event": "Etkinlik",
+    "call": "Arama",
+    "callIn": "{{place}} kanalında arama",
+    "callWith": "Arama: {{name}}",
+    "taskDue": "Görevin son günü",
     "allDay": "tüm gün",
-    "until": "{{time}} saatine kadar",
+    "areIn_one": "{{names}} aramada",
+    "areIn_other": "{{names}} aramada",
+    "lodiJoins": "{{name}} katılır",
+    "callInChannel": "Bir kanalda arama",
     "nothingThatDay": "Planlanan bir şey yok.",
-    "after": "Sonra",
-    "showWeek": "Yalnızca haftayı göster",
-    "showMonth": "Ayı göster",
-    "day": "Gün",
-    "time": "Saat",
     "repeats": "Tekrarlanır",
     "going": "Katılıyor musun?",
-    "participantsCount": "Katılımcılar · {{count}}",
     "timeRange": "{{from}} - {{to}}",
     "dayRange": "{{from}} - {{to}}",
     "noAnswer": "Henüz yanıt yok",
-    "agentPrepares": "Başlamadan önce bir özet hazırlar",
     "task": "Görev",
     "conversation": "Sohbet",
-    "deleteEvent": "Etkinliği sil",
     "deleteAsk": "Bu etkinlik silinsin mi?",
     "starts": "Başlar",
     "ends": "Biter",
-    "noRepeat": "Tekrarlanmaz",
     "addPeople": "Kişi veya ajan ekle"
   },
   "coding": {
@@ -2153,7 +2150,6 @@
     "search": "Arayın veya bir adres yapıştırın",
     "connected": "Bağlı",
     "seeAll": "Tümünü gör",
-    "noResults": "Bu adla bir uygulama yok. Adresini deneyin.",
     "soon": "Yakında",
     "adminsOnly": "Uygulamaları yalnızca {{org}} yöneticileri bağlayabilir. Birinden isteyin.",
     "adminsOnlyPersonal": "Uygulamaları yalnızca bu çalışma alanını yöneten kişi bağlayabilir. Ondan isteyin.",
@@ -2196,7 +2192,6 @@
       "canTitle": "Ajanlar bununla ne yapar",
       "address": "Adres"
     },
-    "fromAgent": "Bir uygulama bağla",
     "githubApp": {
       "createInBrowser": "Tarayıcıda oluştur"
     },
@@ -2312,7 +2307,7 @@
     "rowKeys_one": "{{count}} anahtar",
     "rowKeys_other": "{{count}} anahtar",
     "taskNoAi": "{{name}} henüz bir yapay zekaya sahip değil: görev, bir tane bağlanana kadar bekler.",
-    "connect": "Bir yapay zeka bağla",
+    "connect": "Bir yapay zeka bağlayın",
     "moveHere": "Buraya taşı",
     "audience": "Kime yanıt verir",
     "audience_female": "Kime yanıt verir",
@@ -2407,7 +2402,6 @@
     "down": "{{name}} aşağı taşı",
     "orderChanged": "Siz taşırken rol listesi değişti. Yeniden yükleyip tekrar deneyin.",
     "none": "Henüz rol yok. Bazı kişilere daha fazlasını vermek için bir rol oluşturun.",
-    "noMatch": "“{{q}}” ile eşleşen rol yok.",
     "tooMany": "Bu çalışma alanında zaten 100 rol var. Yenisini oluşturmak için birini silin.",
     "loadFailed": "Roller yüklenemedi. {{cause}}",
     "nobody": "Kimse",
@@ -2453,7 +2447,6 @@
     "everyoneCan": "Herkes yapabilir",
     "only": "Yalnızca {{names}}",
     "notHeld": "Bu izne sahip değilsiniz.",
-    "noPermissionMatch": "“{{q}}” ile eşleşen izin yok.",
     "advanced": "Gelişmiş",
     "peopleOnly": "Roller kişiler içindir. Her ajanın kendi izinleri kendi sayfasındadır.",
     "nowAbove": "Bu rol artık sizinkinin üstünde. Yalnızca daha üstteki biri değiştirebilir.",
@@ -2510,7 +2503,6 @@
       "openAllText": "Tüm geçmiş çalışma alanına açılır.",
       "admin": "Yönetici ile {{name}} rolüne sahip olanlar tüm kanalları görür.",
       "onlyGeneral": "Şimdilik yalnızca #general var.",
-      "noMatch": "“{{q}}” ile eşleşen kanal yok.",
       "ungrouped": "Kanallar",
       "whoSees": "Kim görür",
       "invited": "Yalnızca eklenenler",
@@ -2549,7 +2541,6 @@
   "vault": {
     "newItem": "Yeni öğe",
     "search": "Vault'ta ara",
-    "noResults": "“{{q}}” ile eşleşen bir şey yok.",
     "missing": "Kayıp",
     "usedAt": "{{when}} kullanıldı",
     "neverUsed": "henüz kullanılmadı",
@@ -2833,7 +2824,6 @@
     },
     "agentPick": {
       "search": "Ajan ara",
-      "noMatch": "Bu ad veya rolde ajan yok.",
       "note": "Her ajan yalnızca erişim verilen uygulamaları okur.",
       "reads": "{{apps}} okur",
       "noApps": "Bağlı uygulama yok"
@@ -2979,7 +2969,7 @@
       "text": "Bir uygulama bağlayın ve her ajanın erişimini burada ayarlayın.",
       "viewerTitle": "Her ajanın erişimi burada görünür",
       "viewerText": "Uygulamaları yöneten kişi ilk uygulamayı bağlar.",
-      "action": "Uygulama bağla"
+      "action": "Uygulama ekle"
     },
     "board": {
       "title": "Önemli olanı tek panoda görün",
@@ -3365,7 +3355,6 @@
       "thinking": "Düşünüyor",
       "working": "Çalışıyor",
       "ringing": "Çalıyor",
-      "joining": "{{name}} birazdan katılacak",
       "sharing": "Ekranını paylaşıyor"
     },
     "watchScreen": "{{name}} adlı ajanın ekranını izle",

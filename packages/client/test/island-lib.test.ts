@@ -222,5 +222,9 @@ describe("the island's list", () => {
     lead = islandLead(island.get().items);
     expect([lead.lead?.n.id, lead.small, lead.others]).toEqual(["ask", true, 0]);
     expect(islandLead([]).lead).toBeNull();
+    // Over a call's stage a reminder doesn't rest; what just arrived still shows.
+    expect(islandLead(island.get().items, true).lead).toBeNull();
+    island.arrive(notice({ id: "new" }));
+    expect(islandLead(island.get().items, true).lead?.n.id).toBe("new");
   });
 });

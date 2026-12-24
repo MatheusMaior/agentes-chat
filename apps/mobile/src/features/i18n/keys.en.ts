@@ -142,12 +142,12 @@ export const featureKeysEn = {
     cancelAheadTitle: "Cancel this scheduled action?",
     cancelAheadText: "It won't run at its time. To do it later, approve it again when the agent asks.",
     asksYou: "asks for your approval",
-    refuse: "Decline",
+    refuse: "Refuse",
     approve: "Approve",
     hold: "Hold to approve",
-    refuseTitle: "Decline the request",
+    refuseTitle: "Refuse the request",
     /** The system alert from the card's "Decline": the reason is optional. */
-    refuseAsk: "Decline the request?",
+    refuseAsk: "Refuse the request?",
     /** On a high-risk request's top line, after its kind: it acts outside the workspace. */
     leaves: "goes outside the company",
     /** The same in a personal workspace (ADR 0159): one person's, not a company's. */
@@ -189,7 +189,7 @@ export const featureKeysEn = {
     approvedSubF: "{{name}} is on it.",
     approvedSubM: "{{name}} is on it.",
     approvedAhead: "It runs by itself {{when}}, without asking again.",
-    refused: "Declined",
+    refused: "Refused",
     refusedSubF: "{{name}} will remember next time.",
     refusedSubM: "{{name}} will remember next time.",
     alwaysUndoF: "To undo it, open her profile, in Always approved.",
@@ -205,7 +205,7 @@ export const featureKeysEn = {
     notFound: "This request no longer exists or you can't see it.",
     status: {
       approved: "Already approved.",
-      refused: "Already declined.",
+      refused: "Already refused.",
       expired: "Expired without an answer.",
       canceled: "The agent canceled the request.",
       scheduled: "Approved. The action runs by itself {{when}}.",
@@ -423,7 +423,6 @@ export const featureKeysEn = {
     switchAgents: "Agents",
     switchChannels: "Channels",
     switchPeople: "People",
-    switchNone: "No conversation with that name.",
     switchWorking: "working",
     join: "Join the channel",
     sending: "Sending…",
@@ -1133,7 +1132,6 @@ export const featureKeysEn = {
     filter: {
       all: "All",
     },
-    nothing: "Nothing for “{{q}}”.",
     /** Over the recent conversations and the results: the filters in words, each starting its operator. */
     filters: "Filters",
     filterWord: {
@@ -1374,7 +1372,6 @@ export const featureKeysEn = {
       useOrg: "Use the workspace's time zone",
       suggested: "Suggested",
       all: "All",
-      none: "No time zone by that name",
     },
   },
   delete: {
@@ -1480,7 +1477,6 @@ export const featureKeysEn = {
     viewList: "List",
     viewBoard: "Board",
     search: "Search tasks",
-    noMatch: "No task by that name.",
     /** The list's sections, in order. */
     list: {
       mine: "For you",
@@ -1596,7 +1592,6 @@ export const featureKeysEn = {
     all: "All",
     recent: "Just learned",
     mostUsed: "Most used",
-    noMatch: "No memory with that.",
     gone: "This memory no longer exists.",
     of: "{{name}}'s memory",
     uses_one: "Used {{count}} time",
@@ -1686,47 +1681,52 @@ export const featureKeysEn = {
     /** An agent's proposed time among the day's rows, under its title. */
     proposalBy: "{{name}}'s proposal",
     proposalBy_female: "{{name}}'s proposal",
+    /** Who a proposal is with, under where it is held: people and agents. */
+    withNames: "With {{names}}",
     /** A proposal's answer that makes it an event and sends the invitations. */
     confirm: "Confirm",
-    /** A task due that day, in the time's column. */
-    due: "due",
-    /** An all-day event, in the time's column. */
+    /** A day's heading in the schedule, before its weekday. */
+    tomorrow: "Tomorrow",
+    /** A quiet button over today's rows: shows what is already over today. */
+    earlier: "Earlier today",
+    /** A line of two facts: "Google Meet, 45 min", "Today, 2:00 PM to 2:45 PM". */
+    line: "{{what}}, {{more}}",
+    /** What an event is, when it names no place. `call`: a call (a noun) in a channel this person can't see. */
+    event: "Event",
+    call: "Call",
+    /** Where a call is held: `place` is a channel ("#launch"), `name` who a direct conversation is with. */
+    callIn: "Call in {{place}}",
+    callWith: "Call with {{name}}",
+    /** A task due that day, under its title. */
+    taskDue: "Task due",
+    /** After "Event" or its place, for one that takes the whole day. */
     allDay: "all day",
-    /** An event on now, under its title: until when it lasts. */
-    until: "until {{time}}",
+    /** On an event's page, under its call: who is in it now ("Walter and Maya are in"). */
+    areIn_one: "{{names}} is in",
+    areIn_other: "{{names}} are in",
+    /** A switch: the workspace's coordinator (Lodi) goes to this outside meeting by itself when it starts. */
+    lodiJoins: "{{name}} joins",
+    /** The event form's row that picks the channel to hold a call in, and that list's title. */
+    callInChannel: "Call in a channel",
     /** A day with nothing on it. */
     nothingThatDay: "Nothing planned.",
-    /** Over the next thing planned, under a day with nothing. */
-    after: "Later",
-    /** The handle under the month: folds it into its week, or opens it again. */
-    showWeek: "Show only the week",
-    showMonth: "Show the month",
-    /** An event's page: its rows. */
-    day: "Day",
-    time: "Time",
     repeats: "Repeats",
     /** Over the reader's answer to an event they're invited to: Going / Not going. */
     going: "Are you going?",
-    participantsCount: "Participants · {{count}}",
-    /** An event's times on its page: "2:00 PM to 3:00 PM". */
+    /** An event's times: "2:00 PM to 3:00 PM". */
     timeRange: "{{from}} to {{to}}",
-    /** An event over several days, on its page. */
+    /** Its days when it takes several: "Thu, Dec 4 to Sat, Dec 6". */
     dayRange: "{{from}} to {{to}}",
     /** An invited person who hasn't answered yet. */
     noAnswer: "No answer yet",
-    /** An agent among an event's participants: what it does with it. */
-    agentPrepares: "Prepares a summary before it starts",
     /** The task an event belongs to. */
     task: "Task",
     /** The conversation an event was made in. */
     conversation: "Conversation",
-    deleteEvent: "Delete event",
     deleteAsk: "Delete this event?",
     /** New event: when it starts and ends, each with its day and its hour. */
     starts: "Starts",
     ends: "Ends",
-    /** The repeat row's value for an event that happens once. */
-    noRepeat: "Doesn't repeat",
     /** The participants' last row: opens the picker of people and agents. */
     addPeople: "Add a person or agent",
   },
@@ -1883,7 +1883,7 @@ export const featureKeysEn = {
       },
       waitingOnYou: "Waiting for you",
       youApproved: "You approved",
-      youRefused: "You declined",
+      youRefused: "You refused",
       action: {
         issueCreated: "Opened task #{{number}}",
         issueUpdated: "Changed task #{{number}}",
@@ -2404,7 +2404,6 @@ export const featureKeysEn = {
     connected: "Connected",
     /** A category's shelf: its whole list, on a screen of its own. */
     seeAll: "See all",
-    noResults: "No app by that name. Try its address.",
     soon: "Soon",
     adminsOnly: "Only an admin of {{org}} connects apps. Ask one of them.",
     /** In a personal workspace (ADR 0159): its owner and whoever helps run it, never "an admin of Personal". */
@@ -2451,7 +2450,6 @@ export const featureKeysEn = {
       /** Where the service connects. */
       address: "Address",
     },
-    fromAgent: "Connect an app",
     /** GitHub with the agentes.chat app (ADR 0156): the app first, an account as the other way. */
     githubApp: {
       /** The server's owner makes the app on the web (GitHub's manifest flow needs the browser's session). */
@@ -2715,7 +2713,6 @@ export const featureKeysEn = {
     down: "Move {{name}} down",
     orderChanged: "The roles changed while you were moving them. Reload and try again.",
     none: "No roles yet. Create one to give some people more.",
-    noMatch: "No role matches “{{q}}”.",
     tooMany: "This workspace already has 100 roles. Delete one to create another.",
     loadFailed: "Couldn't load the roles. {{cause}}",
     /** A role nobody holds yet, at the start of its glance line. */
@@ -2768,7 +2765,6 @@ export const featureKeysEn = {
     /** Some roles or people: "Only Support and Finance". */
     only: "Only {{names}}",
     notHeld: "You don't have this permission.",
-    noPermissionMatch: "No permission matches “{{q}}”.",
     advanced: "Advanced",
     peopleOnly: "Roles are for people. Each agent has its own permissions, on its page.",
     nowAbove: "This role is now above yours. Only someone higher changes it.",
@@ -2830,7 +2826,6 @@ export const featureKeysEn = {
       openAllText: "All its history opens to the workspace.",
       admin: "With Administrator, people with {{name}} see every channel.",
       onlyGeneral: "There's only #general for now.",
-      noMatch: "No channel matches “{{q}}”.",
       /** The channels in no category, first, as in the sidebar. */
       ungrouped: "Channels",
       /** "Who sees #channel": everyone, some roles, or only who is added. */
@@ -2874,7 +2869,6 @@ export const featureKeysEn = {
   vault: {
     newItem: "New item",
     search: "Search the Vault",
-    noResults: "Nothing matches “{{q}}”.",
     missing: "Missing",
     usedAt: "used {{when}}",
     neverUsed: "not used yet",
@@ -3172,7 +3166,6 @@ export const featureKeysEn = {
     /** "Who looks after it", pushed from New widget's card. */
     agentPick: {
       search: "Search agents",
-      noMatch: "No agent with that name or role.",
       note: "Each agent reads only the apps it was given access to.",
       reads: "Reads {{apps}}",
       noApps: "No connected apps",
@@ -3319,7 +3312,7 @@ export const featureKeysEn = {
       text: "Connect an app and set each agent's access here.",
       viewerTitle: "Each agent's access shows up here",
       viewerText: "Whoever manages apps connects the first one.",
-      action: "Connect an app",
+      action: "Add an app",
     },
     board: {
       title: "See what matters on one board",
@@ -3758,7 +3751,6 @@ export const featureKeysEn = {
       thinking: "Thinking",
       working: "Working",
       ringing: "Ringing",
-      joining: "{{name}} will join in a moment",
       sharing: "Sharing its screen",
     },
     /** A tap on an agent's tile while it shows its computer's screen. */

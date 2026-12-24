@@ -38,6 +38,7 @@ import type {
 import { nextOccurrences } from "@agenteschat/ui/recurrence";
 import { fromApiRule } from "../../src/lib/recurrence";
 import { clone, type MockContext, MockNotFoundError, minutesAgo, mockId, perOrg } from "./context";
+import { FAKE_BRAIN_OPTIONS } from "./missions";
 
 const DAY_LABEL = [
   "Todo domingo",
@@ -96,6 +97,15 @@ const hookOf = (s: { hooks: Map<string, RoutineHook> }, routineId: string) => {
   return hook;
 };
 
+/** A model's name as the server says it: a computer's own option, else the catalog's; none on Automático. */
+const CATALOG_NAMES: Record<string, string> = {
+  "claude-opus-5-5": "Claude Opus 5.5",
+  "claude-sonnet-5-5": "Claude Sonnet 5.5",
+  "claude-haiku-5-5": "Claude Haiku 5.5",
+};
+const modelLabel = (value: string) =>
+  FAKE_BRAIN_OPTIONS.flatMap((o) => o.models).find((m) => m.value === value)?.label ?? CATALOG_NAMES[value] ?? null;
+
 /** What a new routine carries besides what it was made with (ADR 0053: state, week, where it runs). */
 const routineDefaults = (): Pick<
   Routine,
@@ -106,6 +116,7 @@ const routineDefaults = (): Pick<
   | "state"
   | "waitingFor"
   | "brain"
+  | "model"
   | "health"
   | "canSeeDetails"
   | "canManage"
@@ -122,6 +133,7 @@ const routineDefaults = (): Pick<
   state: "active",
   waitingFor: null,
   brain: { kind: "model", machineName: null },
+  model: null,
   health: { ok: 0, silent: 0, failed: 0, skipped: 0, missed: 0, total: 0 },
   canSeeDetails: true,
   canManage: true,
@@ -962,6 +974,8 @@ export function createMockPlanning(
           // Off, its habit stops at once and is shown no more: the switch says it (ADR 0317).
           if (!patch.scriptsAllowed) r.script = null;
         }
+        if (patch.model !== undefined)
+          r.model = patch.model ? { value: patch.model, label: modelLabel(patch.model) } : null;
         if (patch.active !== undefined) setActive(r, patch.active);
         if (patch.trigger?.type === "schedule") r.trigger = scheduleOf(patch.trigger);
         else if (patch.trigger?.type === "once")
@@ -1060,6 +1074,18 @@ export function createMockPlanning(
       script: async (orgId, id) => {
         const r = await findRoutine(orgId, id);
         return r.script ? clone({ ...r.script, code: FAKE_ROUTINE_SCRIPT, tools: FAKE_ROUTINE_SCRIPT_TOOLS }) : null;
+      },
+      model: async (orgId, id) => {
+        const r = await findRoutine(orgId, id);
+        const agent = (await ctx.lookup.agents(orgId)).find((a) => a.id === r.agentId);
+        const brain = r.brain.kind;
+        return {
+          brain,
+          agentModel: brain === "model" ? (agent?.model ?? "auto") : null,
+          options: brain === "model" ? [] : FAKE_BRAIN_OPTIONS.filter((o) => o.kind === brain),
+          provider: brain === "model" ? "anthropic" : null,
+          endpointKey: null,
+        };
       },
       undoScript: async (orgId, id) => {
         record("routines.undoScript", id);
@@ -1191,6 +1217,7 @@ export function createMockPlanning(
             .filter((p) => p.type === "person")
             .map((p) => ({ ...p, status: "needs_action" as const })),
           channelId: input.channelId ?? null,
+          call: input.call ?? false,
           issueId: input.issueId ?? null,
           createdBy: await me(),
           rule: input.rule ?? null,
@@ -1217,7 +1244,9 @@ export function createMockPlanning(
           recurrence: "none",
           participants: [...p.participants, { type: "agent", id: p.agentId }],
           rsvp: [],
-          channelId: null,
+          channelId: p.callChannelId ?? null,
+          call: Boolean(p.callChannelId),
+          location: p.location ?? null,
           issueId: null,
           createdBy: await me(),
         };

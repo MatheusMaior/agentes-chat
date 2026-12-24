@@ -82,8 +82,8 @@ test("a fine line right outside the face at every size, the web's widths the sha
   try {
     for (const [size, side] of Object.entries(sizes) as [keyof typeof sizes, number][]) {
       const { container } = render(<Avatar kind="agent" name="Ada" size={size} running />);
-      const aura = container.querySelector(".ac-aura") as HTMLElement;
-      expect([size, styleOf(aura, "--aura-width")]).toEqual([size, `${workAuraWidth(side)}px`]);
+      const face = container.querySelector(".ac-avatar") as HTMLElement;
+      expect([size, styleOf(face, "--aura-width")]).toEqual([size, `${workAuraWidth(side)}px`]);
     }
   } finally {
     undo();

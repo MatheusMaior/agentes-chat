@@ -3,6 +3,7 @@ import { expect, userEvent, within } from "storybook/test";
 import { ADA_ID, type FakeState, withRightHand } from "../../test/fake-api";
 import { ATLAS_ID, ORG_ID, screen } from "../app";
 import { stillFor } from "../chat/still";
+import { dialogOpen, press } from "../plays";
 
 const meta = {
   title: "Web/Agents/Team",
@@ -65,14 +66,14 @@ const asMember = (state: FakeState) => {
   return state;
 };
 
-/** The view is kept in the browser; each story picks it with the header's control. */
+/** The view is kept in the browser; each story picks it with the header's tabs. */
 const view = (name: string, state?: (s: FakeState) => FakeState) =>
   screen(TEAM, {
     state,
     play: async () => {
-      const group = await body().findByRole("radiogroup", { name: "Team view" }, { timeout: 5000 });
-      await userEvent.click(within(group).getByRole("radio", { name }));
-      await expect(within(group).getByRole("radio", { name })).toBeChecked();
+      const tabs = await body().findByRole("tablist", { name: "Team view" }, { timeout: 5000 });
+      await userEvent.click(within(tabs).getByRole("tab", { name }));
+      await expect(within(tabs).getByRole("tab", { name, selected: true })).toBeVisible();
     },
   });
 
@@ -82,6 +83,15 @@ export const ChannelMap: StoryObj = view("Map", withSectors);
 export const Departments: StoryObj = view("Departments", withSectors);
 export const DepartmentsNone: StoryObj = view("Departments");
 export const GovernanceAndUsage: StoryObj = view("Governance and usage");
+
+/** Importing agents, over the page. */
+export const ImportAgents: StoryObj = screen(TEAM, {
+  state: (s) => withSectors(s),
+  play: async () => {
+    await press("Bring agents from another app");
+    await dialogOpen("Bring agents from another app");
+  },
+});
 
 export const ManyAgents: StoryObj = screen(TEAM, { state: (s) => withSectors(withManyAgents(s)) });
 export const ManyAgentsOrgChart: StoryObj = view("Org chart", (s) => withSectors(withManyAgents(s)));

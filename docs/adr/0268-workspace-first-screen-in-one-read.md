@@ -51,3 +51,10 @@ changed, then one request per picture's details and per approval card. And no JS
 - A screen kept mounted under another and not refreshed by its own events shows what it had until it shows again;
   screens that must be current when they come back on top read on focus themselves.
 - A message changed in a conversation no screen kept open is read with the whole page when it opens, as before.
+
+## Amendment (2026-12-23): a list with nothing kept waits for the read too
+
+On a first visit nothing is kept, so every list was asked for on its own while the boot read brought it. Such a list's
+read now is its part of the boot read on its way (`bootFirst`), and it asks for itself only when that part, or the
+whole read, failed. A list that is read again because something changed asks at once, as before. The boot read leaves
+after what the page opening in the same turn asks for, so a conversation's messages go first.

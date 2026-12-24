@@ -6,7 +6,7 @@ import { TabPanel, Tabs } from "../src/components/Tabs";
 const column =
   (width?: number, minHeight?: number): Decorator =>
   (Story) => (
-    <div style={{ display: "grid", gap: 16, width, minHeight, alignContent: "start" }}>
+    <div style={{ display: "grid", gap: 16, width, maxWidth: "calc(100vw - 32px)", minHeight, alignContent: "start" }}>
       <Story />
     </div>
   );

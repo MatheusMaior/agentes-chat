@@ -154,6 +154,29 @@ export function callTargets(input: Record<string, unknown>, extra?: Record<strin
   return [...out].slice(0, MAX_TARGETS);
 }
 
+const ADDRESS_KEYS = /(url|uri|href|link|website)s?$/i;
+/**
+ * A web address in free text, with a scheme or without one: `www.` and a name, or a name or an IP with something after
+ * it (`example.com/x`). A bare `name.word` is as often a file or a product. So is one before a slash when no domain ends
+ * so (`node.js/react`).
+ */
+const WEB_ADDRESS = new RegExp(
+  [
+    String.raw`https?:\/\/`,
+    String.raw`(?<!\w)\/\/[\p{L}\p{N}-]+\.`,
+    String.raw`(?<![\w@./-])www\.[\p{L}\p{N}-]+\.\p{L}`,
+    String.raw`(?<![\p{L}\p{N}_./-])(?:(?:\d{1,3}\.){3}\d{1,3}|(?:[\p{L}\p{N}-]+\.)+(?!(?:[cm]?[jt]sx?|json|html?|css|pdf|txt|csv|xml|ya?ml|docx?|xlsx?|pptx?|png|jpe?g|gif|svg|sql|log)[:/?#])(?:\p{L}{2,}|xn--[a-z0-9-]+))(?::\d+)?(?:\/|[?#][\p{L}\p{N}])`,
+  ].join("|"),
+  "iu",
+);
+
+/** Whether a call's input holds a web address anywhere, free text included, or a field made for one. */
+export function carriesAddress(input: unknown, key = ""): boolean {
+  if (typeof input === "string") return WEB_ADDRESS.test(input) || (ADDRESS_KEYS.test(key) && input.trim() !== "");
+  if (!input || typeof input !== "object") return false;
+  return Object.entries(input).some(([k, v]) => carriesAddress(v, Array.isArray(input) ? key : k));
+}
+
 /** A target as people and models read it (`email:a@b.com` → `a@b.com`). */
 export const shownTarget = (t: string) => t.replace(/^(email|phone|url|github|branch):/, "");
 

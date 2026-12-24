@@ -383,7 +383,7 @@ export function AppStore({ request, onClose }: { request: AppStoreRequest; onClo
               onPick={onSuggestion}
               onSubmit={setSought}
               submitLabel={hits.length > 0 ? t("connectors.store.seeResults", { count: hits.length }) : undefined}
-              emptyText={nothing ? t("connectors.empty", { q: typed }) : undefined}
+              emptyText={nothing ? t("common.noMatch", { q: typed }) : undefined}
               groupLabel={(g) => (g === "apps" ? t("connectors.store.apps") : t("connectors.categories"))}
               labels={{
                 search: t("connectors.search"),

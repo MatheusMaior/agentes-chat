@@ -22,9 +22,10 @@ import {
   SettingNote,
 } from "@agenteschat/ui";
 import { type ReactNode, useRef, useState } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useRightHandLook } from "@/hooks/useRightHandLook";
+import { Trans } from "@/i18n/Trans";
 import { useSaid, useToast } from "@/lib/toast";
 import { AgentAvatar, AgentWho } from "../AgentAvatar";
 import { AgentSwitches } from "../AgentSwitches";

@@ -34,7 +34,6 @@ const tick = () => act(() => new Promise((r) => setTimeout(r, 0)));
 const LABELS: EmojiPickerLabels = {
   dialog: "Emojis",
   search: "Buscar emoji",
-  noResults: "Nenhum emoji encontrado.",
   recent: "Usados recentemente",
   results: "Resultados",
   categories: {
@@ -141,7 +140,7 @@ describe("EmojiPicker", () => {
     const results = body().getByRole("grid", { name: "Resultados" });
     expect(within(results).getByRole("button", { name: "rocket" }).textContent).toBe("🚀");
     await act(async () => fireEvent.change(search, { target: { value: "nada-assim" } }));
-    expect(body().getByRole("status").textContent).toBe("Nenhum emoji encontrado.");
+    expect(body().getByRole("status").textContent).toBe("Nothing found for “nada-assim”.");
   });
 
   test("every grid has its eight columns, so a short one starts on the left", () => {

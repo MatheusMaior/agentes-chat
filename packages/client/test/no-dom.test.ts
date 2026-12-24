@@ -32,7 +32,7 @@ const FORBIDDEN: [RegExp, string][] = [
   [/from\s+["']react-dom(\/[^"']*)?["']/, "react-dom"],
   // Only the plain TypeScript entry points checked below can be shared with the client.
   [
-    /from\s+["']@agenteschat\/ui(?!\/(?:markdown|agent-talk|bounded-map|camera\/catalog|chart-block|plan-state|presence\/status-icons|recurrence|search|timezones|widgets\/(?:custom|look|spec))["'])(\/[^"']*)?["']/,
+    /from\s+["']@agenteschat\/ui(?!\/(?:markdown|agent-talk|bounded-map|camera\/catalog|chart-block|meeting-link|plan-state|presence\/status-icons|recurrence|search|timezones|usage\/poster-data|widgets\/(?:custom|look|spec))["'])(\/[^"']*)?["']/,
     "@agenteschat/ui",
   ],
   [/from\s+["']@tanstack\/react-router["']/, "@tanstack/react-router (web routing)"],
@@ -67,10 +67,12 @@ describe("@agenteschat/client stays platform-neutral", () => {
     ["bounded-map.ts", []],
     ["camera/catalog.ts", []],
     ["chart-block.ts", []],
+    ["meeting-link.ts", []],
     ["plan-state.ts", []],
     ["presence/status-icons.ts", []],
     ["recurrence.ts", []],
     ["timezones.ts", ["./search"]],
+    ["usage/poster-data.ts", ["../agent/engine.js"]], // Types alone.
     // Folds case and accents for every search: the store's ranking (`lib/store-search.ts`) and timezones read it.
     ["search.ts", []],
   ])("@agenteschat/ui's %s, shared with it, holds to the same rules", (file, imports) => {

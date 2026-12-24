@@ -15,11 +15,14 @@ import path from "node:path";
 import {
   accountCodeAad,
   CLAUDE_AUTH_PROTOCOL,
+  CLI_FETCH_WORDS,
+  CURSOR_KEY_PROVIDER,
   claudeLoginMethodsOf,
   MACHINE_PROTOCOL_VERSION,
   type MachineRequest,
   parseBrainEvent,
   parseRunnerFrame,
+  signInRefusal,
 } from "@agenteschat/adapters/machine-protocol";
 import { sealSecret } from "@agenteschat/adapters/secret-box";
 import {
@@ -49,6 +52,7 @@ import {
   watchGrokAuth,
   withoutContainers,
 } from "../../runner/accounts";
+import { RunnerError } from "../../runner/errors";
 import { claudePlan } from "../../runner/executors";
 import { describeRequest, type HandlerContext, handleRequest } from "../../runner/handlers";
 import { probeClaudeUsage } from "../../runner/plan-usage";
@@ -486,6 +490,7 @@ test.if(posix)("a CLI that prints no link, or isn't installed, fails the begin a
     (e: Error) => e,
   );
   expect(err?.message).toContain("didn't show a sign-in link");
+  expect((err as RunnerError | null)?.code).toBe("internal");
   expect(existsSync(path.join(root, "claude_code", id))).toBe(false);
   expect(await errorCode(() => m.status(id))).toBe("not_found");
 
@@ -495,6 +500,8 @@ test.if(posix)("a CLI that prints no link, or isn't installed, fails the begin a
     (e: Error) => e,
   );
   expect(err2?.message).toContain("not installed");
+  // The apps say it isn't installed, not that the computer didn't answer.
+  expect((err2 as RunnerError | null)?.code).toBe("tool_missing");
   expect(existsSync(path.join(missing.root, "claude_code", LOGIN(6)))).toBe(false);
   // Behind the auth egress prefix too, which would otherwise start and exit 127.
   const prefixed = setup({
@@ -508,6 +515,58 @@ test.if(posix)("a CLI that prints no link, or isn't installed, fails the begin a
     (e: Error) => e,
   );
   expect(err3?.message).toContain("not installed");
+});
+
+test.if(posix)("every sign-in through a CLI makes that CLI ready first; a key's asks for none", async () => {
+  const prepared: string[] = [];
+  const { m, root } = setup({
+    commands: {
+      claude_code: ["/nonexistent/claude-xyz"],
+      codex: ["/nonexistent/codex-xyz"],
+      cursor: ["/nonexistent/cursor-xyz"],
+      grok: ["/nonexistent/grok-xyz"],
+    },
+    prepare: async (kind) => {
+      prepared.push(kind);
+    },
+  });
+  for (const [i, kind] of (["claude_code", "codex", "cursor", "grok"] as const).entries()) {
+    const err = await m.begin(kind, LOGIN(40 + i)).then(
+      () => null,
+      (e: RunnerError) => e,
+    );
+    expect(prepared).toEqual([kind]);
+    expect(signInRefusal(err?.code ?? "", err?.message ?? "")).toBe("missing");
+    expect(existsSync(path.join(root, kind, LOGIN(40 + i)))).toBe(false);
+    prepared.length = 0;
+  }
+  await m.begin("cursor", LOGIN(45), false, undefined, CURSOR_KEY_PROVIDER);
+  expect(prepared).toEqual([]);
+});
+
+test.if(posix)("a CLI the runner brings for the sign-in is the one it signs in with", async () => {
+  const commands: Record<string, string[]> = { codex: ["/nonexistent/codex-xyz"] };
+  const { m } = setup({
+    commands,
+    prepare: async (kind) => {
+      commands[kind] = [process.execPath, FAKE];
+    },
+  });
+  expect((await m.begin("codex", LOGIN(46))).url).toStartWith("https://");
+});
+
+test.if(posix)("a CLI that can't be fetched fails the begin with why, and leaves nothing", async () => {
+  const { m, root } = setup({
+    prepare: async () => {
+      throw new RunnerError("internal", `Couldn't get Codex ready on this computer: ${CLI_FETCH_WORDS.disk_full}.`);
+    },
+  });
+  const err = await m.begin("codex", LOGIN(47)).then(
+    () => null,
+    (e: RunnerError) => e,
+  );
+  expect(signInRefusal(err?.code ?? "", err?.message ?? "")).toBe("disk_full");
+  expect(existsSync(path.join(root, "codex", LOGIN(47)))).toBe(false);
 });
 
 test.if(posix)("a sign-in nobody finishes expires: the CLI is killed and the folder removed", async () => {

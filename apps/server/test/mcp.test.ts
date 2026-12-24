@@ -145,9 +145,9 @@ describe("protocol", () => {
     const res = await mcp(t, app.access, { jsonrpc: "2.0", id: 1, method: "tools/list" });
     expect(Number(res.headers.get("content-length"))).toBeGreaterThan(0);
     const raw = await res.text();
-    // 60,000, raised only by what chat_actions' mark_unread (27 characters) and agent_lifecycle's department_merge (59)
-    // add.
-    expect(raw.length).toBeLessThan(60_086);
+    // 60,000, raised only by what chat_actions' mark_unread (27 characters), agent_lifecycle's department_merge (59)
+    // and the calendar in read_workspace and work (324) add.
+    expect(raw.length).toBeLessThan(60_410);
     expect(raw).not.toContain("$schema");
     const tools = (JSON.parse(raw) as { result: { tools: Awaited<ReturnType<typeof listTools>> } }).result.tools;
     for (const x of tools) {

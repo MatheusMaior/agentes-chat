@@ -48,7 +48,7 @@ import {
   TASKS_PROTOCOL,
   type Unsubscribe,
 } from "@agenteschat/adapters";
-import { and, type Database, eq, inArray, lt, schema, sql } from "@agenteschat/db";
+import { and, type Database, eq, inArray, lt, or, schema, sql } from "@agenteschat/db";
 import type { ToolImage } from "@agenteschat/providers";
 import type { CliPins } from "@agenteschat/providers/cli-pins";
 import { proxyForMachine } from "./agent-proxies";
@@ -142,6 +142,7 @@ import { resolveNotifications } from "./notifications";
 import { recordDesktopStarted } from "./operator-events";
 import { enqueue } from "./outbox";
 import { isRightHand } from "./right-hand";
+import { RUN_TOOL_TOKEN_TTL_MS } from "./run-tool-tokens";
 import { assertCanWork, standingRefusal } from "./standing";
 import { within } from "./within";
 
@@ -482,7 +483,7 @@ export const PUSH_PARTS_TIMEOUT_MS = 14 * 60_000;
 /**
  * Default time a request may take: a command's own timeout plus slack; an upload 5.5 minutes, 14 in parts (under the
  * 15 a quiet brain turn has, `BRAIN_IDLE_TIMEOUT_MS`); a pull 10.5 (the
- * runner's own limit is 10, and says why); the rest 2 minutes.
+ * runner's own limit is 10, and says why); a brain turn as long as its tool token lives; the rest 2 minutes.
  */
 export function requestTimeoutMs(request: MachineRequest) {
   if (request.op === "exec") return (request.timeoutSeconds + 30) * 1000;
@@ -490,8 +491,9 @@ export function requestTimeoutMs(request: MachineRequest) {
   if (request.op === "pull") return 630_000;
   // A clone of a big repository on a slow link: its own deadline plus slack.
   if (request.op === "git.sync") return (Math.max(1, request.timeoutSeconds) + 30) * 1000;
-  // A brain turn may wait on a person (a command approval) for up to 30 minutes, more than once.
-  if (request.op === "brain.turn") return 3 * 3600_000;
+  // A brain turn goes on for as long as it works: what ends a stuck one is its silence (`BRAIN_IDLE_TIMEOUT_MS`).
+  // Past its token's life its tools would be refused, so it ends there.
+  if (request.op === "brain.turn") return RUN_TOOL_TOKEN_TTL_MS;
   // A Maestro flow (with its recording) runs to its own deadline, at most 10 minutes; a recording to its length; an
   // install pushes a big build over USB.
   if (request.op === "phone.flow") return (Math.min(Math.max(1, request.timeoutSeconds), 600) + 120) * 1000;
@@ -514,7 +516,8 @@ export const RIGHT_HAND_OWN_ID_MESSAGE =
 export const isLockedTurn = (request: MachineRequest) =>
   request.op === "brain.steer" ||
   request.op === "brain.route" ||
-  (request.op === "brain.turn" && request.permissions?.mode === "chat");
+  (request.op === "brain.turn" && request.permissions?.mode === "chat") ||
+  (request.op === "brain.warm" && request.voice !== undefined);
 
 /**
  * Requests that start something new on the machine: refused while it is
@@ -598,11 +601,14 @@ const pauseActive = (pause: { until: string | null } | null, now = Date.now()) =
 const pauseOf = (p: RunnerPause | undefined): { until: string | null; by: string | null } | null =>
   p?.paused ? { until: p.until ?? null, by: p.by ?? null } : null;
 
-/** `machine_rpc` rows older than this are deleted (opportunistically). */
+/** `machine_rpc` rows older than this are deleted (opportunistically), except a brain turn's, kept this long past its answer. */
 export const MACHINE_RPC_KEEP_MS = 60 * 60_000;
 /** What another process waits to read is written this many times, 2 s apart, before it is given up: about a database restart. */
 const RPC_REPLY_TRIES = 60;
-/** Replies that are a picture of someone's screen: read once, then blanked, not kept (and backed up) for the hour. */
+/**
+ * Replies that are a picture of someone's screen: read once, then blanked, not kept (and backed up) for the hour. What
+ * is said in a call (`BrainTurnRequest.voice`) and a pairing code go from their request too.
+ */
 const SCREEN_PICTURE_OPS: ReadonlySet<MachineOp> = new Set(["browser.picture", "desktop.capture", "browser.capture"]);
 
 /**
@@ -1904,7 +1910,17 @@ export function createMachineHub(deps: MachineHubDeps) {
     lastCleanup = Date.now();
     await db
       .delete(machineRpc)
-      .where(lt(machineRpc.createdAt, new Date(Date.now() - MACHINE_RPC_KEEP_MS)))
+      .where(
+        and(
+          lt(machineRpc.createdAt, new Date(Date.now() - MACHINE_RPC_KEEP_MS)),
+          // The process that asked reads the turn's answer from its row, however long the turn took.
+          or(
+            sql`${machineRpc.request}->>'op' is distinct from 'brain.turn'`,
+            lt(machineRpc.repliedAt, new Date(Date.now() - MACHINE_RPC_KEEP_MS)),
+            lt(machineRpc.createdAt, new Date(Date.now() - RUN_TOOL_TOKEN_TTL_MS - MACHINE_RPC_KEEP_MS)),
+          ),
+        ),
+      )
       .catch(() => undefined);
     await db
       .delete(machineMcpCalls)
@@ -1946,6 +1962,13 @@ export function createMachineHub(deps: MachineHubDeps) {
       .values({ orgId: machine.orgId, machineId: machine.id, request: stored })
       .returning({ id: machineRpc.id });
     if (!rpc) throw new Error("machine_rpc insert returned nothing");
+    if (options.signal?.aborted) {
+      await db
+        .delete(machineRpc)
+        .where(eq(machineRpc.id, rpc.id))
+        .catch(() => undefined);
+      throw new MachineRequestError("canceled", "canceled");
+    }
     let wake: (() => void) | null = null;
     const off = pubsub.subscribe(machineRpcReplyTopic(rpc.id), (event) => {
       if (event.type !== "machine.rpc.output") return wake?.();
@@ -1958,6 +1981,8 @@ export function createMachineHub(deps: MachineHubDeps) {
     };
     options.signal?.addEventListener("abort", onAbort, { once: true });
     const deadline = Date.now() + (options.timeoutMs ?? requestTimeoutMs(request)) + 10_000;
+    // The holder takes a request the moment it hears of it: a turn nobody took by then was never heard of.
+    const takenBy = request.op === "brain.turn" ? Date.now() + BRAIN_IDLE_TIMEOUT_MS : deadline;
     let checkedAt = Date.now();
     try {
       await pubsub.publish(machineRpcTopic(machine.connectedReplica), {
@@ -1977,13 +2002,6 @@ export function createMachineHub(deps: MachineHubDeps) {
           .catch(() => []);
         if (row && (row.status === "done" || row.status === "failed")) {
           const reply = row.reply as RpcReply | null;
-          if (SCREEN_PICTURE_OPS.has(request.op) || request.op === "maestri") {
-            await db
-              .update(machineRpc)
-              .set({ reply: null, ...(request.op === "maestri" ? { request: { op: "maestri" } } : {}) })
-              .where(eq(machineRpc.id, rpc.id))
-              .catch(() => undefined);
-          }
           if (reply?.ok) return reply.data as MachineReplies[Op];
           const error = reply && !reply.ok ? reply.error : { code: "internal", message: "no reply" };
           if (error.code === "offline") throw new MachineOfflineError(machine.name, machine.kind);
@@ -2020,11 +2038,14 @@ export function createMachineHub(deps: MachineHubDeps) {
             continue;
           }
         }
-        if (Date.now() >= deadline) {
-          await db
+        if (Date.now() >= deadline || (row?.status === "pending" && Date.now() >= takenBy)) {
+          const [untaken] = await db
             .update(machineRpc)
             .set({ status: "failed", repliedAt: new Date() })
-            .where(and(eq(machineRpc.id, rpc.id), eq(machineRpc.status, "pending")));
+            .where(and(eq(machineRpc.id, rpc.id), eq(machineRpc.status, "pending")))
+            .returning({ id: machineRpc.id });
+          // Taken since it was read: it is being answered.
+          if (!untaken && Date.now() < deadline) continue;
           throw new MachineRequestError("timeout", `the computer ${machine.name} did not answer in time`);
         }
         await new Promise<void>((resolve) => {
@@ -2043,6 +2064,19 @@ export function createMachineHub(deps: MachineHubDeps) {
     } finally {
       off();
       options.signal?.removeEventListener("abort", onAbort);
+      const secret = request.op === "maestri" || ("voice" in request && request.voice);
+      if (secret || SCREEN_PICTURE_OPS.has(request.op)) {
+        await db
+          .update(machineRpc)
+          .set({
+            reply: null,
+            // Given up on while it still runs there: ended here, so its late reply is not written (`serveClaimed`).
+            status: sql`case when ${machineRpc.status} in ('pending', 'running') then 'failed' else ${machineRpc.status} end`,
+            ...(secret ? { request: { op: request.op } } : {}),
+          })
+          .where(eq(machineRpc.id, rpc.id))
+          .catch(() => undefined);
+      }
     }
   }
 
@@ -2090,6 +2124,18 @@ export function createMachineHub(deps: MachineHubDeps) {
    * tool frames of the turn it asks for; `output`: it wants the command's live output.
    */
   async function serveRpc(rpcId: string, asked: { from?: string; output?: boolean }) {
+    if (running.has(rpcId)) return;
+    // Known before its row is read: a cancel may come right behind it.
+    const controller = new AbortController();
+    running.set(rpcId, controller);
+    try {
+      await serveClaimed(rpcId, asked, controller.signal);
+    } finally {
+      running.delete(rpcId);
+    }
+  }
+
+  async function serveClaimed(rpcId: string, asked: { from?: string; output?: boolean }, signal: AbortSignal) {
     const [row] = await db
       .update(machineRpc)
       .set({ status: "running" })
@@ -2100,8 +2146,6 @@ export function createMachineHub(deps: MachineHubDeps) {
     let reply: RpcReply;
     if (!conn) reply = { ok: false, error: { code: "offline", message: "offline" } };
     else {
-      const controller = new AbortController();
-      running.set(rpcId, controller);
       try {
         let request = row.request as unknown as MachineRequest;
         if (request.op === "maestri") {
@@ -2119,7 +2163,7 @@ export function createMachineHub(deps: MachineHubDeps) {
         const data = await callLocal(
           conn,
           request,
-          { signal: controller.signal, ...(output ? { onOutput: output.add } : {}) },
+          { signal, ...(output ? { onOutput: output.add } : {}) },
           asked.from,
         ).finally(() => output?.flush());
         reply = { ok: true, data };
@@ -2135,11 +2179,10 @@ export function createMachineHub(deps: MachineHubDeps) {
                 ? error.code
                 : "internal";
         reply = { ok: false, error: { code, message: error instanceof Error ? error.message : String(error) } };
-      } finally {
-        running.delete(rpcId);
       }
     }
-    // The only record of a turn that may have run for an hour.
+    // The only record of a turn that may have run for an hour. A row its caller ended takes none: nobody reads it, and
+    // what a call said or a screen showed would stay there.
     await untilWritten(() =>
       db
         .update(machineRpc)
@@ -2148,7 +2191,7 @@ export function createMachineHub(deps: MachineHubDeps) {
           reply: reply as unknown as Record<string, unknown>,
           repliedAt: new Date(),
         })
-        .where(eq(machineRpc.id, rpcId)),
+        .where(and(eq(machineRpc.id, rpcId), eq(machineRpc.status, "running"))),
     );
     await pubsub.publish(machineRpcReplyTopic(rpcId), { type: "machine.rpc.reply", rpcId }).catch(() => undefined);
   }

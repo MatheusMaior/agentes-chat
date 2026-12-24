@@ -163,8 +163,5 @@
   },
   "search": {
     "placeholder": "Cari"
-  },
-  "picker": {
-    "none": "Tidak ada yang cocok dengan “{{text}}”."
   }
 }

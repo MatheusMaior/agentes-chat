@@ -49,6 +49,17 @@ const BRAIN_AGENT: IconShape[] = [
   ["rect", { className: "ac-brain-eye", x: "10.74", y: "8.15", width: "1.86", height: "3.6", rx: ".93" }],
 ];
 
+/** Settings, wherever they are (the workspace's, a channel's, an agent's): a gear with its hole. */
+const COG: IconShape[] = [
+  [
+    "path",
+    {
+      d: "M15.26 8.39L17.31 8.84L17.31 11.16L15.26 11.61L14.86 12.58L15.99 14.35L14.35 15.99L12.58 14.86L11.61 15.26L11.16 17.31L8.84 17.31L8.39 15.26L7.42 14.86L5.65 15.99L4.01 14.35L5.14 12.58L4.74 11.61L2.69 11.16L2.69 8.84L4.74 8.39L5.14 7.42L4.01 5.65L5.65 4.01L7.42 5.14L8.39 4.74L8.84 2.69L11.16 2.69L11.61 4.74L12.58 5.14L14.35 4.01L15.99 5.65L14.86 7.42z",
+    },
+  ],
+  ["circle", { cx: "10", cy: "10", r: "2.4" }],
+];
+
 export const extraIcons = {
   /** Sidebar: Issues (closed shape keeps the cut corner). */
   issues: [
@@ -117,23 +128,21 @@ export const extraIcons = {
     ["circle", { cx: "10", cy: "10", r: "1.8", fill: "currentColor" }],
   ],
   /** Channel: pull request attachment. */
-  pullRequest: [["path", { d: "M6 3v14M14 9v8M6 7a3 3 0 0 0 3 3h2a3 3 0 0 1 3 3" }]],
-  /** Organization settings (sliders). Not in the screens yet; drawn on the same grid. */
-  settings: [
+  pullRequest: [
+    ["circle", { cx: "5.5", cy: "4.5", r: "1.9" }],
+    ["circle", { cx: "5.5", cy: "15.5", r: "1.9" }],
+    ["circle", { cx: "14.5", cy: "15.5", r: "1.9" }],
+    ["path", { d: "M5.5 6.4v7.2M5.5 8a3 3 0 0 0 3 3h3a3 3 0 0 1 3 2.6" }],
+  ],
+  /** Arranging what a screen shows (Customize sidebar): sliders, never settings. */
+  sliders: [
     ["path", { d: "M3.5 6h7M15.5 6h1M3.5 14h1M9.5 14h7" }],
     ["circle", { cx: "13", cy: "6", r: "2" }],
     ["circle", { cx: "7", cy: "14", r: "2" }],
   ],
-  /** A channel's settings (the header and the open channel's row): a cog with its hole. */
-  cog: [
-    [
-      "path",
-      {
-        d: "M15.26 8.39L17.31 8.84L17.31 11.16L15.26 11.61L14.86 12.58L15.99 14.35L14.35 15.99L12.58 14.86L11.61 15.26L11.16 17.31L8.84 17.31L8.39 15.26L7.42 14.86L5.65 15.99L4.01 14.35L5.14 12.58L4.74 11.61L2.69 11.16L2.69 8.84L4.74 8.39L5.14 7.42L4.01 5.65L5.65 4.01L7.42 5.14L8.39 4.74L8.84 2.69L11.16 2.69L11.61 4.74L12.58 5.14L14.35 4.01L15.99 5.65L14.86 7.42z",
-      },
-    ],
-    ["circle", { cx: "10", cy: "10", r: "2.4" }],
-  ],
+  /** The same gear under the name its screens ask for: one icon for settings everywhere. */
+  settings: COG,
+  cog: COG,
   /** The workspace's owner beside their name (the members column). */
   crown: [["path", { d: "M4.5 14.5h11M4.8 12.5 3.6 6.4l3.7 2.8L10 4.8l2.7 4.4 3.7-2.8-1.2 6.1z" }]],
   /** Memory: fact. */

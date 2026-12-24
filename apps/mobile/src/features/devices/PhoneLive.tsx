@@ -6,6 +6,7 @@ import {
   PHONE_TEXT_MAX,
   type PhoneScreenState,
   personInControl,
+  phoneCantType,
   phoneCloseState,
   phoneScreenAway,
   phoneScreenCover,
@@ -142,6 +143,8 @@ export function PhoneLive({ phone: p, host }: { phone: PhoneDevice; host: string
   const typeIt = () => {
     const words = text.slice(0, PHONE_TEXT_MAX);
     if (!words) return;
+    // The words stay in the field, to be changed.
+    if (phoneCantType(p, words)) return toast({ title: t("devices.screen.plainOnly", { name: p.name }), icon: "x" });
     send({ type: "text", text: words });
     setText("");
   };

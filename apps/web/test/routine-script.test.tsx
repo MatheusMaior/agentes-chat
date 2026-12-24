@@ -9,7 +9,7 @@ import { scripted } from "../stories/work/routine-script";
 import { ATLAS_ID, createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
 import { FAKE_ROUTINE_SCRIPT, FAKE_ROUTINE_SCRIPT_TOOLS, routineRun } from "./fakes/planning";
 import { shownText } from "./hint";
-import { renderApp, screen, settle } from "./render";
+import { openRoutine, renderApp, screen, settle } from "./render";
 
 /** ADR 0317: a routine's script on its page, its code, the way back to its agent, and what it did on each run. */
 
@@ -105,10 +105,7 @@ async function open(r: Routine, runs: RoutineRun[] = [], fails?: Error) {
   };
   await renderApp(`/org/${ORG_ID}/routines`, { api });
   await settle(8);
-  const row = screen().getByRole("article", { name: r.name });
-  await click(within(row).getByRole("button", { name: r.name }));
-  await settle(4);
-  return { calls, panel: screen().getByRole("dialog", { name: r.name }) };
+  return { calls, panel: await openRoutine(r.name) };
 }
 
 const section = (panel: HTMLElement) => within(panel).getByRole("region", { name: "Hábito" });

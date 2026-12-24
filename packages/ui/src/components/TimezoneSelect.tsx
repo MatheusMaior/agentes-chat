@@ -10,7 +10,6 @@ export interface TimezoneSelectLabels {
   searchPlaceholder: string;
   /** "Sugeridos", "América", "Europa"… */
   groups: Record<ZoneRegion, string>;
-  noResults: string;
   /** Accessible name of the list ("Fusos horários"). */
   list: string;
 }

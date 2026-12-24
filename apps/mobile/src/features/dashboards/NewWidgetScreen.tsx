@@ -475,7 +475,7 @@ export function NewWidgetScreen({ dashboardId }: { dashboardId: string }) {
           </Text>
         ) : null}
         {aiWay && "connect" in aiWay ? (
-          <Button size="sm" variant="secondary" label={t("noAi.action")} onPress={aiWay.connect} />
+          <Button size="sm" variant="secondary" label={t("connectAi.title.any")} onPress={aiWay.connect} />
         ) : null}
       </View>
     );

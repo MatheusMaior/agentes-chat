@@ -431,8 +431,8 @@ describe("Perfil: o mês, com os limites do plano (ADR 0063 §5)", () => {
       { kind: "five_hour", usedPercent: 12 },
       { kind: "seven_day", usedPercent: 40 },
     ]);
-    expect(planLine(both, pt, NOW.getTime())?.line).toBe("semana 40% · 5h 12%");
-    expect(planLine(both, en, NOW.getTime())?.line).toBe("week 40% · 5h 12%");
+    expect(planLine(both, pt, NOW.getTime())?.line).toBe("semana 40% · 5h 12% usado");
+    expect(planLine(both, en, NOW.getTime())?.line).toBe("week 40% · 5h 12% used");
     expect(planLine(both, pt, NOW.getTime())?.alert).toBeNull();
     const profile = profileAiRows(await translator("pt-BR"), formats, NOW.getTime(), {
       brain: { kind: "claude_code", model: "Sonnet", usage: both },
@@ -441,7 +441,7 @@ describe("Perfil: o mês, com os limites do plano (ADR 0063 §5)", () => {
       month: null,
       unpriced: false,
     });
-    expect(profile.usage.sub).toBe("semana 40% · 5h 12%");
+    expect(profile.usage.sub).toBe("semana 40% · 5h 12% usado");
     const soon = new Date(NOW.getTime() + 90 * 60_000).toISOString();
     expect(planLine(usage([{ kind: "five_hour", usedPercent: 92, resetsAt: soon }]), pt, NOW.getTime())?.alert).toBe(
       "Quase no limite · renova às 16:30",
@@ -475,10 +475,10 @@ describe("Perfil: o mês, com os limites do plano (ADR 0063 §5)", () => {
     const wrapped = "conta.equipe.de.pesquisa@\u200bexample.com · Team";
     expect(rows.thinks).toEqual({ label: "Pensa com", labelLines: 0, sub: wrapped, subLines: 0 });
     expect(rows.usage).toMatchObject({ label: "Uso", subLines: 0 });
-    expect(rows.usage.sub?.replaceAll("\u00a0", " ")).toBe("semana 67%\nUS$ 0,58 de US$ 50,00");
+    expect(rows.usage.sub?.replaceAll("\u00a0", " ")).toBe("semana 67% usado\nUS$ 0,58 de US$ 50,00");
     expect(rows.usage).not.toHaveProperty("value");
     const planOnly = profileAiRows(t, formats, NOW.getTime(), { ...input, month: { budgetUsedPercent: 0 } });
-    expect(planOnly.usage.sub).toBe("semana 67%");
+    expect(planOnly.usage.sub).toBe("semana 67% usado");
     const waiting = profileAiRows(t, formats, NOW.getTime(), {
       ...input,
       brain: { kind: "claude_code", model: "Sonnet", account },

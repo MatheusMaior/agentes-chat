@@ -303,8 +303,8 @@ test("once: the homes written, every tool off, nothing started; what is new and 
   expect(children.started).toEqual([]);
   const stored = readStoredConfig(home(A));
   expect(stored).toMatchObject({ managedBy: "host", exec: false, access: { folders: [] } });
-  // Nothing else on: a browser that's off has no key.
-  expect(stored?.access?.tools).toEqual({ claude: false, codex: false, commands: false });
+  // Nothing else on: a browser that's off has no key; the desktop stays off, never "not chosen".
+  expect(stored?.access?.tools).toEqual({ claude: false, codex: false, commands: false, desktop: false });
 
   // The next round: nothing new, and an organization it no longer serves is named, its home left alone.
   server.answer([org(A, MA)]);

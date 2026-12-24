@@ -1280,6 +1280,36 @@ describe("html shim", () => {
     }
   }, 15_000);
 
+  test("where a blob is refused, the frame's address stays small and the page reaches only the frame that asks", async () => {
+    const create = URL.createObjectURL;
+    // No blob URLs here: straight to the next way.
+    (URL as { createObjectURL?: unknown }).createObjectURL = undefined;
+    try {
+      const html = `<h1>big</h1><!--${"x".repeat(200_000)}-->`;
+      const { container } = render(<HtmlFrame html={html} title="card" thumbnail />);
+      await settle(1);
+      const src = container.querySelector("iframe")?.getAttribute("src") ?? "";
+      expect(src.startsWith("data:text/html")).toBe(true);
+      // WebKit keeps this address in every back-forward entry: it must not grow with the page.
+      expect(src.length).toBeLessThan(2_000);
+      const key = /agentesLoad:"([^"]+)"/.exec(decodeURIComponent(src))?.[1];
+      const ask = (agentesLoad: unknown) => {
+        const got: unknown[] = [];
+        const source = { postMessage: (m: unknown) => got.push(m) } as unknown as MessageEventSource;
+        window.dispatchEvent(new MessageEvent("message", { source, data: { agentesLoad } }));
+        return got;
+      };
+      expect(ask("another")).toEqual([]);
+      expect(ask(key)).toEqual([{ agentesPage: withShim(html) }]);
+      // The page reloaded itself: it gets its content again.
+      expect(ask(key)).toHaveLength(1);
+      cleanup();
+      expect(ask(key)).toEqual([]);
+    } finally {
+      URL.createObjectURL = create;
+    }
+  });
+
   test("the card's frame loads the page behind the policy", async () => {
     const pages: Blob[] = [];
     const create = URL.createObjectURL;

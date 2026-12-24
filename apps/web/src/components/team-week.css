@@ -46,7 +46,7 @@
   padding-block-end: 0;
 }
 /* Approvals opened under their row stay in its room. */
-.tw__list > * + :not(.tw__approvals) {
+.tw__list > :where(:not(:first-child)):not(.tw__approvals) {
   border-top: 1px solid var(--line);
 }
 .tw__list > .tw__approvals {

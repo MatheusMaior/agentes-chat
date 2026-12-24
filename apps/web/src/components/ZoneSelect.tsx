@@ -75,7 +75,6 @@ export function ZonePicker({
       labels={{
         search: t("timezone.search"),
         searchPlaceholder: t("timezone.searchPlaceholder"),
-        noResults: t("timezone.noResults"),
         list: t("timezone.list"),
         groups: {
           suggested: t("timezone.group.suggested"),

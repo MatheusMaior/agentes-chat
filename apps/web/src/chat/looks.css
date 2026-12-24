@@ -63,6 +63,10 @@
 .channel__messages[data-look="bubbles"][data-faces="false"] .working-tail {
   --working-tail-gap: calc(var(--space-3) + var(--space-1) / 2);
 }
+/* Several faces end past the bubbles' column: there is nothing to meet, so the words follow at Confortável's gap. */
+.channel__messages[data-look="bubbles"] .working-tail[data-several="true"] {
+  --working-tail-gap: var(--space-3);
+}
 /* The code it runs opens as a card of the look: where a bubble beside its face would start, the bubbles' gap past it. */
 .channel__messages[data-look="bubbles"] .working-tail__code {
   margin-inline-start: calc(var(--space-2) - var(--working-tail-gap));
@@ -71,6 +75,7 @@
    the rows' 12), centred on the line, its words on that column. */
 .channel__messages[data-look="compact"] .working-tail {
   --name-face: 18px;
+  --tail-face: var(--name-face);
   padding-inline: calc(var(--space-3) + var(--msg-lead) - var(--space-2) - var(--name-face)) var(--space-3);
   column-gap: var(--space-2);
 }
@@ -127,7 +132,7 @@
   border-radius: var(--tab-r);
   box-shadow: none;
   background: color-mix(in srgb, var(--msg-bubble), var(--ink) 3%);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .ac-msg[data-look="bubbles"]
   :is(.ac-msg__text + .ac-eventpill, :is(.ac-visually-hidden, .ac-msg__head) + .rq-open)
@@ -155,14 +160,6 @@
   :is(.ac-msg__text + .ac-eventpill, :is(.ac-visually-hidden, .ac-msg__head) + .rq-open)
   .ac-eventpill__action {
   min-height: calc(var(--tab-h) - 2 * var(--space-1));
-  border-radius: calc(var(--tab-r) - var(--space-1));
-  font-size: 12.5px;
-  color: var(--ink);
-}
-.ac-msg[data-look="bubbles"]
-  :is(.ac-msg__text + .ac-eventpill, :is(.ac-visually-hidden, .ac-msg__head) + .rq-open)
-  .ac-eventpill__action:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--ink) 6%, transparent);
 }
 /* A tab holding the viewer's next step (the kit's small button): the button `--action-clear` from every side, the
    tab's corner the button's plus that room. */
@@ -178,6 +175,13 @@
   > .ac-eventpill__frame:has(.ac-btn:not(.ac-more))
   > .ac-eventpill__main {
   padding-block: 0;
+}
+/* The tab has a ground of its own: a ghost's plate keeps the tab's room instead of reaching out over it. */
+.ac-msg[data-look="bubbles"]
+  :is(.ac-msg__text + .ac-eventpill, :is(.ac-visually-hidden, .ac-msg__head) + .rq-open)
+  .ac-eventpill__actions
+  > .ac-btn--ghost:not(.ac-more) {
+  margin-inline: 0;
 }
 /* A DM whose sides say who spoke shows no faces: its quiet rows start where its rows' words do, at their own padding. */
 .channel__messages[data-faces="false"] {
@@ -298,8 +302,7 @@
   margin-block: 4px;
 }
 .ac-msg[data-look="compact"] .ac-msg__body > .ac-tools .ac-tools__head {
-  min-height: 28px;
-  padding-block: 1px;
+  --head-h: 28px;
 }
 /*
  * An event pill here is a row of the look's grid, read like the lines around it: no frame, its time in the clock's
@@ -352,22 +355,17 @@
 }
 .channel__messages[data-look="compact"] .ac-eventpill__actions {
   display: inline-flex;
-  gap: 10px;
-  margin-left: 10px;
+  gap: var(--space-3);
+  margin-inline-start: var(--space-3);
   vertical-align: top;
   font-size: calc(var(--msg-text) - 1.5px);
   line-height: var(--msg-line);
 }
 .channel__messages[data-look="compact"] .ac-eventpill__action {
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: none;
+  min-height: 0;
   font-size: inherit;
-  line-height: inherit;
-  color: var(--ink2);
 }
-/* One line per row here: the next step stays words, in ink, as every action of this look. */
+/* One line per row here: the next step is a link too, as every action of this look. */
 .channel__messages[data-look="compact"] .ac-eventpill__action--primary.ac-btn {
   height: auto;
   min-height: 0;
@@ -379,12 +377,12 @@
   font-size: inherit;
   line-height: inherit;
   color: var(--ink);
-}
-.channel__messages[data-look="compact"] .ac-eventpill__actions > :hover:not(:disabled) {
-  background: none;
-  color: var(--ink);
   text-decoration: underline;
-  text-underline-offset: 2px;
+  text-decoration-color: var(--line2);
+  text-underline-offset: 3px;
+}
+.channel__messages[data-look="compact"] .ac-eventpill__action--primary.ac-btn:hover:not(:disabled) {
+  text-decoration-color: currentColor;
 }
 
 /* The conversation's rows inside a scaled preview. The preview itself lives with ChatSamples. */

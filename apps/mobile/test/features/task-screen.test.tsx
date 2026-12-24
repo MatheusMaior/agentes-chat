@@ -28,9 +28,9 @@ test("a task that waits on your approval is approved or declined on its screen, 
   await press("Approve");
   expect(asked(state, "approvals.approve").map((args) => args[1])).toEqual(["merge"]);
   const declined = await open({ status: "waiting_approval" });
-  await press("Decline");
-  await type(/Decline/, "Not today");
-  await press("Decline");
+  await press("Refuse");
+  await type(/Refuse/, "Not today");
+  await press("Refuse");
   expect(asked(declined, "approvals.refuse").map((args) => args.slice(1))).toEqual([["merge", "Not today"]]);
 });
 

@@ -20,6 +20,7 @@ import {
   teamNoticeText,
   updateOrgSettings,
 } from "../src";
+import { carriesAddress } from "../src/team-actions";
 import { type Fixture, setup } from "./fixtures";
 
 let f: Fixture;
@@ -135,6 +136,52 @@ function fakePrs() {
 }
 
 const PR = { repo: "acme/app", branch: "fix/login", title: "Corrige login com Google" };
+
+test("a web address in free text is seen without its scheme; words, files, versions and emails are not", () => {
+  for (const text of [
+    "https://example.com",
+    "//example.com/x",
+    "open example.com/x and sum it up",
+    "(example.com/x)",
+    "Docs.Example.co.uk/a/b",
+    "example.com?q=plan",
+    "example.com:8080/x",
+    "www.example.com",
+    "see www.example.com.",
+    "192.0.2.7/x",
+    "192.0.2.7:8080/x?q=plan",
+    "bücher.example/x",
+    "xn--bcher-kva.xn--p1ai/x",
+    "https://example.com@example.org/x",
+  ])
+    expect([text, carriesAddress({ query: text })]).toEqual([text, true]);
+  for (const text of [
+    "",
+    "What moved this spring?",
+    "yes/no, and/or, 24/7, 12/11/2026, 12.11.2026",
+    "Have you read example.com? Me neither.",
+    "i.e. this/that, e.g./etc., 9 a.m./p.m.",
+    "report.pdf",
+    "src/app.ts",
+    "packages/engine/src/app.test.ts:12",
+    "docs/readme.md/notes",
+    "node.js/react",
+    "index.html/style.css",
+    "1.2.3",
+    "v1.2.3-beta.4/linux",
+    "192.0.2.7",
+    "ana@example.com",
+    "ana@www.example.com",
+    "ana@example.com, rui@example.com",
+    "from:ana@example.com subject:lunch",
+    "application/vnd.ms-excel",
+    "// a comment. Another one.",
+  ])
+    expect([text, carriesAddress({ query: text })]).toEqual([text, false]);
+  expect(carriesAddress({ filters: { any: ["lunch", "example.com/x"] } })).toBe(true);
+  // A field made for one needs no such look.
+  expect(carriesAddress({ website: "example" })).toBe(true);
+});
 
 describe("team actions in the Tool Gateway", () => {
   async function runIn(fx: Fixture, agentId: string, channelId: string): Promise<ToolContext> {

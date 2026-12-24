@@ -69,7 +69,7 @@
 }
 .wd__sec h3 {
   margin: 0 0 8px;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   font-weight: 650;
   color: var(--muted);
 }
@@ -89,7 +89,7 @@
   gap: 10px;
   min-width: 0;
   padding: var(--row-py) 14px;
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
 }
 /* Let the schedule or source use the width below its label and control. The icon lines up with the first
@@ -131,7 +131,7 @@
 }
 .wd__hist .wd__row {
   align-items: flex-start;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
 }
 .wd__hist time {
   flex: none;
@@ -144,8 +144,26 @@
 }
 .wd__none {
   margin: 0;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   color: var(--muted);
+}
+/* "Allow": what it lets the agent use, tool by tool. */
+.wd__allow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+  color: var(--ink2);
+}
+.wd__allow p {
+  margin: 0;
+}
+.wd__allow .wd__caution {
+  margin-top: var(--space-1);
+  color: var(--warn);
 }
 .wd__loading {
   display: flex;
@@ -158,7 +176,7 @@
   flex-direction: column;
   gap: 10px;
   padding: 0 14px 12px 42px;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
 }
 .wd__alert-on,
 .wd__cond {
@@ -188,7 +206,7 @@
 /* In place of the box while the workspace is being deleted. */
 .wd__readonly {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 
@@ -214,7 +232,7 @@
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 .wpin__keep .ac-switch {
   flex: none;
@@ -229,7 +247,7 @@
   font-weight: 600;
 }
 .wpin__keep-text small {
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 

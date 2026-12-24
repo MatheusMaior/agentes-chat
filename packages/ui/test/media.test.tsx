@@ -171,6 +171,7 @@ describe("a GIF in a message", () => {
     width: 480,
     height: 270,
     label: "GIF: party cat",
+    gone: "GIF no longer available",
     mark: "GIF",
     source: "GIPHY",
   };
@@ -207,21 +208,20 @@ describe("a GIF in a message", () => {
       expect(img.getAttribute("src")).toBe(props.src);
     }));
 
-  test("a file that no longer loads leaves a quiet card: its title and the mark, no broken picture", async () => {
+  test("a file that no longer loads leaves a quiet card that says so, with its title, no broken picture", async () => {
     render(<ChatGif {...props} title="party cat" />);
     await act(async () => fireEvent.error(body().getByRole("img", { name: "GIF: party cat" })));
-    const card = body().getByRole("img", { name: "GIF: party cat" });
+    const card = body().getByRole("img", { name: "GIF no longer available. GIF: party cat" });
     expect(card.tagName).toBe("SPAN");
     expect(card.querySelector("img")).toBeNull();
     expect(card.querySelector(".ac-gif__title")?.textContent).toBe("party cat");
-    expect(card.querySelector(".ac-gif__mark")?.textContent).toBe("GIF");
+    expect(card.querySelector(".ac-gif__gone")?.textContent).toBe("GIF no longer available");
   });
 });
 
 const EMOJI: EmojiPickerLabels = {
   dialog: "Emojis",
   search: "Buscar emoji",
-  noResults: "Nenhum emoji encontrado.",
   recent: "Usados recentemente",
   results: "Resultados",
   categories: {
@@ -443,6 +443,7 @@ const STICKER_LABELS: StickerPickerLabels = {
   search: "Buscar figurinhas",
   clearSearch: "Limpar busca",
   empty: "Nenhuma figurinha encontrada.",
+  noAgents: "Adicione um agente para ter as figurinhas dele.",
   moods: {
     celebrate: "comemorando",
     love: "amei",
@@ -487,5 +488,10 @@ describe("the stickers tab", () => {
     expect(body().queryByRole("region", { name: "Dev" })).toBeNull();
     await act(async () => fireEvent.change(search, { target: { value: "nada assim" } }));
     expect(body().getByRole("status").textContent).toBe("Nenhuma figurinha encontrada.");
+  });
+
+  test("with no agents it says how to get some, not that a search found nothing", () => {
+    render(<StickerPicker labels={STICKER_LABELS} agents={[]} onPick={() => {}} />);
+    expect(body().getByRole("status").textContent).toBe(STICKER_LABELS.noAgents);
   });
 });

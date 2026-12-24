@@ -432,7 +432,7 @@ test("the length limit stops it; a busy voice service and storage without direct
   expect(await code(await s.api(s.owner, "/recordings", { json: {} }))).toBe("recording.off");
   voice.setRecordingAnswer("starting");
   const available = await s.owner(`/api/app/organizations/${s.orgId}/calls/available`);
-  expect(await available.json()).toEqual({ available: true, recording: true });
+  expect(await available.json()).toMatchObject({ available: true, recording: true });
   voice.setConfig({ calls: "on", orgs: "all" });
   forgetVoiceConfig();
   const off = await s.api(s.owner, "/recordings", { json: {} });
@@ -650,6 +650,91 @@ test("the viewer watches the computer of an agent in the call, as the person who
     await s.api(s.owner, `/recordings/${rec}`, { method: "DELETE" });
     expect((await s.recorder(`/desktop/${s.agentId}`, token)).status).toBe(401);
     expect(await upgradeStatus(url("desktop", "watch"), as(token))).toBe(403);
+  } finally {
+    listening.stop(true);
+  }
+});
+
+test("a recording never shows an agent's screen while it is on work of another conversation or a confidential one", async () => {
+  const s = await start();
+  const { db } = s.server;
+  await s.api(s.owner, "/recordings", { json: {} });
+  const token = s.voice.recordings[0]?.token ?? "";
+  const [lodi] = await db
+    .select({ id: schema.agents.id })
+    .from(schema.agents)
+    .where(and(eq(schema.agents.orgId, s.orgId), eq(schema.agents.builtin, RIGHT_HAND)));
+  if (!lodi) throw new Error("no right hand");
+  const seat = { orgId: s.orgId, callId: s.callId, kind: "agent" as const, state: "in" as const, joinedAt: new Date() };
+  await db.insert(schema.callParticipants).values([
+    { ...seat, agentId: s.agentId },
+    { ...seat, agentId: lodi.id },
+  ]);
+  const listening = listen(s.server);
+  const shows = async (agentId: string) => {
+    const { reason } = (await (await s.recorder(`/desktop/${agentId}`, token)).json()) as { reason: string | null };
+    const opened = await upgradeStatus(
+      `ws://127.0.0.1:${listening.port}/api/desktop?orgId=${s.orgId}&agentId=${agentId}&mode=watch&preview=1`,
+      { origin: ORIGIN, "sec-websocket-protocol": `${RECORDER_PROTOCOL}, ${token}` },
+    );
+    expect([reason === "busy_elsewhere", opened]).toEqual(opened === 101 ? [false, 101] : [true, 403]);
+    return opened === 101;
+  };
+  /** Whether the film shows the agent while this work of its is under way. */
+  const during = async (
+    channelId: string,
+    work: Partial<typeof schema.agentRuns.$inferInsert> = {},
+    agentId = s.agentId,
+  ) => {
+    const run = { threadRootId: crypto.randomUUID(), triggerMessageId: crypto.randomUUID(), ...work };
+    const [row] = await db
+      .insert(schema.agentRuns)
+      .values({ orgId: s.orgId, agentId, channelId, trigger: "mention", hop: 1, status: "running", ...run })
+      .returning();
+    const shown = await shows(agentId);
+    await db.delete(schema.agentRuns).where(eq(schema.agentRuns.id, row?.id ?? ""));
+    return shown;
+  };
+  const dmWith = async (b: Browser, agentId: string) => {
+    const dm = await b(`/api/app/organizations/${s.orgId}/dms`, { json: { agentId } });
+    return ((await dm.json()) as { channelId: string }).channelId;
+  };
+  try {
+    expect(await shows(s.agentId)).toBe(true);
+    expect(await during(s.channelId)).toBe(true);
+    // The owner, who records, reads this one: everyone who reads the call's conversation gets the video.
+    const theirs = await dmWith(s.owner, s.agentId);
+    expect(await during(theirs)).toBe(false);
+    // Waiting on someone, its half-done work is still on the screen; not begun, there is nothing of it.
+    expect(await during(theirs, { status: "waiting_approval" })).toBe(false);
+    expect(await during(theirs, { status: "queued" })).toBe(true);
+    // Asked aloud in a call by a guest, it goes on in the guest's own conversation with the agent.
+    const asked = async (callId: string) => {
+      const [m] = await db
+        .insert(schema.messages)
+        .values({
+          orgId: s.orgId,
+          channelId: theirs,
+          authorType: "agent",
+          authorAgentId: s.agentId,
+          body: "Open the page.",
+          meta: { notice: { kind: "call_ask", refs: { callId, personId: s.ids.owner } } },
+        })
+        .returning();
+      return { triggerMessageId: m?.id ?? "" };
+    };
+    expect(await during(theirs, await asked(s.callId))).toBe(true);
+    expect(await during(theirs, await asked(crypto.randomUUID()))).toBe(false);
+
+    const threadRootId = crypto.randomUUID();
+    await db
+      .insert(schema.confidentialThreads)
+      .values({ orgId: s.orgId, channelId: s.channelId, rootMessageId: threadRootId });
+    expect(await during(s.channelId, { threadRootId })).toBe(false);
+
+    // The right hand's work for one person is on that person's own place: the shared one filmed has none of it.
+    expect(await during(await dmWith(s.ana, lodi.id), {}, lodi.id)).toBe(true);
+    expect(await during(crypto.randomUUID(), {}, lodi.id)).toBe(false);
   } finally {
     listening.stop(true);
   }

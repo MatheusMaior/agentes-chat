@@ -103,6 +103,25 @@
           link.href = file;
           document.head.append(link);
         }
+        // Back in a workspace (its key mirrors STORAGE_KEYS.lastOrg): its files load beside the app's own, behind them,
+        // not after the session's answer. The build fills the map (vite-workspace-preload.ts).
+        const place = /^\/(?:$|org\/[^/]+(?:\/(c|dm)\/)?)/.exec(location.pathname);
+        let back = false;
+        try {
+          back = !!place && !!localStorage.getItem("agentes.lastOrg");
+        } catch {}
+        const files = /* WORKSPACE_FILES */ {};
+        for (const href of back ? [...(files.org || []), ...(files[place[1]] || [])] : []) {
+          const link = document.createElement("link");
+          if (href.endsWith(".css")) {
+            link.rel = "preload";
+            link.as = "style";
+          } else link.rel = "modulepreload";
+          link.crossOrigin = "";
+          link.fetchPriority = "low";
+          link.href = href;
+          document.head.append(link);
+        }
         const failed = () => {
           const boot = document.querySelector("#root > .boot");
           if (!boot || reloaded()) return;

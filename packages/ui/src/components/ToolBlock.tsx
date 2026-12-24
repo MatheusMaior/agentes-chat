@@ -22,7 +22,7 @@ export interface ToolBlockLine {
   target?: string | null;
   /** Grey words after it: the tool's own name or the built-in's label. */
   hint?: string | null;
-  /** What it came to, before its time: "+2 −1", "15 passed". */
+  /** What it came to, before its time: "+2 −1", "15 passed", "Stopped". */
   meta?: string;
   /** "1,2 s". */
   time?: string;

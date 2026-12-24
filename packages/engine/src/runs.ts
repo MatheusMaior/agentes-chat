@@ -449,7 +449,7 @@ const PLAN_BRAINS: ReadonlySet<ComputerBrainKind> = new Set(["claude_code", "cod
 
 /** `cause@Provider: detail`, after a stored `provider_error:` or `gave_up:`. Older rows hold only the detail. */
 const PROVIDER_FAILURE =
-  /^(no_credit|invalid_key|no_access|plan_no_access|model_unavailable|rate_limit|down|timeout|unreachable|too_many_tools|said|ours)@(.*?): ([\s\S]*)$/;
+  /^(no_credit|invalid_key|no_access|plan_no_access|model_unavailable|rate_limit|down|timeout|unreachable|too_many_tools|small_context|said|ours)@(.*?): ([\s\S]*)$/;
 
 /** A provider failure as a run stores it (`runErrorDetail` reads it back). */
 export function providerFailureText(kind: "provider_error" | "gave_up", error: ProviderError) {
@@ -528,6 +528,9 @@ export function runErrorDetail(error: string | null | undefined): {
   if (coded) {
     const [, cause, provider = "", detail = ""] = coded;
     if (cause === "ours") return { errorCode: "run.our_error", errorParams: { provider } };
+    // `why` over a code every app knows: one without words for it still shows the server's.
+    if (cause === "small_context")
+      return { errorCode: "run.provider_said", errorParams: { provider, detail, why: cause } };
     // The provider's own page for it (a sign-in to confirm, a plan to check), when its words carry one.
     const link = cause === "plan_no_access" ? providerAppealUrl(detail) : undefined;
     return { errorCode: `run.provider_${cause}`, errorParams: { provider, detail, ...(link ? { link } : {}) } };

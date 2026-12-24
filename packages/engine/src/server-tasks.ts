@@ -1,4 +1,4 @@
-import { type Database, eq, lt, schema } from "@agenteschat/db";
+import { type Database, eq, lt, schema, sql } from "@agenteschat/db";
 
 const { serverTasks } = schema;
 
@@ -32,6 +32,17 @@ export async function claimSweep(db: Database, name: string, gapMs: number, now 
     })
     .returning({ name: serverTasks.name });
   return rows.length > 0;
+}
+
+/**
+ * Gives Postgres's planner the tables' sizes and contents (`ANALYZE`), at most once every `gapMs`. Only the built-in
+ * database needs it: a Postgres server's autovacuum does it by itself. PGlite has none, and a planner that takes every
+ * table for nearly empty reads a whole month of messages again for each row of a join.
+ */
+export async function analyzeDatabase(db: Database, gapMs: number): Promise<boolean> {
+  if (!(await claimSweep(db, "analyze", gapMs))) return false;
+  await db.execute(sql`analyze`);
+  return true;
 }
 
 /**

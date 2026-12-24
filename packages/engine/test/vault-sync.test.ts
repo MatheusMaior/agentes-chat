@@ -424,4 +424,37 @@ describe("the periodic sync", () => {
       .where(eq(schema.vaultConnections.id, fresh.id));
     expect(await enqueueVaultSyncs(v.f.db, new Date(later.getTime() + 60 * 60_000))).toBe(0);
   });
+
+  test("spreads one look's reads 20 seconds apart, all of them before the next look; one read since isn't read again", async () => {
+    v = await vaultSetup();
+    v.source.items = [github];
+    await connectTeam();
+    const [first] = await v.f.db.select().from(schema.vaultConnections);
+    if (!first) throw new Error("no connection");
+    const more = async (n: number) => {
+      const copies = Array.from({ length: n }, () => ({ ...first, id: crypto.randomUUID() }));
+      await v.f.db.insert(schema.vaultConnections).values(copies);
+    };
+    const startsAt = async (now: Date) => {
+      await enqueueVaultSyncs(v.f.db, now);
+      const jobs = await v.f.db.delete(schema.outbox).where(eq(schema.outbox.kind, VAULT_SYNC_JOB)).returning();
+      return jobs.map((j) => (j.nextAttemptAt.getTime() - now.getTime()) / 1000).sort((a, b) => a - b);
+    };
+    const later = new Date(Date.now() + 11 * 60_000);
+    await more(2);
+    expect(await startsAt(later)).toEqual([0, 20, 40]);
+    await more(21);
+    const starts = await startsAt(later);
+    expect(starts.slice(0, 3)).toEqual([0, 10, 20]);
+    expect(starts.at(-1)).toBe(230);
+
+    // A job of the next window, queued while the first one waited, finds the connection read.
+    const reads = () => v.source.calls.filter((c) => c.op === "list").length;
+    const before = reads();
+    const syncedAt = first.syncedAt?.getTime() ?? 0;
+    await runVaultSync(v.deps, v.f.org.id, first.id, new Date(syncedAt - 1000));
+    expect(reads()).toBe(before);
+    await runVaultSync(v.deps, v.f.org.id, first.id, new Date(syncedAt + 1000));
+    expect(reads()).toBe(before + 1);
+  });
 });

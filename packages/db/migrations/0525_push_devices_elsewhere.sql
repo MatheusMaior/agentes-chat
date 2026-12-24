@@ -1,0 +1,1 @@
+ALTER TABLE "push_devices" ADD COLUMN "elsewhere" boolean DEFAULT false NOT NULL;

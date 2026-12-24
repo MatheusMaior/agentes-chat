@@ -28,7 +28,7 @@ function classStrings(line: string) {
 
 /**
  * The classes an action row carries: those given with `ac-actrow`, in the strings of the line that has it
- * (`className="ac-access__row ac-actrow"`, `cx(single ? "ag-rc" : "ag-rcg__it", "ac-actrow")`). A row given its
+ * (`className="imp-row ac-actrow"`, `cx(single ? "ag-rc" : "ag-rcg__it", "ac-actrow")`). A row given its
  * classes another way (over several lines, from a variable) needs `classStrings` to read that way too.
  */
 async function rowClasses() {
@@ -67,7 +67,7 @@ function subject(selector: string) {
 test("an action row stays a row: no rule stacks an `.ac-actrow`, whose words' 24ch basis would become their height", async () => {
   const classes = await rowClasses();
   // Rows this reads today, so a change in how it reads them can't empty the list unseen.
-  for (const known of ["imp-row", "ac-access__row"]) expect([known, classes.has(known)]).toEqual([known, true]);
+  for (const known of ["imp-row"]) expect([known, classes.has(known)]).toEqual([known, true]);
   const marks = [...classes].map((c) => new RegExp(`\\.${c}(?![\\w-])`));
   const stacked: string[] = [];
   for (const file of files("**/*.css"))

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
-import { applyCallEvent, callKeys, callPointerOf, callRingEndedOf, callRingingOf } from "../src/calls";
+import { applyCallEvent, callKeys, callPointerOf, callRemovedIn, callRingEndedOf, callRingingOf } from "../src/calls";
 import {
   callIdentity,
   callRecapOf,
@@ -33,8 +33,15 @@ import {
   callIdleStage,
   callIdleStart,
 } from "../src/lib/call-idle";
-import { callInvitees } from "../src/lib/call-invite";
-import { CAPTIONS_KEPT, createCallStore, peopleIn, receiveCaption, withCaption } from "../src/lib/call-store";
+import { callInvitees, INVITE_BUSY_KEY } from "../src/lib/call-invite";
+import {
+  CAPTIONS_KEPT,
+  captionsFollow,
+  createCallStore,
+  peopleIn,
+  receiveCaption,
+  withCaption,
+} from "../src/lib/call-store";
 
 describe("call idle", () => {
   const alone = callIdlePeople(callIdleStart(0), 1, 0);
@@ -299,6 +306,11 @@ describe("call store and events", () => {
     });
     expect(callRingingOf({ type: "call.ringing", callId: "c" } as never)).toBeNull();
     expect(callRingEndedOf({ type: "call.ring_ended", callId: "c" } as never)).toBe("c");
+    const out = { type: "call.ring_ended", callId: "c", reason: "removed" };
+    expect(callRemovedIn(out, "c")).toBe(true);
+    expect(callRemovedIn(out, "d")).toBe(false);
+    // Said to who it still rings as the call ends, too.
+    expect(callRemovedIn({ ...out, reason: "ended" } as never, "c")).toBe(false);
   });
 });
 
@@ -440,22 +452,20 @@ describe("call invite", () => {
     { type: "person", id: "bo" },
     { type: "agent", id: "zed" },
   ];
-  const participants = [
-    { kind: "person", id: "me", state: "in" },
-    { kind: "person", id: "bo", state: "ringing" },
-    { kind: "person", id: "di", state: "declined" },
-    { kind: "agent", id: "zed", state: "in" },
-    { kind: "agent", id: "max", state: "left" },
-  ];
+  const seats = new Map([
+    ["u:me", "in"],
+    ["u:bo", "calling"],
+    ["a:zed", "in"],
+  ] as const);
 
   test("people of the conversation, and agents, not in the call or ringing, never me", () => {
-    const out = callInvitees({ me: "me", people, agents, members, mayAdd: false, participants });
+    const out = callInvitees({ me: "me", people, agents, members, mayAdd: false, dm: false, guests: false, seats });
     expect(out.people.map((p) => [p.userId, p.joins])).toEqual([["ana", false]]);
     expect(out.agents.map((a) => a.id)).toEqual(["max", "ora"]);
   });
 
   test("whoever may add people sees everyone: who isn't a member joins, who declined is rung again", () => {
-    const out = callInvitees({ me: "me", people, agents, members, mayAdd: true, participants });
+    const out = callInvitees({ me: "me", people, agents, members, mayAdd: true, dm: false, guests: false, seats });
     expect(out.people.map((p) => [p.userId, p.joins])).toEqual([
       ["ana", false],
       ["cy", true],
@@ -463,18 +473,42 @@ describe("call invite", () => {
     ]);
   });
 
-  test("an agent the room has already is not offered, before the call's row says so", () => {
-    const out = callInvitees({
+  test("a direct call offers its people, then everyone else as a guest; from an older server, its people alone", () => {
+    const direct = { me: "me", people: [...people].reverse(), agents, members, mayAdd: false, dm: true, seats };
+    expect(callInvitees({ ...direct, guests: true }).people.map((p) => [p.userId, p.guest, p.joins])).toEqual([
+      ["ana", false, false],
+      ["di", true, false],
+      ["cy", true, false],
+    ]);
+    expect(callInvitees({ ...direct, guests: false }).people.map((p) => p.userId)).toEqual(["ana"]);
+    // Who is in the conversation isn't known yet: nobody is called a guest before it is.
+    expect(callInvitees({ ...direct, guests: true, members: undefined }).people).toEqual([]);
+    // A channel has no guests: whoever isn't in it joins it, or isn't offered.
+    expect(callInvitees({ ...direct, dm: false, guests: true }).people.map((p) => p.userId)).toEqual(["ana"]);
+  });
+
+  test("who is in the call or on their way comes back as here, with why; I never do", () => {
+    const { here } = callInvitees({
       me: "me",
-      people,
-      agents,
+      people: [{ userId: "me" }, { userId: "ana" }, { userId: "bo" }],
+      agents: [{ id: "ora" }, { id: "max" }, { id: "zed" }],
       members: null,
-      mayAdd: false,
-      participants: [],
-      present: new Set(["ora"]),
+      mayAdd: true,
+      dm: false,
+      guests: false,
+      seats: new Map([
+        ["u:me", "in"],
+        ["u:bo", "calling"],
+        ["a:ora", "back"],
+        ["a:max", "calling"],
+      ] as const),
     });
-    expect(out.people).toEqual([]);
-    expect(out.agents.map((a) => a.id)).toEqual(["zed", "max"]);
+    expect(here.people).toEqual([{ userId: "bo", busy: "calling" }]);
+    expect(here.agents).toEqual([
+      { id: "ora", busy: "back" },
+      { id: "max", busy: "calling" },
+    ]);
+    expect(here.agents.map((a) => INVITE_BUSY_KEY[a.busy])).toEqual(["call.inviteIn", "call.ringing"]);
   });
 
   test("a channel's ring says so; a DM's, or one from a server from before, has no kind or says dm", () => {
@@ -482,5 +516,23 @@ describe("call invite", () => {
     expect(callRingingOf({ ...base, kind: "channel" } as { type: string })?.kind).toBe("channel");
     expect(callRingingOf(base)?.kind).toBeUndefined();
     expect(callRingingOf({ ...base, kind: "elsewhere" } as { type: string })?.kind).toBeUndefined();
+  });
+});
+
+describe("the captions' box follows the newest line", () => {
+  const box = (scrollTop: number, scrollHeight = 400) => ({ scrollTop, scrollHeight, clientHeight: 128 });
+  const atEnd = { follows: true, top: 272 };
+
+  test("a nudge up doesn't stop it; scrolling up past a line does, and coming back near the end follows again", () => {
+    expect(captionsFollow(atEnd, box(262)).follows).toBe(true);
+    expect(captionsFollow(atEnd, box(252)).follows).toBe(true);
+    const up = captionsFollow(atEnd, box(212));
+    expect(up.follows).toBe(false);
+    expect(captionsFollow(up, box(230)).follows).toBe(false);
+    expect(captionsFollow(up, box(250)).follows).toBe(true);
+  });
+
+  test("a line that grows while the box is on its way down doesn't stop it halfway", () => {
+    expect(captionsFollow(atEnd, box(290, 460)).follows).toBe(true);
   });
 });

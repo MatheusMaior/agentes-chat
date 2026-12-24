@@ -8,7 +8,7 @@ import { defaultScheduler, notifyManager } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { createFakeApi, ORG_ID, seedState } from "./fake-api";
 import { hintOf, shownText } from "./hint";
-import { renderApp, screen, settle } from "./render";
+import { openRoutine, renderApp, routineRow, screen, settle } from "./render";
 
 afterEach(() => cleanup());
 
@@ -29,7 +29,6 @@ const open = async (prepare?: (api: ReturnType<typeof createFakeApi>) => Promise
   await settle(8);
   return { state, api };
 };
-const card = (name: string) => screen().getByRole("article", { name });
 /** The “Quando” field: the creation form's schedule and triggers, in a dialog of their own. */
 const quando = async (page: HTMLElement) => {
   await click(within(page).getByRole("button", { name: /^Quando: / }));
@@ -41,10 +40,10 @@ const pick = async (combobox: HTMLElement, option: string | RegExp) => {
   await click(within(screen().getByRole("listbox")).getByRole("option", { name: option }));
   await settle(3);
 };
+/** The row's own menu: a right click, or the menu key on it. */
 const menu = async (name: string, item: string) => {
-  const trigger = within(card(name)).getByRole("button", { name: `Mais ações: ${name}` });
-  trigger.focus();
-  await key(trigger, "Enter");
+  await act(async () => fireEvent.contextMenu(within(routineRow(name)).getByRole("button")));
+  await settle(3);
   await click(within(screen().getByRole("menu")).getByRole("menuitem", { name: item }));
   await settle(4);
 };
@@ -141,7 +140,7 @@ describe("Rotinas: editar, duplicar, apagar", () => {
   test("cancelling the new routine discards its instructions and trigger together", async () => {
     const { state } = await open();
     const create = async () => {
-      await click(screen().getByRole("button", { name: "Nova rotina" }));
+      await click(screen().getByRole("button", { name: "Criar" }));
       await settle(3);
       return within(screen().getByRole("dialog", { name: "Nova rotina" }));
     };
@@ -168,7 +167,7 @@ describe("Rotinas: editar, duplicar, apagar", () => {
     );
     await click(within(page).getByRole("button", { name: "Fechar detalhes" }));
     await settle(3);
-    await click(screen().getByRole("button", { name: "Nova rotina" }));
+    await click(screen().getByRole("button", { name: "Criar" }));
     await settle(3);
     const fresh = screen().getByRole("dialog", { name: "Nova rotina" });
     expect(shownText(fresh)).toContain("Só pede aprovação antes de enviar, pagar ou apagar de vez.");
@@ -275,7 +274,7 @@ describe("Rotinas: editar, duplicar, apagar", () => {
       }),
     );
     // Its zone is named on a device elsewhere, which draws its next run in the device's zone.
-    expect(card("Antiga em UTC").textContent?.includes("(UTC)")).toBe(browserTimezone() !== "UTC");
+    expect(routineRow("Antiga em UTC").textContent?.includes("(UTC)")).toBe(browserTimezone() !== "UTC");
     await menu("Antiga em UTC", "Editar");
     await quando(screen().getByRole("dialog", { name: "Antiga em UTC" }));
     const dialog = screen().getByRole("dialog", { name: "Quando" });
@@ -318,35 +317,31 @@ describe("Rotinas: editar, duplicar, apagar", () => {
     const { state } = await open();
     await menu("Resumo da semana", "Duplicar");
     expect(state.calls.some((c) => c.method === "routines.duplicate")).toBe(true);
-    expect(card("Resumo da semana (cópia)").textContent).toContain("Pausada");
+    expect(routineRow("Resumo da semana (cópia)").textContent).toContain("Pausada");
     await menu("Resumo da semana", "Apagar");
     const confirm = screen().getByRole("dialog", { name: "Apagar a rotina “Resumo da semana”?" });
     await click(within(confirm).getByRole("button", { name: "Apagar rotina" }));
     await settle(6);
     expect(state.calls.some((c) => c.method === "routines.remove")).toBe(true);
-    expect(screen().queryByRole("article", { name: "Resumo da semana" })).toBeNull();
+    expect(screen().queryByText("Resumo da semana", { selector: ".routine-row__name > span" })).toBeNull();
     expect(screen().getByText("Rotina apagada.")).toBeTruthy();
   });
 
-  test("the card's agent is the living symbol with its look", async () => {
+  test("the row's agent is the living symbol with its look", async () => {
     const state = seedState();
     // "Resumo da semana" belongs to the 4th agent of the seed, round-robin.
     const agent = state.agents[3 % state.agents.length];
     if (agent) (agent as { appearance?: unknown }).appearance = { color: "amber", accessory: "hat" };
     await renderApp(`/org/${ORG_ID}/routines`, { api: createFakeApi(state) });
     await settle(8);
-    const avatar = card("Resumo da semana").querySelector(".ac-avatar--agent") as HTMLElement;
+    const avatar = routineRow("Resumo da semana").querySelector(".ac-avatar--agent") as HTMLElement;
     expect(avatar.getAttribute("data-accessory")).toBe("hat");
     expect(avatar.style.getPropertyValue("--av-top")).toBeTruthy();
   });
 });
 
 describe("Rotinas: the routine's page, edited where it is", () => {
-  const page = async () => {
-    await click(within(card("Resumo da semana")).getByRole("button", { name: "Resumo da semana" }));
-    await settle(4);
-    return screen().getByRole("dialog", { name: "Resumo da semana" });
-  };
+  const page = () => openRoutine("Resumo da semana");
   const fields = (dialog: HTMLElement) => within(dialog).getByRole("group", { name: /^Detalhes: / });
   const switchTab = async (dialog: HTMLElement, name: RegExp) => {
     await act(async () => fireEvent.mouseDown(within(dialog).getByRole("tab", { name }), { button: 0 }));
@@ -375,6 +370,7 @@ describe("Rotinas: the routine's page, edited where it is", () => {
       "Quando",
       "Onde entrega",
       "Quando posta",
+      "Modelo",
     ]);
     for (const label of group.querySelectorAll("label")) expect(label.control).toBeTruthy();
     // The head says when it runs next, once, on its state's line: no kind word over its name, and the schedule only as
@@ -575,6 +571,35 @@ describe("Rotinas: the routine's page, edited where it is", () => {
     expect(within(fields(dialog)).getByRole("button", { name: "Sobre Quando posta" })).toBeTruthy();
     await pick(within(fields(dialog)).getByRole("combobox", { name: "Quando posta" }), /^Toda vez/);
     expect(lastPatch(state)).toEqual({ report: "always" });
+  });
+
+  test("Modelo offers the agent's AI and changes at once, back to the agent's too", async () => {
+    const { state } = await open();
+    const dialog = await page();
+    const model = () => within(fields(dialog)).getByRole("combobox", { name: "Modelo" });
+    const agents = model().textContent ?? "";
+    expect(agents).toStartWith("O mesmo de ");
+    await pick(model(), "Claude Haiku 5.5");
+    expect(lastPatch(state)).toEqual({ model: "claude-haiku-5-5" });
+    expect(model().textContent).toBe("Claude Haiku 5.5");
+    await pick(model(), new RegExp(`^${agents}`));
+    expect(lastPatch(state)).toEqual({ model: null });
+    expect(model().textContent).toBe(agents);
+  });
+
+  test("Who can't change a routine reads the model it has of its own, and nothing about its agent's", async () => {
+    const own = async (model: { value: string; label: string } | null) => {
+      cleanup();
+      await open(async (api) => {
+        const list = api.routines.list;
+        api.routines.list = async (orgId) => (await list(orgId)).map((r) => ({ ...r, canManage: false, model }));
+      });
+      return openRoutine("Resumo da semana");
+    };
+    const lighter = await own({ value: "haiku", label: "Haiku" });
+    expect(fields(lighter).textContent).toContain("Haiku");
+    expect(within(lighter).queryByRole("combobox", { name: "Modelo" })).toBeNull();
+    expect(within(await own(null)).queryByText("Modelo")).toBeNull();
   });
 });
 

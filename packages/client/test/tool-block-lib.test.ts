@@ -123,6 +123,15 @@ describe("the block's lines", () => {
     expect(items.map((i) => (i.kind === "call" ? i.line.state : i.kind))).toEqual(["stop", "steer"]);
   });
 
+  test("only the call a stop cut is said stopped: not one waiting on a person, nor one of a reply that just ended", () => {
+    const stopped = (items: ReturnType<typeof toolItemsLive>) =>
+      items.map((i) => (i.kind === "call" ? i.line.stopped === true : null));
+    const running = call("1", "create_issue", { running: true });
+    const held = call("2", "merge_pull_request", { held: true });
+    expect(stopped(toolItemsLive([running, held], true))).toEqual([true, false]);
+    expect(stopped(toolItemsLive([running], true, false))).toEqual([false]);
+  });
+
   test("logos: each app once, in order of first use; our tools by kind", () => {
     const items = toolItemsLive([
       call("1", "github_search_issues", { connector: "GitHub" }),

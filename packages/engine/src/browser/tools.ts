@@ -58,6 +58,7 @@ import { notifyComputerNoChrome } from "../notification-producers";
 import type { NotificationDeps } from "../notifications";
 import { isRightHand } from "../right-hand";
 import { agentLang, machineScope, screenKey, toolMachineId } from "../right-hand-seats";
+import { SCRIPT_LIMITS } from "../routine-scripts/sandbox";
 import { getSandboxSettings, SANDBOX_SCOPE, SandboxUnavailableError, withConnectedMachine } from "../sandbox";
 import {
   actsBeforeOpening,
@@ -174,7 +175,7 @@ export {
 
 import { publishChannelEvent } from "../events";
 import { cutText } from "../format";
-import { outboundRefusal } from "../outbound";
+import { outboundRefusal, recordRead } from "../outbound";
 import { ACTIVE_RUN_STATUSES } from "../run-inbox";
 import { releaseProfileTurns, replyThreadOf } from "../runs";
 import { neutralizeUntrusted } from "../untrusted";
@@ -453,6 +454,11 @@ export interface BrowserToolDeps {
 
 /** One report per computer and kind of Chrome failure this often, at most: an agent may try again and again. */
 const CHROME_REPORT_EVERY_MS = 10 * 60_000;
+/**
+ * From this protocol on, a person taking control ends a batch of commands at once: several keys go as one only there
+ * (`ScreenSurface.bursts`). An older runner would press them all first, so it gets one step at a time.
+ */
+const BROWSER_BURST_PROTOCOL = 67;
 const chromeReported = new Map<string, number>();
 const ids = (ctx: ToolContext) => ({ orgId: ctx.orgId, agentId: ctx.agentId, runId: ctx.runId });
 
@@ -814,12 +820,13 @@ const TRAIL_TOOL: Record<ScreenVerb, BrowserToolName> = {
   right_click: "browser_click",
   drag: "browser_click",
   type: "browser_fill",
+  script: "browser_read",
 };
 
 function trailOf(report: PlanReport) {
   return report.steps
     .filter((s) => s.status !== "skipped")
-    .map((s) => {
+    .flatMap((s) => {
       const tool = TRAIL_TOOL[s.step.do];
       // A Vault login's step says the site it was typed for (ADR 0144); an open says where. Never a value.
       const detail =
@@ -828,12 +835,18 @@ function trailOf(report: PlanReport) {
           : s.typed
             ? s.typed.slice(0, 120)
             : undefined;
-      return {
+      const own = {
         tool,
         ...(detail ? { detail } : {}),
         ...(s.status === "failed" && !s.ran ? { failed: true as const } : {}),
         ...(tool === "browser_open" && s.status === "done" ? { opened: true as const } : {}),
       };
+      // The pages a script went to are on the trail like any other.
+      const opened = (s.script?.opened ?? []).map((url) => {
+        const where = toolDetail("browser_open", { url });
+        return { tool: "browser_open" as const, ...(where ? { detail: where } : {}), opened: true as const };
+      });
+      return [...opened, own];
     });
 }
 
@@ -873,6 +886,7 @@ const VERBS: readonly ScreenVerb[] = [
   "wait",
   "back",
   "read",
+  "script",
 ];
 
 /** A key pressed again and again in one step. */
@@ -938,6 +952,12 @@ const STEP_SCHEMA: JsonSchema = {
       description:
         "`read`: what to get from the page (`the order total`, `the status message`): only the lines that answer it.",
       maxLength: 500,
+    },
+    code: {
+      type: "string",
+      description:
+        'For a `script` step: JavaScript (the body of an async function) that makes the same moves over and over in one go: every slide of a carousel, every page of a list, the same thing on ten pages. It has only `page` (no DOM, no network): `await page.open(url)`; `await page.click("Next")`, a control\'s exact name as the page shows it, never a selector, false when it isn\'t there (`while (await page.click("Next")) …`), a second argument picks among equal names, from 0; `await page.text(css)`, what shows there, null when nothing matches (no css: the whole page); `await page.all(css)`, every match as `{ text, label, href, src, alt, seconds }`; `page.press(key)` (arrows, PageDown, Escape…), `page.scroll(pixels)`, `page.wait(ms)`, `page.waitFor(css)`, `page.url()`. Each move waits for the page to settle, and throws when it fails. `return` what you need: you get all of it. It can\'t type, send, pay or delete: those are steps of their own.',
+      maxLength: SCRIPT_LIMITS.codeChars,
     },
     expect: {
       type: "string",
@@ -1535,6 +1555,8 @@ export function createBrowserToolSource(
     }
     const key = await seenKey(ctx);
     let paused: ToolOutput | null = null;
+    /** What the agent wrote in this call's scripts, until the outbound check knows it. */
+    const scripts = steps.flatMap((s) => s.code ?? []);
     // A take over that begins and ends within one step leaves no open handoff to see: it is checked too.
     const started = new Date();
     let handedBack = false;
@@ -1548,6 +1570,7 @@ export function createBrowserToolSource(
           link: linked.link,
           secretSite: (name) => sites.get(name) ?? null,
           vaultLogin: (login, field, url) => vaultLogin(ctx, linked.status, linked.profile, login, field, url),
+          bursts: linked.status.protocol >= BROWSER_BURST_PROTOCOL,
           onLook: (o) => seen.remember(key, o),
         }),
         cache: targets,
@@ -1565,6 +1588,11 @@ export function createBrowserToolSource(
             return "a person had the browser meanwhile and changed the page: read it (browser_read) before acting again";
           }
           return null;
+        },
+        // A script's addresses are checked as it opens them, against what it read on its way there too (ADR 0117).
+        mayOpen: async (url) => (await openRefusal(ctx, url))?.content ?? null,
+        onScriptRead: (text, url) => {
+          recordRead(ctx.runId, "browser_do", text, url ? { url } : undefined, scripts.splice(0));
         },
         last: seen.within(key, FRESH_LOOK_MS),
         before: seen.within(key, KNOWN_LOOK_MS),
@@ -2014,7 +2042,7 @@ export function createBrowserToolSource(
     },
     tool(
       "browser_do",
-      `${BROWSER_TOOL_INFO.browser_do.description} ${APP_TOOLS_FIRST} Cookie and consent banners are accepted for you as pages open; one still in the way is yours to accept without asking ("Accept all"), never a blocker. The fastest way to use the browser: write the whole task as \`steps\` in one call, from the \`open\` to the last click and wait, the way you'd do it by hand. You don't need to have seen a page to plan on it: name each target in words (\`the Email field\`, \`Export\`) and it is found on the page as it is at that step, even pages the plan reaches on its way. Give \`expect\` on steps whose result matters (\`signed in\`, \`the order is confirmed\`): it's checked, and the plan stops at the first step that fails or doesn't show what you expected, telling you why and what's on the page then, so you can go on from there. To report what the page says at the end, finish with a \`read\` step and \`find\` (\`the status message\`). ${changes}`,
+      `${BROWSER_TOOL_INFO.browser_do.description} ${APP_TOOLS_FIRST} Cookie and consent banners are accepted for you as pages open; one still in the way is yours to accept without asking ("Accept all"), never a blocker. The fastest way to use the browser: write the whole task as \`steps\` in one call, from the \`open\` to the last click and wait, the way you'd do it by hand. You don't need to have seen a page to plan on it: name each target in words (\`the Email field\`, \`Export\`) and it is found on the page as it is at that step, even pages the plan reaches on its way. Give \`expect\` on steps whose result matters (\`signed in\`, \`the order is confirmed\`): it's checked, and the plan stops at the first step that fails or doesn't show what you expected, telling you why and what's on the page then, so you can go on from there. To report what the page says at the end, finish with a \`read\` step and \`find\` (\`the status message\`). The same moves over and over (every slide, row or page) are one \`script\` step, not a step each. ${changes}`,
       {
         type: "object",
         properties: {
@@ -2635,6 +2663,15 @@ export function createBrowserToolSource(
     description: `${BROWSER_TOOL_INFO.browser_profile.description} Your next browser calls in this run go to the one you pick: a profile is a shared browser of the workspace, already signed in to its sites, used by one agent at a time (someone else's turn makes you wait, then tells you who has it). Give "own" to go back to your own browser. Yours: ${profiles
       .map((p) => `"${p.name}"`)
       .join(", ")}.`,
+    unnamed: {
+      description: BROWSER_TOOL_INFO.browser_profile.description,
+      inputSchema: {
+        type: "object",
+        properties: { name: { type: "string", description: 'A profile\'s name, or "own".' } },
+        required: ["name"],
+        additionalProperties: false,
+      },
+    },
     scope: BROWSER_SCOPE,
     inputSchema: {
       type: "object",

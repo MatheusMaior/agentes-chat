@@ -3,7 +3,7 @@ import { markedPieces, markInk } from "@agenteschat/client/lib/activity";
 import { returnClock, returnFaces, returnSentence, returnWhen } from "@agenteschat/client/lib/agent-work";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { Button, CloseButton, Icon, Popover, useNow } from "@agenteschat/ui";
+import { AvatarStack, Button, CloseButton, Icon, Popover, useNow } from "@agenteschat/ui";
 import { type ReactNode, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActorAvatar, AgentAvatar } from "@/components/AgentAvatar";
@@ -51,13 +51,11 @@ export function ReturnLine({
       : sentence;
   return (
     <>
-      <span className="ac-typing__avatars" aria-hidden="true">
+      <AvatarStack aria-hidden="true">
         {returnFaces(returns).map((id) => (
-          <span key={id} className="ac-typing__tok">
-            <AgentAvatar agentId={id} size="xs" name={dir.anyAgent(id)?.name ?? ""} state="idle" />
-          </span>
+          <AgentAvatar key={id} agentId={id} size="xs" name={dir.anyAgent(id)?.name ?? ""} state="idle" />
         ))}
-      </span>
+      </AvatarStack>
       {first.held && canAnswer ? <WaitMark /> : <Icon name="clock" size={14} tone="faint" />}
       <span ref={text} className="ac-typing__text chat-typing__rest">
         {/* The name gives way, never the time after it. A new sentence fades in. */}

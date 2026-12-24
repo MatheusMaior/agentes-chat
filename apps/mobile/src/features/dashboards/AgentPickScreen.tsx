@@ -76,7 +76,7 @@ export function AgentPickScreen() {
             </Text>
           ) : (
             <NoResults
-              title={t("mobile.dashboards.agentPick.noMatch")}
+              title={t("common.noMatch", { q: query.trim() })}
               label={t("filters.clearSearch")}
               onPress={() => setQuery("")}
             />

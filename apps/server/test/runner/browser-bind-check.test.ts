@@ -36,6 +36,7 @@ function kernel(o: { bind?: Answer; ownConnect?: Answer; connect?: Answer } = {}
       calls.push(`connect ${host}:${port}`);
       return o.connect?.(host, port) ?? "ECONNREFUSED";
     },
+    loopback6: () => true,
     tmp: () => "2049:131073",
     sleep: async (ms) => {
       clock += ms;
@@ -61,7 +62,12 @@ test("the probe's words, both ways", () => {
   expect(
     parseBindCheck(["10002", "11999", "0", "0", "3000", "12000", "10000-11999", "41000", "41001"])?.allowed,
   ).toEqual([0, 0, 3000, 12000]);
+  // No ::1 on the computer: root has no listener there. On 127.0.0.1 it always has one.
+  expect(
+    parseBindCheck(["10002", "11999", "10000", "10001", "3000", "12000", "10000-11999", "41000", "0"])?.decoys,
+  ).toEqual([41000, 0]);
   for (const bad of [
+    ["10002", "11999", "10000", "10001", "3000", "12000", "10000-11999", "0", "41001"],
     ["10002", "11999", "10000", "10001", "3000", "12000", "10000-11999", "41000"],
     ["0", "11999", "10000", "10001", "3000", "12000", "10000-11999", "41000", "41001"],
     ["10002", "11999", "10000", "10001", "3000", "12000", "11999-10000", "41000", "41001"],
@@ -139,6 +145,31 @@ test("every way the isolation isn't there fails the check, before the worker sta
   ]);
   moved.probes.cgroup = () => "/agents.slice/agents-20000.slice/run-r1.scope";
   expect((await failure(moved))[1]).toBe(true);
+});
+
+test("a computer with no ::1: 127.0.0.1 is checked whole, and the agent must find no ::1 either", async () => {
+  const check: BindCheck = { ...CHECK, decoys: [41000, 0] };
+  // The error of a bind there says why, or nothing (a kernel built without IPv6).
+  for (const error of ["EADDRNOTAVAIL", "EAFNOSUPPORT", "error"]) {
+    const none = kernel({ bind: (h, p) => (h === "::1" ? error : CHECK.forbidden.includes(p) ? "EPERM" : "bound") });
+    none.probes.loopback6 = () => false;
+    expect(await verifyBrowserBindPolicy(check, none.probes)).toBe("2049:131073");
+    expect(none.calls.slice(-2)).toEqual(["connect 127.0.0.1:41000", "bind ::1:0"]);
+    expect(none.calls).toHaveLength(10);
+  }
+  // Root said there is none and the agent has one: never let through unchecked.
+  const listed = kernel({ bind: (h, p) => (h === "::1" || CHECK.forbidden.includes(p) ? "EPERM" : "bound") });
+  const binds = kernel();
+  binds.probes.loopback6 = () => false;
+  for (const k of [listed, binds]) {
+    await expect(verifyBrowserBindPolicy(check, k.probes)).rejects.toThrow(
+      "Root found no ::1 to listen on, but the agent has one",
+    );
+  }
+  // 127.0.0.1 is still held to every check.
+  const open = kernel({ bind: () => "bound" });
+  open.probes.loopback6 = () => false;
+  await expect(verifyBrowserBindPolicy(check, open.probes)).rejects.toThrow("Browser bind isolation failed");
 });
 
 test("root's listener refusing by reset, or never answering (drop), passes", async () => {

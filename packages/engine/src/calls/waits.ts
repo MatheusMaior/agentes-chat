@@ -8,7 +8,9 @@ import { enqueue } from "../outbox";
 import { runState } from "../run-state";
 import { type AgentRun, type LongWait, longWaitOf } from "../runs";
 import { renewalWhen } from "../usage-pause";
+import { callAskBehind } from "./asked";
 import { CALL_WAIT_JOB } from "./calls";
+import { workChannels } from "./seats";
 import { callScreenOffJob } from "./tools";
 
 const { agentRuns, agentRunSteps, messages, organizationMembers } = schema;
@@ -60,14 +62,14 @@ export async function callWorkWaits(db: Database, runId: string, now = new Date(
     )
     .orderBy(desc(messages.createdAt), desc(messages.id))
     .limit(1);
-  const ask = callAskOf(newest?.meta);
-  if (!newest || !ask) return false;
+  const ask = callAskOf(newest?.meta) ?? (await callAskBehind(db, run));
+  if (!ask) return false;
   const at = { orgId: run.orgId, callId: ask.callId, agentId: run.agentId, runId };
   await enqueue(db, {
     orgId: run.orgId,
     kind: CALL_WAIT_JOB,
     payload: { callId: ask.callId, agentId: run.agentId, runId, ...(ask.personId ? { personId: ask.personId } : {}) },
-    dedupeKey: `${CALL_WAIT_JOB}:${newest.id}:${wait.on}`,
+    dedupeKey: `${CALL_WAIT_JOB}:${newest?.id ?? run.triggerMessageId}:${wait.on}`,
     maxAttempts: 3,
   });
   await enqueue(db, callScreenOffJob({ ...at, wait: run.waitId ?? "wait" }, now));
@@ -83,7 +85,7 @@ export async function runWaitNow(db: Executor, runId: string, now = new Date()) 
 /** What work asked of the agent out loud in this call waits on now; null when none of it is parked for long. */
 export async function callWorkWait(
   db: Executor,
-  call: { id: string; orgId: string; channelId: string; startedAt: Date },
+  call: { id: string; orgId: string; startedAt: Date },
   agentId: string,
   now = new Date(),
 ): Promise<LongWait | null> {
@@ -93,7 +95,7 @@ export async function callWorkWait(
     .where(
       and(
         eq(agentRuns.orgId, call.orgId),
-        eq(agentRuns.channelId, call.channelId),
+        inArray(agentRuns.channelId, await workChannels(db, call.id, agentId)),
         eq(agentRuns.agentId, agentId),
         eq(agentRuns.status, "waiting_input"),
         eq(agentRuns.background, false),

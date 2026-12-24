@@ -359,7 +359,6 @@
     "switchAgents": "에이전트",
     "switchChannels": "채널",
     "switchPeople": "사람",
-    "switchNone": "그런 이름의 대화가 없어요.",
     "switchWorking": "작업 중",
     "join": "채널 참여",
     "sending": "보내는 중…",
@@ -944,7 +943,6 @@
     "filter": {
       "all": "전체"
     },
-    "nothing": "“{{q}}”에 대한 결과가 없어요.",
     "filters": "필터",
     "filterWord": {
       "from": "보낸 사람",
@@ -1147,8 +1145,7 @@
       "search": "도시나 시간대 검색",
       "useOrg": "워크스페이스 시간대 사용",
       "suggested": "추천",
-      "all": "전체",
-      "none": "그런 이름의 시간대가 없어요"
+      "all": "전체"
     }
   },
   "delete": {
@@ -1233,7 +1230,6 @@
     "viewList": "목록",
     "viewBoard": "보드",
     "search": "작업 검색",
-    "noMatch": "그런 이름의 작업이 없어요.",
     "list": {
       "mine": "내 작업",
       "in_progress": "진행 중",
@@ -1353,7 +1349,6 @@
     "all": "전체",
     "recent": "방금 배운 것",
     "mostUsed": "가장 많이 쓴 것",
-    "noMatch": "그런 메모리가 없어요.",
     "gone": "이 메모리는 더 이상 없어요.",
     "of": "{{name}}의 메모리",
     "uses_other": "{{count}}번 사용됨",
@@ -1418,30 +1413,31 @@
   },
   "calendar": {
     "proposalBy": "{{name}}의 제안",
+    "withNames": "참석자: {{names}}",
     "confirm": "확정",
-    "due": "마감",
+    "tomorrow": "내일",
+    "earlier": "오늘 지난 일정",
+    "line": "{{what}}, {{more}}",
+    "event": "일정",
+    "call": "통화",
+    "callIn": "{{place}}에서 통화",
+    "callWith": "{{name}}님과 통화",
+    "taskDue": "작업 마감",
     "allDay": "하루 종일",
-    "until": "{{time}}까지",
+    "areIn_other": "{{names}}님이 통화 중",
+    "lodiJoins": "{{name}} 참여",
+    "callInChannel": "채널에서 통화",
     "nothingThatDay": "예정된 일이 없어요.",
-    "after": "다음",
-    "showWeek": "주만 보기",
-    "showMonth": "월 보기",
-    "day": "날짜",
-    "time": "시간",
     "repeats": "반복",
     "going": "참석하나요?",
-    "participantsCount": "참석자 · {{count}}",
     "timeRange": "{{from}}~{{to}}",
     "dayRange": "{{from}}~{{to}}",
     "noAnswer": "아직 응답 없음",
-    "agentPrepares": "시작하기 전에 요약을 준비해요",
     "task": "작업",
     "conversation": "대화",
-    "deleteEvent": "일정 삭제",
     "deleteAsk": "이 일정을 삭제할까요?",
     "starts": "시작",
     "ends": "종료",
-    "noRepeat": "반복 안 함",
     "addPeople": "사람 또는 에이전트 추가"
   },
   "coding": {
@@ -2044,7 +2040,6 @@
     "search": "검색하거나 주소 붙여넣기",
     "connected": "연결됨",
     "seeAll": "모두 보기",
-    "noResults": "그런 이름의 앱이 없어요. 주소로 시도해 보세요.",
     "soon": "곧 지원",
     "adminsOnly": "{{org}}의 관리자만 앱을 연결할 수 있어요. 관리자에게 요청하세요.",
     "adminsOnlyPersonal": "이 워크스페이스를 관리하는 사람만 앱을 연결할 수 있어요. 그 사람에게 요청하세요.",
@@ -2086,7 +2081,6 @@
       "canTitle": "에이전트가 하는 일",
       "address": "주소"
     },
-    "fromAgent": "앱 연결",
     "githubApp": {
       "createInBrowser": "브라우저에서 만들기"
     },
@@ -2293,7 +2287,6 @@
     "down": "{{name}} 아래로 이동",
     "orderChanged": "옮기는 동안 역할 목록이 바뀌었어요. 새로고침하고 다시 시도하세요.",
     "none": "아직 역할이 없어요. 일부 사람에게 더 주려면 역할을 만드세요.",
-    "noMatch": "“{{q}}”에 맞는 역할이 없어요.",
     "tooMany": "이 워크스페이스에는 이미 역할이 100개 있어요. 새로 만들려면 하나를 삭제하세요.",
     "loadFailed": "역할을 불러오지 못했어요. {{cause}}",
     "nobody": "없음",
@@ -2336,7 +2329,6 @@
     "everyoneCan": "모든 사람이 할 수 있음",
     "only": "{{names}}만",
     "notHeld": "이 권한이 없어요.",
-    "noPermissionMatch": "“{{q}}”에 맞는 권한이 없어요.",
     "advanced": "고급",
     "peopleOnly": "역할은 사람에게 적용돼요. 각 에이전트의 권한은 그 에이전트의 페이지에 있어요.",
     "nowAbove": "이 역할이 이제 내 역할보다 위에 있어요. 더 높은 사람만 변경할 수 있어요.",
@@ -2391,7 +2383,6 @@
       "openAllText": "모든 기록이 워크스페이스에 공개돼요.",
       "admin": "관리자가 켜져 있으면 {{name}} 역할을 가진 사람은 모든 채널을 봐요.",
       "onlyGeneral": "지금은 #general만 있어요.",
-      "noMatch": "“{{q}}”에 맞는 채널이 없어요.",
       "ungrouped": "채널",
       "whoSees": "볼 수 있는 사람",
       "invited": "추가된 사람만",
@@ -2429,7 +2420,6 @@
   "vault": {
     "newItem": "새 항목",
     "search": "Vault 검색",
-    "noResults": "“{{q}}”에 맞는 결과가 없어요.",
     "missing": "사라짐",
     "usedAt": "{{when}} 사용",
     "neverUsed": "아직 사용 안 함",
@@ -2707,7 +2697,6 @@
     },
     "agentPick": {
       "search": "에이전트 검색",
-      "noMatch": "그 이름이나 역할의 에이전트가 없어요.",
       "note": "각 에이전트는 접근 권한이 있는 앱만 읽어요.",
       "reads": "{{apps}}을(를) 읽어요",
       "noApps": "연결된 앱 없음"
@@ -2850,7 +2839,7 @@
       "text": "앱을 연결하고 각 에이전트의 접근 권한을 여기서 정하세요.",
       "viewerTitle": "각 에이전트의 접근 권한이 여기에 나타나요",
       "viewerText": "앱을 관리하는 사람이 첫 앱을 연결해요.",
-      "action": "앱 연결"
+      "action": "앱 추가"
     },
     "board": {
       "title": "중요한 것을 대시보드 하나로 보세요",
@@ -3221,7 +3210,6 @@
       "thinking": "생각하는 중",
       "working": "작업 중",
       "ringing": "연결 중",
-      "joining": "{{name}} 님이 곧 참여합니다",
       "sharing": "화면 공유 중"
     },
     "watchScreen": "{{name}}의 화면 보기",

@@ -149,7 +149,7 @@ export function ArrivalPhotoSheet() {
         : {
             key: "ai",
             state: "todo",
-            text: t("onboarding.celebrate.connect"),
+            text: t("connectAi.title.any"),
             ...(mayConnect
               ? {
                   action: {

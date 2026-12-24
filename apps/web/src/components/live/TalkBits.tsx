@@ -15,12 +15,13 @@ import { joinNames } from "@agenteschat/client/lib/format";
 import type { OpenTarget } from "@agenteschat/client/lib/notifications";
 import { Icon } from "@agenteschat/ui";
 import type { ReactNode } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 import { useMaybeArtifactViewer } from "@/components/artifacts/viewer-context";
 import { useOrg } from "@/components/org-context";
 import { PlaceLink } from "@/components/PlaceLink";
 import { useDirectory } from "@/hooks/useDirectory";
 import { TYPED_VALUES } from "@/i18n";
+import { Trans } from "@/i18n/Trans";
 import { useOpenLive } from "./open";
 import { aboutParts, aboutWords, revealOnOpen, useFileTalk } from "./talk";
 import "./talk.css";
@@ -69,7 +70,7 @@ export function LiveQuoteBar({
 }) {
   const { t } = useTranslation();
   return (
-    <div className="composer-quote lf-quote" role="note">
+    <div className="composer-quote lf-quote ac-iconline" role="note">
       {thumb ? <MarkThumb src={thumb} /> : <Icon name={talkIcon(kind)} size={16} />}
       <span className="composer-quote__who">{aboutWords(t, kind, selection)}</span>
       <button type="button" className="composer-reply__close" aria-label={t("live.conversation.drop")} onClick={onDrop}>

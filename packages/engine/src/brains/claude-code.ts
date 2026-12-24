@@ -125,7 +125,7 @@ export interface ClaudeCodeBrainDeps {
    * system text ("# Your code"). Null or a failure: the turn runs as before.
    */
   prepare?: (turn: BrainTurn, signal: AbortSignal) => Promise<CodeSetup | null>;
-  /** How long a turn may take (default: the hub's, 3 h). */
+  /** How long a turn may take (default: the hub's, `requestTimeoutMs`). */
   timeoutMs?: number;
   /** After the request's result, how long to wait for the stream's last events (default 1.5 s). */
   finalGraceMs?: number;
@@ -772,8 +772,8 @@ export function createClaudeCodeBrain(deps: ClaudeCodeBrainDeps): Brain {
  * Records a computer brain's plan usage (source "plan"): tokens with the
  * run, agent and org, cost zero, billed to the owner's plan. The engine calls
  * it for each `usage` event with `source: "plan"` (the Model Gateway records
- * API usage itself), and the router for a plan that picked who answers
- * (kind `router`, no run).
+ * API usage itself), the router for a plan that picked who answers
+ * (kind `router`, no run), and a call for a spoken answer (kind `voice`, no run).
  */
 export async function recordPlanUsage(
   db: Database,
@@ -781,7 +781,7 @@ export async function recordPlanUsage(
     orgId: string;
     agentId: string;
     runId?: string;
-    kind?: "agent" | "router" | "summary";
+    kind?: "agent" | "router" | "summary" | "voice";
     /** The person behind the run (ADR 0141): the row names them and their month counts the API-equivalent. */
     personId?: string | null;
     /** `claude_code` or `codex`. */

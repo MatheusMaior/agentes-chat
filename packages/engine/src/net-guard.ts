@@ -479,6 +479,13 @@ export function publicHttpsFetch(
             reject(new TypeError("A redirect isn't followed for this address"));
             return;
           }
+          // Some sites refuse robots with a status of their own (999), which `Response` throws on: thrown in here, it
+          // would reach nobody and the caller would wait forever.
+          if (status < 200 || status > 599) {
+            res.destroy();
+            reject(new TypeError(`${host} answered with status ${status}`));
+            return;
+          }
           const out = new Headers();
           for (const [name, value] of Object.entries(res.headers)) {
             if (value === undefined) continue;

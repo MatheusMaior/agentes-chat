@@ -416,6 +416,9 @@ test("by its row alone, a call that posts, pays, changes who gets in or runs its
     "billing_create_payment_link",
     "billing_pay_invoice",
     "github_merge_pull_request",
+    // Its card says which branch and for how long.
+    "request_branch_push",
+    "gitlab_request_branch_push",
   ];
   expect(own.filter((tool) => routineCall(row(tool)) || routineCall(row(tool, UNATTENDED)))).toEqual([]);
 

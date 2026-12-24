@@ -2265,6 +2265,31 @@ test.if(posix)(
   },
 );
 
+test.if(posix)("the server dropping again and again: every agent's worker is back at once each time", async () => {
+  // The longest wait a backoff could draw: 1 s after the first drop, 2, 4 and 8 s after the next ones.
+  const random = spyOn(Math, "random").mockReturnValue(0.99);
+  try {
+    const t = realWorkers();
+    t.sup.boot();
+    t.sup.attach();
+    const served = () =>
+      Promise.all(
+        [ANA, BIA].map((agent) => handleRequest(t.ctx, { ...exec(agent, "pwd"), stream: false }, scope().scope)),
+      );
+    await served();
+    const since = performance.now();
+    for (let drop = 0; drop < 4; drop++) {
+      t.sup.detach();
+      t.sup.attach();
+      await served();
+    }
+    expect(performance.now() - since).toBeLessThan(4000);
+    expect(t.started).toHaveLength(2);
+  } finally {
+    random.mockRestore();
+  }
+});
+
 test.if(posix)(
   "a real worker: a turn on an account root keeps thinks in the agent's own folder for it, with root's token on a descriptor",
   async () => {

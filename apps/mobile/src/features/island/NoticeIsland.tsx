@@ -5,6 +5,7 @@ import { mediaWord } from "@agenteschat/client/lib/media";
 import { quickReply, waitingCardOf } from "@agenteschat/client/lib/notifications";
 import { actionTone, bodyTones } from "@agenteschat/ui/agent/engine";
 import { LinearGradient } from "expo-linear-gradient";
+import { usePathname } from "expo-router";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -127,10 +128,11 @@ export function NoticeIsland() {
     return () => island.pause("open", false);
   }, [open]);
 
-  const { lead, small, others } = islandLead(snap.items);
+  const { lead, small, others } = islandLead(snap.items, usePathname().startsWith("/call/"));
+  const none = lead === null;
   useEffect(() => {
-    if (!snap.items.length) setOpen(false);
-  }, [snap.items.length]);
+    if (none) setOpen(false);
+  }, [none]);
 
   // A new arrival: a firm tap, felt in a pocket too (the light one passed unnoticed).
   const seen = useRef(snap.seq);

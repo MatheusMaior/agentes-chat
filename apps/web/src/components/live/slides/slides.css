@@ -76,7 +76,7 @@
   display: inline-flex;
   align-items: center;
   gap: 16px;
-  font-size: 32px;
+  font-size: var(--text-display);
 }
 .sl-image__hint .ac-icon {
   width: 40px;
@@ -391,7 +391,7 @@ html:not([data-pointer]) .sl-rail__thumb:focus-visible {
   display: flex;
   pointer-events: none;
 }
-.sl-rail__faces > * + * {
+.sl-rail__faces > :where(:not(:first-child)) {
   margin-left: calc(-1 * var(--space-1));
 }
 .sl-rail__drop {

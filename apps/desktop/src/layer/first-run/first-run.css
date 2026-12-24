@@ -93,7 +93,7 @@
 /* ── the step's parts on the card ── */
 .dk-flow__step {
   margin-bottom: var(--space-2);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
   font-weight: 600;
   color: var(--muted);
@@ -150,14 +150,14 @@
 .dk-first__lead {
   margin: var(--space-2) 0 0;
   color: var(--muted);
-  font-size: 14.5px;
+  font-size: var(--text-md);
   line-height: 21px;
   text-wrap: pretty;
 }
 .dk-first__hint,
 .dk-first__foot {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--muted);
   text-wrap: pretty;
@@ -165,7 +165,7 @@
 /* A group's caption, on its rows' edge. */
 .dk-first__label {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
   font-weight: 600;
   text-transform: uppercase;
@@ -183,7 +183,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--muted);
 }
@@ -198,7 +198,7 @@
   margin-inline: 2px;
 }
 :is(.dk-first, .dk-linksheet) .dk-honest {
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--ink2);
 }
@@ -234,13 +234,13 @@ label.dk-first__pick {
   flex-direction: column;
 }
 .dk-first__rowtext b {
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
   font-weight: 600;
   overflow-wrap: anywhere;
 }
 .dk-first__rowtext small {
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   font-weight: 400;
   color: var(--muted);
@@ -273,14 +273,14 @@ label.dk-first__pick {
   color: var(--muted);
 }
 .dk-first .dk-first__links .ac-optrow__title {
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
   font-weight: 600;
   letter-spacing: 0;
 }
 .dk-first .dk-first__links .ac-optrow__desc {
   margin-top: 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
 }
 
@@ -295,7 +295,7 @@ label.dk-first__pick {
   gap: var(--space-2);
   font-family: var(--font-brand);
   font-weight: 600;
-  font-size: 16px;
+  font-size: var(--text-lg);
   line-height: 20px;
   color: #fff;
 }
@@ -303,7 +303,7 @@ label.dk-first__pick {
   max-width: 440px;
 }
 .dk-welcome .dk-first__h1 {
-  font-size: 28px;
+  font-size: var(--text-h1);
   line-height: 1.1;
 }
 /* The team alone, at their own size: no place is picked yet, so no trail and nothing at its end. */
@@ -347,7 +347,7 @@ label.dk-first__pick {
 }
 .dk-welcome__or {
   margin: var(--space-6) 0 var(--space-2);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
   font-weight: 600;
   text-transform: uppercase;
@@ -417,12 +417,12 @@ label.dk-first__pick {
 }
 .dk-first__steps .dk-fr__stepname small,
 .dk-first__steps .dk-fr__steptime {
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--muted);
 }
 .dk-first__steps :is(.dk-fr__stepline, .dk-reach-stage, .dk-fr__problem) {
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
 }
 /* The step's own mark spins already: its stage line says what it does, with no second spinner. */
@@ -432,7 +432,7 @@ label.dk-first__pick {
 /* What is left on Tailscale's page, or why an address doesn't lead here, under its step's name. */
 .dk-first__ask {
   display: block;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--muted);
   text-wrap: pretty;
@@ -464,7 +464,7 @@ label.dk-first__pick {
   align-items: center;
   gap: var(--space-3);
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--muted);
 }
@@ -493,7 +493,7 @@ label.dk-first__pick {
   column-gap: var(--space-3);
   row-gap: var(--space-1);
   /* The title's type, which a title's ⓘ line takes too, so the ⓘ sits on its capitals. */
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
 }
 .dk-first__numbered li::before {
@@ -505,7 +505,7 @@ label.dk-first__pick {
   display: grid;
   place-items: center;
   font-family: var(--font-sans);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 1;
   font-weight: 600;
   color: var(--muted);
@@ -522,7 +522,7 @@ label.dk-first__pick {
   font-weight: 600;
 }
 .dk-first__numbered small {
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--muted);
 }
@@ -535,7 +535,7 @@ label.dk-first__pick {
   box-shadow: var(--field-inset);
 }
 .dk-first .dk-fr__cmd code {
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 18px;
 }
 

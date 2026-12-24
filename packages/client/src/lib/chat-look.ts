@@ -128,16 +128,21 @@ export const opensAtLastRead = (prefs: ChatPrefs | undefined, unread: number) =>
   openAtOf(prefs) === "read" && unread > 0;
 
 /**
- * The first message that landed after `lastReadAt` and isn't mine: where the "Novas" line goes. Null: none in what's
- * loaded.
+ * The first message that landed after `lastReadAt` and isn't mine: where the "Novas" line goes. An agent's answer to my
+ * own AI app (`meta.answersAppOf`, the engine's) isn't unread for me. Null: none in what's loaded.
  */
 export function firstUnreadId(
-  messages: readonly Pick<Message, "id" | "author" | "createdAt">[],
+  messages: readonly (Pick<Message, "id" | "author" | "createdAt"> & { meta?: Message["meta"] })[],
   lastReadAt: string | null | undefined,
   meId: string | null,
 ): string | null {
   const after = lastReadAt ? Date.parse(lastReadAt) : -Infinity;
-  const first = messages.find((m) => landedAfter(m, after) && !(m.author.type === "person" && m.author.id === meId));
+  const first = messages.find(
+    (m) =>
+      landedAfter(m, after) &&
+      !(m.author.type === "person" && m.author.id === meId) &&
+      !(meId && m.meta?.answersAppOf === meId),
+  );
   return first?.id ?? null;
 }
 
@@ -150,7 +155,7 @@ export function firstUnreadId(
  * conversation opens at its end and the thread's line and the Threads mark carry the unread.
  */
 export function unreadThreadRootId(
-  messages: readonly Pick<Message, "id" | "author" | "createdAt">[],
+  messages: Parameters<typeof firstUnreadId>[0],
   threads: readonly Pick<ThreadInfo, "id" | "lastMessage">[],
   lastReadAt: string | null | undefined,
   meId: string | null,

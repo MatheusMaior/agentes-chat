@@ -16,6 +16,7 @@
     "./plurals": "./src/plurals.ts",
     "./locales/*": "./src/locales/*",
     "./legal": "./src/legal/index.ts",
+    "./legal/load": "./src/legal/load.ts",
     "./help": "./src/help/index.ts",
     "./docs": "./src/docs.ts",
     "./testing": "./test/check-locale.ts",

@@ -212,7 +212,7 @@ html:not([data-pointer]) .side-sec__all:focus-visible {
   border-radius: 8px;
   background: none;
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 400;
   line-height: 20px;
   letter-spacing: inherit;
@@ -255,7 +255,7 @@ html:not([data-pointer]) .side-row--press:focus-visible {
 .side-row__title {
   flex: 1 1 auto;
   min-width: 0;
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
   color: var(--ink);
 }

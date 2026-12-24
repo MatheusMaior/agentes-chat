@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next";
 import type { AuditQuery, AuditRow } from "../api/types";
 import { serviceKey, toolActivity } from "./activity";
-import { approvalTitle } from "./approval-words";
+import { approvalTitle, isBranchPush } from "./approval-words";
 import { billingHoldOf } from "./billing";
 import { reviewFlaggedOf } from "./errors";
 import { formatInt, formatShortDate, lowerFirst } from "./format";
@@ -316,7 +316,11 @@ function auditCallTitle(t: TFunction, row: AuditRow) {
   const params = input && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>) : {};
   // The row keeps the connection's label ("GitHub"): its key tells the tool's own name apart from it.
   const label = auditStr(row.details.connector);
-  return approvalTitle(t, { tool: row.target.id ?? "", title, params, connector: label ? serviceKey(label) : null });
+  const tool = row.target.id ?? "";
+  // The card's title says 24 h, which only an approval sets: not a kept rule or an agent that never asks.
+  const [branch, repo] = [auditStr(params.branch), auditStr(params.repo)];
+  if (isBranchPush(tool) && !row.details.approvalId && branch && repo) return `${branch} (${repo})`;
+  return approvalTitle(t, { tool, title, params, connector: label ? serviceKey(label) : null });
 }
 
 /** What the row is about in its own words (the call's title in the person's words, a change's name). */

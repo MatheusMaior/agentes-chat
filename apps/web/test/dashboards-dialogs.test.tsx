@@ -736,7 +736,7 @@ describe("New widget (ADR 0135 §3)", () => {
     expect(waiting.textContent).toContain("Ada monta o widget assim que uma IA for conectada.");
     expect(within(waiting).queryByRole("button", { name: "Tentar de novo" })).toBeNull();
     expect((button(dialog, "Criar widget") as HTMLButtonElement).disabled).toBe(true);
-    await click(within(waiting).getByRole("button", { name: "Conectar" }));
+    await click(within(waiting).getByRole("button", { name: "Conectar uma IA" }));
     // Inside New widget (a modal, where her panel cannot open): Connect, once the reads that decide what it opens on are in.
     expect(await screen().findByRole("dialog", { name: /Conectar uma IA/ })).toBeTruthy();
     // Connected, there or anywhere else: once the AI status says so, the ask is tested again by itself, once.

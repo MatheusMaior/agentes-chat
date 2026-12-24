@@ -206,3 +206,18 @@ test("an agent named like the keep-out option keeps an option of its own", () =>
   const { keys } = whoQuestion({ ...input, agents: [{ ...ada, name: "aside" }, bruno] });
   expect([...keys.keys()]).toEqual(["aside (2)", "Bruno"]);
 });
+
+test("a named agent answers though the line sounds like an aside; a correction goes to who spoke; a name not in the call to nobody", () => {
+  for (const text of [WHO_SYSTEM, WHO_INSTRUCTIONS]) {
+    expect(text).toContain("names an agent and gives it something to do is for that agent instead");
+    expect(text).toContain("when the line complains about the agents here");
+  }
+  for (const [line, answer] of [
+    ["ada vai somando as notas enquanto a gente decide aqui", '["a1"]'],
+    ["not that one the one from may", '["a1"]'],
+    ["beatriz esses agentes nunca acertam de primeira", "[]"],
+    ["jarvis that's wrong send it again", "[]"],
+    ["can you find out for me", "[]"],
+  ])
+    expect(WHO_SYSTEM).toContain(`"${line}" → {"answer":${answer}}`);
+});

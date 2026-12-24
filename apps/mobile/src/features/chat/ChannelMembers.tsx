@@ -309,7 +309,7 @@ export function ChannelMembersScreen({ channelId }: { channelId: string }) {
           ) : needle && shown.length === 0 ? (
             <EmptyState
               size="inline"
-              title={t("channel.detailsEmpty", { q: q.trim() })}
+              title={t("common.noMatch", { q: q.trim() })}
               action={
                 <Button variant="secondary" size="sm" label={t("filters.clearSearch")} onPress={() => setQ("")} />
               }

@@ -1,6 +1,7 @@
 import { type ChildProcess, execFile, spawn } from "node:child_process";
 import type { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { readdir, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
@@ -222,6 +223,10 @@ export const CODEX_CHAT_OFF = [
  * Our bridge's tools offered to the model directly. Codex's catalog makes its models `code_mode_only` (gpt-5.6 and
  * gpt-6 in 0.164.0), which otherwise hides every MCP tool inside `exec`; some runners have no code-mode host for that
  * `exec` to call, so the tool fails before it reaches our bridge.
+ *
+ * Inside `exec` they cost 62% fewer input tokens and save no time (2026-12-23), and break in two more ways (0.177.3):
+ * a call still out after 30 s (an approval, a long plan) hands the turn back to the model, which can end it without
+ * ever hearing the answer, and a tool's picture reaches the model as base64 text.
  */
 export const CODEX_DIRECT_MCP_CONFIG = `features.code_mode.direct_only_tool_namespaces=${JSON.stringify([`mcp__${CODEX_MCP_SERVER}`])}`;
 
@@ -264,16 +269,16 @@ export const codexInstructions = (system: string | undefined, chat?: boolean, to
 /**
  * The runtime kill of a `chat` turn: an item that is neither the model's words, a warning nor a call to our bridge
  * (a command, a file change, a web search, a sub-agent, `exec`'s own…) is a breach, at its first event
- * (`item.started` comes before a command runs). Null for anything else.
+ * (`item.started` comes before a command runs). Null for anything else. Without a `bridge` no tool is ours.
  */
-export function codexChatBreach(ev: Record<string, unknown>): string | null {
+export function codexChatBreach(ev: Record<string, unknown>, bridge = true): string | null {
   if (ev.type !== "item.started" && ev.type !== "item.updated" && ev.type !== "item.completed") return null;
   const item = (ev.item ?? {}) as Record<string, unknown>;
   // `error`: a warning Codex reports as an item (a retry, a config note), no tool.
   if (item.type === "agent_message" || item.type === "reasoning" || item.type === "error") return null;
-  if (item.type === "mcp_tool_call" && item.server === CODEX_MCP_SERVER) return null;
+  if (bridge && item.type === "mcp_tool_call" && item.server === CODEX_MCP_SERVER) return null;
   const what = typeof item.type === "string" ? item.type.slice(0, 64) : "unknown";
-  return `Codex used a tool of its own (${what}), so the turn stopped.`;
+  return `Codex used a tool${bridge ? " of its own" : ""} (${what}), so the turn stopped.`;
 }
 
 /**
@@ -285,6 +290,38 @@ export function chatFolder(runnerHome: string, agentId: string): string {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   for (const name of readdirSync(dir)) rmSync(path.join(dir, name), { recursive: true, force: true });
   return dir;
+}
+
+/**
+ * One answer in a live call (`voice`) by a CLI that starts for each: a `chat` turn with no bridge of ours either, so
+ * any tool at all stops it, and nothing of the call left on the disk.
+ */
+export interface SpokenAnswer {
+  /** Its own folder, gone with the answer: whatever the turn keeps goes here. */
+  dir: string;
+  /** The empty folder in it the CLI runs in. */
+  cwd: string;
+  /** What people show, as image files. */
+  pictures: string[];
+}
+
+/** How long a CLI told to stop a spoken answer has before it is killed: the next one is already waited for. */
+export const SPOKEN_STOP_MS = 500;
+
+/**
+ * Deletes what a CLI with no switch for it kept of a spoken answer: whatever in `folders`, or one level down, is
+ * named after the answer's folder or the CLI's own session.
+ */
+export async function forgetAnswer(spoken: SpokenAnswer, session: string | undefined, folders: string[]) {
+  const names = [path.basename(spoken.dir), ...(session ? [session] : [])];
+  const clean = async (dir: string, deeper: boolean): Promise<void> => {
+    for (const entry of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+      const file = path.join(dir, entry.name);
+      if (names.some((n) => entry.name.includes(n))) await rm(file, { recursive: true, force: true }).catch(() => {});
+      else if (deeper && entry.isDirectory()) await clean(file, false);
+    }
+  };
+  for (const folder of folders) await clean(folder, true);
 }
 
 /** The profile a request asks for: anything but `plan` is `work`. */
@@ -567,6 +604,10 @@ export function codexTurnArgs(input: {
   profile?: CommandProfile;
   /** Protocol 41: the team's right hand. Read-only, none of the computer's config, rules or features. */
   chat?: boolean;
+  /** Codex keeps no session of this turn. */
+  ephemeral?: boolean;
+  /** Image files sent with the prompt. */
+  images?: string[];
   /**
    * Windows: the instructions go on stdin (`codexStdinPrompt`), never here; a `plan` or `work` turn names its
    * sandbox (`windowsSandbox`, MXC unless told).
@@ -582,6 +623,7 @@ export function codexTurnArgs(input: {
     "exec",
     "--json",
     "--skip-git-repo-check",
+    ...(input.ephemeral ? ["--ephemeral"] : []),
     ...(input.chat ? ["--ignore-user-config"] : []),
     // No one's own rules on any turn: an allow there runs a command outside the sandbox and asks nobody.
     "--ignore-rules",
@@ -614,6 +656,7 @@ export function codexTurnArgs(input: {
     ...(input.speed === "fast" ? CODEX_FAST_CONFIG : CODEX_STANDARD_CONFIG).flatMap((c) => ["-c", c]),
     ...codexContextOverride(input.contextTokens),
     ...(input.model ? ["-m", input.model] : []),
+    ...(input.images ?? []).flatMap((file) => ["-i", file]),
     "-o",
     input.lastFile,
     ...(input.thread ? ["resume", input.thread] : []),
@@ -685,9 +728,13 @@ export function unwrapShell(command: string) {
 }
 
 const USAGE_LIMIT = /hit your usage limit|usage limit reached|usage_limit|workspace is out of credits|spend cap/i;
-/** Codex can't authenticate (signed out, a revoked or expired sign-in). */
+/**
+ * Codex can't authenticate (signed out, a revoked or expired sign-in). "workspace routing discovery unauthorized (401)"
+ * is what it says when ChatGPT refuses the sign-in before the first model request and refreshing it didn't help; that
+ * lookup's other failures ("failed", "timed out") say nothing about the sign-in.
+ */
 export const CODEX_AUTH =
-  /not logged in|codex login|401 unauthorized|refresh token (?:was )?(?:expired|revoked|already used)|access token could not be refreshed/i;
+  /not logged in|codex login|401 unauthorized|refresh token (?:was )?(?:expired|revoked|already used)|access token could not be refreshed|workspace routing discovery unauthorized/i;
 
 /** A command Codex ran (exec's `command_execution`, app-server's `commandExecution`), as an executed `tool_call`. */
 export function codexCommandCall(
@@ -1006,6 +1053,8 @@ export interface CodexTurnInput {
   keepAlive?: boolean;
   /** Protocol 41: the team's right hand (`codexTurnArgs`' `chat`), always on `codex exec`, killed at a tool of Codex's own. */
   chat?: boolean;
+  /** Said in a live call: no bridge, any tool at all stops it, and nothing of it is kept. */
+  spoken?: SpokenAnswer;
   /**
    * The server posts each answer as it comes (`BrainTurnRequest.answers`): a Codex turn's answer before the one an
    * urgent message starts is an `answer` event, never joined into `done`.
@@ -1104,7 +1153,9 @@ async function runCodexExec(input: CodexTurnInput, opts: CodexTurnOptions, versi
     ...(input.model ? { model: input.model } : {}),
     instructions: system,
     ...(thread ? { thread } : {}),
-    mcp: input.mcp.url ? { url: input.mcp.url } : { ...(opts.mcpCommand ? { command: opts.mcpCommand } : {}) },
+    ...(input.spoken
+      ? { ephemeral: true, images: input.spoken.pictures }
+      : { mcp: input.mcp.url ? { url: input.mcp.url } : { ...(opts.mcpCommand ? { command: opts.mcpCommand } : {}) } }),
     ...(input.writableRoots?.length ? { writableRoots: input.writableRoots } : {}),
     ...(input.effort ? { effort: input.effort } : {}),
     ...(input.speed ? { speed: input.speed } : {}),
@@ -1117,9 +1168,13 @@ async function runCodexExec(input: CodexTurnInput, opts: CodexTurnOptions, versi
   const base: NodeJS.ProcessEnv = {
     ...withoutContainers(input.chat ? withoutSignIns(process.env) : process.env),
     ...(opts.env ?? {}),
-    [CODEX_MCP_ENV[0]]: input.mcp.token,
-    ...(opts.socketPath ? { [CODEX_MCP_ENV[1]]: opts.socketPath } : {}),
-    ...(opts.runnerHome ? { [CODEX_MCP_ENV[2]]: opts.runnerHome } : {}),
+    ...(input.spoken
+      ? {}
+      : {
+          [CODEX_MCP_ENV[0]]: input.mcp.token,
+          ...(opts.socketPath ? { [CODEX_MCP_ENV[1]]: opts.socketPath } : {}),
+          ...(opts.runnerHome ? { [CODEX_MCP_ENV[2]]: opts.runnerHome } : {}),
+        }),
   };
   // ADR 0041: the account's folder is this turn's Codex home, and nothing else signs it in.
   const env = input.account ? accountEnv("codex", input.account.home, base) : base;
@@ -1167,7 +1222,7 @@ async function runCodexExec(input: CodexTurnInput, opts: CodexTurnOptions, versi
     if (breach) return;
     if (input.chat) {
       try {
-        breach = codexChatBreach(JSON.parse(line) as Record<string, unknown>);
+        breach = codexChatBreach(JSON.parse(line) as Record<string, unknown>, !input.spoken);
       } catch {
         breach = null;
       }
@@ -1272,6 +1327,8 @@ export interface CodexBrainContext {
   /** Protocol 15: the app-server processes (live steering); without it every turn is `codex exec`. */
   app?: CodexAppRunner;
   spawn?: Spawn;
+  /** One answer in a live call: a `chat` turn in this folder, with no bridge. */
+  spoken?: SpokenAnswer;
 }
 
 const threadStores = new Map<string, CodexThreads>();
@@ -1300,12 +1357,12 @@ export async function handleCodexBrainTurn(
   if (typeof req.session?.id !== "string" || !/^[a-zA-Z0-9-]{8,64}$/.test(req.session.id)) {
     throw new RunnerError("bad_request", "session.id is invalid");
   }
-  if (typeof req.mcp?.token !== "string" || !req.mcp.token)
+  if (!ctx.spoken && (typeof req.mcp?.token !== "string" || !req.mcp.token))
     throw new RunnerError("bad_request", "mcp.token is required");
   const folder = ctx.folder;
   // A `chat` turn starts in an empty folder of its own, whatever the request names, with no grants nor secrets.
   const chat = req.permissions?.mode === "chat";
-  let cwd = chat ? chatFolder(ctx.runnerHome, String(req.agent.id)) : folder;
+  let cwd = ctx.spoken ? ctx.spoken.cwd : chat ? chatFolder(ctx.runnerHome, String(req.agent.id)) : folder;
   if (!chat && typeof req.cwd === "string" && req.cwd.trim() !== "") {
     const resolved = await resolveForAgent(folder, ctx.grants, req.cwd);
     if (!resolved.exists) throw new RunnerError("not_found", `The folder ${req.cwd} doesn't exist`);
@@ -1366,12 +1423,13 @@ export async function handleCodexBrainTurn(
         ...(req.permissions?.asks === "never" ? { asks: "never" as const } : {}),
         ...(req.keepAlive === false ? { keepAlive: false } : {}),
         ...(chat ? { chat } : {}),
+        ...(ctx.spoken ? { spoken: ctx.spoken } : {}),
         ...(req.answers === "each" ? { answers: "each" as const } : {}),
       },
       {
         threads,
         usage,
-        workDir: path.join(ctx.runnerHome, "brain", "turns", req.runId),
+        workDir: path.join(ctx.spoken?.dir ?? path.join(ctx.runnerHome, "brain"), "turns", req.runId),
         emit: scope.emit,
         signal: scope.signal,
         ...(scope.warm ? { warm: scope.warm } : {}),

@@ -5,7 +5,8 @@
 // prints Codex's `--json` events. "SLOW_ROUTE" never answers.
 // `exec` without `--output-schema` is a background task (`task.start`): signed in only with a key or a
 // sign-in in $CODEX_HOME (an `auth.json` there), it answers in `-o` and its events; otherwise its turn fails
-// "Not logged in" (exit 1). "CURL401" ends at once on a command's "401 Unauthorized" (exit 1).
+// "Not logged in" (exit 1). "BRIDGE" calls our bridge's tool first; "SLOW" never answers. "CURL401" ends at once on a command's
+// "401 Unauthorized" (exit 1), and "ROUTING_401" on ChatGPT refusing the sign-in before the model request.
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
@@ -20,6 +21,8 @@ if (log) {
       codexHome: process.env.CODEX_HOME ?? null,
       cwd: process.cwd(),
       apiKey: process.env.OPENAI_API_KEY ?? null,
+      token: process.env.AGENTES_MCP_TOKEN ?? null,
+      pictures: args.flatMap((a, i) => (args[i - 1] === "-i" ? [readFileSync(a, "utf8")] : [])),
       containers: ["CONTAINER_HOST", "DOCKER_HOST", "XDG_RUNTIME_DIR"].filter((k) => k in process.env),
     })}\n`,
   );
@@ -46,6 +49,11 @@ if (args[0] === "exec" && flag("--output-schema") === undefined) {
     event({ type: "turn.failed", error: { message: "Not logged in" } });
     process.exit(1);
   }
+  if (prompt.includes("SLOW")) await new Promise((resolve) => setTimeout(resolve, 120_000));
+  if (prompt.includes("BRIDGE")) {
+    const item = { id: "item_1", type: "mcp_tool_call", server: "agenteschat_agentes", tool: "search" };
+    event({ type: "item.started", item });
+  }
   if (prompt.includes("CURL401")) {
     event({
       type: "item.completed",
@@ -53,8 +61,13 @@ if (args[0] === "exec" && flag("--output-schema") === undefined) {
     });
     process.exit(1);
   }
+  if (prompt.includes("ROUTING_401")) {
+    event({ type: "turn.failed", error: { message: "workspace routing discovery unauthorized (401)" } });
+    process.exit(1);
+  }
   writeFileSync(flag("-o"), `done: ${prompt.trim()}`);
   event({ type: "item.completed", item: { id: "item_0", type: "agent_message", text: `done: ${prompt.trim()}` } });
+  event({ type: "turn.completed", usage: { input_tokens: 100, cached_input_tokens: 0, output_tokens: 10 } });
   process.exit(0);
 }
 

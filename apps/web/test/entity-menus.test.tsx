@@ -7,7 +7,7 @@ import { applyStyles, styleOf } from "@agenteschat/ui/testing";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, ORG_ID, seedDm, seedState } from "./fake-api";
 import { read } from "./ratchet";
-import { renderApp, screen, settle } from "./render";
+import { renderApp, routineRow, screen, settle } from "./render";
 
 /**
  * The right click (and Shift+F10, the menu key) on the things that have their own menu, in the browser: one list of
@@ -298,7 +298,7 @@ describe("lists of things", () => {
 
   test("a routine: run, pause, then its … (edit, runs, duplicate, delete); the … lists the same", async () => {
     await go("routines");
-    await rightClick(screen().getByRole("article", { name: "Resumo da semana" }));
+    await rightClick(routineRow("Resumo da semana"));
     const fromRightClick = items();
     expect(fromRightClick).toEqual(
       expect.arrayContaining(["Rodar agora", "Pausar", "Editar", "Ver execuções", "Apagar"]),

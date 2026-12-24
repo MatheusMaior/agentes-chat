@@ -27,7 +27,6 @@ const EMOJI = {
   button: "Emoji",
   dialog: "Emojis",
   search: "Search emoji",
-  noResults: "No emoji found",
   recent: "Recently used",
   results: "Results",
   categories: {
@@ -44,7 +43,7 @@ const EMOJI = {
 const ADD: ComposerAddLabels = {
   button: "Add",
   tip: "Attach, emoji, agent or command",
-  mention: "Call an agent",
+  mention: "Mention an agent",
 };
 const PEOPLE = [
   { key: "agent:ada", insert: "ada", label: "Ada", description: "@ada · Agent · Research", group: "In this channel" },

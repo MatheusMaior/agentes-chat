@@ -1,15 +1,21 @@
 import { beforeEach, expect, mock, test } from "bun:test";
 import type { BrowserHandoff } from "@agenteschat/client";
-import { fakeBrowserOf } from "../../../web/test/fake-api";
+import { act } from "../../../../packages/ui/node_modules/@testing-library/react";
+import { fakeBrowserOf, fakeMachinesOf } from "../../../web/test/fake-api";
 import { ADA_ID, asked, press, pressable, seedState, show, type, words } from "../render";
 
 /** What went to the agent's page over the app's socket. */
 const sent: { type: string; [key: string]: unknown }[] = [];
 const listen = () => () => {};
+/** The cards listening to the app's socket. */
+const heard = new Set<(message: unknown) => void>();
 const connection = {
   isOpen: true,
   sendBrowserFrame: (frame: (typeof sent)[number]) => sent.push(frame),
-  onBrowserFrame: listen,
+  onBrowserFrame: (hear: (message: unknown) => void) => {
+    heard.add(hear);
+    return () => heard.delete(hear);
+  },
   onStatus: listen,
 };
 mock.module("../../src/providers/realtime", () => ({ useRealtime: () => ({ connection, status: "open" }) }));
@@ -89,4 +95,40 @@ test("a note in words goes at once", async () => {
   await press("Done");
   expect(handedBack(state)).toEqual([["ask-1", "Use the test account"]]);
   expect(pressable("Send anyway")).toBeNull();
+});
+
+test("a computer without Google Chrome says so at once, with its name, through the retries", async () => {
+  await show(
+    <SheetHostProvider>
+      <BrowserCard agentId={ADA_ID} surface opens />
+    </SheetHostProvider>,
+    {
+      state: seedState(),
+      server: (api) => {
+        const machines = fakeMachinesOf.get(api);
+        machines?.pair({ id: "m-home", name: "Laptop", agents: [{ id: ADA_ID, name: "Ada", handle: "ada" }] });
+        machines?.pair({ id: "m-asked", name: "Server box" });
+      },
+    },
+  );
+  const push = (message: Record<string, unknown>) =>
+    act(async () => {
+      for (const hear of heard) hear({ agentId: ADA_ID, ...message });
+      await Bun.sleep(20);
+    });
+  await push({
+    type: "browser.unavailable",
+    reason: "unavailable",
+    code: "browser.chrome_missing",
+    machineId: "m-asked",
+  });
+  const missing = "Server box has no Google Chrome, which the browser runs on. Install it there, then try again.";
+  expect(words()).toContain(missing);
+  // A retry's status comes before the computer refuses again.
+  const status = { type: "browser.status", mode: "watch", controllerUserId: null, handoff: null };
+  await push(status);
+  expect(words()).toContain(missing);
+  // Someone else holds the page there now: it opened, and no frame comes to this viewer.
+  await push({ ...status, hidden: true });
+  expect(words()).not.toContain(missing);
 });

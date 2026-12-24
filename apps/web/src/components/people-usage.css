@@ -22,13 +22,13 @@
 /* With its ⓘ, an `.ac-hintline`: the ⓘ after the last word, on that line's capitals. */
 .pu-title {
   margin: 0;
-  font-size: 19px;
+  font-size: var(--text-h2);
   font-weight: 700;
   line-height: 26px;
 }
 .pu-h4 {
   margin: 0 0 8px;
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 650;
   color: var(--muted);
 }
@@ -45,7 +45,7 @@
   align-items: center;
   gap: 8px;
   margin: 0;
-  font-size: 14px;
+  font-size: var(--text-md);
   color: var(--muted);
 }
 
@@ -57,12 +57,12 @@
 .pu-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 14.5px;
+  font-size: var(--text-md);
 }
 .pu-table th {
   padding: 12px 8px;
   text-align: left;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   font-weight: 600;
   color: var(--muted);
   white-space: nowrap;
@@ -139,7 +139,7 @@ th.pu-num .pu-sort {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   color: var(--muted);
   white-space: nowrap;
 }
@@ -190,7 +190,7 @@ th.pu-num .pu-sort {
   align-items: center;
   gap: 8px;
   margin: 0;
-  font-size: 15px;
+  font-size: var(--text-base);
   font-weight: 650;
 }
 .pu-live__dot {
@@ -211,7 +211,7 @@ th.pu-num .pu-sort {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 .pu-live__text {
   min-width: 0;
@@ -263,7 +263,7 @@ th.pu-num .pu-sort {
   flex-wrap: wrap;
 }
 .pu-limit__line {
-  font-size: 14px;
+  font-size: var(--text-md);
   color: var(--muted);
 }
 .pu-limit[data-state="at"] .pu-limit__line {
@@ -277,7 +277,7 @@ th.pu-num .pu-sort {
   gap: 8px;
 }
 .pu-limit__asked {
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 /* A small field of the ruler, as the small Save and Cancel beside it (as a task's reason field is). */
@@ -297,7 +297,7 @@ th.pu-num .pu-sort {
   display: grid;
   grid-template-columns: repeat(var(--days, 31), minmax(0, 1fr));
   margin: 6px 0 8px;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--faint);
 }
 .pu-axis > span {
@@ -327,7 +327,7 @@ th.pu-num .pu-sort {
 }
 /* A MediaRow: the agent's face, what it did and its amount on one line, where under them. */
 .pu-recent__row > .ac-mediarow__body {
-  font-size: 13.5px;
+  font-size: var(--text-sm);
 }
 .pu-recent__title .ac-icon--inline {
   margin-right: 6px;
@@ -379,7 +379,7 @@ th.pu-num .pu-sort {
 }
 .pu-mine__line {
   margin: 0 0 8px;
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 
 @media (max-width: 760px) {
@@ -404,7 +404,7 @@ th.pu-num .pu-sort {
   margin-top: var(--space-2);
 }
 .pu-asks__see {
-  font-size: 14px;
+  font-size: var(--text-md);
   white-space: nowrap;
 }
 /* Right under a waiting row's card, as a change request's card is. */

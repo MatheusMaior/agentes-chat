@@ -56,6 +56,8 @@ export interface DashboardsApi {
    * which only queues (a routine paused, or whose creator no longer fits, makes the widget say so instead).
    */
   refreshWidget(orgId: string, widgetId: string, auto?: boolean): Promise<Widget>;
+  /** "Allow": its agent uses these tools (`failure.allow`'s keys) without asking from now on, and redoes it. */
+  allowWidget(orgId: string, widgetId: string, keys: string[]): Promise<Widget>;
   /** "Ask for a change". */
   askWidgetChange(orgId: string, widgetId: string, text: string): Promise<Widget>;
   /** A custom widget's button that changes its data, or a checklist's tick (ADR 0324 §5): whoever sees its board. */
@@ -106,6 +108,7 @@ export function createDashboardsApi(request: Requester): DashboardsApi {
     removeWidget: (orgId, widgetId) => request<void>(widget(orgId, widgetId), { method: "DELETE" }),
     refreshWidget: (orgId, widgetId, auto) =>
       request<Widget>(`${widget(orgId, widgetId)}/refresh`, { json: auto ? { auto } : {} }),
+    allowWidget: (orgId, widgetId, keys) => request<Widget>(`${widget(orgId, widgetId)}/allow`, { json: { keys } }),
     askWidgetChange: (orgId, widgetId, text) =>
       request<Widget>(`${widget(orgId, widgetId)}/change`, { json: { text } }),
     pressWidget: (orgId, widgetId, press) => request<Widget>(`${widget(orgId, widgetId)}/press`, { json: press }),

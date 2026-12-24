@@ -10,6 +10,7 @@ const hm = (iso: string) => iso.slice(11, 16);
 const text: PlanMeterText = {
   window: (w) => (w.kind === "five_hour" ? "5 hours" : w.kind === "seven_day" ? "Week" : (w.label ?? "Other")),
   short: (w) => (w.kind === "five_hour" ? "5h" : w.kind === "seven_day" ? "week" : (w.label ?? "other")),
+  used: (percent) => `${percent}% used`,
   resets: (iso) => `resets at ${hm(iso)}`,
   almost: "Almost at the limit",
   limited: (until) => (until ? `At the limit until ${hm(until)}` : "At the limit"),

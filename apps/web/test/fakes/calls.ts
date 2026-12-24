@@ -21,6 +21,7 @@ import type {
 import { ApiError } from "@agenteschat/client";
 import { callIdentity, meetingInviteOf } from "@agenteschat/client/lib/call-card";
 import type { Caption } from "@agenteschat/client/lib/call-faces";
+import { forgetCallSeats } from "@agenteschat/client/lib/call-seat";
 import type { CallAgentActivity, CallMember } from "@agenteschat/client/lib/call-store";
 import type { CameraReaction } from "@agenteschat/ui";
 import { CallMediaError, type CallMediaHandlers, type ConnectCallMedia, savedBackground } from "../../src/calls/media";
@@ -72,11 +73,6 @@ export interface FakeRoom {
   rtt?: number;
   /** Who speaks now, said once the room is up (my own identity too): for the small window and my caption line. */
   speakingLater?: string[];
-  /**
-   * Once the room is up the media server lets me go: `out`, an owner or admin took me out (my seat is left first, as
-   * core does); `seat`, my newer device took the seat (it stays mine).
-   */
-  letGo?: "out" | "seat";
   /** Once the room is up an owner or admin turns my microphone off. */
   mutedByHost?: boolean;
   /** Camera backgrounds picked on this device, in order; `backgroundFails`: this browser can't run one. */
@@ -104,6 +100,10 @@ export interface FakeVoiceCalls {
   recordAnswer?: "recording" | "starting" | `recording.${string}`;
   /** Whether the server records calls (`GET …/calls/available`'s `recording`); true unless a test turns it off. */
   recordable?: boolean;
+  /** Whether people outside a direct conversation may be invited into its call (a server from before: no). */
+  guests?: boolean;
+  /** Agents here speak on their own AI in calls (its `ownAi`); false unless a test turns it on. */
+  ownAi?: boolean;
   /** Outside meetings by id, on a server that offers them; `meetingRefuses` refuses what is asked with this code. */
   meetings?: Record<string, CallMeetingCard>;
   meetingRefuses?: `meeting.${string}`;
@@ -111,19 +111,23 @@ export interface FakeVoiceCalls {
   meetingRefusal?: Record<string, unknown>;
 }
 
-export const fakeVoiceCalls = (patch: Partial<FakeVoiceCalls> = {}): FakeVoiceCalls => ({
-  available: true,
-  live: [],
-  voices: [
-    { id: "v-warm", word: "warm" },
-    { id: "v-clear", word: "clear" },
-    { id: "v-bright", word: "bright" },
-    { id: "v-warm-2", word: "warm" },
-  ],
-  transcripts: {},
-  recaps: {},
-  ...patch,
-});
+export const fakeVoiceCalls = (patch: Partial<FakeVoiceCalls> = {}): FakeVoiceCalls => {
+  // Its calls share ids with the last ones made.
+  forgetCallSeats();
+  return {
+    available: true,
+    live: [],
+    voices: [
+      { id: "v-warm", word: "warm" },
+      { id: "v-clear", word: "clear" },
+      { id: "v-bright", word: "bright" },
+      { id: "v-warm-2", word: "warm" },
+    ],
+    transcripts: {},
+    recaps: {},
+    ...patch,
+  };
+};
 
 export function createFakeCalls(
   state: { voiceCalls?: FakeVoiceCalls; me?: { user: { id: string } } | null; messages?: Message[] },
@@ -133,7 +137,7 @@ export function createFakeCalls(
   const join = (): CallJoin => ({
     kind: "sfu",
     iceServers: [{ urls: "stun:stun.example.com:3478" }],
-    expiresAt: new Date(Date.now() + 600_000).toISOString(),
+    expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
   });
   const find = (callId: string) => {
     const call = calls().live.find((c) => c.id === callId);
@@ -156,6 +160,8 @@ export function createFakeCalls(
     available: async () => ({
       available: calls().available,
       recording: calls().available && calls().recordable !== false,
+      ...(calls().guests === undefined ? {} : { guests: calls().guests }),
+      ...(calls().ownAi && { ownAi: true }),
     }),
     live: async () => calls().live.filter((c) => c.state === "live"),
     presence: async () =>
@@ -163,7 +169,7 @@ export function createFakeCalls(
         .live.filter((c) => c.state === "live")
         .flatMap((c) =>
           c.participants
-            .filter((p) => p.state === "in" || p.state === "joining")
+            .filter((p) => p.state === "in" || (p.state === "joining" && (p.kind === "person" || p.joinedAt)))
             .map((p) => ({ kind: p.kind, id: p.id, channelId: c.kind === "dm" ? null : c.channelId })),
         ),
     get: async (_orgId, callId) => find(callId),
@@ -233,6 +239,10 @@ export function createFakeCalls(
     },
     quietAgent: async (_orgId, callId, agentId, quiet) => {
       record("calls.quietAgent", callId, agentId, quiet);
+      return find(callId);
+    },
+    stopAgentScreen: async (_orgId, callId, agentId) => {
+      record("calls.stopAgentScreen", callId, agentId);
       return find(callId);
     },
     removePerson: async (_orgId, callId, userId) => {
@@ -323,7 +333,8 @@ export function createFakeCalls(
       return next;
     },
     voices: async () => calls().voices,
-    voicePreviewUrl: (orgId, voiceId, lang) => `/api/app/organizations/${orgId}/voices/${voiceId}/preview?lang=${lang}`,
+    voicePreviewUrl: (orgId, voiceId, lang, pace = "normal") =>
+      `/api/app/organizations/${orgId}/voices/${voiceId}/preview?lang=${lang}&pace=${pace}`,
   };
   fakeRooms.set(client, { calls, me });
   return client;
@@ -400,20 +411,9 @@ export function fakeCallMedia(api: ApiClient): ConnectCallMedia {
         on.face(identity, { k: "walk", to: w.to, at: Date.now() - w.ago });
     });
     if (room.moved) setTimeout(() => on.status("moved"), 0);
-    // After the app took the room as connected (its own mic on first), as a host's action or a drop comes.
+    // After the app took the room as connected (its own mic on first), as a host's action comes.
     setTimeout(() => {
       if (room.mutedByHost) on.micOff();
-      if (room.letGo && fake && calls) {
-        if (room.letGo === "out") {
-          const mine = (p: CallView["participants"][number]) => p.kind === "person" && p.id === fake.me();
-          calls.live = calls.live.map((c) =>
-            c.id === call.id
-              ? { ...c, participants: c.participants.map((p) => (mine(p) ? { ...p, state: "left" as const } : p)) }
-              : c,
-          );
-        }
-        on.status("removed");
-      }
     }, 0);
     const level = { current: 0 };
     const volumes: Record<string, number> = {};

@@ -14,6 +14,7 @@ import {
   wheelIntent,
   wheelZoom,
   ZOOM_MAX,
+  ZOOM_VIEW_MAX,
   zoomAt,
 } from "../src/lib/zoom";
 
@@ -48,6 +49,11 @@ describe("zoom at a point", () => {
     const v = fitView(tall, stage);
     expect(zoomAt(v, 0.01, { x: 0, y: 0 }, tall, stage).scale).toBe(0.25);
     expect(zoomAt(v, 99, { x: 0, y: 0 }, tall, stage).scale).toBe(ZOOM_MAX);
+  });
+  test("a caller's own furthest zoom, the picture still covering its box", () => {
+    const box = { w: 1, h: 1 };
+    const z = zoomAt({ scale: 1, x: 0, y: 0 }, 99, { x: 1, y: 0 }, box, box, ZOOM_VIEW_MAX);
+    expect(z).toEqual({ scale: ZOOM_VIEW_MAX, x: 1 - ZOOM_VIEW_MAX, y: 0 });
   });
   test("− and + walk the stops, the fitted size among them", () => {
     expect(stepZoom(1 / 3, 1, 1 / 3)).toBe(0.5);

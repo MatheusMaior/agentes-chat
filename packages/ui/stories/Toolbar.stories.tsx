@@ -81,7 +81,7 @@ export const LongSearchAndLabels: Story = {
     search: search("Quarterly planning notes from the Acme workspace shared by Walter and João"),
     children: (
       <FilterToggle pressed onPressedChange={fn()} count={1280}>
-        Everything that needs a decision from the Acme leadership team
+        Needs a decision from leadership
       </FilterToggle>
     ),
     actions,
@@ -128,7 +128,7 @@ export const LongChoice: Story = {
   },
 };
 
-const FIELD_BOX = { width: 320 };
+const FIELD_BOX = { width: 320, maxWidth: "100%" };
 export const SearchFieldStates: Story = {
   name: "SearchField states",
   args: {},

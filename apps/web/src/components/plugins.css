@@ -40,10 +40,7 @@
 }
 
 /* The notice first on a plugin's page: Surfaces' Alert (neutral), its icon in the warn tone, the other way under it. */
-.plugin-notice {
-  padding: var(--space-3) var(--space-4);
-}
-.plugin-notice > span {
+.plugin-notice > p > span {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);

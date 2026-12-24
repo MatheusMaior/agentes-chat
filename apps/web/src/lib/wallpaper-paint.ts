@@ -24,7 +24,7 @@ import {
   wallpaperFill,
   wallpaperGlintTone,
   wallpaperGrid,
-  wallpaperSkyIndex,
+  wallpaperSkyIndexes,
   wallpaperSkyTones,
 } from "@agenteschat/ui/sky/wallpaper";
 import type { CSSProperties } from "react";
@@ -68,10 +68,11 @@ function paintSky(ctx: Ctx, w: number, h: number, colors: readonly WallpaperHue[
   const img = ctx.createImageData(w, h);
   const d = img.data;
   const n = rgb.length;
+  const indexes = wallpaperSkyIndexes(w, h, dark);
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
       const band: Rgb[] = rgb[Math.min(n - 1, Math.floor((x / w) * n))] ?? rgb[0] ?? [];
-      const [r, g, b] = band[wallpaperSkyIndex(x, y, w, h, dark, band.length)] ?? BLACK;
+      const [r, g, b] = band[indexes[y * w + x] ?? 0] ?? BLACK;
       const o = (y * w + x) * 4;
       d[o] = r;
       d[o + 1] = g;

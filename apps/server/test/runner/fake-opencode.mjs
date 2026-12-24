@@ -9,7 +9,7 @@
 // our bridge and the answer, with tokens. "LIMIT": a provider's limit; "BADKEY": a refused key; "SILENT": no answer at
 // all; "SLEEP": a tool that runs until `session/cancel`; "OWNTOOL": a tool of its own that waits to be stopped; "ASK":
 // a permission request (2.x then ends the turn, 1.x goes on); "STEER": a tool running until `_session/steering` (2.x)
-// then a new step; "ENV": the shell printing $OPENCODE_API_KEY. Once its input closes it exits, "LINGER" a moment
+// then a new step; "ENV": the shell printing $OPENCODE_API_KEY; "WORDS": no tool; "SLOW": no more than its first words. Once its input closes it exits, "LINGER" a moment
 // later (logged), "STUCK" never by itself, nor on SIGTERM.
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -59,7 +59,7 @@ log({
 });
 
 // Each session with its own model, as OpenCode keeps them.
-const store = path.join(env.XDG_DATA_HOME || env.HOME || ".", "fake-opencode-sessions.json");
+const store = env.OPENCODE_DB ?? path.join(env.XDG_DATA_HOME || env.HOME || ".", "fake-opencode-sessions.json");
 const sessions = () => (existsSync(store) ? JSON.parse(readFileSync(store, "utf8")) : {});
 const keep = (id, model) => {
   mkdirSync(path.dirname(store), { recursive: true });
@@ -191,6 +191,8 @@ async function prompt(id, params) {
     messageId: "msg_1",
     content: { type: "text", text: "Let me check." },
   });
+  if (said.includes("SLOW")) return;
+  if (said.includes("WORDS")) return done("end_turn");
   // With `*` denied OpenCode offers the model none of its own tools: only ours.
   if (!locked) {
     update(sid, {

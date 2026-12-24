@@ -90,7 +90,7 @@ describe("the right hand's row in the sidebar", () => {
     await go(state);
     const dms = nav().querySelector<HTMLElement>('[data-section="people"]');
     expect(dms?.querySelector(".sidebar__section-body")?.firstElementChild).toBe(pinRow());
-    expect(dms?.textContent).not.toContain("Novo agente");
+    expect(dms?.textContent).not.toContain("Criar agente");
   });
 
   test("its label and, on its face, its DM's unread count when it answered; no mark after its last message", async () => {
@@ -359,8 +359,8 @@ describe("the right hand elsewhere", () => {
     expect(none.textContent).toContain("Ainda sem computador.");
     // Whoever may add one gets there from the row itself, not from a path in its words.
     expect(none.textContent).not.toContain("Configurações");
-    const add = [...none.querySelectorAll("a")].find((a) => a.textContent === "Adicionar um computador");
-    expect(add?.getAttribute("href")).toBe(`/org/${ORG_ID}/settings/devices`);
+    await click(within(none).getByRole("button", { name: "Adicionar um computador" }));
+    expect(screen().getByRole("dialog", { name: "Conectar um dispositivo" })).toBeTruthy();
     // On a self-hosted server: no browser yet, and the guide to making this server the agents' computer.
     const server = await page({ available: false, reason: "no_home" }, false);
     expect(server.textContent).toContain("Ainda sem navegador.");

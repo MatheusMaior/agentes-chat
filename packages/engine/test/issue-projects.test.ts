@@ -229,7 +229,7 @@ describe("task projects", () => {
     expect(names).toEqual(["Clínica Teo", "Mercado Ana", "Antigo"]);
 
     const only = await run("list_issues", { project: "Mercado Ana" });
-    expect(only.content.split("\n")).toHaveLength(2);
+    expect(only.content.match(/^#\d+ /gm)).toHaveLength(2);
     expect(only.content).not.toContain("Agenda");
     expect((await run("list_issues", { project: "Nada" })).isError).toBe(true);
     // An archived project is read, never written to.

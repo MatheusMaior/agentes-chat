@@ -14,9 +14,9 @@ import {
 } from "@agenteschat/adapters";
 import { and, eq, inArray, schema } from "@agenteschat/db";
 import { getAgentCached } from "../agents";
-import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { type MachineHub, MachineRequestError } from "../machine-hub";
-import { getMachineById, shownOnline } from "../machines";
+import { getMachineById, MACHINE_CONTROL_TOPIC, shownOnline } from "../machines";
 import { isRightHand } from "../right-hand";
 import type { ClaimedStream, StreamSocket } from "../streams";
 import {
@@ -36,6 +36,7 @@ import {
   openElsewhere,
   openHandoffOf,
   openHandoffsOfMachine,
+  openRefusal,
   requireBrowserAccess,
   requireBrowserControl,
   setControlDeadline,
@@ -206,13 +207,17 @@ export type BrowserLiveMessage =
    * `no_computer`, `closed` (the agent's browser isn't open: retry with
    * backoff, it shows once something opens it), `unavailable` (the runner said
    * why in `message`), `forbidden` (this person may no longer see it: the
-   * view stopped).
+   * view stopped). `machineId`: the computer that was asked, when one was.
+   * `code`: what its Google Chrome needs, as a person's open is refused
+   * (`openRefusal`: `browser.chrome_missing`…).
    */
   | {
       type: "browser.unavailable";
       agentId: string;
       reason: "reconnecting" | "offline" | "no_computer" | "closed" | "unavailable" | "forbidden";
       message?: string;
+      machineId?: string;
+      code?: string;
     }
   /**
    * The runner stopped the stream (the browser closed, an error), or a person pressed Parar
@@ -378,6 +383,20 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
         v.send(message);
       } catch {}
     }
+  };
+
+  /** The computer refused to show the browser: why, in its words, and its code when its Google Chrome is the cause. */
+  const refused = (agentId: string, state: AgentLive, reason: "closed" | "unavailable", error: unknown) => {
+    const message = error instanceof Error ? error.message : String(error);
+    const refusal = openRefusal(error);
+    broadcast(state, {
+      type: "browser.unavailable",
+      agentId,
+      reason,
+      message,
+      machineId: state.machineId,
+      ...(refusal instanceof ConflictError ? { code: refusal.code } : {}),
+    });
   };
 
   const status = (agentId: string, state: AgentLive, userId: string): BrowserLiveMessage => ({
@@ -642,12 +661,7 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
         void openClosed(agentId, state);
         return;
       }
-      broadcast(state, {
-        type: "browser.unavailable",
-        agentId,
-        reason: closed ? "closed" : "unavailable",
-        message: error instanceof Error ? error.message : String(error),
-      });
+      refused(agentId, state, closed ? "closed" : "unavailable", error);
     }
   }
 
@@ -717,8 +731,7 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
     } catch (error) {
       deps.log?.warn("browser didn't open for a viewer", { agentId, error: String(error) });
       restarting.delete(agentId);
-      const message = error instanceof Error ? error.message : String(error);
-      broadcast(state, { type: "browser.unavailable", agentId, reason: "unavailable", message });
+      refused(agentId, state, "unavailable", error);
       return;
     }
     restarting.delete(agentId);
@@ -772,6 +785,8 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
   const handoffChanged = (agentId: string, state: AgentLive, row: BrowserHandoffRow | null) => {
     announce(agentId, state, () => applyHandoff(state, row));
     void sync(agentId, state);
+    // A handoff holds the browser on its computer: the agent's may have changed meanwhile.
+    follow(agentId, state);
   };
 
   /** Another screen's handoff changed: it hides this view only while it shows the same window (its desktop). */
@@ -904,6 +919,24 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
         .catch(() => {});
     }
   }
+
+  /** A view of an agent's browser that is on another computer now watches again, there. */
+  function follow(agentId: string, state: AgentLive) {
+    if (profileIdOfKey(agentId)) return;
+    void browserMachineOf(deps.db, state.orgId, agentId)
+      .then((machineId) => {
+        if (machineId === state.machineId || live.get(agentId) !== state) return;
+        live.delete(agentId);
+        retire(agentId, state);
+      })
+      .catch((error) => deps.log?.warn("browser view didn't follow its agent", { agentId, error: String(error) }));
+  }
+
+  // An agent of the workspace changed computer.
+  const unsubscribeAgents = deps.pubsub?.subscribe(MACHINE_CONTROL_TOPIC, (event) => {
+    if (event.type !== "machine.agents") return;
+    for (const [agentId, state] of live) if (state.orgId === event.orgId) follow(agentId, state);
+  });
 
   /** The person in control left: after the grace, control ends (expired) unless they watch again. */
   function startGrace(agentId: string, state: AgentLive, userId: string) {
@@ -1046,7 +1079,7 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
         // Held by another replica (or not connected): frames only flow where the socket is.
         const machine = await getMachineById(deps.db, machineId);
         const online = machine && shownOnline(machine);
-        viewer.send({ type: "browser.unavailable", agentId, reason: online ? "reconnecting" : "offline" });
+        viewer.send({ type: "browser.unavailable", agentId, reason: online ? "reconnecting" : "offline", machineId });
         return { stop: () => {}, streaming: false };
       }
       let state = live.get(agentId);
@@ -1420,7 +1453,7 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
           state.mode = null;
           state.pointer = null;
           closeView(state);
-          broadcast(state, { type: "browser.unavailable", agentId, reason: "reconnecting" });
+          broadcast(state, { type: "browser.unavailable", agentId, reason: "reconnecting", machineId });
         }
       },
     },
@@ -1478,6 +1511,7 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
     close() {
       unsubscribeHandoffs?.();
       unsubscribeComputers?.();
+      unsubscribeAgents?.();
       for (const state of live.values()) {
         cancelStop(state);
         clearViewRetry(state);

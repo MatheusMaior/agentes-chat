@@ -221,7 +221,7 @@ function AddApp({
       {free.length > 0 && store && <MenuSeparator />}
       {store && (
         <MenuItem icon="apps" description={t("agentPage.overview.opensStore")} onSelect={() => openStore()}>
-          {t("newAgent.connectOther")}
+          {t("connectors.add")}
         </MenuItem>
       )}
     </Menu>

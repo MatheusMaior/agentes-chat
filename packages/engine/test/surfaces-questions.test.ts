@@ -424,6 +424,7 @@ test("an event that invites nobody but the one who asked: its button only confir
       start: "2030-03-04T15:00:00Z",
       end: "2030-03-04T15:30:00Z",
       participants: [{ type: "person", id: f.owner.id }],
+      location: "https://meet.google.com/abc-defg-hij",
     },
   );
   const [cardMessage] = await f.db
@@ -433,6 +434,9 @@ test("an event that invites nobody but the one who asked: its button only confir
   if (!cardMessage) throw new Error("no card");
   expect(await queueSurfaceDelivery(f.db, f.org.id, cardMessage.id)).toBe(true);
   const [d] = await listed();
+  // Where it is, as the app's card says it: the meeting, never its link.
+  expect(d?.question?.title).toContain(" · Google Meet");
+  expect(JSON.stringify(d)).not.toContain("abc-defg-hij");
   expect(d?.question?.options).toEqual([
     { id: "confirm", title: "Confirmar" },
     { id: "dismiss", title: "Outro horário" },

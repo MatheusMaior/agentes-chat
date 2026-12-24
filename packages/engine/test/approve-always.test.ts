@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { ASK_AGAIN, approvalMessage } from "@agenteschat/adapters";
 import { and, eq, schema } from "@agenteschat/db";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -701,6 +702,56 @@ describe("Aprovar sempre", () => {
     expect(mcp.calls.map((c) => c.tool)).toEqual([COMPOSIO_EXECUTOR]);
   });
 
+  test("approved for good, what already waits of that kind goes too, in the same person's name; anything else waits", async () => {
+    f = await setup();
+    const { gateway, serverId } = await world(f);
+    const other = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Ops", handle: "ops", role: "Ops", instructions: "", credentialId: f.credential.id },
+      { model: "claude-sonnet-5-5" },
+    );
+    await grantScopes(f.db, f.org.id, other.id, [{ connectionId: serverId, scope: "connector:*" }]);
+    await f.db.update(schema.agents).set({ approvalsLevel: "risky" }).where(eq(schema.agents.id, other.id));
+    const owner = await addMember(f.db, f.org.id, "member", "bia");
+    const own = eq(schema.agents.id, f.agent.id);
+    await f.db.update(schema.agents).set({ ownerUserId: owner.id }).where(own);
+    const COMMENT = "GITHUB_CREATE_AN_ISSUE_COMMENT";
+    const ask = async (agentId: string, ...slugs: string[]) =>
+      asked(await invoke(gateway, await runOf(f, agentId), EXEC, { ...exec(...slugs), why: WHY })).id;
+    const first = await ask(f.agent.id, COMMENT);
+    // The same call from another run is a twin of the first one's card: another value makes it a request of its own.
+    const again = async (over: Partial<typeof schema.approvals.$inferInsert> = {}, slugs = [COMMENT], n = 90) => {
+      const input = { ...exec(...slugs), why: WHY, thought: `issue ${n}` };
+      const { id } = asked(await invoke(gateway, await runOf(f), EXEC, input));
+      if (Object.keys(over).length > 0)
+        await f.db.update(schema.approvals).set(over).where(eq(schema.approvals.id, id));
+      return id;
+    };
+    const covered = await again();
+    const named = { label: "Rui", requestedBy: null, requesterDecides: false };
+    const kept = {
+      otherAction: await again({}, [COMMENT, "GITHUB_MERGE_A_PULL_REQUEST"], 91),
+      notOffered: await again({ approveAlways: null }, [COMMENT], 92),
+      someoneElses: await again({ approvers: { ...named, userIds: [f.owner.id] } }, [COMMENT], 93),
+      formerOwners: await again({ ownerUserId: f.owner.id }, [COMMENT], 94),
+      ahead: await again({ runAt: new Date(Date.now() + 3_600_000) }, [COMMENT], 95),
+      otherAgent: await ask(other.id, COMMENT),
+    };
+    await decide(f, owner.id, first, { decision: "approve", always: true });
+    const rows = await f.db.select().from(schema.approvals);
+    const status = (id: string) => rows.find((r) => r.id === id)?.status;
+    expect(status(covered)).toBe("approved");
+    expect(Object.fromEntries(Object.entries(kept).map(([k, id]) => [k, status(id)]))).toEqual(
+      Object.fromEntries(Object.keys(kept).map((k) => [k, "pending"])),
+    );
+    const audits = await f.db.select().from(schema.auditLog).where(eq(schema.auditLog.action, "approval.approved"));
+    expect(audits.map((a) => [a.targetId, a.actorId]).sort()).toEqual(
+      [first, covered].map((id) => [id, owner.id]).sort(),
+    );
+  });
+
   test("only who decides the agent's approvals approves for good, and only where it's offered", async () => {
     f = await setup();
     const { gateway } = await world(f);
@@ -945,6 +996,54 @@ describe("Aprovar sempre for a command on the agent's computer", () => {
   };
   const bash = (code: string, why?: string) => ({ language: "bash", code, ...(why ? { why } : {}) });
 
+  test("a command the computer holds runs only on its own kind's rule, however it is wrapped", async () => {
+    f = await setup();
+    const done: string[] = [];
+    const holding: ToolSource = {
+      name: "computer",
+      tools: async (ctx) =>
+        (await computer.tools(ctx)).map((tool) => ({
+          ...tool,
+          sensitive: false,
+          async execute(input, run) {
+            const code = String(input.code);
+            if (code.includes("merge") && !run.approved)
+              return {
+                content: approvalMessage("This is a merge", ASK_AGAIN),
+                isError: true,
+                data: { code: "command.approval_needed" },
+              };
+            done.push(code);
+            return { content: "ok" };
+          },
+        })),
+    };
+    await grantScopes(f.db, f.org.id, f.agent.id, [{ connectionId: null, scope: "sandbox:run" }]);
+    const gateway = createToolGateway({ sources: [holding] });
+    const ctx = await runOf(f);
+    // Kept on a script's card at some point: any code of its own runs.
+    await f.db.insert(schema.approvalRules).values({
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      connectionId: null,
+      tool: "run_code",
+      action: "",
+      createdByUserId: f.owner.id,
+    });
+    for (const code of ["gh pr merge 1 | cat", 'bash -c "gh pr merge 1"', "gh pr checks 1 && gh pr merge 1"])
+      expect(asked(await invoke(gateway, ctx, "run_code", bash(code, WHY))).approveAlways).toBeNull();
+    const python = { language: "python", code: "os.system('gh pr merge 1')", why: WHY };
+    expect(asked(await invoke(gateway, ctx, "run_code", python)).approveAlways).toBeNull();
+    const merge = asked(await invoke(gateway, ctx, "run_code", bash("cd app && gh pr merge 1", WHY)));
+    expect(merge.approveAlways).toEqual({ tool: COMMAND_RULE_TOOL, actions: ["gh pr merge"] });
+    expect(done).toEqual([]);
+
+    await decide(f, f.owner.id, merge.id, { decision: "approve", always: true });
+    expect((await invoke(gateway, ctx, "run_code", bash("cd web && gh pr merge 2"))).type).toBe("result");
+    expect(done).toEqual(["cd web && gh pr merge 2"]);
+    asked(await invoke(gateway, ctx, "run_code", bash("gh pr merge 3 | cat", WHY)));
+  });
+
   test("keeps the command's kind for the agent: the same kind with other arguments runs, any other command asks", async () => {
     f = await setup();
     ran.length = 0;
@@ -1056,7 +1155,7 @@ describe("why Aprovar sempre is off", () => {
       ["asked on purpose, never asks", asking, {}, person, "never", "asked"],
       ["a push kept by its branch", push, branch, person, "risky", null],
       ["a push with no branch to keep", push, { repo: "acme/app" }, person, "risky", "once"],
-      ["a push asked by an agent that never asks", push, branch, person, "never", "asked"],
+      ["a push asked by an agent that never asks", push, branch, person, "never", "once"],
     ];
     const seen = await Promise.all(
       cases.map(async ([what, t, input, authority, level]) => {

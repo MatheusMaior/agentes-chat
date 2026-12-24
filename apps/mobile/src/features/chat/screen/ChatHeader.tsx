@@ -565,6 +565,7 @@ export function ChatHeader({
     thread: isThread,
     dm: Boolean(dm),
     voice: Boolean((channel as { voice?: boolean } | undefined)?.voice),
+    agentId: dmAgentId,
   });
   const work0 =
     menuBar && hasBar
@@ -620,7 +621,14 @@ export function ChatHeader({
   const barActions: HeaderAction[] | undefined = hasBar
     ? [
         ...(callEntry
-          ? [{ icon: "call" as const, sf: "phone" as const, label: callEntry.label, onPress: callEntry.onPress }]
+          ? [
+              {
+                icon: "call" as const,
+                sf: "phone" as const,
+                label: [callEntry.label, callEntry.sub].filter(Boolean).join(", "),
+                onPress: callEntry.onPress,
+              },
+            ]
           : []),
         // Its AI and model are changed on its profile ("Pensa com"), not from the bar. The computer's line, while it
         // shows, is the way to the computer.

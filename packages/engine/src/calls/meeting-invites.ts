@@ -67,7 +67,7 @@ export type MeetingInviteCard = {
 const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 3600_000;
 /** How long before the start the line comes, and how long after it a refusal that may pass is tried again. */
-const SOON_MS = 10 * MINUTE_MS;
+export const SOON_MS = 10 * MINUTE_MS;
 /** How far ahead the calendar is read, and how long an event stays in it past its end. */
 const AHEAD_MS = 30 * DAY_MS;
 const BEHIND_MS = 15 * MINUTE_MS;
@@ -91,12 +91,12 @@ const EVENTS_PER_YIELD = 50;
 /** One repeating at most monthly outlives the wait for its next date to come into the read. */
 const KEPT_MS = DAY_MS;
 const REPEATS_KEPT_MS = 35 * DAY_MS;
-const LEASE_MS = 2 * MINUTE_MS;
+export const LEASE_MS = 2 * MINUTE_MS;
 /** Sent this long ago with nothing heard of it: the worker that sent it died. */
-const SENT_MS = 2 * MINUTE_MS;
-const AT_ONCE = 8;
+export const SENT_MS = 2 * MINUTE_MS;
+export const AT_ONCE = 8;
 /** Refusals that pass by themselves. */
-const PASSES = new Set(["meeting.workspace_full", "meeting.call_live", "meeting.busy", "meeting.already_there"]);
+export const PASSES = new Set(["meeting.workspace_full", "meeting.call_live", "meeting.busy", "meeting.already_there"]);
 
 const nowOf = (deps: Pick<CallsEngine, "now">) => deps.now?.() ?? new Date();
 const same = (a: Date | null, b: Date | null) => a?.getTime() === b?.getTime();
@@ -777,7 +777,7 @@ async function go(
   }
 }
 
-const refusalOf = (error: unknown): InviteRow["error"] =>
+export const refusalOf = (error: unknown): InviteRow["error"] =>
   error instanceof ConflictError ||
   error instanceof ForbiddenError ||
   error instanceof NotFoundError ||

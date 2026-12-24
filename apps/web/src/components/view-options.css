@@ -41,7 +41,7 @@
     var(--e1);
   color: var(--ink2);
   font: inherit;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   font-weight: 600;
   cursor: pointer;
   transition:
@@ -83,7 +83,7 @@ html:not([data-pointer]) .view-layout:focus-visible {
   align-items: stretch;
 }
 .view-options__label {
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   font-weight: 600;
   color: var(--ink2);
 }
@@ -100,7 +100,7 @@ html:not([data-pointer]) .view-layout:focus-visible {
   /* Its words as far under the hairline as over the popover's edge. */
   padding: 14px var(--popover-in) var(--popover-in);
   border-top: 1px solid var(--line);
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--ink-muted);
 }
 .view-options__reset {
@@ -109,5 +109,5 @@ html:not([data-pointer]) .view-layout:focus-visible {
   border: 0;
   background: none;
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }

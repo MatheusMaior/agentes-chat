@@ -74,7 +74,8 @@ export function createHolder<T extends object>() {
 /**
  * What a phone registers for pushes: its token, and on an iPhone its app and Apple's environment (ADR 0178).
  * `sharedWith`: the other accounts this phone is signed in to on that server, by id (ADR 0183): they keep hearing
- * pushes on this token too.
+ * pushes on this token too. `elsewhere`: it is also signed in to another account or server, so a push says which
+ * workspace it is from (ADR 0071, addendum of 2026-12-23).
  */
 export interface DeviceRegistration {
   token: string;
@@ -83,6 +84,7 @@ export interface DeviceRegistration {
   appId?: string | null;
   sandbox?: boolean;
   sharedWith?: readonly string[];
+  elsewhere?: boolean;
 }
 
 /** The body of `POST /api/app/push/devices`. */
@@ -93,8 +95,12 @@ export function deviceBody(r: DeviceRegistration): {
   appId?: string;
   sandbox?: true;
   sharedWith?: string[];
+  elsewhere?: true;
 } {
-  const shared = r.sharedWith?.length ? { sharedWith: r.sharedWith.slice(0, 8) } : {};
+  const shared = {
+    ...(r.sharedWith?.length ? { sharedWith: r.sharedWith.slice(0, 8) } : {}),
+    ...(r.elsewhere ? { elsewhere: true as const } : {}),
+  };
   if (r.platform !== "ios") return { token: r.token, platform: "android", locale: r.locale, ...shared };
   return {
     token: r.token,

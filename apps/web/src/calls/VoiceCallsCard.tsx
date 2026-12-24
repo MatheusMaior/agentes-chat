@@ -1,8 +1,10 @@
 import {
   type Agent,
   CALL_LOOKS,
+  CALL_PACES,
   CALL_VOICE_WORDS,
   type CallLook,
+  type CallPace,
   useApi,
   useCallVoices,
   useUpdateAgent,
@@ -28,8 +30,8 @@ import { useCalls } from "./CallProvider";
 const previewLang = (language: string) => (language.startsWith("pt") ? "pt" : language.startsWith("es") ? "es" : "en");
 
 /**
- * Settings › Voice and calls (ADR 0297): the agent's voice, with a sample of each, and how much its face reacts in
- * calls. Saves at once. Shown only where calls are on.
+ * Settings › Voice and calls (ADR 0297): the agent's voice, with a sample of each, how fast it speaks and how much its
+ * face reacts in calls. Saves at once. Shown only where calls are on.
  */
 export function VoiceCallsCard({ agent, editable }: { agent: Agent; editable: boolean }) {
   const { t, i18n } = useTranslation();
@@ -43,6 +45,13 @@ export function VoiceCallsCard({ agent, editable }: { agent: Agent; editable: bo
   const [playing, setPlaying] = useState<string | null>(null);
   const names = useMemo(() => voiceNames(voices.data ?? [], CALL_VOICE_WORDS), [voices.data]);
   useEffect(() => () => audio.current?.pause(), []);
+  const pace: CallPace = agent.callPace ?? "normal";
+  // A sample plays at one pace: another one chosen stops it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: on a new pace alone.
+  useEffect(() => {
+    audio.current?.pause();
+    setPlaying(null);
+  }, [pace]);
   if (!on) return null;
   const current = listedVoiceId(voices.data ?? [], agent.voiceId);
   const label = (id: string) => {
@@ -55,7 +64,7 @@ export function VoiceCallsCard({ agent, editable }: { agent: Agent; editable: bo
     audio.current?.pause();
     if (playing === id) return setPlaying(null);
     stopVoicePlayback();
-    const el = new Audio(api.calls.voicePreviewUrl(org.id, id, previewLang(i18n.language)));
+    const el = new Audio(api.calls.voicePreviewUrl(org.id, id, previewLang(i18n.language), pace));
     el.onended = () => setPlaying(null);
     el.onerror = () => setPlaying(null);
     audio.current = el;
@@ -79,6 +88,16 @@ export function VoiceCallsCard({ agent, editable }: { agent: Agent; editable: bo
           disabled={!editable || update.isPending}
           onValueChange={(callLook) => update.mutate({ callLook })}
           options={CALL_LOOKS.map((value) => ({ value, label: t(`agentPage.voice.looks.${value}`) }))}
+        />
+      </SettingRow>
+      <SettingRow title={t("agentPage.voice.pace")}>
+        <Segmented
+          size="sm"
+          label={t("agentPage.voice.pace")}
+          value={pace}
+          disabled={!editable || update.isPending}
+          onValueChange={(callPace) => update.mutate({ callPace })}
+          options={CALL_PACES.map((value) => ({ value, label: t(`agentPage.voice.paces.${value}`) }))}
         />
       </SettingRow>
       {voices.isPending ? (

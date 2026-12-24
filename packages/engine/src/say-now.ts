@@ -1,6 +1,7 @@
 import type { PubSub } from "@agenteschat/adapters";
 import { and, type Database, type Executor, eq, gte, schema, sql } from "@agenteschat/db";
 import { runAuthority } from "./authority";
+import { callAskBehind } from "./calls/asked";
 import { threadIsConfidential } from "./confidential";
 import { answersQuestion } from "./consultations";
 import { getChannelCached } from "./context";
@@ -9,7 +10,6 @@ import { publishMessageCreated } from "./events";
 import { plainWords } from "./format";
 import { insertMessage, messageView } from "./messages";
 import { missionOfThread } from "./missions";
-import { callAskOf } from "./notices";
 import { runReadOutside } from "./outside";
 import { endsWithSentinel, isSentinelOnly } from "./reply-policy";
 import { personAmong } from "./run-inbox";
@@ -87,7 +87,7 @@ export async function sayNowApplies(
             .where(and(eq(messages.orgId, run.orgId), eq(messages.id, run.triggerMessageId)))
             .limit(1)
         )[0]?.meta;
-  if (callAskOf(meta)) return false;
+  if (await callAskBehind(db, run, meta ?? null)) return false;
   return movableRun(db, run);
 }
 

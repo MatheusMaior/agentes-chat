@@ -17,7 +17,6 @@ const labels = {
   add: "Adicionar",
   addList: "Quem adicionar",
   addSearch: "Buscar",
-  noResults: "Ninguém",
   removeOf: (name: string) => `Remover ${name}`,
   levelOf: (name: string) => `Nível de ${name}`,
   close: "Fechar",

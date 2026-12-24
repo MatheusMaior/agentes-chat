@@ -54,13 +54,21 @@ test("run claims count each claimed run's wait and each waiting run's wait so fa
   await run(ago(63_000), ago(60_000));
   // Still waiting, for 10 minutes now: a stall shows before anything is claimed.
   await run(ago(600_000), null);
+  await run(ago(20_000), null);
   // Claimed before the window, and a run left waiting since yesterday: neither is today's load.
   await run(ago(3_600_000), ago(3_000_000));
   await run(ago(86_400_000), null);
   // A routine's background run waits behind people's by design: not a stall.
   await run(ago(1_800_000), null, true);
   const claims = await runClaimWaits(f.db, now);
-  expect(claims).toMatchObject({ windowSeconds: 300, runs: 3, queued: 1, p50Ms: 3000, oldestQueuedMs: 600_000 });
+  expect(claims).toMatchObject({
+    windowSeconds: 300,
+    runs: 4,
+    queued: 2,
+    queuedLate: 1,
+    p50Ms: 11_500,
+    oldestQueuedMs: 600_000,
+  });
   expect(claims.p95Ms).toBeGreaterThan(500_000);
 });
 

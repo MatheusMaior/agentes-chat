@@ -7,6 +7,7 @@ import {
   approveJoinRequest,
   askToJoin,
   assertMemberRoom,
+  billedToPlatform,
   createAgent,
   createFakeJudge,
   createFileArtifact,
@@ -630,6 +631,13 @@ describe("the platform's AI", () => {
     const none = await post("still there?");
     expect((await routeMessage(deps(null), { orgId: f.org.id, messageId: none.id })).selected).toEqual([f.agent.id]);
     expect(asked).toEqual(["llm"]);
+  });
+
+  test("the month's sum names the value its index is partial on: a reused plan never sees a parameter's", async () => {
+    f = await setup();
+    const query = f.db.select().from(schema.usageRecords).where(billedToPlatform).toSQL();
+    expect(query.sql).toEndWith("= 'platform'");
+    expect(query.params).toEqual([]);
   });
 
   test("the operator's feed hears 50% and 100% once per month", async () => {

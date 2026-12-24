@@ -803,6 +803,13 @@ test.skipIf(!posix)(
     await tasks.start(AGENT, { taskId: id(51), executor: "codex", prompt: "CURL401", account: FOLDER_ACCOUNT });
     await waitFor(() => Boolean(done(id(51))), 8000);
     expect(done(id(51))?.result).toBe("curl said 401 Unauthorized");
+
+    // ChatGPT refusing the sign-in itself, though Codex has one, is.
+    await tasks.start(AGENT, { taskId: id(53), executor: "codex", prompt: "ROUTING_401", account: FOLDER_ACCOUNT });
+    await waitFor(() => Boolean(done(id(53))), 8000);
+    expect(done(id(53))?.result).toStartWith(
+      "Codex couldn't sign in with this agent's ChatGPT account on this computer, so the task stopped",
+    );
   },
   20_000,
 );

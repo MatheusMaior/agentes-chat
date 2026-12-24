@@ -63,7 +63,7 @@ export interface AvatarProps extends HTMLAttributes<HTMLSpanElement> {
    * The tile: a rounded square with a hairline, the
    * agent standing in its own pixel sky. On by default; off for the 18px
    * receipts (`xs`) and the 112px hero (`xl`), where the agent stands on the
-   * page's own sky. An agent in an `AvatarStack` is never framed, whatever this says.
+   * page's own sky. An agent in an `AvatarStack` is never framed, whatever this says, unless the stack is.
    */
   framed?: boolean;
   /**
@@ -85,8 +85,8 @@ export interface AvatarProps extends HTMLAttributes<HTMLSpanElement> {
   speaking?: boolean;
 }
 
-/** Set by `AvatarStack` around its faces. */
-const InStack = createContext(false);
+/** Set by `AvatarStack` around its faces: how its agents stand there. */
+const InStack = createContext<"body" | "tile" | null>(null);
 
 /** The first letter of initials, a letter with its accents (one code point or more). */
 const firstLetter = (initials: string) => initials.match(/^\P{M}\p{M}*/u)?.[0] ?? initials;
@@ -200,7 +200,7 @@ export function Avatar({
   // In a stack an agent is its own body, as large as a person's tile and solid: its sky inside a tile drew it smaller
   // than the face beside it, and the sky's dither read as the faces showing through each other.
   const stacked = useContext(InStack);
-  const tile = kind === "agent" && stacked ? false : (framed ?? (size !== "xs" && size !== "xl"));
+  const tile = kind === "agent" && stacked === "body" ? false : (framed ?? (size !== "xs" && size !== "xl"));
   const a11y = labelled ? ({ role: "img", "aria-label": name } as const) : ({ "aria-hidden": true } as const);
   const agent = kind === "agent";
   const mood: AgentState = state ?? (running ? "thinking" : "idle");
@@ -279,11 +279,17 @@ export function Avatar({
 
 /**
  * Overlapping avatars (channel header, invitation). A span, so it may sit in a button (a vote's option, a pill). Its
- * agents stand as their own body, the size of a person's tile (see `framed`).
+ * agents stand as their own body, the size of a person's tile (see `Avatar`'s `framed`). `framed`: they keep the look
+ * each has alone, its tile included, for a group whose first face also stands by itself (the working row) and must not
+ * change as another joins it.
  */
-export function AvatarStack({ className, ...rest }: HTMLAttributes<HTMLSpanElement>) {
+export function AvatarStack({
+  className,
+  framed = false,
+  ...rest
+}: HTMLAttributes<HTMLSpanElement> & { framed?: boolean }) {
   return (
-    <InStack.Provider value={true}>
+    <InStack.Provider value={framed ? "tile" : "body"}>
       <span className={cx("ac-avatar-stack", className)} {...rest} />
     </InStack.Provider>
   );
